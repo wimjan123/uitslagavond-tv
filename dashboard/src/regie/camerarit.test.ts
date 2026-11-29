@@ -188,7 +188,7 @@ test("passendeCameraKeuzes geeft per profiel alleen bijpassende bewegingen en St
   assert.ok(coalitie.includes("A"));
   assert.ok(coalitie.includes("D"));
 
-  assert.equal(gerichteBewegingNaam("zaal-opbouw"), "Opbouw meebewegen");
+  assert.equal(gerichteBewegingNaam("zaal-opbouw"), "Push-in met de Opbouw");
   assert.equal(gerichteBewegingNaam("coalitie-grens"), "Coalitie richting de 76-grens");
   assert.equal(gerichteBewegingNaam("paneel-zweef"), "Rustig zweven boven het paneel");
 

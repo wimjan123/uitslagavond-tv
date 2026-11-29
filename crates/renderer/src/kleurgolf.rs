@@ -9,21 +9,14 @@ use gedeeld::sjabloon::{Kleurovergang, Overgangsvorm};
 /// Het deel van de golf waarin één Stoel van de oude naar de nieuwe kleur overvloeit.
 const OVERVLOEI: f32 = 0.25;
 
-/// Bij de Opbouw: hoe lang de Stoelen eerst donker worden, als deel van de tijd per Partij.
-const INLEIDING: f32 = 0.5;
-/// Bij de Opbouw: hoe lang een Partij erover doet om haar kleur te krijgen, als deel van de tijd
-/// per Partij. Op dat moment is ook haar korte flits op zijn felst.
-const OPLICHTEN: f32 = 0.25;
-/// Bij de Opbouw: hoe snel de flits daarna wegzakt, als deel van de tijd per Partij. Midden in de
-/// stap staat de Partij al in haar eigen, volle kleur (council-ronde 3).
-const FLITS_WEG: f32 = 0.2;
-/// Bij de Opbouw: hoe snel een Partij na haar stap dimt (en haar gloed verliest), en aan het eind
-/// weer opkomt, als deel van de tijd per Partij.
-const NAGLOED: f32 = 0.25;
-/// Bij de Opbouw: hoe ver een Partij na haar stap naar haar gedimde kleur gaat (grijs en donker,
-/// zie `zaal.rs`), zodat alleen de Partij van het label in kleur staat. Aan het eind komen ze
-/// allemaal tegelijk terug.
-pub const DIMMEN: f32 = 1.0;
+/// Bij de Opbouw: hoe lang één Stoel erover doet om zijn kleur te krijgen, als deel van de tijd
+/// per Partij.
+const OPLICHTEN: f32 = 0.3;
+/// Bij de Opbouw: in zoveel van haar beurt vult een Partij haar blok van links naar rechts.
+const VULLEN: f32 = 0.6;
+/// Bij de Opbouw: hoe snel de zachte gloed van een Stoel wegzakt nadat hij zijn kleur kreeg, en
+/// hoe snel een Partij na haar beurt niet meer de lichtste is, als deel van de tijd per Partij.
+const GLOED_WEG: f32 = 0.5;
 
 /// De duur van de overgang in seconden bij deze snelheid van de Stijl (in procent); bij de
 /// Opbouw de tijd per Partij.
@@ -45,8 +38,9 @@ pub fn voortgang(vorm: Overgangsvorm, rang: usize, laatste: usize, t: f32, duur:
     }
 }
 
-/// De Opbouw: eerst worden alle Stoelen donker (de inleiding), dan licht elke stap op in zijn
-/// kleur, de grootste groep eerst. Een stap is een groep Stoelen met dezelfde nieuwe kleur.
+/// De Opbouw (zie [`gedeeld::opbouw`]): eerst worden alle Stoelen donker (de inleiding), dan krijgt
+/// elke stap zijn kleur, de grootste groep eerst, en houdt die. Een stap is een groep Stoelen met
+/// dezelfde nieuwe kleur; zijn Stoelen krijgen hun kleur van links naar rechts.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Opbouw {
     /// De kleur van elke stap, op volgorde.
@@ -54,8 +48,14 @@ pub struct Opbouw {
     /// De stap van elke Stoel; `None`: hij krijgt geen kleur en gaat in de inleiding meteen
     /// naar zijn eigen leer.
     pub stap_van: Vec<Option<usize>>,
-    /// Seconden per stap.
+    /// Seconden per Partij uit de Kleurovergang; de beurt van een Partij hangt ook af van haar
+    /// aantal Stoelen ([`gedeeld::opbouw::stapduur`]).
     pub per_stap: f32,
+    /// Wanneer elke stap begint en hoe lang hij duurt, in seconden.
+    begin: Vec<f32>,
+    lengte: Vec<f32>,
+    /// Wanneer elke Stoel zijn kleur begint te krijgen, in seconden.
+    stoel_begin: Vec<f32>,
 }
 
 /// Waar een Stoel in de Opbouw is.
@@ -72,77 +72,90 @@ impl Opbouw {
     /// plaats van elke Stoel van links naar rechts: per kleur een stap, de grootste eerst, bij
     /// gelijke grootte de meest linkse eerst.
     pub fn nieuw(naar: &[Option<Kleur>], rang: &[usize], per_stap: f32) -> Self {
-        // per kleur: hoeveel Stoelen en de meest linkse
-        let mut groepen: Vec<(Kleur, usize, usize)> = Vec::new();
-        for (i, k) in naar.iter().enumerate() {
-            let Some(k) = *k else { continue };
-            match groepen.iter_mut().find(|g| g.0 == k) {
-                Some(g) => {
-                    g.1 += 1;
-                    g.2 = g.2.min(rang[i]);
-                }
-                None => groepen.push((k, 1, rang[i])),
+        let groepen = gedeeld::opbouw::groepen(naar, rang);
+        let stappen: Vec<Kleur> = groepen.iter().map(|g| g.0).collect();
+        let stap_van: Vec<Option<usize>> =
+            naar.iter().map(|k| k.and_then(|k| stappen.iter().position(|s| *s == k))).collect();
+        let lengte: Vec<f32> = groepen.iter().map(|g| gedeeld::opbouw::stapduur(g.1, per_stap)).collect();
+        let mut begin = Vec::with_capacity(lengte.len());
+        let mut t = gedeeld::opbouw::INLEIDING * per_stap;
+        for l in &lengte {
+            begin.push(t);
+            t += l;
+        }
+        // binnen een stap: van de meest linkse tot de meest rechtse Stoel
+        let mut randen = vec![(usize::MAX, 0usize); stappen.len()];
+        for (i, k) in stap_van.iter().enumerate() {
+            if let Some(k) = *k {
+                let r = rang.get(i).copied().unwrap_or(i);
+                randen[k] = (randen[k].0.min(r), randen[k].1.max(r));
             }
         }
-        groepen.sort_by_key(|&(_, n, links)| (std::cmp::Reverse(n), links));
-        let stappen: Vec<Kleur> = groepen.into_iter().map(|g| g.0).collect();
-        let stap_van = naar.iter().map(|k| k.and_then(|k| stappen.iter().position(|s| *s == k))).collect();
-        Opbouw { stappen, stap_van, per_stap }
+        let stoel_begin = stap_van
+            .iter()
+            .enumerate()
+            .map(|(i, k)| match *k {
+                Some(k) => {
+                    let (links, rechts) = randen[k];
+                    let r = rang.get(i).copied().unwrap_or(i);
+                    let plek = (r - links) as f32 / (rechts - links).max(1) as f32;
+                    begin[k] + plek * VULLEN * lengte[k]
+                }
+                None => 0.0,
+            })
+            .collect();
+        Opbouw { stappen, stap_van, per_stap, begin, lengte, stoel_begin }
     }
 
     fn inleiding(&self) -> f32 {
-        INLEIDING * self.per_stap
+        gedeeld::opbouw::INLEIDING * self.per_stap
     }
 
     /// Wanneer de laatste stap voorbij is.
     fn alle_stappen(&self) -> f32 {
-        self.inleiding() + self.stappen.len() as f32 * self.per_stap
+        self.inleiding() + self.lengte.iter().sum::<f32>()
     }
 
-    /// Hoe lang de hele Opbouw duurt, met het opkomen van de gedimde Partijen aan het eind.
+    /// Hoe lang de hele Opbouw duurt: tot de laatste Partij niet meer actief is en de gloed van de
+    /// laatste Stoel helemaal weg is. Eerder stoppen liet een restje gloed op de Stoelen staan.
     pub fn duur(&self) -> f32 {
-        self.alle_stappen() + OPLICHTEN.max(NAGLOED) * self.per_stap
+        let laatste_gloed = self
+            .stap_van
+            .iter()
+            .zip(&self.stoel_begin)
+            .filter(|(k, _)| k.is_some())
+            .map(|(_, s)| s + OPLICHTEN * self.per_stap)
+            .fold(0.0, f32::max);
+        self.alle_stappen().max(laatste_gloed) + GLOED_WEG * self.per_stap
     }
 
-    /// Hoe ver Stoel `i` op `t` seconden gedimd is (0 tot [`DIMMEN`]): na zijn stap zakt hij,
-    /// zodat alleen de Partij van het label vol oplicht; na de laatste stap komt alles tegelijk terug.
-    pub fn gedimd(&self, i: usize, t: f32) -> f32 {
-        let Some(k) = self.stap_van.get(i).copied().flatten() else { return 0.0 };
-        let einde = self.inleiding() + (k + 1) as f32 * self.per_stap;
-        let (alle, overgang) = (self.alle_stappen(), NAGLOED * self.per_stap);
-        if t < einde || einde >= alle {
-            0.0
-        } else if t < alle {
-            DIMMEN * zacht(((t - einde) / overgang).min(1.0))
-        } else {
-            DIMMEN * (1.0 - zacht(((t - alle) / overgang).min(1.0)))
-        }
+    /// Hoe lang stap `k` duurt, in seconden.
+    pub fn lengte(&self, k: usize) -> f32 {
+        self.lengte.get(k).copied().unwrap_or(self.per_stap)
     }
 
-    /// Hoe sterk Stoel `i` op `t` seconden gloeit (0 tot 1): de stap die aan de beurt is, flitst
-    /// kort op als hij zijn kleur krijgt, zodat je ook bij een donkere partijkleur ziet welk blok
-    /// bij het label hoort. Daarna staat hij in zijn eigen, volle kleur.
+    /// Hoe sterk Stoel `i` op `t` seconden zacht gloeit (0 tot 1): op het moment dat hij zijn
+    /// kleur krijgt het sterkst, daarna zakt het rustig weg.
     pub fn gloed(&self, i: usize, t: f32) -> f32 {
-        let Some(k) = self.stap_van.get(i).copied().flatten() else { return 0.0 };
-        let start = self.inleiding() + k as f32 * self.per_stap;
+        let Some(start) = self.stap_van.get(i).copied().flatten().map(|_| self.stoel_begin[i]) else {
+            return 0.0;
+        };
         let top = start + OPLICHTEN * self.per_stap;
         if t < start {
             0.0
         } else if t < top {
             zacht((t - start) / (OPLICHTEN * self.per_stap))
         } else {
-            1.0 - zacht(((t - top) / (FLITS_WEG * self.per_stap)).min(1.0))
+            1.0 - zacht(((t - top) / (GLOED_WEG * self.per_stap)).min(1.0))
         }
     }
 
-    /// Hoe ver Stoel `i` op `t` seconden de Partij is die aan de beurt is (0 tot 1): dat komt op
-    /// met haar kleur, blijft de hele stap, en zakt daarna weg terwijl ze dimt (of, bij de laatste
-    /// stap, terwijl de rest terugkomt). Zolang dat zo is, is ze het lichtst en gloeit ze na de
-    /// flits zacht na (council-ronde 6).
+    /// Hoe ver Stoel `i` op `t` seconden bij de Partij hoort die aan de beurt is (0 tot 1): dat
+    /// komt op met zijn kleur, blijft tot het eind van haar beurt en zakt daarna rustig weg.
     pub fn actief(&self, i: usize, t: f32) -> f32 {
         let Some(k) = self.stap_van.get(i).copied().flatten() else { return 0.0 };
-        let start = self.inleiding() + k as f32 * self.per_stap;
-        let (top, einde) = (start + OPLICHTEN * self.per_stap, start + self.per_stap);
+        let start = self.stoel_begin[i];
+        let (top, einde) = (start + OPLICHTEN * self.per_stap, self.begin[k] + self.lengte[k]);
         if t < start {
             0.0
         } else if t < top {
@@ -150,7 +163,7 @@ impl Opbouw {
         } else if t < einde {
             1.0
         } else {
-            1.0 - zacht(((t - einde) / (NAGLOED * self.per_stap)).min(1.0))
+            1.0 - zacht(((t - einde) / (GLOED_WEG * self.per_stap)).min(1.0))
         }
     }
 
@@ -158,23 +171,21 @@ impl Opbouw {
     pub fn deel(&self, i: usize, t: f32) -> Opbouwdeel {
         let inleiding = self.inleiding();
         match self.stap_van.get(i).copied().flatten() {
-            Some(k) if t >= inleiding => {
-                let start = inleiding + k as f32 * self.per_stap;
+            Some(_) if t >= inleiding => {
+                let start = self.stoel_begin[i];
                 Opbouwdeel::Oplichten(zacht(((t - start) / (OPLICHTEN * self.per_stap)).clamp(0.0, 1.0)))
             }
             _ => Opbouwdeel::Donker(zacht((t / inleiding.max(1e-3)).clamp(0.0, 1.0))),
         }
     }
 
-    /// De stap die op `t` seconden oplicht, met de seconden sinds hij begon; `None` in de
+    /// De stap die op `t` seconden aan de beurt is, met de seconden sinds hij begon; `None` in de
     /// inleiding en na de laatste stap.
     pub fn stap(&self, t: f32) -> Option<(usize, f32)> {
-        let na = t - self.inleiding();
-        if na < 0.0 {
-            return None;
-        }
-        let k = (na / self.per_stap.max(1e-3)) as usize;
-        (k < self.stappen.len()).then(|| (k, na - k as f32 * self.per_stap))
+        (0..self.stappen.len()).find_map(|k| {
+            let na = t - self.begin[k];
+            (na >= 0.0 && na < self.lengte[k]).then_some((k, na))
+        })
     }
 }
 
@@ -229,11 +240,16 @@ mod tests {
         let o = Opbouw::nieuw(&naar, &rang, 1.0);
         assert_eq!(o.stappen, [k(2), k(1), k(3)].map(Option::unwrap));
         assert_eq!(o.stap_van, [Some(1), Some(1), Some(0), Some(0), Some(0), None, Some(2), Some(2)]);
-        assert!((o.duur() - 3.75).abs() < 1e-6, "een halve stap donker, drie stappen en de nagloed");
+        // een halve stap donker, drie beurten (0,46 + 0,44 + 0,44); de laatste Stoel krijgt zijn
+        // kleur op 0,6 van de laatste beurt en gloeit dan nog op en weer weg
+        let laatste = 0.5 + 0.46 + 0.44 + 0.6 * 0.44;
+        assert!((o.duur() - (laatste + 0.3 + 0.5)).abs() < 1e-5, "{}", o.duur());
+        let eind = o.duur();
+        assert!((0..naar.len()).all(|i| o.gloed(i, eind) == 0.0 && o.actief(i, eind) == 0.0), "aan het eind gloeit niets meer");
     }
 
     #[test]
-    fn in_de_opbouw_licht_elke_stap_pas_op_als_hij_aan_de_beurt_is() {
+    fn in_de_opbouw_licht_elke_stap_pas_op_als_hij_aan_de_beurt_is_en_houdt_zijn_kleur() {
         let naar = [k(1), k(2), k(2), None];
         let o = Opbouw::nieuw(&naar, &[0, 1, 2, 3], 1.5);
         let inleiding = 0.75;
@@ -242,51 +258,41 @@ mod tests {
         assert_eq!(o.deel(3, inleiding), Opbouwdeel::Donker(1.0));
         assert_eq!(o.stap(0.5), None);
         // stap 0 (de twee van kleur 2) licht op, de Stoel van kleur 1 wacht nog donker
-        assert_eq!(o.deel(1, inleiding + 0.6), Opbouwdeel::Oplichten(1.0));
-        assert_eq!(o.deel(0, inleiding + 1.0), Opbouwdeel::Oplichten(0.0));
-        assert_eq!(o.stap(inleiding + 1.0), Some((0, 1.0)));
-        // stap 1 begint na anderhalve seconde
-        assert_eq!(o.stap(inleiding + 1.6).map(|s| s.0), Some(1));
-        assert_eq!(o.deel(0, inleiding + 1.5 + 0.6), Opbouwdeel::Oplichten(1.0));
+        let stap0 = o.lengte(0);
+        assert!((stap0 - 1.5 * 0.44).abs() < 1e-5);
+        assert_eq!(o.deel(1, inleiding + 0.46), Opbouwdeel::Oplichten(1.0));
+        assert_eq!(o.deel(0, inleiding + 0.3), Opbouwdeel::Oplichten(0.0));
+        assert_eq!(o.stap(inleiding + 0.3).map(|s| s.0), Some(0));
+        // stap 1 begint na stap 0
+        assert_eq!(o.stap(inleiding + stap0 + 0.01).map(|s| s.0), Some(1));
+        // en stap 0 houdt zijn kleur
+        assert_eq!(o.deel(1, o.duur()), Opbouwdeel::Oplichten(1.0));
         assert_eq!(o.stap(o.duur()), None, "na de laatste stap");
     }
 
     #[test]
-    fn de_stap_die_aan_de_beurt_is_flitst_kort_en_staat_midden_in_de_stap_in_zijn_kleur() {
-        let o = Opbouw::nieuw(&[k(1), k(2)], &[0, 1], 1.0);
-        // stap 0 loopt van 0,5 tot 1,5 seconde
-        assert_eq!(o.gloed(0, 0.4), 0.0);
-        assert_eq!(o.gloed(0, 0.75), 1.0, "op zijn felst als hij zijn kleur heeft");
-        assert!(o.gloed(0, 0.85) > 0.0 && o.gloed(0, 0.85) < 1.0, "daarna zakt de flits weg");
-        assert_eq!(o.gloed(0, 1.0), 0.0, "midden in de stap de eigen kleur");
-        assert_eq!(o.deel(0, 1.0), Opbouwdeel::Oplichten(1.0));
-        assert_eq!(o.gloed(1, 1.0), 0.0, "de volgende wacht nog");
+    fn een_partij_vult_haar_blok_van_links_naar_rechts() {
+        let naar = [k(1); 10];
+        let rang: Vec<usize> = (0..10).collect();
+        let o = Opbouw::nieuw(&naar, &rang, 1.5);
+        let begin = 0.75;
+        assert_eq!(o.deel(0, begin), Opbouwdeel::Oplichten(0.0));
+        let Opbouwdeel::Oplichten(links) = o.deel(0, begin + 0.3) else { panic!() };
+        let Opbouwdeel::Oplichten(rechts) = o.deel(9, begin + 0.3) else { panic!() };
+        assert!(links > 0.5 && rechts == 0.0, "links al bijna in kleur, rechts nog niet: {links} {rechts}");
     }
 
     #[test]
-    fn na_haar_stap_dimt_een_partij_tot_de_laatste_stap_voorbij_is() {
+    fn de_gloed_is_zacht_en_een_partij_is_tot_het_eind_van_haar_beurt_actief() {
         let o = Opbouw::nieuw(&[k(1), k(2), k(2), None], &[0, 1, 2, 3], 1.0);
-        // stap 0 (kleur 2) van 0,5 tot 1,5, stap 1 (kleur 1) van 1,5 tot 2,5
-        assert_eq!(o.gedimd(1, 1.0), 0.0, "tijdens haar stap vol");
-        assert_eq!(o.gedimd(1, 2.0), DIMMEN, "tijdens de volgende stap gedimd");
-        assert_eq!(o.gedimd(0, 2.0), 0.0, "de Partij van het label niet");
-        assert_eq!(o.gedimd(0, 2.7), 0.0, "de laatste stap dimt nooit");
-        assert_eq!(o.gedimd(1, o.duur()), 0.0, "aan het eind komt alles terug");
-        assert_eq!(o.gedimd(3, 2.0), 0.0, "zonder kleur niets");
-    }
-
-    #[test]
-    fn de_partij_van_de_stap_blijft_de_hele_stap_actief_en_zakt_daarna_weg() {
-        let o = Opbouw::nieuw(&[k(1), k(2), k(2), None], &[0, 1, 2, 3], 1.0);
-        // stap 0 (kleur 2) van 0,5 tot 1,5, stap 1 (kleur 1) van 1,5 tot 2,5
-        assert_eq!(o.actief(1, 0.4), 0.0, "voor haar stap niet");
-        assert_eq!(o.actief(1, 0.75), 1.0, "op met haar kleur");
-        assert_eq!(o.actief(1, 1.4), 1.0, "ook na de flits, tot het eind van de stap");
-        assert_eq!(o.gloed(1, 1.4), 0.0, "de flits zelf is dan weg");
-        assert!(o.actief(1, 1.6) > 0.0 && o.actief(1, 1.6) < 1.0, "zakt weg terwijl ze dimt");
-        assert_eq!(o.actief(1, 2.0), 0.0);
-        assert_eq!(o.actief(0, 2.4), 1.0, "de laatste stap tot zijn eind");
-        assert_eq!(o.actief(0, o.duur()), 0.0, "aan het eind is niemand meer actief");
+        // stap 0 (kleur 2) van 0,5 tot 0,94, stap 1 (kleur 1) van 0,94 tot 1,36
+        assert_eq!(o.gloed(1, 0.4), 0.0);
+        assert_eq!(o.gloed(1, 0.8), 1.0, "op zijn sterkst als hij zijn kleur heeft");
+        assert!(o.gloed(1, 1.0) > 0.0 && o.gloed(1, 1.0) < 1.0, "daarna zakt hij weg");
+        assert_eq!(o.gloed(1, 1.4), 0.0);
+        assert_eq!(o.actief(1, 0.9), 1.0, "tot het eind van haar beurt");
+        assert!(o.actief(1, 1.1) > 0.0 && o.actief(1, 1.1) < 1.0, "zakt daarna weg");
+        assert_eq!(o.actief(1, 1.5), 0.0);
         assert_eq!(o.actief(3, 1.0), 0.0, "zonder kleur niets");
     }
 

@@ -711,20 +711,15 @@ impl Golf {
                     }
                     Opbouwdeel::Oplichten(f) => {
                         let t = self.tijd;
-                        let (g, d, a) = (self.opbouw.gloed(i, t), self.opbouw.gedimd(i, t), self.opbouw.actief(i, t));
-                        if f >= 1.0 && g <= 0.0 && d <= 0.0 && a <= 0.0 {
+                        let (g, a) = (self.opbouw.gloed(i, t), self.opbouw.actief(i, t));
+                        if f >= 1.0 && g <= 0.0 && a <= 0.0 {
                             return Stoelstand::Klaar;
                         }
-                        // eerst de kleur (zolang ze aan de beurt is lichter), dan gedimd naar
-                        // grijs, dan de flits van de stap
-                        let gedimd = naar.map_or(lineair(None), gedimd_leer);
+                        // de kleur (zolang ze aan de beurt is iets lichter), met een zachte gloed
                         let kleur = naar.map_or(lineair(None), |k| lineair(Some(k)).mix(&actief_leer(k, self.nabij), a));
-                        let leer = wacht
-                            .mix(&kleur, f)
-                            .mix(&gedimd, d)
-                            .mix(&lineair(Some(Kleur { r: 255, g: 255, b: 255 })), GLOED_LICHT * g);
+                        let leer = wacht.mix(&kleur, f).mix(&lineair(Some(Kleur { r: 255, g: 255, b: 255 })), GLOED_LICHT * g);
                         let eigen = naar.filter(|k| *k != GRIJS).map_or(LinearRgba::BLACK, |k| gekalibreerd(k, 0.0));
-                        let straling = LinearRgba::BLACK.mix(&straalt(naar), f) * (1.0 - d) + eigen * (GLOED_STRAALT * g + NAGLOED_STRAALT * a);
+                        let straling = LinearRgba::BLACK.mix(&straalt(naar), f) + eigen * (GLOED_STRAALT * g + NAGLOED_STRAALT * a);
                         Stoelstand::Onderweg(leer, straling)
                     }
                 }
@@ -750,7 +745,7 @@ pub struct Opbouwstand {
     /// De kleur die nu oplicht, met de seconden sinds hij begon; `None` als de Stoelen nog donker
     /// worden.
     pub stap: Option<(Kleur, f32)>,
-    /// Seconden per Partij.
+    /// Seconden voor de Partij die nu aan de beurt is.
     pub per_stap: f32,
 }
 
@@ -898,35 +893,15 @@ fn straling_bij(k: Kleur, kracht: f32, nabij: f32) -> LinearRgba {
     gekalibreerd(k, nabij) * ((kal.straalt + kracht * KLEUR_STRAALT) * (1.0 - (1.0 - kal.nabij_straalt) * nabij))
 }
 
-/// Bij de Opbouw staan de Stoelen op drie lichtheden: de Partij die aan de beurt is het lichtst en
-/// vol in haar kleur, "al geweest" daaronder in grijs, en leeg (nog niet aan de beurt) het
-/// donkerst, in blauwgrijs. Met "al geweest" donker leken gedimde donkere Partijen (PVV, JA21) op
-/// lege Stoelen (council-ronde 4); met middengrijs (lichtheid 0,56) was het grijs het lichtste vlak
-/// in de Zaal en kwam JA21-blauw er nauwelijks bovenuit (ronde 6). Nu is het grijs voor elke Partij
-/// even licht (Oklab-lichtheid [`GEDIMD_L`], ongeveer 60 procent van de actieve Partij), met
-/// [`GEDIMD_ZWEEM`] van haar kleurigheid, nooit meer dan [`GEDIMD_HOOGSTE_C`]: met een zweem tot
-/// 0,03 lazen de gedimde Partijen als pastelkleuren (ronde 5). Met lichtheid 0,42 en bijna geen
-/// kleur waren "al geweest" (RGB 22, 25, 26) en leeg (24, 33, 42) na compressie niet uit elkaar te
-/// houden (ronde 7): nu iets lichter, met een spoor van de eigen kleur.
-const GEDIMD_L: f32 = 0.52;
-const GEDIMD_ZWEEM: f32 = 0.2;
-const GEDIMD_HOOGSTE_C: f32 = 0.02;
-/// De lege Stoelen in de Opbouw: donker blauwgrijs leer, duidelijk donkerder dan "al geweest".
-/// Met de wachtkleur uit de Stand (#303030, nog donkerder gemaakt) stonden ze als zwarte gaten in
-/// de banken (council-ronde 5). De wachtkleur zelf blijft voor de Graphics.
+/// Bij de Opbouw wachten de lege Stoelen (nog niet aan de beurt) in donker blauwgrijs leer, en
+/// houdt elke Partij haar kleur zodra ze aan de beurt was: zo groeit de uitslag van links naar
+/// rechts. Met de wachtkleur uit de Stand (#303030, nog donkerder gemaakt) stonden de lege Stoelen
+/// als zwarte gaten in de banken (council-ronde 5). De wachtkleur zelf blijft voor de Graphics.
 const OPBOUW_LEEG: Kleur = Kleur { r: 0x2a, g: 0x31, b: 0x40 };
 /// De Partij die aan de beurt is, heeft minstens deze lichtheid (Oklab, voor het leer): een
-/// donkere partijkleur (JA21, PVV) wordt zolang lichter in haar eigen tint, zodat ze ook naast
-/// "al geweest" het lichtst is. Aan het eind krijgt ze haar gewone kleur terug.
-const ACTIEF_L: f32 = 0.7;
-
-/// Het leer van een gedimde Partij in de Opbouw (lineair).
-fn gedimd_leer(k: Kleur) -> LinearRgba {
-    let c = Oklcha::from(Srgba::rgb_u8(k.r, k.g, k.b));
-    let grijs = Oklcha::new(GEDIMD_L, (c.chroma * GEDIMD_ZWEEM).min(GEDIMD_HOOGSTE_C), c.hue, 1.0);
-    let l = LinearRgba::from(grijs);
-    LinearRgba::rgb(l.red.max(0.0), l.green.max(0.0), l.blue.max(0.0)) * kalibratie().albedo
-}
+/// donkere partijkleur (JA21, PVV) wordt zolang iets lichter in haar eigen tint, zodat ze naast de
+/// donkere lege Stoelen te vinden is. Aan het eind van haar beurt krijgt ze haar gewone kleur terug.
+const ACTIEF_L: f32 = 0.6;
 
 /// Het leer van een lege Stoel in de Opbouw (lineair).
 fn leeg_leer() -> LinearRgba {
@@ -945,18 +920,21 @@ fn actief_leer(k: Kleur, nabij: f32) -> LinearRgba {
 /// Hoe fel het leer bij Kleurkracht 100 extra straalt in zijn eigen kleur. Laag, anders leest
 /// de stof als plastic dat zelf licht geeft.
 const KLEUR_STRAALT: f32 = 0.12;
-/// Bij de Opbouw: hoeveel de Partij die aan de beurt is naar wit opschuift, en hoe fel ze extra
-/// straalt in haar eigen kleur.
-const GLOED_LICHT: f32 = 0.3;
-const GLOED_STRAALT: f32 = 0.4;
-/// Na de flits gloeit de Partij die aan de beurt is zo fel na in haar eigen kleur, tot haar stap
-/// voorbij is: zo blijft het blok te vinden als de flits weg is (council-ronde 6).
-const NAGLOED_STRAALT: f32 = 0.16;
+/// Bij de Opbouw: hoeveel een Stoel die zijn kleur krijgt naar wit opschuift, en hoe sterk hij
+/// dan extra straalt in zijn eigen kleur. Een witte flits van 30 procent en 0,4 straling oogde als
+/// een kermis; nu is het een zachte gloed.
+const GLOED_LICHT: f32 = 0.06;
+const GLOED_STRAALT: f32 = 0.12;
+/// Zolang een Partij aan de beurt is, straalt ze zo zacht na in haar eigen kleur, zodat haar blok
+/// bij het label te vinden blijft.
+const NAGLOED_STRAALT: f32 = 0.05;
 /// Hoeveel licht de rest van de Zaal bij Kleurkracht 100 overhoudt, zolang er Stoelen gekleurd
 /// zijn. Daartussen daalt het licht in gelijke stappen voor het oog: bij 50 ongeveer 40 procent.
 /// Met een tiende (bij 50 een derde) waren de wijde shots na compressie te donker, met tapijt en
-/// banken die wegzakten (council-ronde 6); de gekleurde Stoelen springen er nog steeds uit.
-const MINSTE_LICHT: f32 = 0.16;
+/// banken die wegzakten (council-ronde 6). Met de toonweergave ACES (meer contrast, diepere
+/// schaduwen) zakte de Zaal bij 0,16 weg; nu bij 50 ongeveer de helft, en de gekleurde Stoelen
+/// springen er nog steeds uit.
+const MINSTE_LICHT: f32 = 0.24;
 
 /// De Kleurkracht van de Ether, van 0 tot 1 (inclusief losse Stoelbeeld-override uit ADR 0005).
 fn kleurkracht(standen: &Standen) -> f32 {
@@ -1141,7 +1119,7 @@ fn kleur_stoelen(
         Opbouwstand {
             bezig: true,
             stap: golf.opbouw.stap(golf.tijd).map(|(k, t)| (golf.opbouw.stappen[k], t)),
-            per_stap: golf.opbouw.per_stap,
+            per_stap: golf.opbouw.stap(golf.tijd).map_or(golf.opbouw.per_stap, |(k, _)| golf.opbouw.lengte(k)),
         }
     } else {
         Opbouwstand::default()
@@ -1158,8 +1136,9 @@ fn kleur_stoelen(
 /// boven het blok (ronde 5) was op tv-formaat nauwelijks te zien en maakte de rugleuningen zo licht
 /// dat de partijkleur verbleekte (ronde 6); dit licht valt alleen op wat naar boven kijkt.
 ///
-/// Het extra licht op de top van de flits (1 is twee keer zo licht) en wat daarna blijft.
-const OPBOUWLICHT_TOP: f32 = 6.5;
+/// Het extra licht op de top (1 is twee keer zo licht) en wat daarna blijft. Met 6,5 was de vloer
+/// onder het blok een felle vlek; nu is het een zachte lichtplek.
+const OPBOUWLICHT_TOP: f32 = 3.0;
 const OPBOUWLICHT_BLIJFT: f32 = 0.85;
 /// Rond de voet van elke Stoel van het blok is de vloer tot zoveel meter vol licht, en bij zoveel
 /// meter is het licht weg. Zo ligt het licht dicht om de Stoelen en wijst het naar het blok; een
@@ -1209,7 +1188,7 @@ fn verlicht_de_opbouw(golf: Res<Golf>, mut vloer: ResMut<crate::occlusie::Vloerl
     let blok = stap.and_then(|(k, t)| {
         let blok: Vec<usize> = (0..golf.opbouw.stap_van.len()).filter(|&i| golf.opbouw.stap_van[i] == Some(k)).collect();
         let voeten = stoelvoeten(&blok);
-        let sterkte = OPBOUWLICHT_TOP * opbouwlicht_sterkte(t, golf.opbouw.per_stap);
+        let sterkte = OPBOUWLICHT_TOP * opbouwlicht_sterkte(t, golf.opbouw.lengte(k));
         (!voeten.is_empty()).then(|| crate::occlusie::Bloklicht {
             voeten,
             binnen: OPBOUWLICHT_BINNEN,
@@ -1519,7 +1498,8 @@ fn zet_titellicht(
 #[derive(Resource)]
 struct Zaaldimmer {
     /// De kleur en de straling van elk materiaal van de Zaal zoals het model ze gaf.
-    origineel: HashMap<AssetId<StandardMaterial>, (LinearRgba, LinearRgba)>,
+    /// Bij het hout ([`is_hout`]) ook de gemiddelde kleur van zijn textuur (lineair, anders wit).
+    origineel: HashMap<AssetId<StandardMaterial>, (LinearRgba, LinearRgba, LinearRgba)>,
     van: f32,
     naar: f32,
     nu: f32,
@@ -1570,6 +1550,52 @@ impl Default for Zaaldimmer {
 /// helderheid.
 const KABINET_GRIJS: f32 = 0.8;
 
+/// Hoeveel van zijn kleur het hout ([`is_hout`]) kwijtraakt zolang de Stoelen gekleurd zijn: het
+/// wordt warm lichtbruin met dezelfde helderheid. Met het volle honingkleurige perenhout vielen de
+/// oranje Partijen (VVD, SGP) weg tegen de bureaus en de kuipen. Met 0,7 was het verschil met de
+/// lege Zaal te groot; zonder partijkleuren blijft het hout honingkleurig.
+const HOUT_GRIJS: f32 = 0.5;
+
+/// Het warme hout van de Zaal dat minder kleurig wordt zolang de Stoelen gekleurd zijn: het
+/// perenhout ([`HOUT`], [`HOUTRAND`]), het leer op de balies vooraan, de lamellen op de wand en het
+/// donkere hout. Het leer van de balies en de lamellen hebben een oranje of warmbruine textuur.
+fn is_hout(naam: &str) -> bool {
+    HOUT.contains(&naam)
+        || HOUTRAND.contains(&naam)
+        || ["balies_leer", "balies_naad", "hout_donker", "lamellen_breed"].contains(&naam)
+}
+
+/// De gemiddelde kleur van een textuur (lineair), uit een raster van 32 bij 32 punten. Wit als de
+/// pixels niet te lezen zijn.
+fn textuur_gemiddeld(beeld: &Image) -> LinearRgba {
+    let (b, h) = (beeld.width(), beeld.height());
+    let mut som = Vec3::ZERO;
+    let mut n = 0.0;
+    for y in 0..32 {
+        for x in 0..32 {
+            if let Ok(c) = beeld.get_color_at((x * 2 + 1) * b / 64, (y * 2 + 1) * h / 64) {
+                let l = LinearRgba::from(c);
+                som += Vec3::new(l.red, l.green, l.blue);
+                n += 1.0;
+            }
+        }
+    }
+    if n == 0.0 {
+        return LinearRgba::WHITE;
+    }
+    let g = som / n;
+    LinearRgba::rgb(g.x, g.y, g.z)
+}
+
+/// De kleurfactor `k` van een materiaal met een textuur van gemiddeld `textuur`, zo bijgesteld dat
+/// het samen (factor keer textuur) `s` van zijn kleur kwijtraakt bij dezelfde helderheid.
+fn minder_kleurig(k: LinearRgba, textuur: LinearRgba, s: f32) -> LinearRgba {
+    let samen = LinearRgba::rgb(k.red * textuur.red, k.green * textuur.green, k.blue * textuur.blue);
+    let grijs = helderheid(samen);
+    let kanaal = |k: f32, t: f32| if t > 1e-4 { k + (grijs / t - k) * s } else { k };
+    LinearRgba::new(kanaal(k.red, textuur.red), kanaal(k.green, textuur.green), kanaal(k.blue, textuur.blue), k.alpha)
+}
+
 /// Hoe licht de rest van de Zaal moet zijn bij deze Stand.
 fn zaallicht(gekleurd: bool, kracht: f32) -> f32 {
     if gekleurd { MINSTE_LICHT.powf(kracht) } else { 1.0 }
@@ -1594,6 +1620,7 @@ fn dim_zaal(
     )>,
     pm: Res<StoelMaterialen>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
+    beelden: Option<Res<Assets<Image>>>,
     mut d: ResMut<Zaaldimmer>,
 ) {
     if standen.is_changed() {
@@ -1669,12 +1696,22 @@ fn dim_zaal(
                     d.onaf = true;
                     continue;
                 };
-                let k = (LinearRgba::from(m.base_color), m.emissive);
+                let textuur = match (&m.base_color_texture, is_hout(&naam.0)) {
+                    (Some(h), true) => match beelden.as_ref().and_then(|b| b.get(h)) {
+                        Some(b) => textuur_gemiddeld(b),
+                        None => {
+                            d.onaf = true;
+                            continue;
+                        }
+                    },
+                    _ => LinearRgba::WHITE,
+                };
+                let k = (LinearRgba::from(m.base_color), m.emissive, textuur);
                 d.origineel.insert(id, k);
                 k
             }
         };
-        let (kleur, straling) = origineel;
+        let (kleur, straling, textuur) = origineel;
         if let Some(mut m) = materialen.get_mut(id) {
             // de doorzichtigheid laat stel_materialen_bij staan (glas)
             let alpha = m.base_color.alpha();
@@ -1683,6 +1720,10 @@ fn dim_zaal(
                 // de kabinetsbank: naar grijs met dezelfde helderheid
                 let grijs = helderheid(k) * KABINET_GRIJS;
                 k = k.mix(&LinearRgba::new(grijs, grijs, grijs, alpha), neutraal);
+            } else if is_hout(&naam.0) {
+                // het hout: deels naar grijs met dezelfde helderheid, zodat een oranje Partij
+                // niet wegvalt tegen het oranje perenhout
+                k = minder_kleurig(k, textuur, neutraal * HOUT_GRIJS);
             }
             if LinearRgba::from(m.base_color) != k {
                 m.base_color = k.into();
@@ -2637,34 +2678,20 @@ mod tests {
         let bijna = |l: &Srgba| (l.red - wachtkleur.red).abs().max((l.green - wachtkleur.green).abs()) < 0.01;
         assert!(leerkleuren(&mut app).iter().all(bijna), "alle 150 (bijna) in de wachtkleur");
 
-        // de grootste Partij (nu rood, 110) eerst en flitst kort op; de rest wacht donker
-        wacht(&mut app, 0.36);
+        // de grootste Partij (nu rood, 110) eerst, van links naar rechts; groen wacht donker
+        wacht(&mut app, 0.5);
         assert_eq!(stap(&app), Some(rood));
-        assert_eq!(leerkleuren(&mut app).iter().filter(|l| ongeveer(**l, wachtkleur)).count(), 40);
-        assert_eq!(tel(&mut app, rood), 0, "rood flitst, lichter dan zijn eigen kleur");
-        // midden in de stap staat rood in zijn eigen kleur
-        wacht(&mut app, 0.4);
-        assert_eq!(tel(&mut app, rood), 110, "midden in de stap de eigen kleur");
-        // in de volgende stap is rood gedimd naar grijs, zodat alleen groen in kleur staat
-        wacht(&mut app, 1.44);
+        let wachten = leerkleuren(&mut app).iter().filter(|l| ongeveer(**l, wachtkleur)).count();
+        assert!(wachten > 40 && wachten < 150, "rood vult zijn blok, de rest wacht: {wachten}");
+        // na haar beurt houdt rood zijn eigen kleur, ook als groen aan de beurt is
+        wacht(&mut app, 4.36);
         assert_eq!(stap(&app), Some(groen));
-        assert_eq!(tel(&mut app, rood), 0, "rood gedimd");
-        let gedimd = Srgba::from(gedimd_leer(rood));
-        let grijs = (gedimd.red - gedimd.green).abs().max((gedimd.red - gedimd.blue).abs());
-        let vol = Srgba::from(leer_in_de_zaal(rood));
-        assert!(grijs < 0.3 * (vol.red - vol.green).abs(), "gedimd is bijna grijs: {gedimd:?} tegen {vol:?}");
-        assert!(gedimd.red + gedimd.green + gedimd.blue < vol.red + vol.green + vol.blue, "en donkerder");
-        // drie lichtheden: leeg donker, al geweest middengrijs, aan de beurt vol
-        let licht = |l: Srgba| helderheid(LinearRgba::from(l));
-        assert!(licht(gedimd) > 2.0 * licht(wachtkleur), "al geweest is veel lichter dan leeg: {gedimd:?} {wachtkleur:?}");
-        let blauw: Kleur = "#0e3a8c".parse().unwrap();
-        let (b, r) = (licht(Srgba::from(gedimd_leer(blauw))), licht(gedimd));
-        assert!((b - r).abs() < 0.1 * r, "elke Partij even licht gedimd, ook een donkere: {b} {r}");
-        // na de laatste stap komt alles tegelijk terug in zijn eigen kleur
-        wacht(&mut app, 1.5);
+        assert_eq!(tel(&mut app, rood), 110, "rood blijft in zijn kleur");
+        // aan het eind staat alles in zijn eigen kleur
+        wacht(&mut app, 2.0);
         assert_eq!(tel(&mut app, rood), 110);
         assert_eq!(tel(&mut app, groen), 40);
-        assert!(!app.world().resource::<Opbouwstand>().bezig, "na de laatste Partij en haar nagloed klaar");
+        assert!(!app.world().resource::<Opbouwstand>().bezig, "na de laatste Partij en haar gloed klaar");
 
         // overslaan: dezelfde kleuren met Vervagen; de Partijen die nog wachtten, kleuren meteen mee
         app.world_mut().resource_mut::<Standen>().huidig = Some(GenummerdeStand { volgnummer: 3, stand });
@@ -2706,6 +2733,41 @@ mod tests {
         zet_stand(&mut app, 3, vec![]);
         wacht(&mut app, 1.1);
         assert!((licht(&mut app) - origineel).abs() < 1e-4);
+    }
+
+    #[test]
+    fn het_hout_wordt_grijzer_zolang_er_stoelen_gekleurd_zijn() {
+        let (mut app, _) = zaal_zonder_gpu();
+        let hout = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::from(Color::from(PERENHOUT)));
+        app.world_mut().spawn((GltfMaterialName("perenhout_blad".into()), MeshMaterial3d(hout.clone()), Mesh3d::default()));
+        let kleur = |app: &mut App| LinearRgba::from(app.world().resource::<Assets<StandardMaterial>>().get(&hout).unwrap().base_color);
+        // hoe ver rood en blauw uit elkaar liggen, naar de helderheid: 0 is grijs
+        let kleurig = |k: LinearRgba| (k.red - k.blue) / helderheid(k);
+        zet_stand(&mut app, 1, vec![]);
+        app.update();
+        let eigen = kleur(&mut app);
+        assert_eq!(eigen, LinearRgba::from(PERENHOUT), "zonder partijkleuren honingkleurig");
+
+        // VOORBEELDGEGEVENS: alle Stoelen oranje, zoals de VVD
+        zet_stand(&mut app, 2, vec!["#ff7a1a".parse().unwrap(); 150]);
+        wacht(&mut app, 1.1);
+        let gekleurd = kleur(&mut app);
+        let rest = kleurig(gekleurd) / kleurig(eigen);
+        assert!((rest - (1.0 - HOUT_GRIJS)).abs() < 1e-3, "nog {rest} van zijn kleur");
+        assert!(gekleurd.red > gekleurd.green && gekleurd.green > gekleurd.blue, "nog een zweem warm: {gekleurd:?}");
+
+        // een oranje textuur, zoals het leer van de balies: factor keer textuur verliest evenveel kleur
+        let oranje = LinearRgba::rgb(0.8, 0.41, 0.12);
+        let k = minder_kleurig(LinearRgba::WHITE, oranje, HOUT_GRIJS);
+        let samen = LinearRgba::rgb(k.red * oranje.red, k.green * oranje.green, k.blue * oranje.blue);
+        let rest = kleurig(samen) / kleurig(oranje);
+        assert!((rest - (1.0 - HOUT_GRIJS)).abs() < 1e-3, "de balies houden {rest} van hun kleur");
+        assert!((helderheid(samen) - helderheid(oranje)).abs() < 1e-4, "even licht");
+
+        zet_stand(&mut app, 3, vec![]);
+        wacht(&mut app, 1.1);
+        let terug = kleur(&mut app);
+        assert!((terug.red - eigen.red).abs() < 1e-4 && (terug.blue - eigen.blue).abs() < 1e-4, "weer honingkleurig: {terug:?}");
     }
 
     #[test]
@@ -3046,23 +3108,19 @@ mod tests {
     }
 
     #[test]
-    fn actief_is_het_lichtst_al_geweest_grijs_en_leeg_donker_blauwgrijs_niet_zwart() {
-        // VOORBEELDGEGEVENS: de felste kleuren uit het palet van een uitslag
-        for k in ["#e8336b", "#2dbe4f", "#0a8a74", "#2b63d9", "#a8c81e", "#ff7a1a"] {
-            let g = Oklcha::from(gedimd_leer(k.parse().unwrap()));
-            assert!(g.chroma <= GEDIMD_HOOGSTE_C + 1e-3, "{k}: {g:?}");
-        }
+    fn leeg_is_donker_blauwgrijs_niet_zwart_en_een_heel_donkere_partij_is_aan_de_beurt_iets_lichter() {
         let leeg = Srgba::from(leeg_leer() * (1.0 / kalibratie().albedo));
         assert!(leeg.blue > leeg.red + 0.03, "blauwgrijs: {leeg:?}");
         let licht = helderheid(LinearRgba::from(leeg));
         assert!(licht > 0.025, "geen zwart gat: {licht}");
-        assert!(helderheid(gedimd_leer("#2b63d9".parse().unwrap())) > 2.0 * helderheid(leeg_leer()), "donkerder dan al geweest");
-        // een donkere Partij (JA21) is aan de beurt lichter dan haar gewone kleur en veel lichter
-        // dan al geweest, en houdt haar tint
+        // een heel donkere Partij is aan de beurt lichter dan haar gewone kleur, en houdt haar tint;
+        // JA21 is al licht genoeg
+        let donker: Kleur = "#14205a".parse().unwrap();
+        assert!(helderheid(actief_leer(donker, 0.0)) > 1.1 * helderheid(leer_in_de_zaal(donker)), "lichter dan gewoon");
         let ja21: Kleur = "#3a4fb8".parse().unwrap();
         let (actief, gewoon) = (actief_leer(ja21, 0.0), leer_in_de_zaal(ja21));
-        assert!(helderheid(actief) > 1.2 * helderheid(gewoon), "lichter dan gewoon");
-        assert!(helderheid(actief) > 2.0 * helderheid(gedimd_leer(ja21)), "veel lichter dan al geweest");
+        assert!(helderheid(actief) >= helderheid(gewoon) - 1e-4, "nooit donkerder");
+        assert!(helderheid(actief) > 2.0 * helderheid(leeg_leer()), "veel lichter dan leeg");
         assert!((Oklcha::from(actief).hue - Oklcha::from(gewoon).hue).abs() < 3.0, "zelfde tint");
         // een lichte Partij (VVD-oranje) verandert niet
         let vvd: Kleur = "#ff7a1a".parse().unwrap();

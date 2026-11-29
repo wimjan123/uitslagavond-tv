@@ -759,8 +759,8 @@ fn stand_bovenaf_g() -> Camerastand {
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
 #[ts(export)]
 pub enum Zaalbeweging {
-    /// Beweegt vanuit hoog overzicht rustig mee met elke Partij die in de Opbouw oplicht en opent
-    /// op het eind naar het volledige totaaloverzicht (Standpunt A).
+    /// Een langzame push-in op het totaal, even lang als de Opbouw: begint iets verder naar achter
+    /// en stopt zacht op Standpunt A als de laatste Partij haar kleur heeft.
     Opbouw,
     /// Glijdt hoog van de linkerflank naar de rechterflank en eindigt op totaaloverzicht (A).
     Veeg,
@@ -793,7 +793,7 @@ impl Zaalbeweging {
 
     pub const fn naam(self) -> &'static str {
         match self {
-            Zaalbeweging::Opbouw => "Opbouw meebewegen",
+            Zaalbeweging::Opbouw => "Push-in met de Opbouw",
             Zaalbeweging::Veeg => "Overzicht links naar rechts",
             Zaalbeweging::Bovenaf => "Hoog overzicht naar totaal",
             Zaalbeweging::Boog => "Rustige totaalboog",
@@ -803,7 +803,7 @@ impl Zaalbeweging {
 
     pub const fn toelichting(self) -> &'static str {
         match self {
-            Zaalbeweging::Opbouw => "Volgt elke oplichtende Partij vanuit hoog overzicht en opent naar alle 150 zetels",
+            Zaalbeweging::Opbouw => "Rustige rit naar voren op het totaal, die zacht stopt als de Opbouw klaar is",
             Zaalbeweging::Veeg => "Glijdt hoog van links naar rechts over de fracties en eindigt op totaaloverzicht",
             Zaalbeweging::Bovenaf => "Begint steil boven de halve cirkel (alle 150 zetels) en kantelt naar totaaloverzicht",
             Zaalbeweging::Boog => "Zachte studiobeweging waarbij alle 150 zetels de hele tijd volledig in beeld blijven",
@@ -825,13 +825,13 @@ impl Zaalbeweging {
         Self::ALLE.into_iter().find(|b| b.sleutel() == sleutel)
     }
 
-    /// De camerastand op voortgang `t` (0 tot 1). Voor [`Zaalbeweging::Opbouw`] is dit het
-    /// neutrale verloop (begin en eind op Standpunt A); met echte zetelkleuren gebruikt de server
-    /// [`Zaalbeweging::baan_voor_opbouw`].
+    /// De camerastand op voortgang `t` (0 tot 1). Voor [`Zaalbeweging::Opbouw`] is dit de push-in
+    /// over [`Zaalbeweging::duur_s`]; met echte zetelkleuren gebruikt de server
+    /// [`Zaalbeweging::baan_voor_opbouw`], even lang als de Opbouw.
     pub fn stand_op(self, t: f32) -> Camerastand {
         let s = zachte_voortgang(t, 1.0, 1.0);
         match self {
-            Zaalbeweging::Opbouw => stand_totaal_a(),
+            Zaalbeweging::Opbouw => push_in(t),
             Zaalbeweging::Veeg => {
                 let links = kijk_naar([-5.6, 11.8, 10.0], [-2.0, 0.75, -6.4], 49.0);
                 let midden = Camerastand::uit_graden([0.0, 12.6, 10.8], 0.0, -32.0, 48.5);
@@ -866,98 +866,30 @@ impl Zaalbeweging {
         crate::camerarit::Ritbaan::uit_standen(standen, false)
     }
 
-    /// De baan voor [`Zaalbeweging::Opbouw`], exact synchroon met de `Opbouw`-stappen in de
-    /// Renderer (grootste kleurgroep eerst, bij gelijke grootte meest links eerst; inleiding van
-    /// `0.5 * per_stap_s`, per stap `per_stap_s`, daarna vloeiend uitrollen naar Standpunt A).
+    /// De baan voor [`Zaalbeweging::Opbouw`]: de push-in, even lang als de Opbouw in de Renderer
+    /// ([`crate::opbouw::duur`]) bij deze kleuren per Stoel en zoveel seconden per Partij.
     pub fn baan_voor_opbouw(stoelkleuren: &[crate::Kleur], per_stap_s: f32) -> crate::camerarit::Ritbaan {
-        use crate::uitslagindeling::stoelen_van_links_naar_rechts;
-        use crate::zaalkaart::STOELPLEKKEN;
-
-        let per_stap = per_stap_s.clamp(0.2, 10.0);
-        let volgorde = stoelen_van_links_naar_rechts();
-        let mut rang = vec![0usize; crate::AANTAL_STOELEN];
-        for (r, &i) in volgorde.iter().enumerate() {
-            rang[i] = r;
-        }
-        // Zelfde volgorde als `kleurgolf::Opbouw::nieuw`: per unieke kleur aantal en meest linkse.
-        let mut groepen: Vec<(crate::Kleur, usize, usize, Vec<usize>)> = Vec::new();
-        for (i, &k) in stoelkleuren.iter().take(crate::AANTAL_STOELEN).enumerate() {
-            match groepen.iter_mut().find(|g| g.0 == k) {
-                Some(g) => {
-                    g.1 += 1;
-                    g.2 = g.2.min(rang[i]);
-                    g.3.push(i);
-                }
-                None => groepen.push((k, 1, rang[i], vec![i])),
-            }
-        }
-        if groepen.is_empty() {
-            return Zaalbeweging::Boog.baan();
-        }
-        groepen.sort_by_key(|&(_, n, links, _)| (std::cmp::Reverse(n), links));
-
-        // Doelstand per stap: hoog in de virtuele studio (alle 150 Stoelen blijven in context,
-        // vrij boven het Opbouwlabel), subtiel meeschuivend naar het oplichtende blok.
-        let doelen: Vec<Camerastand> = groepen
-            .iter()
-            .map(|(_, n, _, stoelen)| {
-                let len = stoelen.len() as f32;
-                let m: [f32; 3] = std::array::from_fn(|k| {
-                    stoelen.iter().map(|&i| STOELPLEKKEN[i][k]).sum::<f32>() / len
-                });
-                let grootte = (*n as f32 / 30.0).clamp(0.0, 1.0);
-                let pos = [
-                    (m[0] * 0.40).clamp(-4.8, 4.8),
-                    11.4 + 0.9 * grootte,
-                    9.4 + 1.0 * grootte,
-                ];
-                let kijk = [m[0] * 0.36, 0.55, -6.2 + (m[2] + 6.2) * 0.28];
-                kijk_naar(pos, kijk, 43.5 + 3.0 * grootte)
-            })
-            .collect();
-
-        let totaal_a = stand_totaal_a();
-        let inleiding = 0.5 * per_stap;
-        let alle_stappen = inleiding + doelen.len() as f32 * per_stap;
-        let finale = (0.25 * per_stap + 1.6).max(2.0);
-        let duur = alle_stappen + finale;
+        let duur = crate::opbouw::duur(stoelkleuren, per_stap_s.clamp(0.2, 10.0)).max(2.0);
         let tikken = (duur * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
-        let mut standen = Vec::with_capacity(tikken + 1);
-        for i in 0..=tikken {
-            let t = i as f32 / TIKKEN_PER_SECONDE as f32;
-            let stand = if t < inleiding {
-                let s = zachte_voortgang(t / inleiding.max(1e-3), 0.6, 1.0);
-                meng_stand(totaal_a, doelen[0], s)
-            } else if t < alle_stappen {
-                let na = t - inleiding;
-                let k = ((na / per_stap) as usize).min(doelen.len() - 1);
-                let u = ((na - k as f32 * per_stap) / per_stap).clamp(0.0, 1.0);
-                if k == 0 {
-                    // subtiele rustige ademhaling op de eerste (grootste) partij
-                    let mut st = doelen[0];
-                    let zacht = zachte_voortgang(u, 1.0, 1.0);
-                    st.positie[2] -= 0.18 * zacht;
-                    st
-                } else {
-                    let overgang_deel = 0.45;
-                    if u < overgang_deel {
-                        let s = zachte_voortgang(u / overgang_deel, 1.0, 1.0);
-                        meng_stand(doelen[k - 1], doelen[k], s)
-                    } else {
-                        let mut st = doelen[k];
-                        let rust = zachte_voortgang((u - overgang_deel) / (1.0 - overgang_deel), 0.5, 1.0);
-                        st.positie[2] -= 0.12 * rust;
-                        st
-                    }
-                }
-            } else {
-                let s = zachte_voortgang((t - alle_stappen) / finale, 1.0, 1.0);
-                meng_stand(*doelen.last().unwrap(), totaal_a, s)
-            };
-            standen.push(stand);
-        }
+        let standen = (0..=tikken).map(|i| push_in(i as f32 / tikken as f32)).collect();
         crate::camerarit::Ritbaan::uit_standen(standen, false)
     }
+}
+
+/// Waar de push-in van de Opbouw begint, ten opzichte van Standpunt A (in meter): verder naar
+/// achter en iets hoger, met dezelfde lens en kijkrichting. Genoeg om de beweging te voelen, niet
+/// zo veel dat de Stoelen in het begin klein worden; hoger dan 14 m mag de camera niet.
+const PUSH_IN_BEGIN: [f32; 3] = [0.0, 0.6, 2.6];
+
+/// De push-in op voortgang `t` (0 tot 1): van [`PUSH_IN_BEGIN`] naar Standpunt A. Hij begint al
+/// rustig in beweging (de camera knipt erheen bij Toon) en stopt zacht.
+fn push_in(t: f32) -> Camerastand {
+    let a = stand_totaal_a();
+    let mut begin = a;
+    for k in 0..3 {
+        begin.positie[k] += PUSH_IN_BEGIN[k];
+    }
+    meng_stand(begin, a, zachte_voortgang(t, 0.4, 1.0))
 }
 
 /// Een camerabeweging voor Coalitie in de Zaal: richt op het coalitieblok links en de 76-grens.

@@ -2126,9 +2126,10 @@ fn titelkaart() -> Sjabloon {
 /// een Blok), als Opbouw: één Partij tegelijk, de grootste eerst, met haar label groot op de
 /// vloer. Daarna staan alle Partijen als kaartjes op één rij in het plafond, in dezelfde volgorde
 /// als hun Stoelen van links naar rechts. Linksboven een naambalk met de kicker "ZETELVERDELING"
-/// en de naam van de set; rechtsboven het programmalogo. De camera staat stil op Standpunt A, met
-/// de hele halve cirkel in beeld: zo zie je bij elke stap het blok bij het label. De plekken passen
-/// daarbij en bij het eindbeeld van de Onthulling.
+/// en de naam van de set; rechtsboven het programmalogo. De Partijen staan van groot naar klein van
+/// links naar rechts, dus de Opbouw loopt van links naar rechts door het halfrond. De camera maakt
+/// een langzame push-in die op Standpunt A stopt, met de hele halve cirkel in beeld. De plekken
+/// passen daarbij en bij het eindbeeld van de Onthulling.
 fn zetelverdeling() -> Sjabloon {
     let [streepje, kicker_tekst] = kicker(140, 84, 1000, Tekstbron::Vast("ZETELVERDELING".into()));
     Sjabloon {
@@ -2138,7 +2139,8 @@ fn zetelverdeling() -> Sjabloon {
         snelheid: 100,
         achtergrond: Achtergrond::Zaal,
         stoelen: Stoelen::Gegevens,
-        // Beweegt vanuit hoog overzicht rustig mee met elke Partij van de Opbouw en opent naar totaal A
+        // Een langzame push-in op het totaal die zacht stopt als de Opbouw klaar is. De camera
+        // zwaaide eerst bij elke Partij naar haar blok, wat onrustig oogde.
         standpunt: Some(crate::camera::ZAAL_OPBOUW.into()),
         blokken: vec![
             naambalk(plek(96, 54, 1100, 166), vec![2, 3]),

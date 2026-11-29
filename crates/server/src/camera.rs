@@ -435,14 +435,6 @@ pub struct Beweging {
     rit: Option<Arc<Ritbaan>>,
 }
 
-/// Of twee camerastanden vrijwel gelijk zijn (zodat een rit meteen mag starten zonder onnodige
-/// wachttijd van 2 s).
-fn al_op_stand(a: Camerastand, b: Camerastand) -> bool {
-    len(sub(a.positie, b.positie)) < 0.05
-        && kortste_hoek(b.draai - a.draai).abs() < 0.01
-        && (b.helling - a.helling).abs() < 0.01
-        && (b.beeldhoek - a.beeldhoek).abs() < 0.01
-}
 
 impl Beweging {
     /// Meteen op `stand`, zonder overgang.
@@ -747,9 +739,9 @@ impl Doel {
                 let mut b = if knip {
                     Beweging::knip(tik, begin, NaAankomst::Stil)
                 } else if *direct {
-                    let mut b = Beweging::knip(tik, van, NaAankomst::Stil);
-                    b.inmengen_tikken = if al_op_stand(van, begin) { 0 } else { 75 };
-                    b
+                    // de push-in van de Opbouw begint bij Toon meteen op zijn eerste beeld, gelijk
+                    // met de Stoelen: inmengen vanaf Standpunt A gaf eerst een rit naar achter
+                    Beweging::knip(tik, begin, NaAankomst::Stil)
                 } else {
                     Beweging::overgang(tik, van, begin, CameraOvergang::default(), ruimte)
                 };
@@ -2206,7 +2198,7 @@ mod tests {
     }
 
     #[test]
-    fn zaal_opbouw_start_direct_synchroon_zonder_wachttijd_en_eindigt_op_totaal() {
+    fn zaal_opbouw_is_een_push_in_die_meteen_begint_en_stil_op_totaal_eindigt() {
         let mut stand = Stand::default();
         let mut v = 0;
         let invoer = gedeeld::cijfers::Invoer::uit_json(
@@ -2231,14 +2223,17 @@ mod tests {
         let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
         doe(&mut stand, &mut v, Opdracht::ZetKlaar { graphic: g, standpunt: None });
         doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
-        assert_eq!(stand.camera.standpunt, gedeeld::camera::ZAAL_OPBOUW);
+        assert_eq!(stand.camera.standpunt, gedeeld::camera::ZAAL_OPBOUW, "de push-in is de standaard");
         regie.volg(&stand, 0);
         let a = standpunt(&stand, "A");
-        // Begint op A en beweegt al tijdens de eerste seconde richting de grootste partij (geen 2s stilstand)
-        assert!(len(sub(regie.beeld(0).ether.stand.positie, a.positie)) < 0.05);
-        assert!(len(sub(regie.beeld(T).ether.stand.positie, a.positie)) > 0.3, "beweegt direct tijdens Opbouw");
-        // En eindigt na de opbouw weer op totaal A
-        assert!(len(sub(regie.beeld(10 * T).ether.stand.positie, a.positie)) < 0.05);
+        let afstand = |tik: u64| len(sub(regie.beeld(tik).ether.stand.positie, a.positie));
+        // begint meteen achter A, en rijdt zonder stil te staan naar voren
+        assert!(afstand(0) > 2.0, "{}", afstand(0));
+        assert!(afstand(T) < afstand(0) - 0.05, "beweegt direct tijdens de Opbouw");
+        assert!((1..7).all(|s| afstand(s * T) < afstand((s - 1) * T)), "steeds naar voren");
+        // en staat na de Opbouw (ruim 7 seconden voor 60 en 90 Zetels) stil op totaal A
+        assert!(afstand(8 * T) < 0.05);
+        assert!(afstand(10 * T) < 0.05);
     }
 
     #[test]
