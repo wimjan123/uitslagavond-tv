@@ -182,6 +182,25 @@ impl Opbouw {
         }
     }
 
+    /// De stap met deze kleur.
+    pub fn stap_van_kleur(&self, k: Kleur) -> Option<usize> {
+        self.stappen.iter().position(|s| *s == k)
+    }
+
+    /// Wanneer stap `k` begint, in seconden.
+    pub fn begin(&self, k: usize) -> f32 {
+        self.begin.get(k).copied().unwrap_or(0.0)
+    }
+
+    /// Hoe ver een Zetel van stap `k` op plaats `plek` in haar blok (0 de meest linkse, 1 de
+    /// meest rechtse) op `t` seconden zijn kleur heeft (0 tot 1): op hetzelfde moment als de
+    /// Stoel op die plaats in de Zaal, voor de Zetelstrook van de Zetelverdeling.
+    pub fn vak(&self, k: usize, plek: f32, t: f32) -> f32 {
+        let (Some(begin), Some(lengte)) = (self.begin.get(k), self.lengte.get(k)) else { return 1.0 };
+        let start = begin + plek.clamp(0.0, 1.0) * VULLEN * lengte;
+        zacht(((t - start) / (OPLICHTEN * self.per_stap)).clamp(0.0, 1.0))
+    }
+
     /// De stap die op `t` seconden aan de beurt is, met de seconden sinds hij begon; `None` in de
     /// inleiding en na de laatste stap.
     pub fn stap(&self, t: f32) -> Option<(usize, f32)> {

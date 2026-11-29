@@ -876,6 +876,13 @@ impl Zaalbeweging {
     }
 }
 
+/// Waar de push-in van de Opbouw stopt: Standpunt A, iets meer naar beneden gekanteld. Zo staat
+/// het halfrond hoger in beeld (bovenin was alleen lege tribune) en blijft onderin ruimte voor de
+/// Zetelstrook, zonder dat die over de voorste Stoelen valt.
+fn stand_na_opbouw() -> Camerastand {
+    Camerastand::uit_graden([0.0, 13.0, 11.0], 0.0, -35.5, 48.0)
+}
+
 /// Waar de push-in van de Opbouw begint, ten opzichte van Standpunt A (in meter): verder naar
 /// achter en iets hoger, met dezelfde lens en kijkrichting. Genoeg om de beweging te voelen, niet
 /// zo veel dat de Stoelen in het begin klein worden; hoger dan 14 m mag de camera niet.
@@ -884,7 +891,7 @@ const PUSH_IN_BEGIN: [f32; 3] = [0.0, 0.6, 2.6];
 /// De push-in op voortgang `t` (0 tot 1): van [`PUSH_IN_BEGIN`] naar Standpunt A. Hij begint al
 /// rustig in beweging (de camera knipt erheen bij Toon) en stopt zacht.
 fn push_in(t: f32) -> Camerastand {
-    let a = stand_totaal_a();
+    let a = stand_na_opbouw();
     let mut begin = a;
     for k in 0..3 {
         begin.positie[k] += PUSH_IN_BEGIN[k];

@@ -98,6 +98,8 @@ export const BLOKNAMEN: Record<Bloksoort["blok"], string> = {
   Namenlijst: "Namenlijst",
   Uitslaggrafiek: "Uitslaggrafiek",
   WinstEnVerliesgrafiek: "Winst-en-verliesgrafiek",
+  Zetelstrook: "Zetelstrook",
+  Kolommengrafiek: "Kolommengrafiek",
 };
 
 const vervagen = (start_na_ms = 0) => ({ erin: "Vervagen" as Erin, eruit: "Vervagen" as Eruit, start_na_ms });
@@ -157,6 +159,7 @@ export const ERIN: { erin: Erin; naam: string }[] = [
   { erin: "Groeien", naam: "Groeien" },
   { erin: "Optellen", naam: "Optellen" },
   { erin: "OpenenVanuitLijn", naam: "Openen vanuit lijn" },
+  { erin: "Onthullen", naam: "Onthullen van onder" },
 ];
 
 export const ERUIT: { eruit: Eruit; naam: string }[] = [
@@ -255,7 +258,7 @@ export function benodigd(s: Sjabloon): { velden: string[]; set: boolean; partij:
     const tekstbron = b.blok === "Tekst" ? b.bron : b.blok === "Partijregel" ? b.tekst : null;
     if (b.blok === "Partijlogo" || b.blok === "Partijregel" || tekstbron === "Partijnaam") partij = true;
     if (b.blok === "Getal" && (b.bron === "Zetels" || b.bron === "Winst")) set = partij = true;
-    if (b.blok === "Zetelbalk" || b.blok === "Uitslaggrafiek" || b.blok === "WinstEnVerliesgrafiek" || b.blok === "Partijlabels" || b.blok === "Opbouwlabel") set = true;
+    if (b.blok === "Zetelbalk" || b.blok === "Uitslaggrafiek" || b.blok === "WinstEnVerliesgrafiek" || b.blok === "Partijlabels" || b.blok === "Opbouwlabel" || b.blok === "Zetelstrook" || b.blok === "Kolommengrafiek") set = true;
     if (tekstbron === "Setnaam" || tekstbron === "VorigeSetnaam" || tekstbron === "ZetelsTegenover") set = true;
   }
   return { velden, set, partij };

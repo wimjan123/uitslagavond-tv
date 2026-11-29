@@ -240,13 +240,18 @@ impl Graphic {
                 };
             }
             Graphic::Zetelbalk { set, grootste, .. } | Graphic::UitslagPerPartij { set, grootste, .. } => {
-                let sjabloon = match self {
-                    Graphic::Zetelbalk { .. } => crate::sjabloon::ZETELBALK,
-                    _ => crate::sjabloon::UITSLAG_PER_PARTIJ,
+                let (sjabloon, vorige) = match self {
+                    Graphic::Zetelbalk { .. } => (crate::sjabloon::ZETELBALK, None),
+                    Graphic::UitslagPerPartij { cijfers, .. } => (
+                        crate::sjabloon::UITSLAG_PER_PARTIJ,
+                        cijfers.as_ref().and_then(|c| c.vorige.as_ref()).map(|v| v.id.clone()),
+                    ),
+                    _ => unreachable!(),
                 };
                 return crate::sjabloon::Invulling {
                     sjabloon: sjabloon.into(),
                     set: Some(set.clone()),
+                    vorige_set: vorige,
                     grootste: *grootste,
                     ..Default::default()
                 };

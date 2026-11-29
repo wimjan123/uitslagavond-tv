@@ -31,14 +31,22 @@ use crate::zetelbalk::{self, Balkdeel, Pijl};
 pub const LETTER_VET: &str = "DejaVuSans-Bold.ttf";
 /// Het ingebouwde gewone lettertype.
 pub const LETTER_GEWOON: &str = "DejaVuSans.ttf";
-/// De tekstletter van de standaardstijl: Nunito Sans SemiBold.
-pub const LETTER_TEKST: &str = "NunitoSans-SemiBold.ttf";
-/// De cijferletter van de standaardstijl: Nunito Sans ExtraBold, met cijfers die even breed zijn.
-pub const LETTER_CIJFERS: &str = "NunitoSans-ExtraBold.ttf";
-/// De kopletter van de standaardstijl: dezelfde Nunito Sans ExtraBold.
-pub const LETTER_KOP: &str = LETTER_CIJFERS;
+/// De kopletter van de standaardstijl: Schibsted Grotesk ExtraBold.
+pub const LETTER_KOP: &str = "SchibstedGrotesk-ExtraBold.ttf";
+/// De tekstletter van de standaardstijl: Schibsted Grotesk SemiBold.
+pub const LETTER_TEKST: &str = "SchibstedGrotesk-SemiBold.ttf";
+/// De cijferletter van de standaardstijl: Schibsted Grotesk ExtraBold met cijfers die even breed
+/// zijn (de tabelcijfers staan in dit bestand op de plaats van de gewone), zodat een getal dat
+/// telt niet heen en weer schuift.
+pub const LETTER_CIJFERS: &str = "SchibstedGrotesk-ExtraBold-Cijfers.ttf";
+/// De tekstletter van de vorige standaardstijl Grafiet (tot 29 november 2026): Nunito Sans
+/// SemiBold. Blijft ingebouwd voor een Stijl die hem nog noemt.
+pub const NUNITO_TEKST: &str = "NunitoSans-SemiBold.ttf";
+/// De kop- en cijferletter van Grafiet: Nunito Sans ExtraBold.
+pub const NUNITO_CIJFERS: &str = "NunitoSans-ExtraBold.ttf";
 /// De lettertypes die in elke Renderer zitten (SIL OFL en de DejaVu-licentie).
-pub const INGEBOUWD: [&str; 4] = [LETTER_VET, LETTER_GEWOON, LETTER_TEKST, LETTER_CIJFERS];
+pub const INGEBOUWD: [&str; 7] =
+    [LETTER_VET, LETTER_GEWOON, LETTER_KOP, LETTER_TEKST, LETTER_CIJFERS, NUNITO_TEKST, NUNITO_CIJFERS];
 /// De bestandsnaam van het programmalogo in de standaardstijl, in de map `bestanden` van de
 /// server. Het logo zit niet in de software: de omroep legt het daar neer.
 pub const PROGRAMMALOGO: &str = "programmalogo.png";
@@ -230,16 +238,17 @@ pub struct Programmalogo {
 }
 
 impl Default for Stijl {
-    /// De standaardstijl "Grafiet": geel en framboos op grafiet, zie `docs/vormgeving.md`.
+    /// De standaardstijl "Inkt": wit en amber op inktblauw, met Schibsted Grotesk, zie
+    /// `docs/vormgeving.md`.
     fn default() -> Self {
         let k = |hex: &str| hex.parse().expect("vaste kleur");
         Stijl {
             kleuren: Stijlkleuren {
-                hoofd: k("#ffd166"),
-                accent: k("#ef476f"),
-                tekst: k("#ffffff"),
-                vlak: k("#1c1f26"),
-                achtergrond: k("#3a3f4b"),
+                hoofd: k("#ffffff"),
+                accent: k("#ffc94d"),
+                tekst: k("#c9d2e0"),
+                vlak: k("#070b14"),
+                achtergrond: k("#141c2e"),
             },
             lettertypes: Stijlletters {
                 kop: LETTER_KOP.into(),
@@ -304,6 +313,27 @@ fn oude_standaard() -> Stijl {
         beweging: Beweging::default(),
         kleurovergang: Kleurovergang::default(),
         kleurkracht: KLEURKRACHT,
+    }
+}
+
+/// De tweede standaardstijl "Grafiet" (22 tot 29 november 2026): geel en framboos op grafiet,
+/// met Nunito Sans.
+fn grafiet() -> Stijl {
+    let k = |hex: &str| hex.parse().expect("vaste kleur");
+    Stijl {
+        kleuren: Stijlkleuren {
+            hoofd: k("#ffd166"),
+            accent: k("#ef476f"),
+            tekst: k("#ffffff"),
+            vlak: k("#1c1f26"),
+            achtergrond: k("#3a3f4b"),
+        },
+        lettertypes: Stijlletters {
+            kop: NUNITO_CIJFERS.into(),
+            tekst: NUNITO_TEKST.into(),
+            cijfers: NUNITO_CIJFERS.into(),
+        },
+        ..Stijl::default()
     }
 }
 
@@ -372,11 +402,11 @@ impl Stijl {
         self.beweging.controleer().map_err(StijlWeigering::Beweging)
     }
 
-    /// De Stijl na het laden van een bewaarde Stand. Een Stand van vóór 22 november 2026 had de
-    /// eerste standaardstijl: die wordt de huidige standaard.
+    /// De Stijl na het laden van een bewaarde Stand. Een Stand met een eerdere standaardstijl
+    /// (de eerste tot 22 november 2026, Grafiet tot 29 november) krijgt de huidige standaard.
     /// Een Stijl die de Regie zelf aanpaste, blijft zoals hij is.
     pub fn na_laden(self) -> Stijl {
-        if self == oude_standaard() { Stijl::default() } else { self }
+        if self == oude_standaard() || self == grafiet() { Stijl::default() } else { self }
     }
 
     /// Alle bestanden die deze Stijl bij de server nodig heeft.
@@ -659,6 +689,26 @@ pub enum Bloksoort {
         letter: Letterkeuze,
         naamletter: Letterkeuze,
     },
+    /// Groot Blok van de Zetelverdeling: een strook van 150 vakjes, één per Zetel, in de
+    /// partijkleuren en de volgorde van de cijfers, met de streep bij 76. Tijdens een Opbouw in de
+    /// Zaal vult elk vakje op hetzelfde moment als zijn Stoel, rijdt boven de strook een label met
+    /// de Partij die aan de beurt is mee naar haar deel, en komt onder de strook per Partij haar
+    /// kleur, haar Zetels (in `letter` en Hoofd) en haar korte naam (in `naamletter` en Tekst)
+    /// erbij, van links naar rechts. Naam en Zetels volgen de invulvelden zoals bij de
+    /// Partijlabels. De kleur van het Blok is die van de vakjes zonder Partij en van de streep.
+    Zetelstrook {
+        letter: Letterkeuze,
+        naamletter: Letterkeuze,
+    },
+    /// Groot Blok van de Uitslag per Partij: per Partij van de gekozen set een staande kolom in
+    /// de partijkleur, van groot naar klein van links naar rechts, met de Zetels erboven (in
+    /// `letter` en Hoofd), de korte naam eronder (in `naamletter` en Tekst) en, met een
+    /// vergelijkingsset, haar Zetels daarin als gestippelde omtrek om de kolom en het verschil
+    /// onder de naam.
+    Kolommengrafiek {
+        letter: Letterkeuze,
+        naamletter: Letterkeuze,
+    },
 }
 
 /// Een kleurverloop op een Vlak: van de kleur van het Blok (met de dekking van het Vlak) naar
@@ -738,7 +788,9 @@ impl Bloksoort {
             | Bloksoort::Uitslaggrafiek { letter, .. }
             | Bloksoort::FotoKamerlid { letter, .. }
             | Bloksoort::Partijregel { letter, .. }
-            | Bloksoort::WinstEnVerliesgrafiek { letter, .. } => Some(letter),
+            | Bloksoort::WinstEnVerliesgrafiek { letter, .. }
+            | Bloksoort::Zetelstrook { letter, .. }
+            | Bloksoort::Kolommengrafiek { letter, .. } => Some(letter),
             Bloksoort::Vlak { .. }
             | Bloksoort::Partijlogo { .. }
             | Bloksoort::Lijn { .. }
@@ -821,10 +873,13 @@ pub enum Erin {
     Optellen,
     /// Een vlak verschijnt als dunne horizontale lijn en gaat open tot zijn volle hoogte; daarna vervaagt de tekst erin.
     OpenenVanuitLijn,
+    /// Het Blok schuift van onder zijn eigen Plek in, alsof het achter een rand vandaan komt:
+    /// wat onder de Plek is, is niet te zien.
+    Onthullen,
 }
 
 impl Erin {
-    pub const ALLE: [Erin; 8] = [
+    pub const ALLE: [Erin; 9] = [
         Erin::Vervagen,
         Erin::VanLinks,
         Erin::VanRechts,
@@ -833,6 +888,7 @@ impl Erin {
         Erin::Groeien,
         Erin::Optellen,
         Erin::OpenenVanuitLijn,
+        Erin::Onthullen,
     ];
 }
 
@@ -1122,6 +1178,30 @@ pub enum Inhoud {
         onder_balk: bool,
         /// De kleur van de koppen (Tekst uit de Stijl).
         tekstkleur: Kleur,
+    },
+    /// Leeg: niets te tonen. `delen` vult de strook van links naar rechts, met de Zetels zonder
+    /// Partij achteraan; `labels` staan onder de strook.
+    Zetelstrook {
+        delen: Vec<Zeteldeel>,
+        labels: Vec<Partijlabel>,
+        letter: String,
+        naamletter: String,
+        /// De kleur van de Zetels (Hoofd uit de Stijl).
+        tekstkleur: Kleur,
+        /// De kleur van de korte namen (Tekst uit de Stijl).
+        naamkleur: Kleur,
+        /// De kleur van het label boven de strook (Vlak uit de Stijl).
+        vlakkleur: Kleur,
+    },
+    /// Leeg: niets te tonen. Met een vergelijkingsset heeft elke kolom [`Zeteldeel::winst`].
+    Kolommengrafiek {
+        kolommen: Vec<Zeteldeel>,
+        /// De naam van de vergelijkingsset, voor de uitleg bij de omtrek.
+        vergelijking: Option<String>,
+        letter: String,
+        naamletter: String,
+        tekstkleur: Kleur,
+        naamkleur: Kleur,
     },
     /// Leeg zonder Stemming.
     Namenlijst {
@@ -1694,6 +1774,64 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 rasterkleur: stijl.kleur(Stijlkleur::Hoofd),
             }
         }
+        Bloksoort::Zetelstrook { letter, naamletter } => {
+            let mut delen: Vec<Zeteldeel> = set()
+                .map(|s| zetelbalk::delen(s, &volgorde, &gekozen()))
+                .unwrap_or_default()
+                .iter()
+                .map(|d| deel(d, None))
+                .collect();
+            let totaal: u32 = delen.iter().map(|d| u32::from(d.zetels)).sum();
+            if totaal < ZETELS {
+                delen.push(Zeteldeel {
+                    partij: None,
+                    kort: String::new(),
+                    kleur: stijl.kleur(Stijlkleur::Tekst),
+                    dekking: RESTDEKKING,
+                    zetels: (ZETELS - totaal) as u16,
+                    pijl: None,
+                    winst: None,
+                });
+            }
+            Inhoud::Zetelstrook {
+                delen,
+                labels: partijlabels(i, set(), cijfers),
+                letter: letter.in_stijl(stijl),
+                naamletter: naamletter.in_stijl(stijl),
+                tekstkleur: stijl.kleur(Stijlkleur::Hoofd),
+                naamkleur: stijl.kleur(Stijlkleur::Tekst),
+                vlakkleur: stijl.kleur(Stijlkleur::Vlak),
+            }
+        }
+        Bloksoort::Kolommengrafiek { letter, naamletter } => {
+            let tegen = set().zip(vorige_set()).filter(|(s, v)| s.id != v.id);
+            let regels = tegen
+                .and_then(|(s, v)| cijfers.winst_en_verlies_tegen(&s.id, &v.id))
+                .unwrap_or_default();
+            let kolommen: Vec<Zeteldeel> = set()
+                .map(|s| zetelbalk::delen(s, &volgorde, &gekozen()))
+                .map(zetelbalk::van_groot_naar_klein)
+                .unwrap_or_default()
+                .iter()
+                .map(|d| {
+                    let mut k = deel(d, None);
+                    // overig (zonder Partij) heeft geen vergelijking
+                    k.winst = regels
+                        .iter()
+                        .find(|r| Some(&r.partij) == d.partij.as_ref())
+                        .map(|r| Winst { verschil: r.verschil, nieuw: r.nieuw });
+                    k
+                })
+                .collect();
+            Inhoud::Kolommengrafiek {
+                kolommen,
+                vergelijking: tegen.map(|(_, v)| v.label.clone()),
+                letter: letter.in_stijl(stijl),
+                naamletter: naamletter.in_stijl(stijl),
+                tekstkleur: stijl.kleur(Stijlkleur::Hoofd),
+                naamkleur: stijl.kleur(Stijlkleur::Tekst),
+            }
+        }
         Bloksoort::Partijlogo { bron, hoek } => match partij_van(*bron) {
             Some(p) => Inhoud::Partijlogo {
                 logo: p.logo.clone(),
@@ -1995,7 +2133,8 @@ pub fn tekst(bron: Tekstbron, letter: Stijlletter, grootte: u16) -> Bloksoort {
 }
 
 /// De naambalk: een Vlak in de kleur Vlak op 93 procent dat zo breed is als de tekst van
-/// `blokken` plus 48 pixels. Opent vanuit een lijn.
+/// `blokken` plus 48 pixels. Opent vanuit een lijn. Voor eigen Sjablonen; de vaste Sjablonen
+/// staan sinds de stijl Inkt zonder balk op een waas.
 pub fn naambalk(p: Plek, blokken: Vec<u16>) -> Blok {
     Blok {
         plek: p,
@@ -2005,8 +2144,98 @@ pub fn naambalk(p: Plek, blokken: Vec<u16>) -> Blok {
     }
 }
 
-/// Een paneel voor een grote graphic: een verloop van Achtergrond naar Vlak (beide op 95
-/// procent), schuin onder 120 graden, tot 62 procent. Opent vanuit een lijn.
+/// Hoe de koppen en regels van de vaste Sjablonen komen en gaan: een kop schuift van onder zijn
+/// Plek in, een regel vervaagt erin net daarna, en alles vervaagt weer.
+fn onthul(start_na_ms: u32) -> Animatie {
+    animatie(Erin::Onthullen, Eruit::Vervagen, start_na_ms)
+}
+
+fn vervaag(start_na_ms: u32) -> Animatie {
+    animatie(Erin::Vervagen, Eruit::Vervagen, start_na_ms)
+}
+
+/// De kop van een vaste Sjabloon: de kopletter in Hoofd, op één regel (een lange kop krijgt een
+/// kleinere letter). Schuift van onder zijn Plek in.
+pub fn kop(p: Plek, bron: Tekstbron, grootte: u16) -> Blok {
+    Blok {
+        plek: p,
+        soort: Bloksoort::Tekst {
+            bron,
+            letter: Letterkeuze::Stijl(Stijlletter::Kop),
+            grootte,
+            uitlijning: Uitlijning::Links,
+            een_regel: true,
+        },
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
+        animatie: onthul(0),
+    }
+}
+
+/// Een regel in de tekstletter op één regel, die net na de kop erin vervaagt.
+pub fn regel(p: Plek, bron: Tekstbron, grootte: u16, kleur: Stijlkleur, uitlijning: Uitlijning) -> Blok {
+    Blok {
+        plek: p,
+        soort: Bloksoort::Tekst {
+            bron,
+            letter: Letterkeuze::Stijl(Stijlletter::Tekst),
+            grootte,
+            uitlijning,
+            een_regel: true,
+        },
+        kleur: Kleurkeuze::Stijl(kleur),
+        animatie: vervaag(180),
+    }
+}
+
+/// De titel linksboven: de kop (60 px) en daaronder een regel (30 px in Tekst). Twee Blokken.
+pub fn titel(kop_bron: Tekstbron, regel_bron: Tekstbron) -> [Blok; 2] {
+    titel_op(54, kop_bron, regel_bron)
+}
+
+/// De titel met de kop op hoogte `y`.
+fn titel_op(y: i32, kop_bron: Tekstbron, regel_bron: Tekstbron) -> [Blok; 2] {
+    [
+        kop(plek(96, y, 1100, 80), kop_bron, 60),
+        regel(plek(98, y + 78, 1100, 42), regel_bron, 30, Stijlkleur::Tekst, Uitlijning::Links),
+    ]
+}
+
+/// Een waas in Vlak over de volle breedte bovenin, van `dekking` procent bovenaan naar
+/// doorzichtig onderaan op `hoogte`: de titel staat er rustig op en de Zaal blijft helder.
+pub fn waas_boven(hoogte: u32, dekking: u8) -> Blok {
+    waas(plek(0, 0, 1920, hoogte), dekking, 180)
+}
+
+/// Een waas in Vlak over de volle breedte onderin, vanaf `y` tot de onderkant van het beeld: van
+/// `dekking` procent onderaan naar doorzichtig bovenaan.
+pub fn waas_onder(y: i32, dekking: u8) -> Blok {
+    waas(plek(0, y, 1920, (1080 - y).max(0) as u32), dekking, 0)
+}
+
+fn waas(p: Plek, dekking: u8, richting: u16) -> Blok {
+    Blok {
+        plek: p,
+        soort: vlak_met(
+            dekking,
+            Some(Verloop {
+                naar: Kleurkeuze::Stijl(Stijlkleur::Vlak),
+                naar_dekking: 0,
+                richting,
+                van: 0,
+                tot: 100,
+            }),
+            0,
+            None,
+            None,
+        ),
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Vlak),
+        animatie: vervaag(0),
+    }
+}
+
+/// Een paneel voor een grote graphic: een verloop van Achtergrond naar Vlak (beide op 97
+/// procent), schuin onder 120 graden, tot 62 procent. Opent vanuit een lijn. Voor eigen
+/// Sjablonen.
 pub fn paneel(p: Plek) -> Blok {
     Blok {
         plek: p,
@@ -2028,48 +2257,10 @@ pub fn paneel(p: Plek) -> Blok {
     }
 }
 
-/// De kicker boven een kop: een streepje in Accent (10 bij 30) en 30 pixels tekst in Hoofd en
-/// de cijferletter, linksboven op (`x`, `y`). Twee Blokken.
-pub fn kicker(x: i32, y: i32, breedte: u32, bron: Tekstbron) -> [Blok; 2] {
-    [
-        Blok {
-            plek: plek(x, y, 10, 30),
-            soort: vlak_met(100, None, 0, None, None),
-            kleur: Kleurkeuze::Stijl(Stijlkleur::Accent),
-            animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-        },
-        Blok {
-            plek: plek(x + 24, y - 6, breedte, 42),
-            soort: tekst(bron, Stijlletter::Cijfers, 30),
-            kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
-            animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-        },
-    ]
-}
-
-/// Het programmalogo als bug rechtsboven, zoals on-air: 196 pixels breed op 90 procent. Zonder logo: de tekst ervan in wit.
-pub fn programmabug() -> Blok {
-    Blok {
-        plek: plek(1424, 46, 400, 131),
-        soort: Bloksoort::Programmalogo {
-            letter: Letterkeuze::Stijl(Stijlletter::Kop),
-            dekking: 90,
-        },
-        kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-        animatie: animatie(Erin::Vervagen, Eruit::Vervagen, 0),
-    }
-}
-
-/// De Titelkaart: een kop en een regel in een naambalk linksonder, over een waas in de kleur
-/// Vlak die naar boven doorzichtig wordt, en het programmalogo rechtsboven.
+/// De Titelkaart: een grote kop en een regel linksonder, op een waas in de kleur Vlak die naar
+/// boven doorzichtig wordt.
 fn titelkaart() -> Sjabloon {
     let veld = |v: &str| Tekstbron::Veld(v.into());
-    let naambalk_tekst = |p, bron, letter, grootte, kleur| Blok {
-        plek: p,
-        soort: tekst(bron, letter, grootte),
-        kleur: Kleurkeuze::Stijl(kleur),
-        animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-    };
     Sjabloon {
         id: "titelkaart".into(),
         naam: "Titelkaart".into(),
@@ -2079,59 +2270,23 @@ fn titelkaart() -> Sjabloon {
         stoelen: Stoelen::Gegevens,
         standpunt: None,
         blokken: vec![
-            // 0: een waas onderin, van Vlak naar doorzichtig, zodat de naambalk rustig staat en
-            // de Zaal erboven helder blijft
-            Blok {
-                plek: plek(0, 560, 1920, 520),
-                soort: vlak_met(
-                    85,
-                    Some(Verloop {
-                        naar: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-                        naar_dekking: 0,
-                        richting: 0,
-                        van: 0,
-                        tot: 100,
-                    }),
-                    0,
-                    None,
-                    None,
-                ),
-                kleur: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-                animatie: animatie(Erin::Vervagen, Eruit::Vervagen, 0),
-            },
-            // 1 tot 3: de naambalk met kop en regel
-            naambalk(plek(96, 744, 1728, 210), vec![2, 3]),
-            naambalk_tekst(
-                plek(140, 768, 1640, 104),
-                veld("kop"),
-                Stijlletter::Kop,
-                92,
-                Stijlkleur::Hoofd,
-            ),
-            naambalk_tekst(
-                plek(140, 876, 1640, 54),
-                veld("regel"),
-                Stijlletter::Tekst,
-                40,
-                Stijlkleur::Tekst,
-            ),
-            // 4: het programmalogo
-            programmabug(),
+            waas_onder(560, 88),
+            kop(plek(96, 808, 1728, 112), veld("kop"), 92),
+            regel(plek(98, 922, 1728, 54), veld("regel"), 40, Stijlkleur::Tekst, Uitlijning::Links),
         ],
         kleurovergang: None,
     }
 }
 
 /// De Zetelverdeling in de Zaal: de Stoelen kleuren in de Uitslagindeling (dat doet de Zaal, niet
-/// een Blok), als Opbouw: één Partij tegelijk, de grootste eerst, met haar label groot op de
-/// vloer. Daarna staan alle Partijen als kaartjes op één rij in het plafond, in dezelfde volgorde
-/// als hun Stoelen van links naar rechts. Linksboven een naambalk met de kicker "ZETELVERDELING"
-/// en de naam van de set; rechtsboven het programmalogo. De Partijen staan van groot naar klein van
-/// links naar rechts, dus de Opbouw loopt van links naar rechts door het halfrond. De camera maakt
-/// een langzame push-in die op Standpunt A stopt, met de hele halve cirkel in beeld. De plekken
-/// passen daarbij en bij het eindbeeld van de Onthulling.
+/// een Blok), als Opbouw: één Partij tegelijk, de grootste eerst. Geen tekst bovenin: de Zaal en
+/// de strook zeggen het al. Onderin de Zetelstrook: 150 vakjes
+/// die gelijk met de Stoelen vullen, met boven de strook het label van de Partij die aan de beurt
+/// is en eronder per Partij haar Zetels. De Partijen staan van groot naar klein van links naar
+/// rechts, dus de Opbouw loopt van links naar rechts door het halfrond en door de strook. De
+/// camera maakt een langzame push-in die op Standpunt A stopt, met de hele halve cirkel in
+/// beeld; het midden van het beeld blijft vrij voor de Zaal.
 fn zetelverdeling() -> Sjabloon {
-    let [streepje, kicker_tekst] = kicker(140, 84, 1000, Tekstbron::Vast("ZETELVERDELING".into()));
     Sjabloon {
         id: ZETELVERDELING.into(),
         naam: "Zetelverdeling in de Zaal".into(),
@@ -2143,50 +2298,28 @@ fn zetelverdeling() -> Sjabloon {
         // zwaaide eerst bij elke Partij naar haar blok, wat onrustig oogde.
         standpunt: Some(crate::camera::ZAAL_OPBOUW.into()),
         blokken: vec![
-            naambalk(plek(96, 54, 1100, 166), vec![2, 3]),
-            streepje,
-            kicker_tekst,
+            waas_onder(690, 90),
             Blok {
-                plek: plek(140, 122, 1010, 76),
-                soort: tekst(Tekstbron::Setnaam, Stijlletter::Kop, 64),
-                kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
-                animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-            },
-            programmabug(),
-            Blok {
-                plek: plek(96, 250, 1728, 136),
-                soort: Bloksoort::Partijlabels {
+                plek: plek(96, 762, 1728, 264),
+                soort: Bloksoort::Zetelstrook {
                     letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
                     naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
-                    grootte: 34,
-                    kaartjes: true,
                 },
-                kleur: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-                animatie: animatie(Erin::Vervagen, Eruit::Vervagen, 0),
-            },
-            Blok {
-                plek: plek(96, 850, 1728, 150),
-                soort: Bloksoort::Opbouwlabel {
-                    letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
-                    naamletter: Letterkeuze::Stijl(Stijlletter::Kop),
-                    grootte: 52,
-                },
-                kleur: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-                animatie: animatie(Erin::Vervagen, Eruit::Vervagen, 0),
+                kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
+                animatie: vervaag(120),
             },
         ],
         kleurovergang: Some(Kleurovergang::standaard(Overgangsvorm::Opbouw)),
     }
 }
 
-/// De Persoonskaart: een zijpaneel rechts tot de rand van het beeld, met de foto, daaronder de
-/// Partij met de functie, de naam, een regel met extra gegevens en de vrije regel met een
-/// streepje in Accent ervoor. De Zaal
-/// blijft links in beeld, met de Stoel van het Kamerlid (zie [`crate::camera::shot_op_stoel`]):
-/// alleen die Stoel in de kleur van zijn Partij, de rest donker ([`Stoelen::StoelUitgelicht`]).
+/// De Persoonskaart: een effen zijpaneel rechts tot de rand van het beeld, met de foto, daaronder
+/// de Partij met de functie, de naam, een regel met extra gegevens en de vrije regel met een
+/// streepje in Accent ervoor. De Zaal blijft links in beeld, met de Stoel van het Kamerlid (zie
+/// [`crate::camera::shot_op_stoel`]): alleen die Stoel in de kleur van zijn Partij, de rest donker
+/// ([`Stoelen::StoelUitgelicht`]).
 fn persoonskaart() -> Sjabloon {
-    let open = |start| animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, start);
-    let tekstblok = |p, bron, letter, grootte, kleur, een_regel| Blok {
+    let tekstblok = |p, bron, letter, grootte, kleur, een_regel, animatie| Blok {
         plek: p,
         soort: Bloksoort::Tekst {
             bron,
@@ -2196,44 +2329,27 @@ fn persoonskaart() -> Sjabloon {
             een_regel,
         },
         kleur: Kleurkeuze::Stijl(kleur),
-        animatie: open(0),
+        animatie,
     };
     let veld = |v: &str| Tekstbron::Veld(v.into());
-    let mut blokken = vec![
-        // 0: het zijpaneel, effen (de Zaal schijnt er niet doorheen), een verloop van Achtergrond
-        // naar Vlak dat precies op de bovenkant van het onderste vlak (y 640) Vlak is: geen naad
-        // (council ronde 6)
+    let blokken = vec![
+        // 0: het zijpaneel, effen: de Zaal schijnt er niet doorheen
         Blok {
             plek: plek(1166, 0, 754, 1080),
-            soort: vlak_met(
-                100,
-                Some(Verloop {
-                    naar: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-                    naar_dekking: 100,
-                    richting: 180,
-                    van: 0,
-                    tot: 59,
-                }),
-                0,
-                None,
-                None,
-            ),
-            kleur: Kleurkeuze::Stijl(Stijlkleur::Achtergrond),
-            animatie: open(0),
-        },
-        // 1: onderaan Vlak
-        Blok {
-            plek: plek(1166, 640, 754, 440),
-            soort: vlak(100),
+            soort: vlak(97),
             kleur: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-            animatie: open(0),
+            animatie: animatie(Erin::VanRechts, Eruit::NaarRechts, 0),
         },
-    ];
-    blokken.extend([
+        // 1: een smalle streep in Accent langs de linkerrand van het paneel
+        Blok {
+            plek: plek(1166, 0, 6, 1080),
+            soort: vlak(100),
+            kleur: Kleurkeuze::Stijl(Stijlkleur::Accent),
+            animatie: animatie(Erin::VanRechts, Eruit::NaarRechts, 0),
+        },
         // 2: de foto, of de voorletters in de kopletter op de partijkleur; zo breed als de tekst.
         // De Renderer maakt een portret vrijstaand: het paneel loopt achter het hoofd door, en de
-        // foto staat met een rechte onderkant op het onderste vlak (y 640), zoals achter een
-        // desk, in plaats van weg te vloeien (council ronde 5).
+        // foto staat met een rechte onderkant op y 640, zoals achter een desk.
         Blok {
             plek: plek(1214, 130, 610, 510),
             soort: Bloksoort::FotoKamerlid {
@@ -2241,7 +2357,7 @@ fn persoonskaart() -> Sjabloon {
                 letter: Letterkeuze::Stijl(Stijlletter::Kop),
             },
             kleur: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-            animatie: animatie(Erin::Vervagen, Eruit::Vervagen, 260),
+            animatie: vervaag(260),
         },
         // 3: de Partij op de partijkleur, met de functie erachter
         Blok {
@@ -2252,31 +2368,17 @@ fn persoonskaart() -> Sjabloon {
                 grootte: 30,
                 tekst: veld(crate::VELD_FUNCTIE),
                 tekstletter: Letterkeuze::Stijl(Stijlletter::Tekst),
-                tekstgrootte: 34,
+                tekstgrootte: 32,
             },
             kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-            animatie: open(0),
+            animatie: vervaag(300),
         },
         // 4 en 5: de naam en de regel met extra gegevens, elk op één regel
-        tekstblok(
-            plek(1214, 736, 610, 96),
-            Tekstbron::Persoonsnaam,
-            Stijlletter::Kop,
-            76,
-            Stijlkleur::Hoofd,
-            true,
-        ),
-        tekstblok(
-            plek(1214, 838, 610, 46),
-            veld(crate::VELD_GEGEVENS),
-            Stijlletter::Tekst,
-            34,
-            Stijlkleur::Hoofd,
-            true,
-        ),
+        tekstblok(plek(1214, 736, 610, 96), Tekstbron::Persoonsnaam, Stijlletter::Kop, 72, Stijlkleur::Hoofd, true, onthul(240)),
+        tekstblok(plek(1214, 838, 610, 46), veld(crate::VELD_GEGEVENS), Stijlletter::Tekst, 32, Stijlkleur::Tekst, true, vervaag(360)),
         // 6 en 7: de vrije regel met een streepje in Accent ervoor; zonder regel geen streepje
         Blok {
-            plek: plek(1214, 931, 10, 30),
+            plek: plek(1214, 931, 6, 30),
             soort: Bloksoort::Vlak {
                 hoek: 0,
                 dekking: 100,
@@ -2287,25 +2389,18 @@ fn persoonskaart() -> Sjabloon {
                 bij_tekst: Some(7),
             },
             kleur: Kleurkeuze::Stijl(Stijlkleur::Accent),
-            animatie: open(0),
+            animatie: vervaag(420),
         },
-        tekstblok(
-            plek(1238, 900, 586, 96),
-            veld(crate::VELD_VRIJE_REGEL),
-            Stijlletter::Tekst,
-            36,
-            Stijlkleur::Tekst,
-            false,
-        ),
-        // de onderkant van het portret zakt in de laatste 36 px zacht in het onderste vlak, zodat
-        // hij er niet op geplakt staat en ook niet als een geest wegvloeit (council ronde 5 en 6)
+        tekstblok(plek(1236, 900, 588, 96), veld(crate::VELD_VRIJE_REGEL), Stijlletter::Tekst, 34, Stijlkleur::Hoofd, false, vervaag(420)),
+        // de onderkant van het portret zakt in de laatste 36 px zacht in het paneel, zodat hij er
+        // niet op geplakt staat
         Blok {
-            plek: plek(1166, 604, 754, 36),
+            plek: plek(1172, 604, 748, 36),
             soort: vlak_met(
                 0,
                 Some(Verloop {
                     naar: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-                    naar_dekking: 100,
+                    naar_dekking: 97,
                     richting: 180,
                     van: 0,
                     tot: 100,
@@ -2315,11 +2410,9 @@ fn persoonskaart() -> Sjabloon {
                 None,
             ),
             kleur: Kleurkeuze::Stijl(Stijlkleur::Vlak),
-            animatie: animatie(Erin::Vervagen, Eruit::Vervagen, 260),
+            animatie: vervaag(260),
         },
-        // het programmalogo
-        programmabug(),
-    ]);
+    ];
     Sjabloon {
         id: "persoonskaart".into(),
         naam: "Persoonskaart".into(),
@@ -2333,63 +2426,43 @@ fn persoonskaart() -> Sjabloon {
     }
 }
 
-/// De kicker, de titel van de Stemming als kop (op één regel) en de uitkomst rechtsboven, in
-/// een paneel met linksboven (`x`, `y`): de bovenkant van de drie Sjablonen voor Stemmingen,
-/// Vijf Blokken.
-fn stemmingskop(x: i32, y: i32, kicker_tekst: &str) -> Vec<Blok> {
-    let erin = animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0);
-    let [streepje, kicker_blok] = kicker(x + 48, y + 38, 1000, Tekstbron::Vast(kicker_tekst.into()));
+/// De titel van de Stemming als kop (op één regel), een regel eronder en de uitkomst rechts op
+/// dezelfde hoogte, met de kop op hoogte `y`: de bovenkant van de drie Sjablonen voor Stemmingen.
+/// Drie Blokken.
+fn stemmingskop(y: i32, regel_tekst: &str) -> Vec<Blok> {
     vec![
-        streepje,
-        kicker_blok,
+        kop(plek(96, y, 1140, 80), Tekstbron::Veld(VELD_TITEL.into()), 60),
+        regel(plek(98, y + 78, 1140, 42), Tekstbron::Vast(regel_tekst.into()), 30, Stijlkleur::Tekst, Uitlijning::Links),
         Blok {
-            plek: plek(x + 48, y + 76, 1200, 80),
-            soort: Bloksoort::Tekst {
-                bron: Tekstbron::Veld(VELD_TITEL.into()),
-                letter: Letterkeuze::Stijl(Stijlletter::Kop),
-                grootte: 64,
-                uitlijning: Uitlijning::Links,
-                een_regel: true,
-            },
-            kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
-            animatie: erin,
-        },
-        Blok {
-            plek: plek(x + 1728 - 48 - 560, y + 44, 560, 78),
+            plek: plek(1264, y + 8, 560, 78),
             soort: Bloksoort::Uitkomst {
                 letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
-                grootte: 44,
+                grootte: 40,
             },
             kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-            animatie: erin,
+            animatie: vervaag(240),
         },
     ]
 }
 
-/// De Uitslag van een Stemming: een paneel onderin
-/// met kicker, titel, uitkomst, de voor-tegenbalk en de Fracties eronder. De Zaal kleurt de
-/// Stoelen in hun stem.
+/// De Uitslag van een Stemming: onderin op een waas de titel, de uitkomst, de voor-tegenbalk en
+/// de Fracties eronder. De Zaal kleurt de Stoelen in hun stem.
 fn uitslag_stemming() -> Sjabloon {
-    // onder de balk is ruimte voor drie rijen labels van 30 px
-    let (x, y) = (96, 512);
-    let erin = animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0);
-    let mut blokken = vec![
-        paneel(plek(x, y, 1728, 494)),
-    ];
-    blokken.extend(stemmingskop(x, y, "STEMMING"));
+    let mut blokken = vec![waas_onder(430, 92)];
+    blokken.extend(stemmingskop(552, "Stemming"));
     blokken.extend([
         Blok {
             // boven de balk staat het drempelgetal bij de streep
-            plek: plek(x + 48, y + 206, 1632, 72),
+            plek: plek(96, 702, 1728, 72),
             soort: Bloksoort::Stemmingsbalk {
                 letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
                 tekstletter: Letterkeuze::Stijl(Stijlletter::Tekst),
             },
             kleur: Kleurkeuze::Stijl(Stijlkleur::Accent),
-            animatie: erin,
+            animatie: animatie(Erin::Opbouwen, Eruit::Vervagen, 200),
         },
         Blok {
-            plek: plek(x + 48, y + 302, 1632, 170),
+            plek: plek(96, 800, 1728, 210),
             soort: Bloksoort::Fractielijst {
                 letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
                 tekstletter: Letterkeuze::Stijl(Stijlletter::Tekst),
@@ -2397,9 +2470,8 @@ fn uitslag_stemming() -> Sjabloon {
                 onder_balk: true,
             },
             kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-            animatie: erin,
+            animatie: vervaag(420),
         },
-        programmabug(),
     ]);
     Sjabloon {
         id: UITSLAG_STEMMING.into(),
@@ -2408,37 +2480,29 @@ fn uitslag_stemming() -> Sjabloon {
         snelheid: 100,
         achtergrond: Achtergrond::Zaal,
         stoelen: Stoelen::Gegevens,
-        // de Stoelen boven het paneel (council-ronde 3)
+        // de Stoelen boven de waas (council-ronde 3)
         standpunt: Some(crate::camera::BOVEN_HET_PANEEL.into()),
         blokken,
         kleurovergang: None,
     }
 }
 
-/// Een groot paneel voor de Fracties voor en tegen en de Hoofdelijke stemming, met de kop van
-/// de Stemming en daaronder het grote Blok `groot`. Het paneel is zo breed als het beeld binnen
-/// title safe en begint daarom onder het programmalogo.
-fn groot_stemmingspaneel(id: &str, naam: &str, kicker_tekst: &str, groot: Bloksoort) -> Sjabloon {
-    let (x, y, hoog) = (96, 196, 814);
-    let mut blokken = vec![
-        paneel(plek(x, y, 1728, hoog)),
-    ];
-    blokken.extend(stemmingskop(x, y, kicker_tekst));
-    blokken.extend([
-        Blok {
-            plek: plek(x + 48, y + 186, 1632, hoog - 186 - 40),
-            soort: groot,
-            kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-            animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-        },
-        programmabug(),
-    ]);
+/// De Fracties voor en tegen en de Hoofdelijke stemming: over de donkere Zaal de kop van de
+/// Stemming en daaronder het grote Blok `groot`, over de hele breedte binnen title safe.
+fn groot_stemmingspaneel(id: &str, naam: &str, regel_tekst: &str, groot: Bloksoort) -> Sjabloon {
+    let mut blokken = stemmingskop(54, regel_tekst);
+    blokken.push(Blok {
+        plek: plek(96, 214, 1728, 796),
+        soort: groot,
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
+        animatie: vervaag(300),
+    });
     Sjabloon {
         id: id.into(),
         naam: naam.into(),
         groep: "Stemmingen".into(),
         snelheid: 100,
-        // het paneel vult bijna het hele beeld: de Zaal erachter donker en onscherp
+        // de lijst vult bijna het hele beeld: de Zaal erachter donker en onscherp
         achtergrond: Achtergrond::ZaalDonker,
         stoelen: Stoelen::Gegevens,
         standpunt: None,
@@ -2452,7 +2516,7 @@ fn fracties_voor_en_tegen() -> Sjabloon {
     groot_stemmingspaneel(
         FRACTIES_VOOR_EN_TEGEN,
         "Fracties voor en tegen",
-        "STEMMING",
+        "Stemming",
         Bloksoort::Fractielijst {
             letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
             tekstletter: Letterkeuze::Stijl(Stijlletter::Tekst),
@@ -2469,7 +2533,7 @@ fn hoofdelijke_stemming() -> Sjabloon {
     groot_stemmingspaneel(
         HOOFDELIJKE_STEMMING,
         "Hoofdelijke stemming",
-        "HOOFDELIJKE STEMMING",
+        "Hoofdelijke stemming",
         Bloksoort::Namenlijst {
             letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
             naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
@@ -2478,37 +2542,13 @@ fn hoofdelijke_stemming() -> Sjabloon {
     )
 }
 
-/// Een Tekst in een paneel: vervaagt erin als het paneel open is.
-fn paneeltekst(p: Plek, bron: Tekstbron, letter: Stijlletter, grootte: u16, kleur: Stijlkleur, uitlijning: Uitlijning) -> Blok {
-    Blok {
-        plek: p,
-        soort: Bloksoort::Tekst {
-            bron,
-            letter: Letterkeuze::Stijl(letter),
-            grootte,
-            uitlijning,
-            een_regel: false,
-        },
-        kleur: Kleurkeuze::Stijl(kleur),
-        animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-    }
-}
-
-/// De regel rechts in een paneel met cijfers: "150 zetels · meerderheid 76" in Hoofd.
+/// De regel rechts naast de titel van een Sjabloon met cijfers: "150 zetels · meerderheid 76".
 fn meerderheid(p: Plek) -> Blok {
-    paneeltekst(
-        p,
-        Tekstbron::Vast("150 zetels · meerderheid 76".into()),
-        Stijlletter::Tekst,
-        30,
-        Stijlkleur::Hoofd,
-        Uitlijning::Rechts,
-    )
+    regel(p, Tekstbron::Vast("150 zetels · meerderheid 76".into()), 30, Stijlkleur::Tekst, Uitlijning::Rechts)
 }
 
-/// Een Zetelbalk van 52 pixels hoog: de lijn bij 76 in Accent met
-/// "76" erboven, en onder elk deel de Zetels en de korte naam. Groeit vanaf de as als het
-/// paneel open is.
+/// Een Zetelbalk van 52 pixels hoog: de lijn bij 76 in Accent met "76" erboven, en onder elk
+/// deel de Zetels en de korte naam. Bouwt op van links naar rechts.
 pub fn zetelbalk_blok(p: Plek, vorige_set: bool, pijlen: bool) -> Blok {
     Blok {
         plek: p,
@@ -2522,15 +2562,15 @@ pub fn zetelbalk_blok(p: Plek, vorige_set: bool, pijlen: bool) -> Blok {
             coalitie: false,
         },
         kleur: Kleurkeuze::Stijl(Stijlkleur::Accent),
-        animatie: animatie(Erin::Opbouwen, Eruit::SluitenNaarLijn, 200),
+        animatie: animatie(Erin::Opbouwen, Eruit::Vervagen, 200),
     }
 }
 
-/// De Zetelbalk: een paneel onderin met de kicker
-/// "ZETELS", de naam van de set als kop en de Zetelbalk met labels. De Stoelen kleuren zoals
-/// bij de Zetelverdeling (dat doet de Zaal).
+/// De Zetelbalk: onderin op een waas de titel "Zetelverdeling" met de naam van de set, rechts
+/// "150 zetels · meerderheid 76" en de Zetelbalk met labels. De Stoelen kleuren zoals bij de
+/// Zetelverdeling (dat doet de Zaal).
 fn zetelbalk_sjabloon() -> Sjabloon {
-    let [streepje, kicker_tekst] = kicker(144, 686, 1000, Tekstbron::Vast("ZETELS".into()));
+    let [kop_blok, setnaam] = titel_op(672, Tekstbron::Vast("Zetelverdeling".into()), Tekstbron::Setnaam);
     Sjabloon {
         id: ZETELBALK.into(),
         naam: "Zetelbalk".into(),
@@ -2538,29 +2578,26 @@ fn zetelbalk_sjabloon() -> Sjabloon {
         snelheid: 100,
         achtergrond: Achtergrond::Zaal,
         stoelen: Stoelen::Gegevens,
-        // de Stoelen boven het paneel (council-ronde 3)
+        // de Stoelen boven de waas (council-ronde 3)
         standpunt: Some(crate::camera::BOVEN_HET_PANEEL.into()),
         blokken: vec![
-            // het paneel is hoger dan bij de Coalitiebalk: onder de balk is ruimte voor twee
-            // rijen labels
-            paneel(plek(96, 646, 1728, 360)),
-            streepje,
-            kicker_tekst,
-            paneeltekst(plek(144, 722, 1100, 80), Tekstbron::Setnaam, Stijlletter::Kop, 64, Stijlkleur::Hoofd, Uitlijning::Links),
-            meerderheid(plek(1176, 682, 600, 42)),
-            zetelbalk_blok(plek(144, 830, 1632, 52), false, false),
-            programmabug(),
+            // onder de balk is ruimte voor twee rijen labels
+            waas_onder(540, 92),
+            kop_blok,
+            setnaam,
+            meerderheid(plek(1224, 750, 600, 42)),
+            zetelbalk_blok(plek(96, 838, 1728, 52), false, false),
         ],
         kleurovergang: None,
     }
 }
 
-/// Twee sets naast elkaar: twee Zetelbalken onder elkaar in één paneel, de oudste set boven en
-/// de nieuwste onder, met boven elke balk de naam van de set en onder de nieuwste een pijltje
-/// voor het verschil. De kop is de naam van de nieuwste set; die kleurt de Stoelen.
+/// Twee sets naast elkaar: twee Zetelbalken onder elkaar, de oudste set boven en de nieuwste
+/// onder, met boven elke balk de naam van de set en onder de nieuwste een pijltje voor het
+/// verschil. De regel onder de kop is de naam van de nieuwste set; die kleurt de Stoelen.
 fn twee_sets() -> Sjabloon {
-    let [streepje, kicker_tekst] = kicker(144, 452, 1000, Tekstbron::Vast("VERGELIJKING".into()));
-    let setnaam = |y, bron| paneeltekst(plek(144, y, 760, 42), bron, Stijlletter::Tekst, 30, Stijlkleur::Hoofd, Uitlijning::Links);
+    let [kop_blok, setnaam] = titel_op(440, Tekstbron::Vast("Vergelijking".into()), Tekstbron::Setnaam);
+    let balknaam = |y, bron| regel(plek(96, y, 900, 42), bron, 30, Stijlkleur::Hoofd, Uitlijning::Links);
     Sjabloon {
         id: TWEE_SETS.into(),
         naam: "Twee sets naast elkaar".into(),
@@ -2568,120 +2605,93 @@ fn twee_sets() -> Sjabloon {
         snelheid: 100,
         achtergrond: Achtergrond::Zaal,
         stoelen: Stoelen::Gegevens,
-        // de Stoelen boven het paneel, net als de Zetelbalk en Coalitiebalk
+        // de Stoelen boven de waas, net als de Zetelbalk en Coalitiebalk
         standpunt: Some(crate::camera::BOVEN_HET_PANEEL.into()),
         blokken: vec![
-            paneel(plek(96, 412, 1728, 594)),
-            streepje,
-            kicker_tekst,
-            paneeltekst(plek(144, 488, 1100, 80), Tekstbron::Setnaam, Stijlletter::Kop, 64, Stijlkleur::Hoofd, Uitlijning::Links),
-            meerderheid(plek(1176, 448, 600, 42)),
-            setnaam(590, Tekstbron::VorigeSetnaam),
-            zetelbalk_blok(plek(144, 644, 1632, 52), true, false),
-            setnaam(784, Tekstbron::Setnaam),
-            zetelbalk_blok(plek(144, 832, 1632, 52), false, true),
-            programmabug(),
+            waas_onder(300, 94),
+            kop_blok,
+            setnaam,
+            meerderheid(plek(1224, 518, 600, 42)),
+            balknaam(596, Tekstbron::VorigeSetnaam),
+            zetelbalk_blok(plek(96, 646, 1728, 52), true, false),
+            balknaam(786, Tekstbron::Setnaam),
+            zetelbalk_blok(plek(96, 836, 1728, 52), false, true),
         ],
         kleurovergang: None,
     }
 }
 
-/// Uitslag per Partij: een groot paneel links met de
-/// kicker "ZETELS PER PARTIJ", de naam van de set als kop, een witte lijn en de Uitslaggrafiek.
-/// De Stoelen kleuren zoals bij de Zetelverdeling.
+/// Uitslag per Partij: over de donkere Zaal de titel "Zetels per partij" met de naam van de set
+/// en de Kolommengrafiek over de hele breedte: per Partij een staande kolom, met de
+/// vergelijkingsset als omtrek. De Stoelen kleuren zoals bij de Zetelverdeling.
 fn uitslag_per_partij() -> Sjabloon {
-    let [streepje, kicker_tekst] = kicker(148, 190, 900, Tekstbron::Vast("ZETELS PER PARTIJ".into()));
+    let [kop_blok, setnaam] = titel(Tekstbron::Vast("Zetels per partij".into()), Tekstbron::Setnaam);
     Sjabloon {
         id: UITSLAG_PER_PARTIJ.into(),
         naam: "Uitslag per Partij".into(),
         groep: "Uitslagavond".into(),
         snelheid: 100,
-        // het paneel beslaat het grootste deel van het beeld: de Zaal ernaast donker en onscherp
+        // de grafiek beslaat het hele beeld: de Zaal erachter donker en onscherp
         achtergrond: Achtergrond::ZaalDonker,
         stoelen: Stoelen::Gegevens,
-        // Bovenaf, zoals de Stemmingen achter hun grote paneel: vanaf Totaal (A) stonden naast het
-        // paneel alleen de donkere studio en tribune, en die werden achter Zaal donker zwart
+        // Bovenaf, zoals de Stemmingen achter hun grote lijst: vanaf Totaal (A) stonden naast de
+        // grafiek alleen de donkere studio en tribune, en die werden achter Zaal donker zwart
         // (council-ronde 7)
         standpunt: Some("G".into()),
         blokken: vec![
-            // 30 px onder het programmalogo, dat er vrij boven staat (council ronde 6)
-            paneel(plek(96, 150, 1728, 860)),
-            streepje,
-            kicker_tekst,
-            paneeltekst(plek(148, 226, 820, 108), Tekstbron::Setnaam, Stijlletter::Kop, 92, Stijlkleur::Hoofd, Uitlijning::Links),
-            meerderheid(plek(1172, 284, 600, 42)),
+            kop_blok,
+            setnaam,
             Blok {
-                plek: plek(148, 344, 1624, 2),
-                soort: Bloksoort::Lijn { dekking: 55 },
-                kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-                animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-            },
-            Blok {
-                plek: plek(96, 360, 1676, 642),
-                soort: Bloksoort::Uitslaggrafiek {
+                plek: plek(96, 196, 1728, 830),
+                soort: Bloksoort::Kolommengrafiek {
                     letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
                     naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
                 },
                 kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-                animatie: animatie(Erin::Opbouwen, Eruit::SluitenNaarLijn, 200),
+                animatie: vervaag(200),
             },
-            programmabug(),
         ],
         kleurovergang: None,
     }
 }
 
-/// Winst en verlies: het paneel van de Uitslag
-/// per Partij met de kicker "WINST EN VERLIES", de naam van de set als kop, rechts "zetels
-/// tegenover" en de vergelijkingsset, een witte lijn en de Winst-en-verliesgrafiek. De Stoelen
+/// Winst en verlies: over de donkere Zaal de titel "Winst en verlies" met de naam van de set,
+/// rechts "zetels tegenover" en de vergelijkingsset, en de Winst-en-verliesgrafiek. De Stoelen
 /// kleuren zoals bij de Zetelverdeling.
 fn winst_en_verlies() -> Sjabloon {
-    let [streepje, kicker_tekst] = kicker(148, 190, 900, Tekstbron::Vast("WINST EN VERLIES".into()));
+    let [kop_blok, setnaam] = titel(Tekstbron::Vast("Winst en verlies".into()), Tekstbron::Setnaam);
     Sjabloon {
         id: WINST_EN_VERLIES.into(),
         naam: "Winst en verlies".into(),
         groep: "Uitslagavond".into(),
         snelheid: 100,
-        // het paneel beslaat het grootste deel van het beeld: de Zaal ernaast donker en onscherp
+        // de grafiek beslaat het hele beeld: de Zaal erachter donker en onscherp
         achtergrond: Achtergrond::ZaalDonker,
         stoelen: Stoelen::Gegevens,
         // Bovenaf, zoals Uitslag per Partij en de Stemmingen (council-ronde 7)
         standpunt: Some("G".into()),
         blokken: vec![
-            // 30 px onder het programmalogo, dat er vrij boven staat (council ronde 6)
-            paneel(plek(96, 150, 1728, 860)),
-            streepje,
-            kicker_tekst,
-            paneeltekst(plek(148, 226, 820, 108), Tekstbron::Setnaam, Stijlletter::Kop, 92, Stijlkleur::Hoofd, Uitlijning::Links),
-            paneeltekst(plek(1172, 284, 600, 42), Tekstbron::ZetelsTegenover, Stijlletter::Tekst, 30, Stijlkleur::Hoofd, Uitlijning::Rechts),
+            kop_blok,
+            setnaam,
+            regel(plek(1224, 132, 600, 42), Tekstbron::ZetelsTegenover, 30, Stijlkleur::Tekst, Uitlijning::Rechts),
             Blok {
-                plek: plek(148, 344, 1624, 2),
-                soort: Bloksoort::Lijn { dekking: 55 },
-                kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-                animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-            },
-            Blok {
-                plek: plek(148, 360, 1624, 642),
+                plek: plek(96, 222, 1728, 790),
                 soort: Bloksoort::WinstEnVerliesgrafiek {
                     letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
                     naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
                 },
                 kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-                animatie: animatie(Erin::Opbouwen, Eruit::SluitenNaarLijn, 200),
+                animatie: animatie(Erin::Opbouwen, Eruit::Vervagen, 200),
             },
-            programmabug(),
         ],
         kleurovergang: None,
     }
 }
 
-/// Partij uitgelicht: haar Stoelen in haar kleur, de rest grijs (dat doet de Zaal). Linksboven
-/// een naambalk met links groot haar Zetels en "zetels", rechts daarvan de naam van de set als
-/// kicker en de naam van de Partij als kop; rechtsboven het programmalogo. Met dezelfde
-/// bouwstenen als de Zetelverdeling, het grote getal zoals bij de Coalitie.
+/// Partij uitgelicht: haar Stoelen in haar kleur, de rest grijs (dat doet de Zaal). Linksboven op
+/// een waas groot haar Zetels met "zetels" eronder, en rechts daarvan de naam van de Partij als
+/// kop met de naam van de set eronder.
 fn partij_uitgelicht() -> Sjabloon {
-    let [streepje, kicker_tekst] = kicker(380, 90, 900, Tekstbron::Setnaam);
-    let open = animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0);
     Sjabloon {
         id: PARTIJ_UITGELICHT.into(),
         naam: "Partij uitgelicht".into(),
@@ -2691,84 +2701,67 @@ fn partij_uitgelicht() -> Sjabloon {
         stoelen: Stoelen::Gegevens,
         standpunt: None,
         blokken: vec![
-            // 0: de naambalk past om de kicker en de naam
-            naambalk(plek(96, 54, 1300, 212), vec![4, 5]),
-            // 1 en 2: de Zetels groot, rechts uitgelijnd, met "zetels" eronder
+            waas_boven(380, 76),
+            // de Zetels groot, rechts uitgelijnd, met "zetels" eronder
             Blok {
-                plek: plek(140, 74, 200, 124),
+                plek: plek(96, 34, 196, 136),
                 soort: Bloksoort::Getal {
                     bron: Getalbron::Zetels,
                     letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
-                    grootte: 112,
+                    grootte: 116,
                     uitlijning: Uitlijning::Rechts,
                 },
-                kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-                animatie: open,
+                kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
+                animatie: animatie(Erin::Optellen, Eruit::Vervagen, 0),
             },
-            paneeltekst(plek(140, 192, 200, 42), Tekstbron::Vast("zetels".into()), Stijlletter::Tekst, 30, Stijlkleur::Hoofd, Uitlijning::Rechts),
-            // 3 en 4: de naam van de set als kicker
-            streepje,
-            kicker_tekst,
-            // 5: de naam van de Partij
-            paneeltekst(plek(380, 134, 1000, 92), Tekstbron::Partijnaam, Stijlletter::Kop, 76, Stijlkleur::Hoofd, Uitlijning::Links),
-            programmabug(),
+            regel(plek(96, 170, 196, 42), Tekstbron::Vast("zetels".into()), 30, Stijlkleur::Tekst, Uitlijning::Rechts),
+            kop(plek(332, 66, 1490, 92), Tekstbron::Partijnaam, 72),
+            regel(plek(334, 160, 1490, 42), Tekstbron::Setnaam, 30, Stijlkleur::Tekst, Uitlijning::Links),
         ],
         kleurovergang: None,
     }
 }
 
-/// De teller van de Coalitiebouwer, rechts in een paneel:
-/// "zetels samen", daaronder het tekort voor 76 in Accent, en rechts het totaal in de
-/// cijferletter. `rechts` is de rechterrand van het totaal, `y` de bovenkant van "zetels samen".
+/// De teller van de Coalitiebouwer: rechts het totaal in de cijferletter (112 px), links daarvan
+/// "zetels samen" en daaronder het tekort voor 76 in Accent. `rechts` is de rechterrand van het
+/// totaal, `y` de bovenkant.
 fn coalitieteller(rechts: i32, y: i32) -> [Blok; 3] {
-    let regels_rechts = rechts - 160 - 22;
+    let regels_rechts = rechts - 190 - 24;
     [
-        paneeltekst(plek(regels_rechts - 600, y, 600, 46), Tekstbron::Vast("zetels samen".into()), Stijlletter::Tekst, 34, Stijlkleur::Tekst, Uitlijning::Rechts),
-        paneeltekst(plek(regels_rechts - 600, y + 46, 600, 44), Tekstbron::Coalitieregel, Stijlletter::Cijfers, 32, Stijlkleur::Accent, Uitlijning::Rechts),
+        regel(plek(regels_rechts - 600, y + 24, 600, 42), Tekstbron::Vast("zetels samen".into()), 30, Stijlkleur::Tekst, Uitlijning::Rechts),
         Blok {
-            plek: plek(rechts - 160, y - 34, 160, 160),
+            plek: plek(regels_rechts - 600, y + 68, 600, 42),
+            soort: Bloksoort::Tekst {
+                bron: Tekstbron::Coalitieregel,
+                letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
+                grootte: 30,
+                uitlijning: Uitlijning::Rechts,
+                een_regel: true,
+            },
+            kleur: Kleurkeuze::Stijl(Stijlkleur::Accent),
+            animatie: vervaag(180),
+        },
+        Blok {
+            plek: plek(rechts - 190, y - 8, 190, 136),
             soort: Bloksoort::Getal {
                 bron: Getalbron::Coalitie,
                 letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
-                grootte: 132,
+                grootte: 112,
                 uitlijning: Uitlijning::Rechts,
             },
-            kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
-            animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
+            kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
+            animatie: vervaag(0),
         },
     ]
 }
 
-/// De Partijen van de coalitie als kop in de kopletter, op één regel.
-fn coalitiekop(p: Plek) -> Blok {
-    Blok {
-        plek: p,
-        soort: Bloksoort::Tekst {
-            bron: Tekstbron::Coalitiepartijen,
-            letter: Letterkeuze::Stijl(Stijlletter::Kop),
-            grootte: 64,
-            uitlijning: Uitlijning::Links,
-            een_regel: true,
-        },
-        kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
-        animatie: animatie(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn, 0),
-    }
-}
-
 /// Coalitie in de Zaal: de Stoelen tonen de coalitie als één blok links met de rest donker (dat
-/// doet de Zaal, met de lijn bij 76). Linksboven een naambalk met de kicker "COALITIE" en de
-/// Partijen, rechtsonder een paneel met de teller.
+/// doet de Zaal, met de lijn bij 76). Linksboven op een waas de titel "Coalitie" met de Partijen
+/// eronder, rechtsboven de teller.
 fn coalitie_in_de_zaal() -> Sjabloon {
-    let [streepje, kicker_tekst] = kicker(140, 84, 1000, Tekstbron::Vast("COALITIE".into()));
-    let mut blokken = vec![
-        naambalk(plek(96, 54, 1100, 166), vec![2, 3]),
-        streepje,
-        kicker_tekst,
-        coalitiekop(plek(140, 122, 1010, 76)),
-        programmabug(),
-        paneel(plek(1224, 846, 600, 160)),
-    ];
-    blokken.extend(coalitieteller(1776, 880));
+    let [kop_blok, partijen] = titel(Tekstbron::Vast("Coalitie".into()), Tekstbron::Coalitiepartijen);
+    let mut blokken = vec![waas_boven(360, 76), kop_blok, partijen];
+    blokken.extend(coalitieteller(1824, 46));
     Sjabloon {
         id: COALITIE.into(),
         naam: "Coalitie in de Zaal".into(),
@@ -2783,23 +2776,17 @@ fn coalitie_in_de_zaal() -> Sjabloon {
     }
 }
 
-/// De Coalitiebalk: het paneel van de Zetelbalk met
-/// de kicker "COALITIE", de Partijen als kop, rechts de teller, en de Zetelbalk met de coalitie
-/// vooraan en de lijn bij 76.
+/// De Coalitiebalk: onderin op een waas de titel "Coalitie" met de Partijen eronder, rechts de
+/// teller, en de Zetelbalk met de coalitie vooraan en de lijn bij 76.
 fn coalitiebalk() -> Sjabloon {
-    let [streepje, kicker_tekst] = kicker(144, 716, 1000, Tekstbron::Vast("COALITIE".into()));
-    let mut balk = zetelbalk_blok(plek(144, 872, 1632, 52), false, false);
+    let [kop_blok, partijen] = titel_op(704, Tekstbron::Vast("Coalitie".into()), Tekstbron::Coalitiepartijen);
+    let mut balk = zetelbalk_blok(plek(96, 872, 1728, 52), false, false);
     if let Bloksoort::Zetelbalk { coalitie, .. } = &mut balk.soort {
         *coalitie = true;
     }
-    let mut blokken = vec![
-        paneel(plek(96, 676, 1728, 330)),
-        streepje,
-        kicker_tekst,
-        coalitiekop(plek(144, 752, 1150, 80)),
-    ];
-    blokken.extend(coalitieteller(1776, 734));
-    blokken.extend([balk, programmabug()]);
+    let mut blokken = vec![waas_onder(560, 92), kop_blok, partijen];
+    blokken.extend(coalitieteller(1824, 696));
+    blokken.push(balk);
     Sjabloon {
         id: COALITIEBALK.into(),
         naam: "Coalitiebalk".into(),
@@ -2807,7 +2794,7 @@ fn coalitiebalk() -> Sjabloon {
         snelheid: 100,
         achtergrond: Achtergrond::Zaal,
         stoelen: Stoelen::Gegevens,
-        // de Stoelen boven het paneel (council-ronde 3)
+        // de Stoelen boven de waas (council-ronde 3)
         standpunt: Some(crate::camera::BOVEN_HET_PANEEL.into()),
         blokken,
         kleurovergang: None,

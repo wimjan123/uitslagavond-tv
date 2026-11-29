@@ -1259,8 +1259,16 @@ impl Stand {
         }
         let onbekend = |set: &str| Weigering::from(CijferWeigering::OnbekendeSet(set.into()));
         match &mut g {
-            Graphic::Zetelbalk { set, cijfers, .. } | Graphic::UitslagPerPartij { set, cijfers, .. } => {
+            Graphic::Zetelbalk { set, cijfers, .. } => {
                 *cijfers = Some(Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?);
+            }
+            // met de vergelijkingsset als `vorige`: de Kolommengrafiek toont die als omtrek
+            Graphic::UitslagPerPartij { set, cijfers, .. } => {
+                let tegen = self.cijfers.vergelijk_met.as_deref().filter(|v| *v != set.as_str());
+                *cijfers = Some(match tegen.and_then(|v| Zetelstand::tegen(&volgorde, &self.cijfers, set, v)) {
+                    Some(stand) => stand,
+                    None => Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?,
+                });
             }
             Graphic::PartijUitgelicht { set, partij, cijfers } => {
                 let p = self.cijfers.partij(partij).ok_or_else(|| CijferWeigering::OnbekendePartij(partij.clone()))?;

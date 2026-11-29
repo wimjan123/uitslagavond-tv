@@ -3,4 +3,4 @@
 /**
  * De zeven manieren om in beeld te komen, en Geen.
  */
-export type Erin = "Geen" | "Vervagen" | "VanLinks" | "VanRechts" | "VanOnder" | "Opbouwen" | "Groeien" | "Optellen" | "OpenenVanuitLijn";
+export type Erin = "Geen" | "Vervagen" | "VanLinks" | "VanRechts" | "VanOnder" | "Opbouwen" | "Groeien" | "Optellen" | "OpenenVanuitLijn" | "Onthullen";

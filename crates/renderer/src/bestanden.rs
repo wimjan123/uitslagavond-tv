@@ -18,7 +18,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use gedeeld::sjabloon::{
-    LETTER_CIJFERS, LETTER_GEWOON, LETTER_TEKST, LETTER_VET, geldige_bestandsnaam,
+    LETTER_CIJFERS, LETTER_GEWOON, LETTER_KOP, LETTER_TEKST, LETTER_VET, NUNITO_CIJFERS, NUNITO_TEKST, geldige_bestandsnaam,
 };
 
 /// Hoe lang de Renderer wacht voordat hij het opnieuw bij de server probeert.
@@ -219,11 +219,23 @@ fn laad_ingebouwd(mut bestanden: ResMut<Bestanden>, mut fonts: ResMut<Assets<Fon
             &include_bytes!("../assets/fonts/DejaVuSans.ttf")[..],
         ),
         (
+            LETTER_KOP,
+            &include_bytes!("../assets/fonts/SchibstedGrotesk-ExtraBold.ttf")[..],
+        ),
+        (
             LETTER_TEKST,
-            &include_bytes!("../assets/fonts/NunitoSans-SemiBold.ttf")[..],
+            &include_bytes!("../assets/fonts/SchibstedGrotesk-SemiBold.ttf")[..],
         ),
         (
             LETTER_CIJFERS,
+            &include_bytes!("../assets/fonts/SchibstedGrotesk-ExtraBold-Cijfers.ttf")[..],
+        ),
+        (
+            NUNITO_TEKST,
+            &include_bytes!("../assets/fonts/NunitoSans-SemiBold.ttf")[..],
+        ),
+        (
+            NUNITO_CIJFERS,
             &include_bytes!("../assets/fonts/NunitoSans-ExtraBold.ttf")[..],
         ),
     ] {

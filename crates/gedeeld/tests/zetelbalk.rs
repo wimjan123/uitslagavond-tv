@@ -246,13 +246,12 @@ mod sjablonen {
         let mut p = Proef::new();
         p.toon(Graphic::UitslagPerPartij { set: "prognose".into(), grootste: Some(3), cijfers: None });
         assert_eq!(p.stand.stoelkleuren, p.zaal("prognose"));
-        let Some(Inhoud::Uitslaggrafiek { rijen, schaal, stap, .. }) =
-            p.ether().into_iter().find(|i| matches!(i, Inhoud::Uitslaggrafiek { .. }))
+        let Some(Inhoud::Kolommengrafiek { kolommen, .. }) =
+            p.ether().into_iter().find(|i| matches!(i, Inhoud::Kolommengrafiek { .. }))
         else {
-            panic!("geen Uitslaggrafiek")
+            panic!("geen Kolommengrafiek")
         };
-        assert_eq!(kort(&rijen), [("BLAUW", 50, None), ("ROOD", 45, None), ("GROEN", 35, None), ("overig", 15, None)]);
-        assert_eq!((schaal, stap), (55, 10));
+        assert_eq!(kort(&kolommen), [("BLAUW", 50, None), ("ROOD", 45, None), ("GROEN", 35, None), ("overig", 15, None)]);
     }
 }
 

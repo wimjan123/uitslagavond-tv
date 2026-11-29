@@ -1381,6 +1381,43 @@ pub fn bouw_inhoud(
                 }
             }
         }
+        Inhoud::Zetelstrook {
+            delen,
+            labels,
+            letter,
+            naamletter,
+            tekstkleur,
+            naamkleur,
+            vlakkleur,
+        } => bouw_zetelstrook(
+            commands,
+            bestanden,
+            binnen,
+            Strookletters { cijfers: letter, naam: naamletter, tekst: kleur(*tekstkleur), naam_kleur: kleur(*naamkleur), vlak: kleur(*vlakkleur) },
+            delen,
+            labels,
+            k,
+            b,
+            dekking,
+        ),
+        Inhoud::Kolommengrafiek {
+            kolommen,
+            vergelijking,
+            letter,
+            naamletter,
+            tekstkleur,
+            naamkleur,
+        } => bouw_kolommen(
+            commands,
+            bestanden,
+            binnen,
+            Strookletters { cijfers: letter, naam: naamletter, tekst: kleur(*tekstkleur), naam_kleur: kleur(*naamkleur), vlak: k },
+            kolommen,
+            vergelijking.as_deref(),
+            b,
+            h,
+            dekking,
+        ),
         Inhoud::Stemmingsbalk { .. }
         | Inhoud::Uitkomst { .. }
         | Inhoud::Fractielijst { .. }
@@ -1439,6 +1476,513 @@ pub fn bouw_inhoud(
             if let Some(beeld) = beeld_of_wacht(commands, bestanden, knoop, bestand) {
                 beeld_deel(commands, binnen, beeld, beelden, b, h, true, dekking, f32::from(*d) / 100.0);
             }
+        }
+    }
+}
+
+/// De lettertypes en kleuren van de Zetelstrook en de Kolommengrafiek.
+struct Strookletters<'a> {
+    cijfers: &'a str,
+    naam: &'a str,
+    /// De getallen.
+    tekst: Color,
+    /// De korte namen.
+    naam_kleur: Color,
+    /// Het vlak van het label boven de strook.
+    vlak: Color,
+}
+
+/// Een vakje van de Zetelstrook: het vlak in de partijkleur erin vult van onder op het moment dat
+/// zijn Stoel in de Zaal zijn kleur krijgt. `plek` is zijn plaats in het deel van zijn Partij (0
+/// links, 1 rechts).
+#[derive(Component)]
+pub struct Strookvak {
+    pub kleur: Kleur,
+    pub plek: f32,
+}
+
+/// Het label boven de Zetelstrook met de Partij die in de Opbouw aan de beurt is. Het schuift
+/// naar het midden van haar deel van de strook; `zicht` (0 tot 1) schuift het van onder in beeld.
+#[derive(Component)]
+pub struct Ruiter {
+    pub partijen: Vec<Ruiterpartij>,
+    /// De breedte van de strook.
+    pub breedte: f32,
+    pub x: Option<f32>,
+    pub zicht: f32,
+    pub kleurstreep: Entity,
+    pub naam: Entity,
+    pub getal: Entity,
+}
+
+/// Een Partij in de Zetelstrook: haar kleur, haar korte naam en Zetels als die aan staan, en het
+/// midden van haar deel van de strook in pixels.
+#[derive(Clone)]
+pub struct Ruiterpartij {
+    pub kleur: Kleur,
+    pub kort: Option<String>,
+    pub zetels: u16,
+    pub toon_zetels: bool,
+    pub midden: f32,
+}
+
+/// Een Partij in het scorebord onder de Zetelstrook: komt van links naar rechts in beeld als ze
+/// in de Opbouw aan de beurt komt, en haar getal telt mee met haar vakjes.
+#[derive(Component)]
+pub struct Scorevak {
+    pub kleur: Kleur,
+    pub zetels: u16,
+    pub breedte: f32,
+    pub getal: Option<Entity>,
+}
+
+/// Een kolom van de Kolommengrafiek die groeit tot `doel` pixels hoog, `start` seconden nadat de
+/// Graphic in beeld begon te komen, in `duur` seconden; het getal erboven telt mee.
+#[derive(Component)]
+pub struct Groei {
+    pub doel: f32,
+    pub start: f32,
+    pub duur: f32,
+    pub zetels: u16,
+    pub getal: Option<Entity>,
+}
+
+/// Maten van de Zetelstrook binnen zijn Plek, in pixels van het 1080p-beeld.
+pub(crate) const RUITER_HOOG: f32 = 58.0;
+pub(crate) const RUITER_PUNT: f32 = 12.0;
+const STROOK_Y: f32 = 96.0;
+const STROOK_HOOG: f32 = 16.0;
+const SCOREBORD_Y: f32 = 142.0;
+
+#[allow(clippy::too_many_arguments)]
+fn bouw_zetelstrook(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    binnen: Entity,
+    l: Strookletters,
+    delen: &[Zeteldeel],
+    labels: &[gedeeld::sjabloon::Partijlabel],
+    k: Color,
+    b: f32,
+    dekking: f32,
+) {
+    let totaal = delen.iter().map(|d| u32::from(d.zetels)).sum::<u32>().max(gedeeld::cijfers::ZETELS);
+    let cw = b / totaal as f32;
+    let gat = if cw >= 8.0 { 2.0 } else { 1.0 };
+    let leeg = k.with_alpha(0.16);
+    let mut plaats = 0u32;
+    let mut partijen = Vec::new();
+    for d in delen {
+        let pk = kleur(d.kleur).with_alpha(f32::from(d.dekking) / 100.0);
+        let partij = d.partij.is_some();
+        if partij {
+            let label = labels.iter().find(|l| Some(&l.partij) == d.partij.as_ref());
+            partijen.push(Ruiterpartij {
+                kleur: d.kleur,
+                kort: label.and_then(|l| l.kort.clone()),
+                zetels: d.zetels,
+                toon_zetels: label.is_some_and(|l| l.zetels.is_some()),
+                midden: (plaats as f32 + f32::from(d.zetels) / 2.0) * cw,
+            });
+        }
+        for j in 0..d.zetels {
+            let x0 = ((plaats + u32::from(j)) as f32 * cw).round();
+            let x1 = ((plaats + u32::from(j) + 1) as f32 * cw - gat).round();
+            let vak = commands
+                .spawn((
+                    ChildOf(binnen),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(x0),
+                        top: Val::Px(STROOK_Y),
+                        width: Val::Px((x1 - x0).max(1.0)),
+                        height: Val::Px(STROOK_HOOG),
+                        ..default()
+                    },
+                    BackgroundColor(leeg.with_alpha(leeg.alpha() * dekking)),
+                    Deel { kleur: leeg },
+                ))
+                .id();
+            if partij {
+                let n = f32::from(d.zetels.max(2) - 1);
+                commands.spawn((
+                    ChildOf(vak),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        bottom: Val::Px(0.0),
+                        width: Val::Percent(100.0),
+                        height: Val::Percent(100.0),
+                        ..default()
+                    },
+                    BackgroundColor(pk.with_alpha(pk.alpha() * dekking)),
+                    Deel { kleur: pk },
+                    Strookvak { kleur: d.kleur, plek: f32::from(j) / n },
+                ));
+            }
+        }
+        plaats += u32::from(d.zetels);
+    }
+    // de streep bij 76, met het getal erboven
+    let x76 = (75.0 * cw - gat / 2.0 - 1.0).round();
+    commands.spawn((
+        ChildOf(binnen),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(x76),
+            top: Val::Px(STROOK_Y - 12.0),
+            width: Val::Px(2.0),
+            height: Val::Px(STROOK_HOOG + 24.0),
+            ..default()
+        },
+        BackgroundColor(k.with_alpha(dekking)),
+        Deel { kleur: k },
+    ));
+    let zesenzeventig = commands
+        .spawn((
+            ChildOf(binnen),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(x76 - 40.0),
+                top: Val::Px(STROOK_Y - 46.0),
+                width: Val::Px(82.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .id();
+    let t = tekst_deel(commands, bestanden, zesenzeventig, "76", l.cijfers, 26.0, k, Uitlijning::Midden, dekking);
+    commands.entity(t).insert(TextLayout::no_wrap());
+
+    // het scorebord: per Partij haar kleur, Zetels en korte naam, op gelijke afstand
+    if !labels.is_empty() {
+        let lw = (b / labels.len() as f32).floor();
+        let getal_g = if lw >= 90.0 { 46.0 } else { (lw * 0.5).floor().max(26.0) };
+        for (i, lab) in labels.iter().enumerate() {
+            let vak = commands
+                .spawn((
+                    ChildOf(binnen),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(i as f32 * lw),
+                        top: Val::Px(SCOREBORD_Y),
+                        width: Val::Px(lw),
+                        height: Val::Px(124.0),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ))
+                .id();
+            let pk = kleur(lab.kleur);
+            commands.spawn((
+                ChildOf(vak),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Px((lw - 20.0).max(8.0)),
+                    height: Val::Px(5.0),
+                    ..default()
+                },
+                BackgroundColor(pk.with_alpha(dekking)),
+                Deel { kleur: pk },
+            ));
+            let kolom = commands
+                .spawn((
+                    ChildOf(vak),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(10.0),
+                        width: Val::Px(lw - 8.0),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::FlexStart,
+                        ..default()
+                    },
+                ))
+                .id();
+            let getal = lab.zetels.map(|z| {
+                let t = tekst_deel(commands, bestanden, kolom, &z.to_string(), l.cijfers, getal_g, l.tekst, Uitlijning::Links, dekking);
+                commands.entity(t).insert(TextLayout::no_wrap());
+                t
+            });
+            if let Some(kort) = lab.kort.as_deref() {
+                let t = tekst_deel(commands, bestanden, kolom, kort, l.naam, 28.0, l.naam_kleur, Uitlijning::Links, dekking);
+                commands.entity(t).insert((TextLayout::no_wrap(), Node { flex_shrink: 0.0, ..default() }, Krimp { grootte: 28.0, breedte: lw - 10.0 }));
+            }
+            commands.entity(vak).insert(Scorevak {
+                kleur: lab.kleur,
+                zetels: lab.zetels.unwrap_or(0),
+                breedte: lw,
+                getal,
+            });
+        }
+    }
+
+    // het label boven de strook: alleen tijdens de Opbouw (zie `crate::graphic::volg_opbouw`)
+    if labels.is_empty() || partijen.is_empty() {
+        return;
+    }
+    let raam = commands
+        .spawn((
+            ChildOf(binnen),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Px(b),
+                height: Val::Px(RUITER_HOOG + RUITER_PUNT),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
+        .id();
+    let ruiter = commands
+        .spawn((
+            ChildOf(raam),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            UiTransform::from_translation(Val2::px(0.0, RUITER_HOOG + RUITER_PUNT)),
+        ))
+        .id();
+    let vlak = l.vlak.with_alpha(0.9);
+    let kaart = commands
+        .spawn((
+            ChildOf(ruiter),
+            Node {
+                height: Val::Px(RUITER_HOOG),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                padding: UiRect::right(Val::Px(18.0)),
+                ..default()
+            },
+            BackgroundColor(vlak.with_alpha(vlak.alpha() * dekking)),
+            Deel { kleur: vlak },
+        ))
+        .id();
+    let eerste = kleur(partijen[0].kleur);
+    let kleurstreep = commands
+        .spawn((
+            ChildOf(kaart),
+            Node {
+                width: Val::Px(8.0),
+                height: Val::Percent(100.0),
+                margin: UiRect::right(Val::Px(16.0)),
+                ..default()
+            },
+            BackgroundColor(eerste.with_alpha(dekking)),
+            Deel { kleur: eerste },
+        ))
+        .id();
+    let naam = tekst_deel(commands, bestanden, kaart, "", l.naam, 32.0, l.tekst, Uitlijning::Links, dekking);
+    commands.entity(naam).insert(TextLayout::no_wrap());
+    let getal = tekst_deel(commands, bestanden, kaart, "", l.cijfers, 40.0, l.tekst, Uitlijning::Links, dekking);
+    commands.entity(getal).insert((TextLayout::no_wrap(), Node { margin: UiRect::left(Val::Px(16.0)), ..default() }));
+    let punt = Color::WHITE.with_alpha(0.7);
+    commands.spawn((
+        ChildOf(ruiter),
+        Node {
+            width: Val::Px(2.0),
+            height: Val::Px(RUITER_PUNT),
+            ..default()
+        },
+        BackgroundColor(punt.with_alpha(punt.alpha() * dekking)),
+        Deel { kleur: punt },
+    ));
+    commands.entity(ruiter).insert(Ruiter {
+        partijen,
+        breedte: b,
+        x: None,
+        zicht: 0.0,
+        kleurstreep,
+        naam,
+        getal,
+    });
+}
+
+/// Hoe ver een stippellijn om een kolom loopt en hoe groot de gaten zijn, in pixels.
+const STIP: f32 = 8.0;
+const STIP_GAT: f32 = 6.0;
+
+/// Een gestippelde lijn van 2 px van (`x`, `y`) over `lengte` pixels, liggend of staand.
+#[allow(clippy::too_many_arguments)]
+fn stippellijn(commands: &mut Commands, ouder: Entity, x: f32, y: f32, lengte: f32, liggend: bool, kl: Color, dekking: f32) {
+    let mut a = 0.0;
+    while a < lengte {
+        let l = STIP.min(lengte - a);
+        let (left, top, w, h) = if liggend { (x + a, y, l, 2.0) } else { (x, y + a, 2.0, l) };
+        commands.spawn((
+            ChildOf(ouder),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(left.round()),
+                top: Val::Px(top.round()),
+                width: Val::Px(w.round().max(1.0)),
+                height: Val::Px(h.round().max(1.0)),
+                ..default()
+            },
+            BackgroundColor(kl.with_alpha(kl.alpha() * dekking)),
+            Deel { kleur: kl },
+        ));
+        a += STIP + STIP_GAT;
+    }
+}
+
+/// De Kolommengrafiek: per Partij een staande kolom die vanaf de basislijn groeit, met de Zetels
+/// erboven, de korte naam eronder en met een vergelijkingsset haar Zetels daarin als
+/// gestippelde omtrek en het verschil onder de naam.
+#[allow(clippy::too_many_arguments)]
+fn bouw_kolommen(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    binnen: Entity,
+    l: Strookletters,
+    kolommen: &[Zeteldeel],
+    vergelijking: Option<&str>,
+    b: f32,
+    h: f32,
+    dekking: f32,
+) {
+    if kolommen.is_empty() {
+        return;
+    }
+    let vorige = |d: &Zeteldeel| d.winst.map(|w| (i32::from(d.zetels) - w.verschil).max(0) as f32);
+    let basis = h - 104.0;
+    let boven = if vergelijking.is_some() { 64.0 } else { 16.0 };
+    let hoogste = kolommen
+        .iter()
+        .map(|d| f32::from(d.zetels).max(vorige(d).unwrap_or(0.0)))
+        .fold(1.0, f32::max);
+    // ruimte voor het getal boven de hoogste kolom
+    let schaal = ((basis - boven - 66.0) / hoogste).min(18.0);
+    let n = kolommen.len() as f32;
+    let cw = b / n;
+    let bw = (cw * 0.6).min(74.0).round();
+    let getal_g = if cw >= 100.0 { 46.0 } else { (cw * 0.44).floor().max(24.0) };
+    let naam_g = if cw >= 100.0 { 28.0 } else { (cw * 0.27).floor().max(20.0) };
+    // de uitleg bij de omtrek, rechtsboven
+    if let Some(naam) = vergelijking {
+        let uitleg = commands
+            .spawn((
+                ChildOf(binnen),
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(14.0),
+                    ..default()
+                },
+            ))
+            .id();
+        let teken = commands
+            .spawn((ChildOf(uitleg), Node { width: Val::Px(26.0), height: Val::Px(30.0), ..default() }))
+            .id();
+        let lijn = l.naam_kleur;
+        stippellijn(commands, teken, 0.0, 0.0, 30.0, false, lijn, dekking);
+        stippellijn(commands, teken, 24.0, 0.0, 30.0, false, lijn, dekking);
+        stippellijn(commands, teken, 0.0, 0.0, 26.0, true, lijn, dekking);
+        let t = tekst_deel(commands, bestanden, uitleg, naam, l.naam, 28.0, l.naam_kleur, Uitlijning::Links, dekking);
+        commands.entity(t).insert(TextLayout::no_wrap());
+    }
+    // de basislijn
+    let as_kleur = Color::WHITE.with_alpha(0.35);
+    commands.spawn((
+        ChildOf(binnen),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            top: Val::Px(basis),
+            width: Val::Px(b),
+            height: Val::Px(2.0),
+            ..default()
+        },
+        BackgroundColor(as_kleur.with_alpha(as_kleur.alpha() * dekking)),
+        Deel { kleur: as_kleur },
+    ));
+    for (i, d) in kolommen.iter().enumerate() {
+        let links = (i as f32 * cw).round();
+        let midden = i as f32 * cw + cw / 2.0;
+        let pk = kleur(d.kleur).with_alpha(f32::from(d.dekking) / 100.0);
+        // de omtrek van de vergelijkingsset, achter de kolom en iets breder
+        if let Some(v) = vorige(d).filter(|v| *v > 0.0) {
+            let oh = (v * schaal).round();
+            let (x0, x1) = ((midden - bw / 2.0 - 7.0).round(), (midden + bw / 2.0 + 5.0).round());
+            let lijn = pk.with_alpha(0.9);
+            stippellijn(commands, binnen, x0, basis - oh, oh, false, lijn, dekking);
+            stippellijn(commands, binnen, x1, basis - oh, oh, false, lijn, dekking);
+            stippellijn(commands, binnen, x0, basis - oh, x1 - x0 + 2.0, true, lijn, dekking);
+        }
+        // de kolom met het getal erboven: samen op de basislijn, zodat het getal meegroeit
+        let stapel = commands
+            .spawn((
+                ChildOf(binnen),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(links),
+                    width: Val::Px(cw.round()),
+                    bottom: Val::Px(h - basis),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::FlexEnd,
+                    ..default()
+                },
+            ))
+            .id();
+        let getal = tekst_deel(commands, bestanden, stapel, "0", l.cijfers, getal_g, l.tekst, Uitlijning::Midden, dekking);
+        commands.entity(getal).insert((TextLayout::no_wrap(), Node { margin: UiRect::bottom(Val::Px(6.0)), ..default() }));
+        commands.spawn((
+            ChildOf(stapel),
+            Node {
+                width: Val::Px(bw),
+                height: Val::Px(0.0),
+                ..default()
+            },
+            BackgroundColor(pk.with_alpha(pk.alpha() * dekking)),
+            Deel { kleur: pk },
+            Groei {
+                doel: (f32::from(d.zetels) * schaal).round(),
+                start: 0.35 + i as f32 * 0.06,
+                duur: 1.1,
+                zetels: d.zetels,
+                getal: Some(getal),
+            },
+        ));
+        // de naam en het verschil onder de basislijn
+        let onder = commands
+            .spawn((
+                ChildOf(binnen),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(links),
+                    top: Val::Px(basis + 14.0),
+                    width: Val::Px(cw.round()),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(2.0),
+                    ..default()
+                },
+            ))
+            .id();
+        let t = tekst_deel(commands, bestanden, onder, &d.kort, l.naam, naam_g, l.naam_kleur, Uitlijning::Midden, dekking);
+        commands.entity(t).insert((TextLayout::no_wrap(), Node { flex_shrink: 0.0, ..default() }, Krimp { grootte: naam_g, breedte: cw - 8.0 }));
+        if let Some(w) = d.winst {
+            let (tekst, kl) = if w.nieuw {
+                ("nieuw".to_string(), l.naam_kleur)
+            } else if w.verschil > 0 {
+                (winsttekst(w.verschil), l.tekst)
+            } else {
+                (winsttekst(w.verschil), l.naam_kleur.with_alpha(0.8))
+            };
+            let t = tekst_deel(commands, bestanden, onder, &tekst, l.cijfers, naam_g, kl, Uitlijning::Midden, dekking);
+            commands.entity(t).insert(TextLayout::no_wrap());
         }
     }
 }

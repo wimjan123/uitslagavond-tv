@@ -225,7 +225,7 @@ fn de_teller_telt_naar_76_en_meldt_de_meerderheid() {
     p.toon(coalitiebalk("exitpoll", &["blauw", "geel"]));
     assert_eq!(p.teller(), (60, false));
     let t = p.teksten();
-    assert!(t.contains(&"COALITIE".to_string()), "{t:?}");
+    assert!(t.contains(&"Coalitie".to_string()), "{t:?}");
     assert!(t.contains(&"BLAUW en GEEL".to_string()), "de kop: de Partijen op volgorde, {t:?}");
     assert!(t.contains(&"16 tekort voor 76".to_string()), "{t:?}");
 

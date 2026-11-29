@@ -738,7 +738,7 @@ impl Golf {
 
 /// Waar de Opbouw in de Zaal is, voor het grote label ([`gedeeld::sjabloon::Bloksoort::Opbouwlabel`])
 /// en de Partijlabels die op het eind wachten.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Opbouwstand {
     /// Er loopt een Opbouw.
     pub bezig: bool,
@@ -747,6 +747,10 @@ pub struct Opbouwstand {
     pub stap: Option<(Kleur, f32)>,
     /// Seconden voor de Partij die nu aan de beurt is.
     pub per_stap: f32,
+    /// De hele Opbouw en de seconden sinds hij begon, zodat een Graphic precies met de Stoelen
+    /// mee kan lopen (de Zetelstrook).
+    pub opbouw: crate::kleurgolf::Opbouw,
+    pub tijd: f32,
 }
 
 /// Een Stoel die niet meedoet ([`GRIJS`] in de Stand: geen Partij, niet uitgelicht, geen stem)
@@ -1120,6 +1124,8 @@ fn kleur_stoelen(
             bezig: true,
             stap: golf.opbouw.stap(golf.tijd).map(|(k, t)| (golf.opbouw.stappen[k], t)),
             per_stap: golf.opbouw.stap(golf.tijd).map_or(golf.opbouw.per_stap, |(k, _)| golf.opbouw.lengte(k)),
+            opbouw: golf.opbouw.clone(),
+            tijd: golf.tijd,
         }
     } else {
         Opbouwstand::default()
@@ -1860,8 +1866,8 @@ fn getal_76_beeld() -> (Image, f32) {
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
     use bevy::asset::RenderAssetUsages;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    let letter = FontRef::try_from_slice(include_bytes!("../assets/fonts/NunitoSans-ExtraBold.ttf"))
-        .expect("NunitoSans ExtraBold");
+    let letter = FontRef::try_from_slice(include_bytes!("../assets/fonts/SchibstedGrotesk-ExtraBold-Cijfers.ttf"))
+        .expect("Schibsted Grotesk ExtraBold");
     let schaal = PxScale::from(192.0);
     let geschaald = letter.as_scaled(schaal);
     let rand = (GETAL_76_GLOED_PX * 2.5).ceil();

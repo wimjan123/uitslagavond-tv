@@ -24,7 +24,8 @@ use gedeeld::sjabloon::{Achtergrond, IngevuldBlok, Inhoud, Invulling, Sjabloon, 
 use crate::animatie::{Aard, Tijden, Toestand, op_hele_pixels, zacht_uit};
 use crate::bestanden::Bestanden;
 use crate::blokken::{
-    Binnen, BlokKnoop, Deel, Krimp, Letter, Opbouwkaart, Pasbreedte, PastIn, Puls, Randkleur, Rijplek, Segment, Teller,
+    Binnen, BlokKnoop, Deel, Groei, Krimp, Letter, Opbouwkaart, Pasbreedte, PastIn, Puls, Randkleur, Rijplek, Ruiter,
+    Scorevak, Segment, Strookvak, Teller,
     Verloopdeel, Vorig, WachtOpBeeld, bouw_blok, bouw_inhoud, krimp,
 };
 use crate::volging::Standen;
@@ -48,6 +49,8 @@ impl Plugin for GraphicPlugin {
                     tel_en_schuif,
                     pulseer,
                     toon_opbouwlabel,
+                    volg_opbouw,
+                    groei,
                     zet_letters,
                     krimp_teksten,
                     crate::stemmingsblokken::pas_in,
@@ -133,6 +136,9 @@ pub struct Kaart {
     /// Hoe zichtbaar de Partijlabels zijn (0 tot 1): in de Ether wachten ze op het eind van een
     /// Opbouw in de Zaal.
     na_opbouw: f32,
+    /// In de Ether: de Opbouw in de Zaal is voor deze Graphic begonnen (de Zetelstrook wacht
+    /// er tot dan op).
+    opbouw_gezien: bool,
 }
 
 /// Hoe lang de Partijlabels na een Opbouw over hun komst doen, in seconden.
@@ -484,6 +490,7 @@ pub(crate) fn spawn_kaart(
                 stijl: stijl.clone(),
                 blokken: blokken.clone(),
                 na_opbouw: 1.0,
+                opbouw_gezien: false,
             },
             Node {
                 position_type: PositionType::Absolute,
@@ -697,6 +704,9 @@ fn animeer(
         kaart.tijd += dt;
         // In de Ether wachten de Partijlabels op het eind van een Opbouw in de Zaal.
         let ether = lagen.get(laag.parent()).is_ok_and(|l| l.bron == Bron::Ether);
+        if ether && opbouw_bezig {
+            kaart.opbouw_gezien = true;
+        }
         kaart.na_opbouw = if ether && opbouw_bezig && kaart.fase != Fase::Eruit {
             0.0
         } else {
@@ -774,7 +784,7 @@ fn animeer(
             if *vorm != doel_vorm {
                 *vorm = doel_vorm;
             }
-            let knip = t.breedte < 1.0 || t.hoogte < 1.0;
+            let knip = t.breedte < 1.0 || t.hoogte < 1.0 || t.onthul > 0.0;
             // Openen vanuit lijn: nooit dunner dan de lijn.
             let zichtbaar = if t.hoogte < 1.0 {
                 (h * t.hoogte).max(t.lijn.min(h))
@@ -804,7 +814,7 @@ fn animeer(
             let dekking = t.dekking * wissel_dekking * na_opbouw;
             for k in knoop_kinderen.into_iter().flatten() {
                 if let Ok(mut bn) = binnen.get_mut(*k) {
-                    let top = Val::Px(-open);
+                    let top = Val::Px(-open + (t.onthul * h).round());
                     if bn.top != top {
                         bn.top = top;
                     }
@@ -880,6 +890,186 @@ fn toon_opbouwlabel(
                 ..default()
             };
             vorm.set_if_neq(doel);
+        }
+    }
+}
+
+/// Hoe de Zetelstrook erbij staat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Strookmodus {
+    /// In de Ether, vlak voor de Opbouw in de Zaal begint: alles nog leeg.
+    Wacht,
+    /// Loopt mee met de Opbouw, zoveel seconden na zijn begin.
+    Mee(f32),
+    /// Alles staat er (het Voorbeeld, of na de Opbouw).
+    Vol,
+}
+
+/// Hoeveel Zetels van stap `k` (met `n` Zetels) op `t` seconden hun kleur hebben: een vakje telt
+/// vanaf de helft van zijn vullen.
+fn geteld(o: &crate::kleurgolf::Opbouw, k: usize, n: u16, t: f32) -> u16 {
+    let laatste = f32::from(n.max(2) - 1);
+    (0..n).filter(|j| o.vak(k, f32::from(*j) / laatste, t) >= 0.5).count() as u16
+}
+
+/// Laat de Zetelstrook meelopen met de Opbouw in de Zaal: elk vakje vult op het moment dat zijn
+/// Stoel zijn kleur krijgt, het label boven de strook rijdt mee naar de Partij die aan de beurt
+/// is, en het scorebord komt per Partij van links naar rechts in beeld met een getal dat meetelt.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn volg_opbouw(
+    tijd: Res<Time>,
+    opbouw: Option<Res<Opbouwstand>>,
+    ouders: Query<&ChildOf>,
+    kaarten: Query<&Kaart>,
+    lagen: Query<&Laag>,
+    mut vakken: Query<(Entity, &Strookvak, &mut Node), (Without<Scorevak>, Without<Ruiter>)>,
+    mut scores: Query<(Entity, &Scorevak, &mut Node), (Without<Strookvak>, Without<Ruiter>)>,
+    mut ruiters: Query<
+        (Entity, &mut Ruiter, &mut Node, &mut UiTransform, &ComputedNode),
+        (Without<Strookvak>, Without<Scorevak>),
+    >,
+    mut teksten: Query<&mut Text>,
+    mut delen: Query<&mut Deel>,
+) {
+    if vakken.is_empty() && scores.is_empty() && ruiters.is_empty() {
+        return;
+    }
+    let dt = tijd.delta_secs();
+    let stand = opbouw.as_deref().filter(|o| o.bezig);
+    let modus = |e: Entity| -> Strookmodus {
+        let Some(kaart) = ouders.iter_ancestors(e).find_map(|a| kaarten.get(a).ok()) else {
+            return Strookmodus::Vol;
+        };
+        let ether = ouders.iter_ancestors(e).any(|a| lagen.get(a).is_ok_and(|l| l.bron == Bron::Ether));
+        if !ether {
+            return Strookmodus::Vol;
+        }
+        if let Some(o) = stand {
+            return Strookmodus::Mee(o.tijd);
+        }
+        let jong = matches!(kaart.fase, Fase::Wacht(_)) || (kaart.fase == Fase::Erin && kaart.tijd < 1.5);
+        if jong && !kaart.opbouw_gezien { Strookmodus::Wacht } else { Strookmodus::Vol }
+    };
+    let mut onthouden: Vec<(Entity, Strookmodus)> = Vec::new();
+    let mut modus_van = |e: Entity| -> Strookmodus {
+        let kaart = ouders.iter_ancestors(e).find(|a| kaarten.contains(*a));
+        if let Some(m) = onthouden.iter().find(|(k, _)| Some(*k) == kaart).map(|(_, m)| *m) {
+            return m;
+        }
+        let m = modus(e);
+        if let Some(k) = kaart {
+            onthouden.push((k, m));
+        }
+        m
+    };
+    for (e, vak, mut node) in &mut vakken {
+        let f = match modus_van(e) {
+            Strookmodus::Wacht => 0.0,
+            Strookmodus::Vol => 1.0,
+            Strookmodus::Mee(t) => stand
+                .and_then(|o| o.opbouw.stap_van_kleur(vak.kleur).map(|k| o.opbouw.vak(k, vak.plek, t)))
+                .unwrap_or(1.0),
+        };
+        let h = Val::Percent((f * 100.0).round());
+        if node.height != h {
+            node.height = h;
+        }
+    }
+    for (e, score, mut node) in &mut scores {
+        let (zicht, n) = match modus_van(e) {
+            Strookmodus::Wacht => (0.0, 0),
+            Strookmodus::Vol => (1.0, score.zetels),
+            Strookmodus::Mee(t) => match stand.and_then(|o| o.opbouw.stap_van_kleur(score.kleur).map(|k| (o, k))) {
+                Some((o, k)) => (zacht_uit((t - o.opbouw.begin(k)) / 0.6), geteld(&o.opbouw, k, score.zetels, t)),
+                None => (1.0, score.zetels),
+            },
+        };
+        let w = Val::Px((score.breedte * zicht).round());
+        if node.width != w {
+            node.width = w;
+        }
+        if let Some(mut tekst) = score.getal.and_then(|g| teksten.get_mut(g).ok()) {
+            let s = n.to_string();
+            if tekst.0 != s {
+                tekst.0 = s;
+            }
+        }
+    }
+    for (e, mut r, mut node, mut vorm, maat) in &mut ruiters {
+        let beurt = match modus_van(e) {
+            Strookmodus::Mee(_) => stand.and_then(|o| {
+                let (kleur, _) = o.stap?;
+                // het label noemt meteen al haar Zetels; het scorebord telt mee
+                let p = r.partijen.iter().position(|p| p.kleur == kleur)?;
+                Some((p, r.partijen[p].zetels))
+            }),
+            _ => None,
+        };
+        let doel = if beurt.is_some() { 1.0 } else { 0.0 };
+        r.zicht = if doel > r.zicht { (r.zicht + dt / 0.35).min(1.0) } else { (r.zicht - dt / 0.4).max(0.0) };
+        if let Some((p, n)) = beurt {
+            let partij = r.partijen[p].clone();
+            let x = match r.x {
+                Some(x) if r.zicht > 0.0 => x + (partij.midden - x) * (1.0 - (-dt * 7.0).exp()),
+                _ => partij.midden,
+            };
+            r.x = Some(x);
+            if let Ok(mut t) = teksten.get_mut(r.naam) {
+                let s = partij.kort.clone().unwrap_or_default();
+                if t.0 != s {
+                    t.0 = s;
+                }
+            }
+            if let Ok(mut t) = teksten.get_mut(r.getal) {
+                let s = if partij.toon_zetels { n.to_string() } else { String::new() };
+                if t.0 != s {
+                    t.0 = s;
+                }
+            }
+            if let Ok(mut d) = delen.get_mut(r.kleurstreep) {
+                let c = crate::blokken::kleur(partij.kleur);
+                if d.kleur != c {
+                    d.kleur = c;
+                }
+            }
+        }
+        let w = maat.size().x * maat.inverse_scale_factor();
+        let links = Val::Px((r.x.unwrap_or(0.0) - w / 2.0).clamp(0.0, (r.breedte - w).max(0.0)).round());
+        if node.left != links {
+            node.left = links;
+        }
+        let y = ((crate::blokken::RUITER_HOOG + crate::blokken::RUITER_PUNT) * (1.0 - zacht_uit(r.zicht))).round();
+        vorm.set_if_neq(UiTransform::from_translation(Val2::px(0.0, y)));
+    }
+}
+
+/// Laat de kolommen van de Kolommengrafiek groeien, met hun getal dat meetelt, op de tijd van hun
+/// Graphic: niet terwijl de Graphic nog wacht tot de vorige weg is.
+fn groei(
+    ouders: Query<&ChildOf>,
+    kaarten: Query<&Kaart>,
+    mut kolommen: Query<(Entity, &Groei, &mut Node)>,
+    mut teksten: Query<&mut Text>,
+) {
+    for (e, g, mut node) in &mut kolommen {
+        let Some(kaart) = ouders.iter_ancestors(e).find_map(|a| kaarten.get(a).ok()) else {
+            continue;
+        };
+        let t = match kaart.fase {
+            Fase::Wacht(_) => 0.0,
+            Fase::Erin => kaart.tijd / kaart.tijden.rek,
+            Fase::Staat | Fase::Eruit => f32::MAX,
+        };
+        let f = zacht_uit(((t - g.start) / g.duur).clamp(0.0, 1.0));
+        let h = Val::Px((g.doel * f).round());
+        if node.height != h {
+            node.height = h;
+        }
+        if let Some(mut tekst) = g.getal.and_then(|n| teksten.get_mut(n).ok()) {
+            let s = ((f32::from(g.zetels) * f).round() as u16).to_string();
+            if tekst.0 != s {
+                tekst.0 = s;
+            }
         }
     }
 }
