@@ -3067,3 +3067,33 @@ fn tweede_letter(soort: &Bloksoort) -> Option<&Letterkeuze> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn een_stand_met_een_eerdere_standaardstijl_krijgt_de_stijl_van_nu() {
+        assert_eq!(oude_standaard().na_laden(), Stijl::default());
+        assert_eq!(grafiet().na_laden(), Stijl::default());
+        // wat de Regie zelf aanpaste, blijft
+        let mut eigen = grafiet();
+        eigen.kleuren.accent = "#123456".parse().unwrap();
+        assert_eq!(eigen.clone().na_laden(), eigen);
+        // de letters van Grafiet zitten nog in elke Renderer
+        for l in [NUNITO_TEKST, NUNITO_CIJFERS] {
+            assert!(INGEBOUWD.contains(&l));
+        }
+    }
+
+    #[test]
+    fn geen_vast_sjabloon_toont_nog_het_programmalogo() {
+        for s in vaste_sjablonen() {
+            assert!(
+                !s.blokken.iter().any(|b| matches!(b.soort, Bloksoort::Programmalogo { .. })),
+                "{}",
+                s.id
+            );
+        }
+    }
+}
