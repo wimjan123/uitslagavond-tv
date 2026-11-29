@@ -1570,6 +1570,12 @@ impl Default for Zaaldimmer {
 /// helderheid.
 const KABINET_GRIJS: f32 = 0.8;
 
+/// Hoeveel van zijn kleur het hout ([`HOUT`], [`HOUTRAND`]) kwijtraakt zolang de Stoelen gekleurd
+/// zijn.
+fn hout_grijs() -> f32 {
+    std::env::var("HOUT_GRIJS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.7)
+}
+
 /// Hoe licht de rest van de Zaal moet zijn bij deze Stand.
 fn zaallicht(gekleurd: bool, kracht: f32) -> f32 {
     if gekleurd { MINSTE_LICHT.powf(kracht) } else { 1.0 }
@@ -1683,6 +1689,11 @@ fn dim_zaal(
                 // de kabinetsbank: naar grijs met dezelfde helderheid
                 let grijs = helderheid(k) * KABINET_GRIJS;
                 k = k.mix(&LinearRgba::new(grijs, grijs, grijs, alpha), neutraal);
+            } else if HOUT.contains(&naam.0.as_str()) || HOUTRAND.contains(&naam.0.as_str()) {
+                // het hout: grotendeels naar grijs met dezelfde helderheid, zodat een oranje
+                // Partij niet wegvalt tegen het oranje perenhout
+                let grijs = helderheid(k);
+                k = k.mix(&LinearRgba::new(grijs, grijs, grijs, alpha), neutraal * hout_grijs());
             }
             if LinearRgba::from(m.base_color) != k {
                 m.base_color = k.into();
