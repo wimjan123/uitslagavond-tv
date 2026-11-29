@@ -1519,7 +1519,8 @@ fn zet_titellicht(
 #[derive(Resource)]
 struct Zaaldimmer {
     /// De kleur en de straling van elk materiaal van de Zaal zoals het model ze gaf.
-    origineel: HashMap<AssetId<StandardMaterial>, (LinearRgba, LinearRgba)>,
+    /// Bij het hout ([`is_hout`]) ook de gemiddelde kleur van zijn textuur (lineair, anders wit).
+    origineel: HashMap<AssetId<StandardMaterial>, (LinearRgba, LinearRgba, LinearRgba)>,
     van: f32,
     naar: f32,
     nu: f32,
@@ -1570,11 +1571,51 @@ impl Default for Zaaldimmer {
 /// helderheid.
 const KABINET_GRIJS: f32 = 0.8;
 
-/// Hoeveel van zijn kleur het hout ([`HOUT`], [`HOUTRAND`]) kwijtraakt zolang de Stoelen gekleurd
-/// zijn: het wordt warm taupe met dezelfde helderheid. Met het volle honingkleurige perenhout vielen
-/// de oranje Partijen (VVD, SGP) weg tegen de bureaus en de kuipen. Helemaal grijs (0,85 en hoger)
-/// las als dood beton; zonder partijkleuren blijft het hout honingkleurig.
-const HOUT_GRIJS: f32 = 0.7;
+/// Hoeveel van zijn kleur het hout ([`is_hout`]) kwijtraakt zolang de Stoelen gekleurd zijn: het
+/// wordt warm lichtbruin met dezelfde helderheid. Met het volle honingkleurige perenhout vielen de
+/// oranje Partijen (VVD, SGP) weg tegen de bureaus en de kuipen. Met 0,7 was het verschil met de
+/// lege Zaal te groot; zonder partijkleuren blijft het hout honingkleurig.
+const HOUT_GRIJS: f32 = 0.5;
+
+/// Het warme hout van de Zaal dat minder kleurig wordt zolang de Stoelen gekleurd zijn: het
+/// perenhout ([`HOUT`], [`HOUTRAND`]), het leer op de balies vooraan, de lamellen op de wand en het
+/// donkere hout. Het leer van de balies en de lamellen hebben een oranje of warmbruine textuur.
+fn is_hout(naam: &str) -> bool {
+    HOUT.contains(&naam)
+        || HOUTRAND.contains(&naam)
+        || ["balies_leer", "balies_naad", "hout_donker", "lamellen_breed"].contains(&naam)
+}
+
+/// De gemiddelde kleur van een textuur (lineair), uit een raster van 32 bij 32 punten. Wit als de
+/// pixels niet te lezen zijn.
+fn textuur_gemiddeld(beeld: &Image) -> LinearRgba {
+    let (b, h) = (beeld.width(), beeld.height());
+    let mut som = Vec3::ZERO;
+    let mut n = 0.0;
+    for y in 0..32 {
+        for x in 0..32 {
+            if let Ok(c) = beeld.get_color_at((x * 2 + 1) * b / 64, (y * 2 + 1) * h / 64) {
+                let l = LinearRgba::from(c);
+                som += Vec3::new(l.red, l.green, l.blue);
+                n += 1.0;
+            }
+        }
+    }
+    if n == 0.0 {
+        return LinearRgba::WHITE;
+    }
+    let g = som / n;
+    LinearRgba::rgb(g.x, g.y, g.z)
+}
+
+/// De kleurfactor `k` van een materiaal met een textuur van gemiddeld `textuur`, zo bijgesteld dat
+/// het samen (factor keer textuur) `s` van zijn kleur kwijtraakt bij dezelfde helderheid.
+fn minder_kleurig(k: LinearRgba, textuur: LinearRgba, s: f32) -> LinearRgba {
+    let samen = LinearRgba::rgb(k.red * textuur.red, k.green * textuur.green, k.blue * textuur.blue);
+    let grijs = helderheid(samen);
+    let kanaal = |k: f32, t: f32| if t > 1e-4 { k + (grijs / t - k) * s } else { k };
+    LinearRgba::new(kanaal(k.red, textuur.red), kanaal(k.green, textuur.green), kanaal(k.blue, textuur.blue), k.alpha)
+}
 
 /// Hoe licht de rest van de Zaal moet zijn bij deze Stand.
 fn zaallicht(gekleurd: bool, kracht: f32) -> f32 {
@@ -1600,6 +1641,7 @@ fn dim_zaal(
     )>,
     pm: Res<StoelMaterialen>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
+    beelden: Option<Res<Assets<Image>>>,
     mut d: ResMut<Zaaldimmer>,
 ) {
     if standen.is_changed() {
@@ -1675,12 +1717,22 @@ fn dim_zaal(
                     d.onaf = true;
                     continue;
                 };
-                let k = (LinearRgba::from(m.base_color), m.emissive);
+                let textuur = match (&m.base_color_texture, is_hout(&naam.0)) {
+                    (Some(h), true) => match beelden.as_ref().and_then(|b| b.get(h)) {
+                        Some(b) => textuur_gemiddeld(b),
+                        None => {
+                            d.onaf = true;
+                            continue;
+                        }
+                    },
+                    _ => LinearRgba::WHITE,
+                };
+                let k = (LinearRgba::from(m.base_color), m.emissive, textuur);
                 d.origineel.insert(id, k);
                 k
             }
         };
-        let (kleur, straling) = origineel;
+        let (kleur, straling, textuur) = origineel;
         if let Some(mut m) = materialen.get_mut(id) {
             // de doorzichtigheid laat stel_materialen_bij staan (glas)
             let alpha = m.base_color.alpha();
@@ -1689,11 +1741,10 @@ fn dim_zaal(
                 // de kabinetsbank: naar grijs met dezelfde helderheid
                 let grijs = helderheid(k) * KABINET_GRIJS;
                 k = k.mix(&LinearRgba::new(grijs, grijs, grijs, alpha), neutraal);
-            } else if HOUT.contains(&naam.0.as_str()) || HOUTRAND.contains(&naam.0.as_str()) {
-                // het hout: grotendeels naar grijs met dezelfde helderheid, zodat een oranje
-                // Partij niet wegvalt tegen het oranje perenhout
-                let grijs = helderheid(k);
-                k = k.mix(&LinearRgba::new(grijs, grijs, grijs, alpha), neutraal * HOUT_GRIJS);
+            } else if is_hout(&naam.0) {
+                // het hout: deels naar grijs met dezelfde helderheid, zodat een oranje Partij
+                // niet wegvalt tegen het oranje perenhout
+                k = minder_kleurig(k, textuur, neutraal * HOUT_GRIJS);
             }
             if LinearRgba::from(m.base_color) != k {
                 m.base_color = k.into();
@@ -2739,6 +2790,14 @@ mod tests {
         let rest = kleurig(gekleurd) / kleurig(eigen);
         assert!((rest - (1.0 - HOUT_GRIJS)).abs() < 1e-3, "nog {rest} van zijn kleur");
         assert!(gekleurd.red > gekleurd.green && gekleurd.green > gekleurd.blue, "nog een zweem warm: {gekleurd:?}");
+
+        // een oranje textuur, zoals het leer van de balies: factor keer textuur verliest evenveel kleur
+        let oranje = LinearRgba::rgb(0.8, 0.41, 0.12);
+        let k = minder_kleurig(LinearRgba::WHITE, oranje, HOUT_GRIJS);
+        let samen = LinearRgba::rgb(k.red * oranje.red, k.green * oranje.green, k.blue * oranje.blue);
+        let rest = kleurig(samen) / kleurig(oranje);
+        assert!((rest - (1.0 - HOUT_GRIJS)).abs() < 1e-3, "de balies houden {rest} van hun kleur");
+        assert!((helderheid(samen) - helderheid(oranje)).abs() < 1e-4, "even licht");
 
         zet_stand(&mut app, 3, vec![]);
         wacht(&mut app, 1.1);
