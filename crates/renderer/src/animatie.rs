@@ -98,6 +98,9 @@ pub struct Toestand {
     /// Zo hoog is het Blok minstens, in pixels, zolang `hoogte` onder 1 is: de lijn van
     /// Openen vanuit lijn.
     pub lijn: f32,
+    /// Onthullen: zoveel van zijn eigen hoogte staat de inhoud nog lager dan zijn Plek (0 tot
+    /// 1); wat onder de Plek valt, is niet te zien.
+    pub onthul: f32,
 }
 
 impl Toestand {
@@ -110,6 +113,7 @@ impl Toestand {
         hoogte: 1.0,
         teller: 1.0,
         lijn: 0.0,
+        onthul: 0.0,
     };
 
     /// Of het Blok helemaal niet te zien is.
@@ -171,6 +175,12 @@ pub fn erin(soort: Erin, aard: Aard, t: f32, m: &Maten) -> Toestand {
         Erin::Optellen => Toestand {
             dekking: zacht_uit(t / m.zichtbaar_na),
             teller: z,
+            ..Toestand::VOL
+        },
+        // Van onder de rand omhoog, snel uit en zacht tot stilstand (expo), zoals een kop op tv.
+        Erin::Onthullen => Toestand {
+            dekking: (t * 4.0).min(1.0),
+            onthul: if t >= 1.0 { 0.0 } else { 2f32.powf(-10.0 * t) * (1.0 - t) },
             ..Toestand::VOL
         },
         Erin::OpenenVanuitLijn => {

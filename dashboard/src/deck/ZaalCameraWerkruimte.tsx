@@ -10,7 +10,9 @@ import { STOELPLEKKEN } from "../typen/zaalkaart";
 import { useCamera, useRegie } from "../regie/regie";
 import { CAMERA, kiesStandpunt, zetCameraKlaar, zetStoelbeeldDirect, zetStoelbeeldKlaar } from "../regie/take";
 import { toetsVan } from "../regie/camerarit";
+import { OPBOUWWIJZEN } from "../vormgeving/kleurovergang";
 import type { Indeling } from "../typen/Indeling";
+import type { Opbouwwijze } from "../typen/Opbouwwijze";
 import type { Overgangsvorm } from "../typen/Overgangsvorm";
 import type { Stoelbeeld } from "../typen/Stoelbeeld";
 import type { Stoelbron } from "../typen/Stoelbron";
@@ -34,6 +36,7 @@ export function ZaalCameraWerkruimte() {
   const [losseStoelen, setLosseStoelen] = useState<Record<number, string>>({});
   const [penseelKleur, setPenseelKleur] = useState<string>("#F0B44C");
   const [overgangVorm, setOvergangVorm] = useState<Overgangsvorm>("Golf");
+  const [opbouwWijze, setOpbouwWijze] = useState<Opbouwwijze>("Samen");
   const [duurMs, setDuurMs] = useState<number>(1000);
   const [kleurkracht, setKleurkracht] = useState<number>(60);
   const [presetNaam, setPresetNaam] = useState<string>("");
@@ -85,11 +88,11 @@ export function ZaalCameraWerkruimte() {
     }
     return {
       bron,
-      overgang: { vorm: overgangVorm, duur_ms: duurMs },
+      overgang: { vorm: overgangVorm, duur_ms: duurMs, opbouw: opbouwWijze },
       kleurkracht,
       label: presetNaam.trim() || autoLabel,
     };
-  }, [stand, bronSoort, effectieveSet, indeling, gekozenPartijen, effectieveStemming, losseStoelen, overgangVorm, duurMs, kleurkracht, presetNaam]);
+  }, [stand, bronSoort, effectieveSet, indeling, gekozenPartijen, effectieveStemming, losseStoelen, overgangVorm, opbouwWijze, duurMs, kleurkracht, presetNaam]);
 
   if (!stand) return null;
 
@@ -506,6 +509,26 @@ export function ZaalCameraWerkruimte() {
               />
             </div>
           </div>
+
+          {overgangVorm === "Opbouw" && (
+            <div className="field">
+              <label>Stoelen per Partij</label>
+              <div className="seg">
+                {OPBOUWWIJZEN.map((w) => (
+                  <button
+                    key={w.wijze}
+                    type="button"
+                    title={w.uitleg}
+                    aria-pressed={opbouwWijze === w.wijze}
+                    className={opbouwWijze === w.wijze ? "active amber" : ""}
+                    onClick={() => setOpbouwWijze(w.wijze)}
+                  >
+                    {w.naam}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="field">
             <label>

@@ -867,13 +867,25 @@ impl Zaalbeweging {
     }
 
     /// De baan voor [`Zaalbeweging::Opbouw`]: de push-in, even lang als de Opbouw in de Renderer
-    /// ([`crate::opbouw::duur`]) bij deze kleuren per Stoel en zoveel seconden per Partij.
-    pub fn baan_voor_opbouw(stoelkleuren: &[crate::Kleur], per_stap_s: f32) -> crate::camerarit::Ritbaan {
-        let duur = crate::opbouw::duur(stoelkleuren, per_stap_s.clamp(0.2, 10.0)).max(2.0);
+    /// ([`crate::opbouw::duur`]) bij deze kleuren per Stoel, zoveel seconden per Partij en deze
+    /// Opbouwwijze.
+    pub fn baan_voor_opbouw(
+        stoelkleuren: &[crate::Kleur],
+        per_stap_s: f32,
+        wijze: crate::sjabloon::Opbouwwijze,
+    ) -> crate::camerarit::Ritbaan {
+        let duur = crate::opbouw::duur(stoelkleuren, per_stap_s.clamp(0.2, 10.0), wijze).max(2.0);
         let tikken = (duur * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
         let standen = (0..=tikken).map(|i| push_in(i as f32 / tikken as f32)).collect();
         crate::camerarit::Ritbaan::uit_standen(standen, false)
     }
+}
+
+/// Waar de push-in van de Opbouw stopt: Standpunt A, iets meer naar beneden gekanteld. Zo staat
+/// het halfrond hoger in beeld (bovenin was alleen lege tribune) en blijft onderin ruimte voor de
+/// Zetelstrook, zonder dat die over de voorste Stoelen valt.
+fn stand_na_opbouw() -> Camerastand {
+    Camerastand::uit_graden([0.0, 13.0, 11.0], 0.0, -35.5, 48.0)
 }
 
 /// Waar de push-in van de Opbouw begint, ten opzichte van Standpunt A (in meter): verder naar
@@ -884,7 +896,7 @@ const PUSH_IN_BEGIN: [f32; 3] = [0.0, 0.6, 2.6];
 /// De push-in op voortgang `t` (0 tot 1): van [`PUSH_IN_BEGIN`] naar Standpunt A. Hij begint al
 /// rustig in beweging (de camera knipt erheen bij Toon) en stopt zacht.
 fn push_in(t: f32) -> Camerastand {
-    let a = stand_totaal_a();
+    let a = stand_na_opbouw();
     let mut begin = a;
     for k in 0..3 {
         begin.positie[k] += PUSH_IN_BEGIN[k];

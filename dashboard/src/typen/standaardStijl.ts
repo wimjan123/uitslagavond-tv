@@ -4,16 +4,16 @@ import type { Stijl } from "./Stijl";
 /** De standaard-Stijl (docs/vormgeving.md). */
 export const STANDAARD_STIJL: Stijl = {
   "kleuren": {
-    "hoofd": "#ffd166",
-    "accent": "#ef476f",
-    "tekst": "#ffffff",
-    "vlak": "#1c1f26",
-    "achtergrond": "#3a3f4b"
+    "hoofd": "#ffffff",
+    "accent": "#ffc94d",
+    "tekst": "#c9d2e0",
+    "vlak": "#070b14",
+    "achtergrond": "#141c2e"
   },
   "lettertypes": {
-    "kop": "NunitoSans-ExtraBold.ttf",
-    "tekst": "NunitoSans-SemiBold.ttf",
-    "cijfers": "NunitoSans-ExtraBold.ttf"
+    "kop": "SchibstedGrotesk-ExtraBold.ttf",
+    "tekst": "SchibstedGrotesk-SemiBold.ttf",
+    "cijfers": "SchibstedGrotesk-ExtraBold-Cijfers.ttf"
   },
   "programmalogo": {
     "bestand": "programmalogo.png",
@@ -35,13 +35,14 @@ export const STANDAARD_STIJL: Stijl = {
   },
   "kleurovergang": {
     "vorm": "Golf",
-    "duur_ms": 1000
+    "duur_ms": 1000,
+    "opbouw": "Samen"
   },
   "kleurkracht": 50
 };
 
 /** De lettertypes die in elke Renderer zitten. */
-export const INGEBOUWDE_LETTERS: readonly string[] = ["DejaVuSans-Bold.ttf","DejaVuSans.ttf","NunitoSans-SemiBold.ttf","NunitoSans-ExtraBold.ttf"];
+export const INGEBOUWDE_LETTERS: readonly string[] = ["DejaVuSans-Bold.ttf","DejaVuSans.ttf","SchibstedGrotesk-ExtraBold.ttf","SchibstedGrotesk-SemiBold.ttf","SchibstedGrotesk-ExtraBold-Cijfers.ttf","NunitoSans-SemiBold.ttf","NunitoSans-ExtraBold.ttf"];
 
 /** De langzaamste en snelste snelheid van de Stijl, in procent. */
 export const MIN_SNELHEID = 25;

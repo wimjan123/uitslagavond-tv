@@ -45,7 +45,7 @@ fn de_titelkaart_volgt_een_andere_stijl_in_kleur_en_lettertype() {
     let mut stand = Stand::default();
     let blokken = vul_in(&titelkaart(), &stand);
     let (_, k, letter) = kop(&blokken);
-    assert_eq!(k, kleur("#ffd166"), "standaardstijl: de kop in geel (hoofd)");
+    assert_eq!(k, kleur("#ffffff"), "standaardstijl: de kop in wit (hoofd)");
     assert_eq!(letter, LETTER_KOP, "standaardstijl: de kop in de kopletter");
 
     stand.stijl.kleuren.hoofd = kleur("#e000e0");
@@ -374,18 +374,18 @@ fn verloop_van(kleur: Stijlkleur, dekking: u8, v: Verloop) -> IngevuldVerloop {
 
 #[test]
 fn een_kleurverloop_loopt_gelijkmatig_tussen_twee_stijlkleuren_en_is_effen_buiten_van_en_tot() {
-    // Het paneel: Achtergrond naar Vlak, beide op 95 procent, tot 62 procent.
+    // Een paneel: Achtergrond naar Vlak, beide op 95 procent, tot 62 procent.
     let v = verloop_van(
         Stijlkleur::Achtergrond,
         95,
         Verloop { naar: Kleurkeuze::Stijl(Stijlkleur::Vlak), naar_dekking: 95, richting: 120, van: 0, tot: 62 },
     );
     let rgb = |r: f32, g: f32, b: f32, a: f32| [r / 255.0, g / 255.0, b / 255.0, a];
-    assert!(ongeveer(v.op(0.0), rgb(58.0, 63.0, 75.0, 0.95)));
+    assert!(ongeveer(v.op(0.0), rgb(20.0, 28.0, 46.0, 0.95)));
     // halverwege 0 en 62 procent: het gemiddelde van beide kleuren
-    assert!(ongeveer(v.op(0.31), rgb(43.0, 47.0, 56.5, 0.95)), "{:?}", v.op(0.31));
-    assert!(ongeveer(v.op(0.62), rgb(28.0, 31.0, 38.0, 0.95)));
-    assert!(ongeveer(v.op(0.9), rgb(28.0, 31.0, 38.0, 0.95)), "na tot: effen");
+    assert!(ongeveer(v.op(0.31), rgb(13.5, 19.5, 33.0, 0.95)), "{:?}", v.op(0.31));
+    assert!(ongeveer(v.op(0.62), rgb(7.0, 11.0, 20.0, 0.95)));
+    assert!(ongeveer(v.op(0.9), rgb(7.0, 11.0, 20.0, 0.95)), "na tot: effen");
 }
 
 #[test]
@@ -396,7 +396,7 @@ fn een_verloop_naar_doorzichtig_houdt_de_kleur_en_laat_alleen_de_dekking_zakken(
         97,
         Verloop { naar: Kleurkeuze::Stijl(Stijlkleur::Achtergrond), naar_dekking: 0, richting: 90, van: 30, tot: 90 },
     );
-    let k = [58.0 / 255.0, 63.0 / 255.0, 75.0 / 255.0];
+    let k = [20.0 / 255.0, 28.0 / 255.0, 46.0 / 255.0];
     assert!(ongeveer(v.op(0.1), [k[0], k[1], k[2], 0.97]), "voor van: effen");
     assert!(ongeveer(v.op(0.6), [k[0], k[1], k[2], 0.485]), "{:?}", v.op(0.6));
     assert!(ongeveer(v.op(1.0), [k[0], k[1], k[2], 0.0]));

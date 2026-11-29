@@ -639,6 +639,8 @@ async fn conceptbeeld(
                 gedeeld::sjabloon::Inhoud::Uitkomst { tekst, .. } => ("Uitkomst", tekst.clone()),
                 gedeeld::sjabloon::Inhoud::Fractielijst { .. } => ("Fractielijst", String::new()),
                 gedeeld::sjabloon::Inhoud::Namenlijst { .. } => ("Namenlijst", String::new()),
+                gedeeld::sjabloon::Inhoud::Zetelstrook { .. } => ("Zetelstrook", String::new()),
+                gedeeld::sjabloon::Inhoud::Kolommengrafiek { .. } => ("Kolommengrafiek", String::new()),
             };
             serde_json::json!({
                 "plek": b.plek,

@@ -263,7 +263,7 @@ fn een_eigen_sjabloon_in_een_preset_mag_niet_weg() {
 fn stoelen_uit_in_een_sjabloon_geeft_de_stoelen_hun_eigen_leer_met_de_overgang_van_het_sjabloon() {
     let mut p = Proef::new();
     p.stand.stoelkleuren = vec!["#123456".parse().unwrap(); gedeeld::AANTAL_STOELEN];
-    let vervagen = Kleurovergang { vorm: Overgangsvorm::Vervagen, duur_ms: 2_500 };
+    let vervagen = Kleurovergang { vorm: Overgangsvorm::Vervagen, duur_ms: 2_500, ..Default::default() };
     let sjabloon = Sjabloon { stoelen: Stoelen::Uit, kleurovergang: Some(vervagen), ..eigen_sjabloon() };
     p.door("Vormgeving", Opdracht::ZetSjabloon { sjabloon }).unwrap();
     p.door("Regie", Opdracht::ZetKlaar { graphic: eigen_graphic("Kleur weg"), standpunt: None }).unwrap();
@@ -276,7 +276,7 @@ fn stoelen_uit_in_een_sjabloon_geeft_de_stoelen_hun_eigen_leer_met_de_overgang_v
 #[test]
 fn kleur_uit_neemt_de_overgang_van_de_stijl_ook_als_het_sjabloon_een_eigen_heeft() {
     let mut p = Proef::new();
-    let eigen = Kleurovergang { vorm: Overgangsvorm::Vervagen, duur_ms: 4_000 };
+    let eigen = Kleurovergang { vorm: Overgangsvorm::Vervagen, duur_ms: 4_000, ..Default::default() };
     let sjabloon = Sjabloon { stoelen: Stoelen::Gegevens, kleurovergang: Some(eigen), ..eigen_sjabloon() };
     p.door("Vormgeving", Opdracht::ZetSjabloon { sjabloon }).unwrap();
     p.door("Regie", Opdracht::ZetKlaar { graphic: eigen_graphic("Graphic blijft"), standpunt: None }).unwrap();
@@ -294,6 +294,6 @@ fn kleur_uit_neemt_de_overgang_van_de_stijl_ook_als_het_sjabloon_een_eigen_heeft
 #[test]
 fn een_kleurovergang_die_te_kort_duurt_wordt_geweigerd() {
     let mut p = Proef::new();
-    let sjabloon = Sjabloon { kleurovergang: Some(Kleurovergang { vorm: Overgangsvorm::Golf, duur_ms: 0 }), ..eigen_sjabloon() };
+    let sjabloon = Sjabloon { kleurovergang: Some(Kleurovergang { vorm: Overgangsvorm::Golf, duur_ms: 0, ..Default::default() }), ..eigen_sjabloon() };
     assert!(p.door("Vormgeving", Opdracht::ZetSjabloon { sjabloon }).is_err());
 }

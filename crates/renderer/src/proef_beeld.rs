@@ -155,7 +155,7 @@ fn titelkaart_in_ether(stijl: gedeeld::sjabloon::Stijl) -> GenummerdeStand {
 }
 
 /// De kop van de Titelkaart ligt in dit vak (x, y, breedte, hoogte).
-const KOPVAK: (u32, u32, u32, u32) = (140, 768, 1640, 104);
+const KOPVAK: (u32, u32, u32, u32) = (96, 808, 1728, 112);
 
 /// Welke pixels in het kopvak bij de letters horen.
 fn letters_in_kopvak(b: &Rgb, past: impl Fn(&[u8]) -> bool) -> Vec<bool> {
@@ -172,9 +172,9 @@ fn overlap(a: &[bool], b: &[bool]) -> f32 {
     beide as f32 / een.max(1) as f32
 }
 
-/// Geel (Hoofd, #ffd166): de kop in de standaardstijl.
-fn geel(p: &[u8]) -> bool {
-    p[0] > 220 && (170..=240).contains(&p[1]) && p[2] < 160
+/// Wit (Hoofd, #ffffff): de kop in de standaardstijl.
+fn wit(p: &[u8]) -> bool {
+    p.iter().take(3).all(|&c| c > 225)
 }
 
 fn magenta(p: &[u8]) -> bool {
@@ -214,11 +214,11 @@ fn de_titelkaart_tekent_met_een_andere_stijl_in_de_nieuwe_kleur_en_het_nieuwe_le
         c.save(m.join("titelkaart-andere-stijl.png")).unwrap();
     }
 
-    // De standaardstijl: gele letters in het kopvak, geen magenta.
-    let wit_a = letters_in_kopvak(&a, geel);
+    // De standaardstijl: witte letters in het kopvak, geen magenta.
+    let wit_a = letters_in_kopvak(&a, wit);
     assert!(
         wit_a.iter().filter(|x| **x).count() > 3000,
-        "geen gele kop in de standaardstijl"
+        "geen witte kop in de standaardstijl"
     );
     assert_eq!(
         letters_in_kopvak(&a, magenta)
@@ -230,8 +230,8 @@ fn de_titelkaart_tekent_met_een_andere_stijl_in_de_nieuwe_kleur_en_het_nieuwe_le
     // Een andere kleur Hoofd: dezelfde letters, nu magenta.
     let magenta_b = letters_in_kopvak(&b, magenta);
     assert!(
-        letters_in_kopvak(&b, geel).iter().filter(|x| **x).count() < 50,
-        "de kop is nog geel"
+        letters_in_kopvak(&b, wit).iter().filter(|x| **x).count() < 50,
+        "de kop is nog wit"
     );
     assert!(
         overlap(&wit_a, &magenta_b) > 0.8,
@@ -857,15 +857,25 @@ fn een_kleurverloop_in_beeld_heeft_op_elk_punt_de_berekende_kleur() {
 #[test]
 #[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
 fn de_naambalk_van_de_titelkaart_past_om_de_tekst() {
-    let titel = |naam: &str, kop: &str| {
+    use gedeeld::sjabloon::{kop, naambalk, plek, regel};
+    // De vaste Titelkaart heeft sinds Inkt geen naambalk meer; een eigen Sjabloon kan hem nog
+    // hebben: de Titelkaart met een naambalk om kop en regel, zoals vroeger.
+    let mut sjabloon = gedeeld::sjabloon::vast_sjabloon("titelkaart").unwrap();
+    sjabloon.id = "titelkaart-met-naambalk".into();
+    sjabloon.blokken = vec![
+        naambalk(plek(96, 744, 1728, 210), vec![1, 2]),
+        kop(plek(140, 768, 1640, 104), Tekstbron::Veld("kop".into()), 92),
+        regel(plek(140, 876, 1640, 54), Tekstbron::Veld("regel".into()), 40, Stijlkleur::Tekst, Uitlijning::Links),
+    ];
+    let titel = |naam: &str, tekst: &str| {
         let mut velden = std::collections::BTreeMap::new();
-        velden.insert("kop".to_string(), kop.to_string());
+        velden.insert("kop".to_string(), tekst.to_string());
         velden.insert("regel".to_string(), "Voorbeeldgegevens".to_string());
         eindbeeld(
             naam,
-            gedeeld::sjabloon::vast_sjabloon("titelkaart").unwrap(),
+            sjabloon.clone(),
             Invulling {
-                sjabloon: "titelkaart".into(),
+                sjabloon: "titelkaart-met-naambalk".into(),
                 velden,
                 ..Default::default()
             },
@@ -879,12 +889,14 @@ fn de_naambalk_van_de_titelkaart_past_om_de_tekst() {
         lang.save(m.join("naambalk-lang.png")).unwrap();
     }
     // De rechterrand van de balk: op de onderste rij van de balk (y 945) de laatste pixel van
-    // links af in de kleur Vlak (op 93 procent).
+    // links af in de kleur Vlak (op 93 procent, bijna zwart eromheen).
+    let vlak = gedeeld::sjabloon::Stijl::default().kleuren.vlak;
+    let vlak = [vlak.r, vlak.g, vlak.b].map(|c| (f32::from(c) * 0.93).round() as u8);
     let rand = |b: &Rgb| {
         (100..1920u32)
             .take_while(|&x| {
                 let p = b.get_pixel(x, 945).0;
-                p[0].abs_diff(31) <= 5 && p[1].abs_diff(34) <= 5 && p[2].abs_diff(42) <= 5
+                (0..3).all(|i| p[i].abs_diff(vlak[i]) <= 2)
             })
             .last()
             .unwrap_or(0)

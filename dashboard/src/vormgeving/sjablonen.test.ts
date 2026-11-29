@@ -68,8 +68,9 @@ test("een eigen Sjabloon vraagt de invulvelden van zijn Blokken, en een set of P
 });
 
 test("een Blok wissen of verplaatsen houdt de naambalk om de goede teksten", () => {
-  // De Titelkaart: Blok 1 is de naambalk om de teksten 2 en 3.
+  // De Titelkaart met een naambalk als Blok 1, om de teksten 2 en 3 (zoals in de stijl Grafiet).
   const s = titelkaart();
+  s.blokken.splice(1, 0, { ...nieuwBlok("Vlak"), soort: { blok: "Vlak", hoek: 0, dekking: 93, draaiing: 0, om_tekst: { blokken: [2, 3], marge: 48 } } });
   const om = (x: typeof s, i: number) => (x.blokken[i].soort.blok === "Vlak" ? x.blokken[i].soort.om_tekst?.blokken : undefined);
   assert.deepEqual(om(s, 1), [2, 3]);
   // De waas (0) weg: de naambalk is 0 en past om 1 en 2.

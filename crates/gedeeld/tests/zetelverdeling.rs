@@ -165,12 +165,12 @@ fn labels(graphic: &Graphic, stand: &Stand) -> Vec<(Option<String>, Option<u16>)
         .vul_in(&invulling, &cijfers, &stand.stijl)
         .into_iter()
         .find_map(|b| match b.inhoud {
-            Inhoud::Partijlabels { labels, .. } => {
+            Inhoud::Zetelstrook { labels, .. } => {
                 Some(labels.into_iter().map(|l| (l.kort, l.zetels)).collect())
             }
             _ => None,
         })
-        .expect("de Zetelverdeling heeft een Blok met Partijlabels")
+        .expect("de Zetelverdeling heeft een Zetelstrook")
 }
 
 #[test]
@@ -233,8 +233,9 @@ fn de_opbouw_kan_niet_in_de_stijl() {
     assert!(p.doe(Opdracht::ZetStijl { stijl }).is_err());
 }
 
-/// Het grote label van de Opbouw zoekt zijn Partij op kleur: elke kleur die in de Zaal oplicht,
-/// hoort bij precies één label, met evenveel Zetels als Stoelen.
+/// De Zetelstrook zoekt zijn Partij op kleur: elke kleur die in de Zaal oplicht, hoort bij
+/// precies één label en één deel van de strook, met evenveel Zetels als Stoelen, zodat de
+/// vakjes gelijk met de Stoelen vullen.
 #[test]
 fn elk_label_van_de_opbouw_hoort_bij_een_kleur_in_de_zaal() {
     use gedeeld::sjabloon::{Inhoud, vast_sjabloon};
@@ -244,16 +245,19 @@ fn elk_label_van_de_opbouw_hoort_bij_een_kleur_in_de_zaal() {
     let g = p.stand.ether.clone().unwrap().graphic;
     let invulling = g.invulling();
     let blokken = vast_sjabloon(&invulling.sjabloon).unwrap().vul_in(&invulling, &g.cijfers().unwrap(), &p.stand.stijl);
-    let labels = blokken
+    let (labels, delen) = blokken
         .into_iter()
         .find_map(|b| match b.inhoud {
-            Inhoud::Opbouwlabel { labels, .. } => Some(labels),
+            Inhoud::Zetelstrook { labels, delen, .. } => Some((labels, delen)),
             _ => None,
         })
-        .expect("de Zetelverdeling heeft een Opbouwlabel");
+        .expect("de Zetelverdeling heeft een Zetelstrook");
     assert_eq!(labels.len(), 2);
     for l in labels {
         let stoelen = p.stand.stoelkleuren.iter().filter(|k| **k == l.kleur).count();
         assert_eq!(Some(stoelen as u16), l.zetels, "{:?}", l.kort);
+        let deel = delen.iter().find(|d| d.kleur == l.kleur).expect("een deel van de strook");
+        assert_eq!(deel.zetels as usize, stoelen, "{:?}", l.kort);
     }
+    assert_eq!(delen.iter().map(|d| u32::from(d.zetels)).sum::<u32>(), 150, "150 vakjes");
 }
