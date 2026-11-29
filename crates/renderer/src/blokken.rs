@@ -1624,7 +1624,8 @@ fn bouw_zetelstrook(
         plaats += u32::from(d.zetels);
     }
     // de streep bij 76, met het getal erboven
-    let x76 = (75.0 * cw - gat / 2.0 - 1.0).round();
+    // in het gat na de 76e Zetel, zoals bij de Zetelbalk
+    let x76 = (76.0 * cw - gat / 2.0 - 1.0).round();
     commands.spawn((
         ChildOf(binnen),
         Node {
@@ -1859,8 +1860,9 @@ fn bouw_kolommen(
         .iter()
         .map(|d| f32::from(d.zetels).max(vorige(d).unwrap_or(0.0)))
         .fold(1.0, f32::max);
-    // ruimte voor het getal boven de hoogste kolom
-    let schaal = ((basis - boven - 66.0) / hoogste).min(18.0);
+    // ruimte voor het getal boven de hoogste kolom; een te laag Blok laat geen ruimte voor
+    // kolommen: dan blijven ze plat, niet negatief
+    let schaal = ((basis - boven - 66.0) / hoogste).clamp(0.0, 18.0);
     let n = kolommen.len() as f32;
     let cw = b / n;
     let bw = (cw * 0.6).min(74.0).round();

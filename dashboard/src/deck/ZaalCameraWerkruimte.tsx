@@ -519,6 +519,7 @@ export function ZaalCameraWerkruimte() {
                     key={w.wijze}
                     type="button"
                     title={w.uitleg}
+                    aria-pressed={opbouwWijze === w.wijze}
                     className={opbouwWijze === w.wijze ? "active amber" : ""}
                     onClick={() => setOpbouwWijze(w.wijze)}
                   >

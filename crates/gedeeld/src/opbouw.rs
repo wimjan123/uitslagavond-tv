@@ -71,13 +71,26 @@ pub fn stapduur(zetels: usize, per_stap: f32, wijze: Opbouwwijze) -> f32 {
     per_stap * (t.basis + t.per_zetel * zetels as f32)
 }
 
+/// In welk deel van haar beurt de Stoelen van een Partij met `zetels` Stoelen beginnen met
+/// oplichten: de meest linkse aan het begin, de meest rechtse op dit deel.
+pub fn spreiding(wijze: Opbouwwijze, zetels: usize) -> f32 {
+    tempo(wijze).spreiding.unwrap_or((zetels as f32 - 1.0).max(0.0) / zetels.max(1) as f32)
+}
+
 /// Hoe lang de hele Opbouw duurt bij deze kleuren per Stoel (in de volgorde van
-/// [`crate::Stoel::alle`]), in seconden.
+/// [`crate::Stoel::alle`]), in seconden: tot de laatste stap voorbij is en de laatste Stoel zijn
+/// kleur heeft, plus de uitloop.
 pub fn duur(stoelkleuren: &[Kleur], per_stap: f32, wijze: Opbouwwijze) -> f32 {
     let naar: Vec<Option<Kleur>> = stoelkleuren.iter().copied().map(Some).collect();
     let rang: Vec<usize> = (0..naar.len()).collect();
-    let stappen: f32 = groepen(&naar, &rang).iter().map(|g| stapduur(g.1, per_stap, wijze)).sum();
-    (INLEIDING + UITLOOP) * per_stap + stappen
+    let mut t = INLEIDING * per_stap;
+    let mut laatste_stoel = 0.0_f32;
+    for g in groepen(&naar, &rang) {
+        let lengte = stapduur(g.1, per_stap, wijze);
+        laatste_stoel = laatste_stoel.max(t + spreiding(wijze, g.1) * lengte + tempo(wijze).oplichten * per_stap);
+        t += lengte;
+    }
+    t.max(laatste_stoel) + UITLOOP * per_stap
 }
 
 #[cfg(test)]
@@ -97,5 +110,19 @@ mod tests {
             let d = duur(&kleuren, 1.5, wijze);
             assert!((20.0..26.0).contains(&d), "{wijze:?}: {d}");
         }
+    }
+
+    #[test]
+    fn de_opbouw_duurt_tot_de_laatste_stoel_zijn_kleur_heeft() {
+        // 90 en 60 Stoelen, Stoel voor Stoel: de laatste Stoel begint op 0,75 + 9,15 + 59/60 van
+        // 6,225 seconden (16,02) en is anderhalve seconde later helemaal in kleur
+        let a = Kleur { r: 1, g: 0, b: 0 };
+        let b = Kleur { r: 2, g: 0, b: 0 };
+        let mut kleuren = vec![a; 90];
+        kleuren.extend(std::iter::repeat_n(b, 60));
+        let laatste = 0.75 + 9.15 + 59.0 / 60.0 * 6.225 + 1.5;
+        let d = duur(&kleuren, 1.5, Opbouwwijze::Vloeiend);
+        assert!(d >= laatste, "{d} < {laatste}");
+        assert!((d - (laatste + UITLOOP * 1.5)).abs() < 1e-3, "{d}");
     }
 }

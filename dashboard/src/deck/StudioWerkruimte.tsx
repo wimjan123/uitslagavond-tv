@@ -726,8 +726,9 @@ function SjabloonEditor() {
 
           <div style={{ display: "grid", gridTemplateColumns: concept.kleurovergang?.vorm === "Opbouw" ? "1fr 1fr" : "1fr", gap: 8 }}>
             <div className="field">
-              <label>Kleurovergang Stoelen</label>
+              <label htmlFor="sjabloon-kleurovergang">Kleurovergang Stoelen</label>
               <select
+                id="sjabloon-kleurovergang"
                 className="select sm"
                 value={concept.kleurovergang?.vorm ?? ""}
                 onChange={(e) => {
@@ -745,8 +746,9 @@ function SjabloonEditor() {
             </div>
             {concept.kleurovergang?.vorm === "Opbouw" && (
               <div className="field">
-                <label>Stoelen per Partij</label>
+                <label htmlFor="sjabloon-opbouwwijze">Stoelen per Partij</label>
                 <select
+                  id="sjabloon-opbouwwijze"
                   className="select sm"
                   value={concept.kleurovergang.opbouw}
                   title={OPBOUWWIJZEN.find((w) => w.wijze === concept.kleurovergang?.opbouw)?.uitleg}

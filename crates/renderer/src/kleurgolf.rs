@@ -80,10 +80,7 @@ impl Opbouw {
         let lengte: Vec<f32> = groepen.iter().map(|g| gedeeld::opbouw::stapduur(g.1, per_stap, wijze)).collect();
         // zonder vaste spreiding staan n Stoelen op gelijke afstand in de beurt, de eerste aan
         // het begin: de volgende Partij volgt dan in hetzelfde ritme
-        let spreiding: Vec<f32> = groepen
-            .iter()
-            .map(|g| tempo.spreiding.unwrap_or((g.1 as f32 - 1.0) / g.1.max(1) as f32))
-            .collect();
+        let spreiding: Vec<f32> = groepen.iter().map(|g| gedeeld::opbouw::spreiding(wijze, g.1)).collect();
         let mut begin = Vec::with_capacity(lengte.len());
         let mut t = gedeeld::opbouw::INLEIDING * per_stap;
         for l in &lengte {

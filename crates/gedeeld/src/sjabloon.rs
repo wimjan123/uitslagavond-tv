@@ -1472,16 +1472,7 @@ impl Sjabloon {
     /// Stijl; zonder logo's en foto's (die hangen af van de invulling).
     pub fn lettertypes<'a>(&'a self, stijl: &'a Stijl) -> impl Iterator<Item = String> + 'a {
         self.blokken.iter().flat_map(move |b| {
-            let tweede = match &b.soort {
-                Bloksoort::Partijlabels { naamletter: l, .. }
-                | Bloksoort::Opbouwlabel { naamletter: l, .. }
-                | Bloksoort::Uitslaggrafiek { naamletter: l, .. }
-                | Bloksoort::Namenlijst { naamletter: l, .. }
-                | Bloksoort::Stemmingsbalk { tekstletter: l, .. }
-                | Bloksoort::Fractielijst { tekstletter: l, .. } => Some(l),
-                _ => None,
-            };
-            b.soort.letter().into_iter().chain(tweede).map(|l| l.in_stijl(stijl))
+            b.soort.letter().into_iter().chain(tweede_letter(&b.soort)).map(|l| l.in_stijl(stijl))
         })
     }
 }
@@ -3080,7 +3071,9 @@ fn tweede_letter(soort: &Bloksoort) -> Option<&Letterkeuze> {
         | Bloksoort::Namenlijst { naamletter: l, .. }
         | Bloksoort::Stemmingsbalk { tekstletter: l, .. }
         | Bloksoort::Fractielijst { tekstletter: l, .. }
-        | Bloksoort::Partijregel { tekstletter: l, .. } => Some(l),
+        | Bloksoort::Partijregel { tekstletter: l, .. }
+        | Bloksoort::Zetelstrook { naamletter: l, .. }
+        | Bloksoort::Kolommengrafiek { naamletter: l, .. } => Some(l),
         _ => None,
     }
 }

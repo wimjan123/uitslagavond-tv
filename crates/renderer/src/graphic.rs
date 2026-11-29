@@ -139,6 +139,9 @@ pub struct Kaart {
     /// In de Ether: de Opbouw in de Zaal is voor deze Graphic begonnen (de Zetelstrook wacht
     /// er tot dan op).
     opbouw_gezien: bool,
+    /// De Graphic kwam met Erin in beeld (niet meteen in Staat): de Kolommengrafiek groeit dan
+    /// door in Staat, ook als de Blokken al klaar zijn.
+    kwam_erin: bool,
 }
 
 /// Hoe lang de Partijlabels na een Opbouw over hun komst doen, in seconden.
@@ -491,6 +494,7 @@ pub(crate) fn spawn_kaart(
                 blokken: blokken.clone(),
                 na_opbouw: 1.0,
                 opbouw_gezien: false,
+                kwam_erin: false,
             },
             Node {
                 position_type: PositionType::Absolute,
@@ -722,6 +726,7 @@ fn animeer(
                 let animaties: Vec<_> = kaart.sjabloon.blokken.iter().map(|b| b.animatie).collect();
                 if kaart.tijd >= kaart.tijden.erin_klaar(&animaties) {
                     kaart.fase = Fase::Staat;
+                    kaart.kwam_erin = true;
                 }
             }
             Fase::Eruit if kaart.tijd >= kaart.tijden.eruit_klaar(n) => {
@@ -1057,7 +1062,9 @@ fn groei(
         };
         let t = match kaart.fase {
             Fase::Wacht(_) => 0.0,
+            // in Staat loopt de tijd van Erin door: de kolommen groeien langer dan de Blokken
             Fase::Erin => kaart.tijd / kaart.tijden.rek,
+            Fase::Staat if kaart.kwam_erin => kaart.tijd / kaart.tijden.rek,
             Fase::Staat | Fase::Eruit => f32::MAX,
         };
         let f = zacht_uit(((t - g.start) / g.duur).clamp(0.0, 1.0));
