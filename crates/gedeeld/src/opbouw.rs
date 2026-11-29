@@ -10,10 +10,10 @@ use crate::Kleur;
 /// Hoe lang de Stoelen eerst donker worden.
 pub const INLEIDING: f32 = 0.5;
 /// Hoe lang een Partij aan de beurt is: dit vaste deel, plus [`PER_ZETEL`] per Zetel. Met
-/// 1,5 seconde per Partij is dat 0,6 seconde voor een Partij met één Zetel (net genoeg om haar
-/// label te lezen) en 1,4 seconde voor een Partij met 26.
-pub const STAP_BASIS: f32 = 0.4;
-pub const PER_ZETEL: f32 = 0.02;
+/// 1,5 seconde per Partij is dat bijna een seconde voor een Partij met één Zetel en 2,5 seconde
+/// voor een Partij met 26. Met 0,6 en 1,4 seconde ging de hele Opbouw (15 seconden) veel te snel.
+pub const STAP_BASIS: f32 = 0.6;
+pub const PER_ZETEL: f32 = 0.04;
 /// Na de laatste Partij: zo lang zakt haar zachte gloed nog weg.
 pub const UITLOOP: f32 = 0.4;
 
@@ -57,14 +57,14 @@ mod tests {
 
     #[test]
     fn een_grote_partij_krijgt_meer_tijd_dan_een_kleine() {
-        assert!((stapduur(1, 1.5) - 0.63).abs() < 1e-4);
-        assert!((stapduur(26, 1.5) - 1.38).abs() < 1e-4);
-        // vijftien Partijen met samen 150 Zetels: ongeveer een kwart minuut
+        assert!((stapduur(1, 1.5) - 0.96).abs() < 1e-4);
+        assert!((stapduur(26, 1.5) - 2.46).abs() < 1e-4);
+        // vijftien Partijen met samen 150 Zetels: ongeveer 24 seconden
         let mut kleuren = Vec::new();
         for (i, n) in [26, 26, 22, 20, 18, 9, 7, 4, 3, 3, 3, 3, 3, 2, 1].into_iter().enumerate() {
             kleuren.extend(std::iter::repeat_n(Kleur { r: i as u8, g: 0, b: 0 }, n));
         }
         let d = duur(&kleuren, 1.5);
-        assert!((14.0..16.0).contains(&d), "{d}");
+        assert!((22.0..26.0).contains(&d), "{d}");
     }
 }

@@ -2683,12 +2683,12 @@ mod tests {
         assert_eq!(stap(&app), Some(rood));
         let wachten = leerkleuren(&mut app).iter().filter(|l| ongeveer(**l, wachtkleur)).count();
         assert!(wachten > 40 && wachten < 150, "rood vult zijn blok, de rest wacht: {wachten}");
-        // na haar beurt houdt rood zijn eigen kleur, ook als groen aan de beurt is
-        wacht(&mut app, 4.36);
+        // na haar beurt (7,5 s voor 110 Stoelen) houdt rood zijn eigen kleur, ook als groen aan de beurt is
+        wacht(&mut app, 8.26);
         assert_eq!(stap(&app), Some(groen));
         assert_eq!(tel(&mut app, rood), 110, "rood blijft in zijn kleur");
         // aan het eind staat alles in zijn eigen kleur
-        wacht(&mut app, 2.0);
+        wacht(&mut app, 3.5);
         assert_eq!(tel(&mut app, rood), 110);
         assert_eq!(tel(&mut app, groen), 40);
         assert!(!app.world().resource::<Opbouwstand>().bezig, "na de laatste Partij en haar gloed klaar");
@@ -3016,7 +3016,8 @@ mod tests {
         rood_blok.sort();
         assert_eq!(blok.voeten, stoelvoeten(&rood_blok), "rond de voeten van het rode blok");
         assert!(blok.licht.red > blok.licht.blue, "met wat van de partijkleur");
-        wacht(&mut app, 6.0);
+        // rood 6,9 s en blauw 3,9 s: daarna is de Opbouw voorbij
+        wacht(&mut app, 12.0);
         assert!(app.world().resource::<crate::occlusie::Vloerlicht>().blok.is_none(), "na de Opbouw uit");
     }
 
