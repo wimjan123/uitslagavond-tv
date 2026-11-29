@@ -116,9 +116,17 @@ impl Opbouw {
         self.inleiding() + self.lengte.iter().sum::<f32>()
     }
 
-    /// Hoe lang de hele Opbouw duurt, met het wegzakken van de laatste gloed.
+    /// Hoe lang de hele Opbouw duurt: tot de laatste Partij niet meer actief is en de gloed van de
+    /// laatste Stoel helemaal weg is. Eerder stoppen liet een restje gloed op de Stoelen staan.
     pub fn duur(&self) -> f32 {
-        self.alle_stappen() + gedeeld::opbouw::UITLOOP * self.per_stap
+        let laatste_gloed = self
+            .stap_van
+            .iter()
+            .zip(&self.stoel_begin)
+            .filter(|(k, _)| k.is_some())
+            .map(|(_, s)| s + OPLICHTEN * self.per_stap)
+            .fold(0.0, f32::max);
+        self.alle_stappen().max(laatste_gloed) + GLOED_WEG * self.per_stap
     }
 
     /// Hoe lang stap `k` duurt, in seconden.
@@ -232,8 +240,12 @@ mod tests {
         let o = Opbouw::nieuw(&naar, &rang, 1.0);
         assert_eq!(o.stappen, [k(2), k(1), k(3)].map(Option::unwrap));
         assert_eq!(o.stap_van, [Some(1), Some(1), Some(0), Some(0), Some(0), None, Some(2), Some(2)]);
-        // een halve stap donker, drie beurten (0,46 + 0,44 + 0,44) en de uitloop
-        assert!((o.duur() - (0.5 + 0.46 + 0.44 + 0.44 + 0.4)).abs() < 1e-5, "{}", o.duur());
+        // een halve stap donker, drie beurten (0,46 + 0,44 + 0,44); de laatste Stoel krijgt zijn
+        // kleur op 0,6 van de laatste beurt en gloeit dan nog op en weer weg
+        let laatste = 0.5 + 0.46 + 0.44 + 0.6 * 0.44;
+        assert!((o.duur() - (laatste + 0.3 + 0.5)).abs() < 1e-5, "{}", o.duur());
+        let eind = o.duur();
+        assert!((0..naar.len()).all(|i| o.gloed(i, eind) == 0.0 && o.actief(i, eind) == 0.0), "aan het eind gloeit niets meer");
     }
 
     #[test]
