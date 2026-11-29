@@ -931,8 +931,10 @@ const NAGLOED_STRAALT: f32 = 0.05;
 /// Hoeveel licht de rest van de Zaal bij Kleurkracht 100 overhoudt, zolang er Stoelen gekleurd
 /// zijn. Daartussen daalt het licht in gelijke stappen voor het oog: bij 50 ongeveer 40 procent.
 /// Met een tiende (bij 50 een derde) waren de wijde shots na compressie te donker, met tapijt en
-/// banken die wegzakten (council-ronde 6); de gekleurde Stoelen springen er nog steeds uit.
-const MINSTE_LICHT: f32 = 0.16;
+/// banken die wegzakten (council-ronde 6). Met de toonweergave ACES (meer contrast, diepere
+/// schaduwen) zakte de Zaal bij 0,16 weg; nu bij 50 ongeveer de helft, en de gekleurde Stoelen
+/// springen er nog steeds uit.
+const MINSTE_LICHT: f32 = 0.24;
 
 /// De Kleurkracht van de Ether, van 0 tot 1 (inclusief losse Stoelbeeld-override uit ADR 0005).
 fn kleurkracht(standen: &Standen) -> f32 {

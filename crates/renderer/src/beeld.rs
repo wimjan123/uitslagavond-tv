@@ -131,15 +131,18 @@ pub const BEELD: Beeldinstellingen = Beeldinstellingen {
     // een halve stop lichter dan EV100 0,6 uit #8, en daarna een fractie terug: de zaal is licht
     // en open, maar de Graphics staan op een rustige, iets donkerder achtergrond
     ev100: 0.3,
-    // TonyMcMapface houdt felle plekken (daklicht, spots) wit zonder uit te bijten
-    tonemapping: Tonemapping::TonyMcMapface,
+    // ACES geeft meer contrast en diepte dan TonyMcMapface: dieper koningsblauw, rijker hout en
+    // partijkleuren die uit een donkerder Zaal springen. Met TonyMcMapface oogde de Zaal vlak en
+    // grijs; AgX was nog vlakker en pasteliger
+    tonemapping: Tonemapping::AcesFitted,
     // een zachte gloed om de spots en het daklicht, niet meer
     bloom: 0.05,
     bloom_drempel: 1.2,
     // neutraal: de bak is warm (lampen van 3000 K) en dat klopt met de foto's. Koeler (-0,03,
     // council-ronde 1) maakte het hout olijfbeige en het tapijt blauwgroen
     temperatuur: 0.0,
-    verzadiging: 1.05,
+    // ACES verzadigt zelf al: met 1,05 werden de partijkleuren snoepkleurig
+    verzadiging: 0.92,
     occlusie: 0.6,
     occlusie_straal: 0.5,
     vignet: 0.45,

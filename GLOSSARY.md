@@ -21,7 +21,7 @@ De manier waarop de Stoelen van kleur wisselen: als Golf, van links naar rechts,
 _Avoid_: fade, animatie (voor de Stoelen)
 
 **Opbouw**:
-Een Kleurovergang die één Partij tegelijk laat oplichten, de grootste eerst, terwijl een groot label op de vloer haar Zetels en naam toont. Partijen die al aan de beurt waren, dimmen naar grijs zolang de volgende oplicht en komen na de laatste stap allemaal tegelijk terug. Daarna staan alle Partijen als kaartjes op één rij, in dezelfde volgorde als hun Stoelen van links naar rechts. Alleen bij Toon van een Sjabloon dat hem kiest, zoals de Zetelverdeling; Bijwerken gaat als Golf. Opbouw overslaan kleurt de rest meteen.
+Een Kleurovergang die één Partij tegelijk haar kleur geeft, de grootste eerst, terwijl een groot label op de vloer haar Zetels en naam toont. Elke Partij vult haar blok van links naar rechts en houdt daarna haar kleur, zodat de uitslag groeit; een Partij met meer Zetels krijgt meer tijd. Daarna staan alle Partijen als kaartjes op één rij, in dezelfde volgorde als hun Stoelen van links naar rechts. Alleen bij Toon van een Sjabloon dat hem kiest, zoals de Zetelverdeling; Bijwerken gaat als Golf. Opbouw overslaan kleurt de rest meteen.
 _Avoid_: onthulling (dat is de vaste Camerarit), aftellen, Opbouwen (dat is een animatie van een Blok)
 
 **Kleur uit**:
@@ -65,7 +65,7 @@ Een persoon die een Zetel bezet, met naam en foto.
 _Avoid_: parlementariër, lid
 
 **Uitslagindeling**:
-De koppeling van Zetels aan Stoelen waarin elke partij één blok van voor tot achter vormt, van links naar rechts in een vaste volgorde. Geldt voor elke set verkiezingscijfers en voor de Coalitiebouwer. Tussen de beëdiging en een nieuwe Zaalindeling ook voor de Stemmingen, met elke Fractie als één blok; bij een hoofdelijke stemming staan de Kamerleden dan voorlopig in hun blok op volgorde van de kieslijst.
+De koppeling van Zetels aan Stoelen waarin elke partij één blok van voor tot achter vormt, van links naar rechts in een vaste volgorde. Alleen de Zetelverdeling zet de Partijen van groot naar klein, zodat haar Opbouw van links naar rechts loopt. Geldt voor elke set verkiezingscijfers en voor de Coalitiebouwer. Tussen de beëdiging en een nieuwe Zaalindeling ook voor de Stemmingen, met elke Fractie als één blok; bij een hoofdelijke stemming staan de Kamerleden dan voorlopig in hun blok op volgorde van de kieslijst.
 _Avoid_: halfrond, hemicycle
 
 ## Uitzending
