@@ -2115,12 +2115,13 @@ fn licht_stoel_op(
 /// oranje of geelgroene kleur, die in close-ups zalmroze en limoengroen las; daarna was het hout
 /// neutraal beuken (#C9A87C), dat in de Renderer las als vaal grijsbeige laminaat. Eén tint met
 /// de helderheid uit het model houdt het hout warm zonder zalm of limoen.
-const PERENHOUT: Srgba = Srgba::rgb(0xD0 as f32 / 255.0, 0x95 as f32 / 255.0, 0x4F as f32 / 255.0);
+const PERENHOUT: Srgba = Srgba::rgb(0xD4 as f32 / 255.0, 0x8E as f32 / 255.0, 0x3E as f32 / 255.0);
 /// Het hout dat [`PERENHOUT`] wordt: de bureaubladen, de kuip van de Stoelen, de balies, de
 /// tafels voor de Voorzitter en het spreekgestoelte. Elk houdt zijn eigen helderheid.
-const HOUT: [&str; 14] = [
+const HOUT: [&str; 15] = [
     "perenhout",
     "perenhout_blad",
+    "desk_leer",
     "middenvak_blad",
     "middenvak_paneel",
     "middenvak_katheder",
@@ -2140,8 +2141,8 @@ const HOUTRAND: [&str; 2] = ["desk_rand", "balies_bladrand"];
 /// De kleur van de rand: perenhout op deze helderheid.
 const RAND_DONKER: f32 = 0.55;
 /// Het leer van de Stoelen is matte stof: geen glans van de reflecties, geen snoepkleur.
-const STOF_RUWHEID: f32 = 0.85;
-const STOF_REFLECTIE: f32 = 0.3;
+const STOF_RUWHEID: f32 = 0.62;
+const STOF_REFLECTIE: f32 = 0.45;
 /// Het eigen blauwe leer van de Stoelen, zonder partijkleur: koningsblauw zoals op de foto's (een
 /// rugleuning op foto zaal-1 meet #434D83). Het model gaf bijna zuiver blauw (#1042A2 lineair
 /// 0,005 / 0,055 / 0,36), dat in de Renderer las als elektrisch blauw.

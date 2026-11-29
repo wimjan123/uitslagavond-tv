@@ -48,20 +48,20 @@ const GEWOON: Afwerking = Afwerking {
 /// honingkleurig perenhout voor al het hout.
 pub const HOUT: Afwerking = Afwerking {
     verzadiging: 1.0,
-    kleur: [0.86, 0.86, 0.86],
-    ruwheid: Some(0.48),
-    glans: Some(0.42),
+    kleur: [0.95, 0.95, 0.95],
+    ruwheid: Some(0.4),
+    glans: Some(0.45),
     fijner: 1.8,
     ..GEWOON
 };
 
-/// Het leer in de bureaubladen: donkerder en grijzer dan het hout eromheen, met een zachte
-/// glans, zodat blad en rand van elkaar verschillen (council-ronde 4: hout en bekleding waren
-/// één egale kleur). Warm bruin, niet roze: met evenveel blauw als rood en groen las het leer
-/// naast het honingkleurige hout als zalm.
+/// Het blad van de bureaus: donkerder dan het hout eromheen, met een zachte glans, zodat blad en
+/// rand van elkaar verschillen (council-ronde 4: hout en bekleding waren één egale kleur). De
+/// tint komt uit `zaal.rs`: hetzelfde perenhout als de rest, want op de foto's is het blad hout.
+/// Als grijsbruin leer las het van dichtbij als een doffe, zalmkleurige plaat.
 pub const BLADLEER: Afwerking = Afwerking {
-    verzadiging: 0.5,
-    kleur: [0.48, 0.5, 0.36],
+    verzadiging: 1.0,
+    kleur: [0.7, 0.7, 0.7],
     ruwheid: Some(0.55),
     glans: Some(0.35),
     ..GEWOON
@@ -90,7 +90,7 @@ pub const STOELLEER: Afwerking = Afwerking {
 /// Het tapijt: het vlekkenpatroon met wat minder contrast, en donkerder. Met minder dan de helft
 /// van het contrast las het als een vlakke game-vloer (council-ronde 4).
 pub const TAPIJT: Afwerking = Afwerking {
-    kleur: [0.78, 0.74, 0.62],
+    kleur: [0.66, 0.66, 0.57],
     contrast: 0.65,
     ..GEWOON
 };
@@ -107,7 +107,7 @@ pub const PLAFOND: Afwerking = Afwerking {
 /// staat geen informatie, en bovenin komen de Graphics.
 pub const TRIBUNE: Afwerking = Afwerking {
     verzadiging: 0.75,
-    kleur: [0.32, 0.33, 0.35],
+    kleur: [0.55, 0.55, 0.56],
     ..GEWOON
 };
 
