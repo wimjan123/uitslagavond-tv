@@ -138,7 +138,7 @@ pub const BEELD: Beeldinstellingen = Beeldinstellingen {
     bloom_drempel: 1.2,
     // de bak is warm (lampen van 3000 K); koeler maakt wit weer wit en geeft de rustige,
     // koele studiokleur achter de Graphics (council-ronde 1)
-    temperatuur: -0.03,
+    temperatuur: 0.0,
     verzadiging: 1.05,
     occlusie: 0.6,
     occlusie_straal: 0.5,

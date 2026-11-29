@@ -42,11 +42,12 @@ const GEWOON: Afwerking = Afwerking {
     relief: 1.0,
 };
 
-/// Fineer en perenhout: een kwart minder oranje, iets donkerder, zijdeglans gelakt (een smalle
-/// glans op de randen van de bladen, geen plastic) en met een fijnere nerf. Met de grove nerf en
-/// mat lak lazen de bureaus in een close-up als egale vlakken (council-ronde 4).
+/// Fineer en perenhout: iets donkerder, zijdeglans gelakt (een smalle glans op de randen van de
+/// bladen, geen plastic) en met een fijnere nerf. Met de grove nerf en mat lak lazen de bureaus in
+/// een close-up als egale vlakken (council-ronde 4). De tint komt daarna uit `zaal.rs`: één
+/// honingkleurig perenhout voor al het hout.
 pub const HOUT: Afwerking = Afwerking {
-    verzadiging: 0.62,
+    verzadiging: 1.0,
     kleur: [0.86, 0.86, 0.86],
     ruwheid: Some(0.48),
     glans: Some(0.42),
@@ -56,10 +57,11 @@ pub const HOUT: Afwerking = Afwerking {
 
 /// Het leer in de bureaubladen: donkerder en grijzer dan het hout eromheen, met een zachte
 /// glans, zodat blad en rand van elkaar verschillen (council-ronde 4: hout en bekleding waren
-/// één egale kleur).
+/// één egale kleur). Warm bruin, niet roze: met evenveel blauw als rood en groen las het leer
+/// naast het honingkleurige hout als zalm.
 pub const BLADLEER: Afwerking = Afwerking {
-    verzadiging: 0.45,
-    kleur: [0.5, 0.5, 0.52],
+    verzadiging: 0.5,
+    kleur: [0.48, 0.5, 0.36],
     ruwheid: Some(0.55),
     glans: Some(0.35),
     ..GEWOON
@@ -88,7 +90,7 @@ pub const STOELLEER: Afwerking = Afwerking {
 /// Het tapijt: het vlekkenpatroon met wat minder contrast, en donkerder. Met minder dan de helft
 /// van het contrast las het als een vlakke game-vloer (council-ronde 4).
 pub const TAPIJT: Afwerking = Afwerking {
-    kleur: [0.72, 0.74, 0.76],
+    kleur: [0.78, 0.74, 0.62],
     contrast: 0.65,
     ..GEWOON
 };
@@ -380,21 +382,14 @@ mod tests {
     use bevy::render::render_resource::{Extent3d, TextureDimension};
 
     #[test]
-    fn hout_wordt_een_kwart_minder_verzadigd_en_houdt_zijn_tint() {
+    fn hout_wordt_iets_donkerder_en_houdt_zijn_tint() {
         // het perenhout uit het model, lineair
         let hout = LinearRgba::rgb(1.0, 0.503, 0.06);
         let na = HOUT.kleur(hout);
-        let verzadiging = |k: LinearRgba| {
-            let (hoog, laag) = (
-                k.red.max(k.green).max(k.blue),
-                k.red.min(k.green).min(k.blue),
-            );
-            (hoog - laag) / hoog
-        };
-        assert!(verzadiging(na) < verzadiging(hout) * 0.8, "{na:?}");
+        assert!(na.red < hout.red && na.green < hout.green, "donkerder: {na:?}");
         assert!(
-            na.red > na.green && na.green > na.blue,
-            "nog steeds hout: {na:?}"
+            (na.green / na.red - hout.green / hout.red).abs() < 1e-4,
+            "dezelfde tint: {na:?}"
         );
     }
 

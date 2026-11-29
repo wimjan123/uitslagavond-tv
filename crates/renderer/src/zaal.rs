@@ -2110,15 +2110,23 @@ fn licht_stoel_op(
     }
 }
 
-/// Het neutrale beukenhout van bladen en randen (#C9A87C): het model gaf ze een oranje of
-/// geelgroene kleur, die in close-ups zalmroze en limoengroen las.
-const BEUKEN: Srgba = Srgba::rgb(0xC9 as f32 / 255.0, 0xA8 as f32 / 255.0, 0x7C as f32 / 255.0);
-/// Het hout dat neutraal beuken wordt: de bureaubladen, de kuip van de Stoelen, de balies en de
-/// tafels voor de Voorzitter. Elk houdt zijn eigen helderheid.
-const HOUT: [&str; 9] = [
+/// Eén honingkleurig perenhout voor bladen, fronten en randen (#D0954F), zoals op de foto's van de
+/// plenaire zaal (een bureaufront op foto zaal-1 meet #9F6C30). Het model gaf elk deel een eigen
+/// oranje of geelgroene kleur, die in close-ups zalmroze en limoengroen las; daarna was het hout
+/// neutraal beuken (#C9A87C), dat in de Renderer las als vaal grijsbeige laminaat. Eén tint met
+/// de helderheid uit het model houdt het hout warm zonder zalm of limoen.
+const PERENHOUT: Srgba = Srgba::rgb(0xD0 as f32 / 255.0, 0x95 as f32 / 255.0, 0x4F as f32 / 255.0);
+/// Het hout dat [`PERENHOUT`] wordt: de bureaubladen, de kuip van de Stoelen, de balies, de
+/// tafels voor de Voorzitter en het spreekgestoelte. Elk houdt zijn eigen helderheid.
+const HOUT: [&str; 14] = [
     "perenhout",
     "perenhout_blad",
     "middenvak_blad",
+    "middenvak_paneel",
+    "middenvak_katheder",
+    "balies_kader",
+    "balies_kap",
+    "balies_kastje",
     "balies_fineer_lichta",
     "balies_fineer_lichtb",
     "balies_fineer_middena",
@@ -2129,27 +2137,31 @@ const HOUT: [&str; 9] = [
 /// De rand van de bureaubladen en balies: hetzelfde hout, donkerder, zodat het blad een rand
 /// houdt zonder te gloeien.
 const HOUTRAND: [&str; 2] = ["desk_rand", "balies_bladrand"];
-/// De kleur van de rand: beuken op deze helderheid.
+/// De kleur van de rand: perenhout op deze helderheid.
 const RAND_DONKER: f32 = 0.55;
 /// Het leer van de Stoelen is matte stof: geen glans van de reflecties, geen snoepkleur.
 const STOF_RUWHEID: f32 = 0.85;
 const STOF_REFLECTIE: f32 = 0.3;
+/// Het eigen blauwe leer van de Stoelen, zonder partijkleur: koningsblauw zoals op de foto's (een
+/// rugleuning op foto zaal-1 meet #434D83). Het model gaf bijna zuiver blauw (#1042A2 lineair
+/// 0,005 / 0,055 / 0,36), dat in de Renderer las als elektrisch blauw.
+const EIGEN_LEER: Srgba = Srgba::rgb(0x34 as f32 / 255.0, 0x4A as f32 / 255.0, 0xA6 as f32 / 255.0);
 
 /// De helderheid van een lineaire kleur, zoals het oog hem ziet (Rec. 709).
 fn helderheid(k: LinearRgba) -> f32 {
     0.2126 * k.red + 0.7152 * k.green + 0.0722 * k.blue
 }
 
-/// Het hout in neutraal beuken met de helderheid van `oud`; de rand vast iets donkerder.
-fn neutraal_hout(oud: LinearRgba, rand: bool) -> LinearRgba {
-    let beuken = LinearRgba::from(BEUKEN);
-    let f = if rand { RAND_DONKER } else { helderheid(oud) / helderheid(beuken) };
-    LinearRgba::new(beuken.red * f, beuken.green * f, beuken.blue * f, oud.alpha)
+/// Het hout in [`PERENHOUT`] met de helderheid van `oud`; de rand vast iets donkerder.
+fn perenhout(oud: LinearRgba, rand: bool) -> LinearRgba {
+    let hout = LinearRgba::from(PERENHOUT);
+    let f = if rand { RAND_DONKER } else { helderheid(oud) / helderheid(hout) };
+    LinearRgba::new(hout.red * f, hout.green * f, hout.blue * f, oud.alpha)
 }
 
 /// Stelt het hout en het leer uit het model bij, één keer per materiaal en vóór de Stoelen hun
 /// kleur krijgen en de Zaal dimt (die nemen de bijgestelde kleur als hun eigen):
-/// - hout ([`HOUT`], [`HOUTRAND`]) naar neutraal beuken;
+/// - hout ([`HOUT`], [`HOUTRAND`]) naar [`PERENHOUT`];
 /// - het leer van de Stoelen ([`STOEL_LEER`]) naar matte stof, zonder de ruwheidstextuur die het
 ///   liet glanzen als plastic;
 /// - het wapen ([`STOEL_WAPEN`]) zacht stralend, en de nooduitgang ([`NOODUITGANG`]) gedempt.
@@ -2175,12 +2187,13 @@ fn stel_stof_en_hout_bij(
         } else if nood {
             m.emissive *= NOODUITGANG_LICHT;
         } else if leer {
+            m.base_color = EIGEN_LEER.into();
             m.metallic_roughness_texture = None;
             m.perceptual_roughness = STOF_RUWHEID;
             m.metallic = 0.0;
             m.reflectance = STOF_REFLECTIE;
         } else {
-            m.base_color = neutraal_hout(LinearRgba::from(m.base_color), rand).into();
+            m.base_color = perenhout(LinearRgba::from(m.base_color), rand).into();
         }
     }
 }
