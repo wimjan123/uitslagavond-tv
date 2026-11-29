@@ -1571,10 +1571,10 @@ impl Default for Zaaldimmer {
 const KABINET_GRIJS: f32 = 0.8;
 
 /// Hoeveel van zijn kleur het hout ([`HOUT`], [`HOUTRAND`]) kwijtraakt zolang de Stoelen gekleurd
-/// zijn.
-fn hout_grijs() -> f32 {
-    std::env::var("HOUT_GRIJS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.7)
-}
+/// zijn: het wordt warm taupe met dezelfde helderheid. Met het volle honingkleurige perenhout vielen
+/// de oranje Partijen (VVD, SGP) weg tegen de bureaus en de kuipen. Helemaal grijs (0,85 en hoger)
+/// las als dood beton; zonder partijkleuren blijft het hout honingkleurig.
+const HOUT_GRIJS: f32 = 0.7;
 
 /// Hoe licht de rest van de Zaal moet zijn bij deze Stand.
 fn zaallicht(gekleurd: bool, kracht: f32) -> f32 {
@@ -1693,7 +1693,7 @@ fn dim_zaal(
                 // het hout: grotendeels naar grijs met dezelfde helderheid, zodat een oranje
                 // Partij niet wegvalt tegen het oranje perenhout
                 let grijs = helderheid(k);
-                k = k.mix(&LinearRgba::new(grijs, grijs, grijs, alpha), neutraal * hout_grijs());
+                k = k.mix(&LinearRgba::new(grijs, grijs, grijs, alpha), neutraal * HOUT_GRIJS);
             }
             if LinearRgba::from(m.base_color) != k {
                 m.base_color = k.into();
@@ -2717,6 +2717,33 @@ mod tests {
         zet_stand(&mut app, 3, vec![]);
         wacht(&mut app, 1.1);
         assert!((licht(&mut app) - origineel).abs() < 1e-4);
+    }
+
+    #[test]
+    fn het_hout_wordt_grijzer_zolang_er_stoelen_gekleurd_zijn() {
+        let (mut app, _) = zaal_zonder_gpu();
+        let hout = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::from(Color::from(PERENHOUT)));
+        app.world_mut().spawn((GltfMaterialName("perenhout_blad".into()), MeshMaterial3d(hout.clone()), Mesh3d::default()));
+        let kleur = |app: &mut App| LinearRgba::from(app.world().resource::<Assets<StandardMaterial>>().get(&hout).unwrap().base_color);
+        // hoe ver rood en blauw uit elkaar liggen, naar de helderheid: 0 is grijs
+        let kleurig = |k: LinearRgba| (k.red - k.blue) / helderheid(k);
+        zet_stand(&mut app, 1, vec![]);
+        app.update();
+        let eigen = kleur(&mut app);
+        assert_eq!(eigen, LinearRgba::from(PERENHOUT), "zonder partijkleuren honingkleurig");
+
+        // VOORBEELDGEGEVENS: alle Stoelen oranje, zoals de VVD
+        zet_stand(&mut app, 2, vec!["#ff7a1a".parse().unwrap(); 150]);
+        wacht(&mut app, 1.1);
+        let gekleurd = kleur(&mut app);
+        let rest = kleurig(gekleurd) / kleurig(eigen);
+        assert!((rest - (1.0 - HOUT_GRIJS)).abs() < 1e-3, "nog {rest} van zijn kleur");
+        assert!(gekleurd.red > gekleurd.green && gekleurd.green > gekleurd.blue, "nog een zweem warm: {gekleurd:?}");
+
+        zet_stand(&mut app, 3, vec![]);
+        wacht(&mut app, 1.1);
+        let terug = kleur(&mut app);
+        assert!((terug.red - eigen.red).abs() < 1e-4 && (terug.blue - eigen.blue).abs() < 1e-4, "weer honingkleurig: {terug:?}");
     }
 
     #[test]
