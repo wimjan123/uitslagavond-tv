@@ -16,6 +16,7 @@ pub mod cijfers;
 pub mod coalitie;
 mod graphic;
 pub mod kamer;
+pub mod opbouw;
 pub mod persoonskaart;
 pub mod presets;
 pub mod sjabloon;
