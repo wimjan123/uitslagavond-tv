@@ -55,6 +55,8 @@ import type { OvergangSoort } from "../typen/OvergangSoort";
 import type { Sjabloon } from "../typen/Sjabloon";
 import type { Stijl } from "../typen/Stijl";
 import type { Stoelen } from "../typen/Stoelen";
+import type { Overgangsvorm } from "../typen/Overgangsvorm";
+import { OPBOUWWIJZEN, VORMEN, metVorm } from "../vormgeving/kleurovergang";
 import { ConceptCanvas } from "./ConceptCanvas";
 
 const BIJ = "studio";
@@ -720,6 +722,47 @@ function SjabloonEditor() {
                 );
               })}
             </select>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: concept.kleurovergang?.vorm === "Opbouw" ? "1fr 1fr" : "1fr", gap: 8 }}>
+            <div className="field">
+              <label>Kleurovergang Stoelen</label>
+              <select
+                className="select sm"
+                value={concept.kleurovergang?.vorm ?? ""}
+                onChange={(e) => {
+                  const v = e.target.value as Overgangsvorm | "";
+                  pasAan((s) => ({ ...s, kleurovergang: v ? { ...metVorm(v), opbouw: s.kleurovergang?.opbouw ?? "Samen" } : undefined }));
+                }}
+              >
+                <option value="">Zoals de Stijl</option>
+                {VORMEN.map((v) => (
+                  <option key={v.vorm} value={v.vorm} title={v.uitleg}>
+                    {v.naam}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {concept.kleurovergang?.vorm === "Opbouw" && (
+              <div className="field">
+                <label>Stoelen per Partij</label>
+                <select
+                  className="select sm"
+                  value={concept.kleurovergang.opbouw}
+                  title={OPBOUWWIJZEN.find((w) => w.wijze === concept.kleurovergang?.opbouw)?.uitleg}
+                  onChange={(e) => {
+                    const wijze = e.target.value as (typeof OPBOUWWIJZEN)[number]["wijze"];
+                    pasAan((s) => (s.kleurovergang ? { ...s, kleurovergang: { ...s.kleurovergang, opbouw: wijze } } : s));
+                  }}
+                >
+                  {OPBOUWWIJZEN.map((w) => (
+                    <option key={w.wijze} value={w.wijze}>
+                      {w.naam}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {actiefBlok && (

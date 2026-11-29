@@ -91,6 +91,23 @@ pub struct Kleurovergang {
     pub vorm: Overgangsvorm,
     /// Hoe lang de hele overgang duurt, in milliseconden; bij de Opbouw de tijd per Partij.
     pub duur_ms: u16,
+    /// Bij de Opbouw: hoe de Stoelen van één Partij hun kleur krijgen. Een Kleurovergang van
+    /// vóór de Opbouwwijze krijgt de standaard.
+    #[serde(default)]
+    pub opbouw: Opbouwwijze,
+}
+
+/// Hoe de Stoelen van één Partij in de Opbouw hun kleur krijgen.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[ts(export)]
+pub enum Opbouwwijze {
+    /// Alle Stoelen van de Partij vervagen tegelijk naar haar kleur.
+    #[default]
+    Samen,
+    /// De Partij vult haar blok van links naar rechts.
+    Vullen,
+    /// Stoel voor Stoel, elk zacht en lang overvloeiend, zonder pauze tussen de Partijen.
+    Vloeiend,
 }
 
 impl Default for Kleurovergang {
@@ -107,7 +124,7 @@ impl Kleurovergang {
             Overgangsvorm::Golf => 1000,
             Overgangsvorm::Vervagen | Overgangsvorm::Opbouw => 1500,
         };
-        Kleurovergang { vorm, duur_ms }
+        Kleurovergang { vorm, duur_ms, opbouw: Opbouwwijze::default() }
     }
 
     /// De Kleurovergang bij Bijwerken: de Opbouw is voor Toon, bij nieuwe cijfers gaan de

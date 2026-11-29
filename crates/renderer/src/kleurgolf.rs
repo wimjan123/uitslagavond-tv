@@ -4,16 +4,12 @@
 //! overgang korter of langer.
 
 use gedeeld::Kleur;
-use gedeeld::sjabloon::{Kleurovergang, Overgangsvorm};
+use gedeeld::opbouw::Tempo;
+use gedeeld::sjabloon::{Kleurovergang, Opbouwwijze, Overgangsvorm};
 
 /// Het deel van de golf waarin één Stoel van de oude naar de nieuwe kleur overvloeit.
 const OVERVLOEI: f32 = 0.25;
 
-/// Bij de Opbouw: hoe lang één Stoel erover doet om zijn kleur te krijgen, als deel van de tijd
-/// per Partij.
-const OPLICHTEN: f32 = 0.45;
-/// Bij de Opbouw: in zoveel van haar beurt vult een Partij haar blok van links naar rechts.
-const VULLEN: f32 = 0.7;
 /// Bij de Opbouw: hoe snel de zachte gloed van een Stoel wegzakt nadat hij zijn kleur kreeg, en
 /// hoe snel een Partij na haar beurt niet meer de lichtste is, als deel van de tijd per Partij.
 const GLOED_WEG: f32 = 0.6;
@@ -40,7 +36,7 @@ pub fn voortgang(vorm: Overgangsvorm, rang: usize, laatste: usize, t: f32, duur:
 
 /// De Opbouw (zie [`gedeeld::opbouw`]): eerst worden alle Stoelen donker (de inleiding), dan krijgt
 /// elke stap zijn kleur, de grootste groep eerst, en houdt die. Een stap is een groep Stoelen met
-/// dezelfde nieuwe kleur; zijn Stoelen krijgen hun kleur van links naar rechts.
+/// dezelfde nieuwe kleur; hoe zijn Stoelen hun kleur krijgen, zegt de [`Opbouwwijze`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Opbouw {
     /// De kleur van elke stap, op volgorde.
@@ -51,9 +47,13 @@ pub struct Opbouw {
     /// Seconden per Partij uit de Kleurovergang; de beurt van een Partij hangt ook af van haar
     /// aantal Stoelen ([`gedeeld::opbouw::stapduur`]).
     pub per_stap: f32,
+    /// Het tempo van de Opbouwwijze.
+    tempo: Tempo,
     /// Wanneer elke stap begint en hoe lang hij duurt, in seconden.
     begin: Vec<f32>,
     lengte: Vec<f32>,
+    /// In welk deel van zijn beurt de Stoelen van elke stap van links naar rechts beginnen.
+    spreiding: Vec<f32>,
     /// Wanneer elke Stoel zijn kleur begint te krijgen, in seconden.
     stoel_begin: Vec<f32>,
 }
@@ -71,12 +71,19 @@ impl Opbouw {
     /// De stappen bij deze nieuwe kleuren (in de volgorde van [`gedeeld::Stoel::alle`]) en de
     /// plaats van elke Stoel van links naar rechts: per kleur een stap, de grootste eerst, bij
     /// gelijke grootte de meest linkse eerst.
-    pub fn nieuw(naar: &[Option<Kleur>], rang: &[usize], per_stap: f32) -> Self {
+    pub fn nieuw(naar: &[Option<Kleur>], rang: &[usize], per_stap: f32, wijze: Opbouwwijze) -> Self {
+        let tempo = gedeeld::opbouw::tempo(wijze);
         let groepen = gedeeld::opbouw::groepen(naar, rang);
         let stappen: Vec<Kleur> = groepen.iter().map(|g| g.0).collect();
         let stap_van: Vec<Option<usize>> =
             naar.iter().map(|k| k.and_then(|k| stappen.iter().position(|s| *s == k))).collect();
-        let lengte: Vec<f32> = groepen.iter().map(|g| gedeeld::opbouw::stapduur(g.1, per_stap)).collect();
+        let lengte: Vec<f32> = groepen.iter().map(|g| gedeeld::opbouw::stapduur(g.1, per_stap, wijze)).collect();
+        // zonder vaste spreiding staan n Stoelen op gelijke afstand in de beurt, de eerste aan
+        // het begin: de volgende Partij volgt dan in hetzelfde ritme
+        let spreiding: Vec<f32> = groepen
+            .iter()
+            .map(|g| tempo.spreiding.unwrap_or((g.1 as f32 - 1.0) / g.1.max(1) as f32))
+            .collect();
         let mut begin = Vec::with_capacity(lengte.len());
         let mut t = gedeeld::opbouw::INLEIDING * per_stap;
         for l in &lengte {
@@ -99,12 +106,17 @@ impl Opbouw {
                     let (links, rechts) = randen[k];
                     let r = rang.get(i).copied().unwrap_or(i);
                     let plek = (r - links) as f32 / (rechts - links).max(1) as f32;
-                    begin[k] + plek * VULLEN * lengte[k]
+                    begin[k] + plek * spreiding[k] * lengte[k]
                 }
                 None => 0.0,
             })
             .collect();
-        Opbouw { stappen, stap_van, per_stap, begin, lengte, stoel_begin }
+        Opbouw { stappen, stap_van, per_stap, tempo, begin, lengte, spreiding, stoel_begin }
+    }
+
+    /// Hoe lang één Stoel erover doet om zijn kleur te krijgen, in seconden.
+    fn oplichten(&self) -> f32 {
+        self.tempo.oplichten * self.per_stap
     }
 
     fn inleiding(&self) -> f32 {
@@ -124,7 +136,7 @@ impl Opbouw {
             .iter()
             .zip(&self.stoel_begin)
             .filter(|(k, _)| k.is_some())
-            .map(|(_, s)| s + OPLICHTEN * self.per_stap)
+            .map(|(_, s)| s + self.oplichten())
             .fold(0.0, f32::max);
         self.alle_stappen().max(laatste_gloed) + GLOED_WEG * self.per_stap
     }
@@ -140,11 +152,11 @@ impl Opbouw {
         let Some(start) = self.stap_van.get(i).copied().flatten().map(|_| self.stoel_begin[i]) else {
             return 0.0;
         };
-        let top = start + OPLICHTEN * self.per_stap;
+        let top = start + self.oplichten();
         if t < start {
             0.0
         } else if t < top {
-            zacht((t - start) / (OPLICHTEN * self.per_stap))
+            zacht((t - start) / (self.oplichten()))
         } else {
             1.0 - zacht(((t - top) / (GLOED_WEG * self.per_stap)).min(1.0))
         }
@@ -155,14 +167,14 @@ impl Opbouw {
     pub fn actief(&self, i: usize, t: f32) -> f32 {
         let Some(k) = self.stap_van.get(i).copied().flatten() else { return 0.0 };
         let start = self.stoel_begin[i];
-        let top = start + OPLICHTEN * self.per_stap;
+        let top = start + self.oplichten();
         // de laatste Stoel van een korte beurt is pas na het eind van de beurt op zijn top: dan
         // zakt hij vanaf daar weg, zonder sprong
         let uit = (self.begin[k] + self.lengte[k]).max(top);
         if t < start {
             0.0
         } else if t < top {
-            zacht((t - start) / (OPLICHTEN * self.per_stap))
+            zacht((t - start) / (self.oplichten()))
         } else if t < uit {
             1.0
         } else {
@@ -176,7 +188,7 @@ impl Opbouw {
         match self.stap_van.get(i).copied().flatten() {
             Some(_) if t >= inleiding => {
                 let start = self.stoel_begin[i];
-                Opbouwdeel::Oplichten(zacht(((t - start) / (OPLICHTEN * self.per_stap)).clamp(0.0, 1.0)))
+                Opbouwdeel::Oplichten(zacht(((t - start) / (self.oplichten())).clamp(0.0, 1.0)))
             }
             _ => Opbouwdeel::Donker(zacht((t / inleiding.max(1e-3)).clamp(0.0, 1.0))),
         }
@@ -197,8 +209,8 @@ impl Opbouw {
     /// Stoel op die plaats in de Zaal, voor de Zetelstrook van de Zetelverdeling.
     pub fn vak(&self, k: usize, plek: f32, t: f32) -> f32 {
         let (Some(begin), Some(lengte)) = (self.begin.get(k), self.lengte.get(k)) else { return 1.0 };
-        let start = begin + plek.clamp(0.0, 1.0) * VULLEN * lengte;
-        zacht(((t - start) / (OPLICHTEN * self.per_stap)).clamp(0.0, 1.0))
+        let start = begin + plek.clamp(0.0, 1.0) * self.spreiding[k] * lengte;
+        zacht(((t - start) / (self.oplichten())).clamp(0.0, 1.0))
     }
 
     /// De stap die op `t` seconden aan de beurt is, met de seconden sinds hij begon; `None` in de
@@ -259,13 +271,13 @@ mod tests {
         // van links naar rechts: twee van 1, drie van 2, geen kleur, twee van 3
         let naar = [k(1), k(1), k(2), k(2), k(2), None, k(3), k(3)];
         let rang: Vec<usize> = (0..naar.len()).collect();
-        let o = Opbouw::nieuw(&naar, &rang, 1.0);
+        let o = Opbouw::nieuw(&naar, &rang, 1.0, Opbouwwijze::Vullen);
         assert_eq!(o.stappen, [k(2), k(1), k(3)].map(Option::unwrap));
         assert_eq!(o.stap_van, [Some(1), Some(1), Some(0), Some(0), Some(0), None, Some(2), Some(2)]);
         // een halve stap donker, drie beurten (0,72 + 0,68 + 0,68); de laatste Stoel krijgt zijn
         // kleur op 0,7 van de laatste beurt en gloeit dan nog op en weer weg
-        let laatste = 0.5 + 0.72 + 0.68 + VULLEN * 0.68;
-        assert!((o.duur() - (laatste + OPLICHTEN + GLOED_WEG)).abs() < 1e-5, "{}", o.duur());
+        let laatste = 0.5 + 0.72 + 0.68 + 0.7 * 0.68;
+        assert!((o.duur() - (laatste + 0.45 + GLOED_WEG)).abs() < 1e-5, "{}", o.duur());
         let eind = o.duur();
         assert!((0..naar.len()).all(|i| o.gloed(i, eind) == 0.0 && o.actief(i, eind) == 0.0), "aan het eind gloeit niets meer");
     }
@@ -273,7 +285,7 @@ mod tests {
     #[test]
     fn in_de_opbouw_licht_elke_stap_pas_op_als_hij_aan_de_beurt_is_en_houdt_zijn_kleur() {
         let naar = [k(1), k(2), k(2), None];
-        let o = Opbouw::nieuw(&naar, &[0, 1, 2, 3], 1.5);
+        let o = Opbouw::nieuw(&naar, &[0, 1, 2, 3], 1.5, Opbouwwijze::Vullen);
         let inleiding = 0.75;
         // eerst wordt alles donker, ook de Stoel zonder kleur (die gaat naar zijn leer)
         assert_eq!(o.deel(0, 0.0), Opbouwdeel::Donker(0.0));
@@ -296,7 +308,7 @@ mod tests {
     fn een_partij_vult_haar_blok_van_links_naar_rechts() {
         let naar = [k(1); 10];
         let rang: Vec<usize> = (0..10).collect();
-        let o = Opbouw::nieuw(&naar, &rang, 1.5);
+        let o = Opbouw::nieuw(&naar, &rang, 1.5, Opbouwwijze::Vullen);
         let begin = 0.75;
         assert_eq!(o.deel(0, begin), Opbouwdeel::Oplichten(0.0));
         let Opbouwdeel::Oplichten(links) = o.deel(0, begin + 0.5) else { panic!() };
@@ -306,7 +318,7 @@ mod tests {
 
     #[test]
     fn de_gloed_is_zacht_en_een_partij_is_tot_het_eind_van_haar_beurt_actief() {
-        let o = Opbouw::nieuw(&[k(1), k(2), k(2), None], &[0, 1, 2, 3], 1.0);
+        let o = Opbouw::nieuw(&[k(1), k(2), k(2), None], &[0, 1, 2, 3], 1.0, Opbouwwijze::Vullen);
         // stap 0 (kleur 2) van 0,5 tot 1,14, stap 1 (kleur 1) daarna
         assert_eq!(o.gloed(1, 0.4), 0.0);
         assert_eq!(o.gloed(1, 0.95), 1.0, "op zijn sterkst als hij zijn kleur heeft");
@@ -323,6 +335,44 @@ mod tests {
             assert!((a - vorige).abs() < 0.05, "sprong op {}: {vorige} naar {a}", i as f32 * 0.005);
             vorige = a;
         }
+    }
+
+    #[test]
+    fn bij_samen_krijgen_alle_stoelen_van_een_partij_tegelijk_hun_kleur() {
+        let naar = [k(1); 10];
+        let rang: Vec<usize> = (0..10).collect();
+        let o = Opbouw::nieuw(&naar, &rang, 1.5, Opbouwwijze::Samen);
+        for t in [0.75, 1.0, 1.3, 2.0] {
+            assert!((0..10).all(|i| o.deel(i, t) == o.deel(0, t)), "op {t} allemaal gelijk");
+            assert_eq!(o.vak(0, 0.0, t), o.vak(0, 1.0, t));
+        }
+        assert_eq!(o.deel(9, o.duur()), Opbouwdeel::Oplichten(1.0));
+    }
+
+    #[test]
+    fn vloeiend_licht_stoel_voor_stoel_op_in_een_gelijk_ritme_ook_over_de_partijen_heen() {
+        // drie van kleur 1, dan twee van kleur 2
+        let naar = [k(1), k(1), k(1), k(2), k(2)];
+        let rang: Vec<usize> = (0..5).collect();
+        let o = Opbouw::nieuw(&naar, &rang, 1.0, Opbouwwijze::Vloeiend);
+        let begin: Vec<f32> = (0..5).map(|i| o.stoel_begin[i]).collect();
+        assert!(begin.windows(2).all(|w| w[1] > w[0]), "van links naar rechts: {begin:?}");
+        // binnen een Partij even ver uit elkaar, en de volgende Partij sluit aan zonder sprong
+        let binnen = begin[1] - begin[0];
+        assert!((begin[2] - begin[1] - binnen).abs() < 1e-5);
+        let over = begin[3] - begin[2];
+        assert!(over > 0.0 && over < 2.0 * binnen, "{binnen} {over}");
+        // elke Stoel vloeit lang over: er zijn er meer tegelijk onderweg
+        let t = begin[2] + 0.1;
+        let onderweg = (0..5)
+            .filter(|&i| matches!(o.deel(i, t), Opbouwdeel::Oplichten(x) if x > 0.0 && x < 1.0))
+            .count();
+        assert!(onderweg >= 3, "{onderweg}");
+        // de Zetelstrook loopt gelijk op met de Stoelen
+        assert!((o.vak(0, 0.5, begin[1] + 0.3) - match o.deel(1, begin[1] + 0.3) {
+            Opbouwdeel::Oplichten(x) => x,
+            _ => panic!(),
+        }).abs() < 1e-5);
     }
 
     #[test]

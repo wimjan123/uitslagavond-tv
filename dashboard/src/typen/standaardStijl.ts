@@ -35,7 +35,8 @@ export const STANDAARD_STIJL: Stijl = {
   },
   "kleurovergang": {
     "vorm": "Golf",
-    "duur_ms": 1000
+    "duur_ms": 1000,
+    "opbouw": "Samen"
   },
   "kleurkracht": 50
 };

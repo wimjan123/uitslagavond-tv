@@ -829,8 +829,10 @@ impl Stand {
                 if self.kleurovergang.vorm != sjabloon::Overgangsvorm::Opbouw || self.stoelkleuren.is_empty() {
                     return Err(Weigering::GeenOpbouw);
                 }
-                self.kleurovergang =
-                    sjabloon::Kleurovergang { vorm: sjabloon::Overgangsvorm::Vervagen, duur_ms: OPBOUW_OVERSLAAN_MS };
+                self.kleurovergang = sjabloon::Kleurovergang {
+                    duur_ms: OPBOUW_OVERSLAAN_MS,
+                    ..sjabloon::Kleurovergang::standaard(sjabloon::Overgangsvorm::Vervagen)
+                };
             }
             Opdracht::KiesStandpunt { letter, knip } => {
                 // "Camera blijft staan" is een keuze voor een Graphic, geen plek om heen te gaan

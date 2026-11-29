@@ -101,7 +101,7 @@ fn stoelbeeld_alleen_kleurt_stoelen_zonder_graphic_en_met_eigen_overgang_en_krac
             set: "exitpoll".into(),
             partijen: vec!["alfa".into()],
         },
-        overgang: Some(Kleurovergang { vorm: Overgangsvorm::Vervagen, duur_ms: 900 }),
+        overgang: Some(Kleurovergang { vorm: Overgangsvorm::Vervagen, duur_ms: 900, ..Default::default() }),
         kleurkracht: Some(85),
         label: Some("Alfa uitgelicht".into()),
     };

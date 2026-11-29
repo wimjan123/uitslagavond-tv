@@ -949,12 +949,12 @@ fn kleurkracht(standen: &Standen) -> f32 {
 }
 
 /// De Kleurovergang van de Stand en hoe lang die duurt, in seconden.
-fn kleurovergang(standen: &Standen) -> (Overgangsvorm, f32) {
+fn kleurovergang(standen: &Standen) -> (Kleurovergang, f32) {
     let (overgang, snelheid) = standen
         .huidig
         .as_ref()
         .map_or((Kleurovergang::default(), 100), |s| (s.stand.kleurovergang, s.stand.stijl_van_ether().snelheid));
-    (overgang.vorm, kleurgolf::duur(overgang, snelheid))
+    (overgang, kleurgolf::duur(overgang, snelheid))
 }
 
 /// Geeft elke Stoel de kleur uit de Stand. Na de eerste Stand gaat dat als een golf van links
@@ -1033,7 +1033,8 @@ fn kleur_stoelen(
             golf.begonnen = standen.huidig.is_some();
             golf.laatste_toon = ether_toon;
         } else {
-            let (vorm, duur) = kleurovergang(&standen);
+            let (overgang, duur) = kleurovergang(&standen);
+            let vorm = overgang.vorm;
             // Opbouw overslaan: dezelfde kleuren, de rest met een andere overgang
             let overslaan = golf.bezig && golf.vorm == Overgangsvorm::Opbouw && vorm != Overgangsvorm::Opbouw;
             // Nieuwe Toon met Opbouw: altijd opnieuw opbouwen, ook als de vorige Graphic al
@@ -1057,7 +1058,7 @@ fn kleur_stoelen(
                 golf.tijd = 0.0;
                 (golf.vorm, golf.duur) = (vorm, duur);
                 golf.opbouw = if vorm == Overgangsvorm::Opbouw {
-                    kleurgolf::Opbouw::nieuw(&golf.naar, &golf.rang, duur)
+                    kleurgolf::Opbouw::nieuw(&golf.naar, &golf.rang, duur, overgang.opbouw)
                 } else {
                     kleurgolf::Opbouw::default()
                 };
@@ -2664,7 +2665,9 @@ mod tests {
         for i in stoelen_van_links_naar_rechts().into_iter().take(40) {
             kleuren[i] = rood;
         }
-        let opbouw = Kleurovergang::standaard(Overgangsvorm::Opbouw);
+        // Vullen: elke Partij vult haar blok van links naar rechts
+        let opbouw =
+            Kleurovergang { opbouw: gedeeld::sjabloon::Opbouwwijze::Vullen, ..Kleurovergang::standaard(Overgangsvorm::Opbouw) };
         let stand = Stand { stoelkleuren: kleuren.clone(), kleurovergang: opbouw, ..default() };
         app.world_mut().resource_mut::<Standen>().huidig = Some(GenummerdeStand { volgnummer: 1, stand: stand.clone() });
         app.update();
@@ -2706,7 +2709,8 @@ mod tests {
         assert_eq!(stap(&app), Some(groen), "groen (110) is nu het grootst");
         let mut over = app.world().resource::<Standen>().huidig.clone().unwrap();
         over.volgnummer = 4;
-        over.stand.kleurovergang = Kleurovergang { vorm: Overgangsvorm::Vervagen, duur_ms: gedeeld::OPBOUW_OVERSLAAN_MS };
+        over.stand.kleurovergang =
+            Kleurovergang { duur_ms: gedeeld::OPBOUW_OVERSLAAN_MS, ..Kleurovergang::standaard(Overgangsvorm::Vervagen) };
         app.world_mut().resource_mut::<Standen>().huidig = Some(over);
         app.update();
         assert!(!app.world().resource::<Opbouwstand>().bezig);

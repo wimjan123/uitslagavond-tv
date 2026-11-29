@@ -580,7 +580,7 @@ fn coalitie_zetels(stand: &Stand, voorbeeld: bool) -> u16 {
 }
 
 /// De stoelkleuren en de duur per Opbouw-stap in seconden voor `Zaalbeweging::Opbouw`.
-fn opbouw_gegevens(stand: &Stand, voorbeeld: bool) -> (Vec<gedeeld::Kleur>, f32) {
+fn opbouw_gegevens(stand: &Stand, voorbeeld: bool) -> (Vec<gedeeld::Kleur>, f32, gedeeld::sjabloon::Opbouwwijze) {
     let (kleuren, overgang, snelheid) = if voorbeeld {
         let k = stand
             .klaar
@@ -613,7 +613,7 @@ fn opbouw_gegevens(stand: &Stand, voorbeeld: bool) -> (Vec<gedeeld::Kleur>, f32)
         (k, ov, stand.stijl_van_ether().snelheid)
     };
     let per_stap = f32::from(overgang.duur_ms) / 1000.0 * 100.0 / f32::from(snelheid.max(10));
-    (kleuren, per_stap)
+    (kleuren, per_stap, overgang.opbouw)
 }
 
 impl Doel {
@@ -664,8 +664,8 @@ impl Doel {
                 let beweging = Zaalbeweging::uit_sleutel(letter)?;
                 let (baan, direct) = match beweging {
                     Zaalbeweging::Opbouw => {
-                        let (kleuren, per_stap) = opbouw_gegevens(stand, voorbeeld);
-                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap), true)
+                        let (kleuren, per_stap, wijze) = opbouw_gegevens(stand, voorbeeld);
+                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap, wijze), true)
                     }
                     _ => (beweging.baan(), false),
                 };
@@ -2155,7 +2155,7 @@ mod tests {
                     for (idx, &s) in volgorde.iter().enumerate() {
                         kl[s] = if idx < 50 { rood } else if idx < 110 { blauw } else { groen };
                     }
-                    Zaalbeweging::baan_voor_opbouw(&kl, 1.5)
+                    Zaalbeweging::baan_voor_opbouw(&kl, 1.5, Default::default())
                 }
                 _ => b.baan(),
             };
@@ -2230,10 +2230,11 @@ mod tests {
         // begint meteen achter A, en rijdt zonder stil te staan naar voren
         assert!(afstand(0) > 2.0, "{}", afstand(0));
         assert!(afstand(T) < afstand(0) - 0.05, "beweegt direct tijdens de Opbouw");
-        assert!((1..11).all(|s| afstand(s * T) < afstand((s - 1) * T)), "steeds naar voren");
-        // en staat na de Opbouw (ruim 12 seconden voor 60 en 90 Zetels) stil op totaal A
-        assert!(afstand(13 * T) < 0.05);
-        assert!(afstand(15 * T) < 0.05);
+        assert!((1..8).all(|s| afstand(s * T) < afstand((s - 1) * T)), "steeds naar voren");
+        // en staat na de Opbouw (ruim 8 seconden voor 60 en 90 Zetels die elk samen hun kleur
+        // krijgen) stil op totaal A
+        assert!(afstand(9 * T) < 0.05);
+        assert!(afstand(11 * T) < 0.05);
     }
 
     #[test]
