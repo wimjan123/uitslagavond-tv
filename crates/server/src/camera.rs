@@ -435,14 +435,6 @@ pub struct Beweging {
     rit: Option<Arc<Ritbaan>>,
 }
 
-/// Of twee camerastanden vrijwel gelijk zijn (zodat een rit meteen mag starten zonder onnodige
-/// wachttijd van 2 s).
-fn al_op_stand(a: Camerastand, b: Camerastand) -> bool {
-    len(sub(a.positie, b.positie)) < 0.05
-        && kortste_hoek(b.draai - a.draai).abs() < 0.01
-        && (b.helling - a.helling).abs() < 0.01
-        && (b.beeldhoek - a.beeldhoek).abs() < 0.01
-}
 
 impl Beweging {
     /// Meteen op `stand`, zonder overgang.
