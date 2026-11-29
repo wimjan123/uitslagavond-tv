@@ -108,7 +108,7 @@ pub struct Beeldinstellingen {
     pub bloom_drempel: f32,
     /// Kleurtemperatuur: negatief is koeler (de bak is warm, zoals gloeilampen).
     pub temperatuur: f32,
-    /// Verzadiging van de middentonen.
+    /// Verzadiging, in schaduwen, middentonen en lichte delen gelijk.
     pub verzadiging: f32,
     /// Hoe sterk de occlusie uit de diepte hoeken en de vloer naast bureaus donkerder maakt (0
     /// tot 1), en binnen hoeveel meter iets afdekt (zie `occlusie.rs`).
@@ -158,9 +158,21 @@ impl Beeldinstellingen {
                 temperature: self.temperatuur,
                 ..default()
             },
-            // alleen de middentonen: een eigen gamma of contrast in de schaduwen gaf harde vlekken
-            // op een egale wand, en contrast werkt lineair rond 0,5 en maakt alles donker
+            // In elke sectie hetzelfde: Bevy laat schaduwen, middentonen en lichte delen maar over
+            // een smalle marge in elkaar overlopen, dus elk verschil tussen secties tekent een
+            // harde rand langs een lijn van gelijke helderheid. Een eigen gamma in de schaduwen gaf
+            // zo harde vlekken op een egale wand, en een versterking van alleen de lichte delen een
+            // lichte vlek met een grillige rand op de voorwand. Contrast werkt lineair rond 0,5 en
+            // maakt alles donker.
+            shadows: ColorGradingSection {
+                saturation: self.verzadiging,
+                ..default()
+            },
             midtones: ColorGradingSection {
+                saturation: self.verzadiging,
+                ..default()
+            },
+            highlights: ColorGradingSection {
                 saturation: self.verzadiging,
                 ..default()
             },
