@@ -272,6 +272,15 @@ impl Zetelstand {
         })
     }
 
+    /// Dezelfde kopie met de Partijen van groot naar klein, van links naar rechts; bij evenveel
+    /// Zetels in de vaste volgorde. Zo staat de Zetelverdeling in de Zaal: de grootste Partij
+    /// links, en de Opbouw (de grootste eerst) loopt van links naar rechts door het halfrond.
+    pub fn op_grootte(mut self) -> Zetelstand {
+        let set = &self.set;
+        self.partijen.sort_by_key(|p| std::cmp::Reverse(set.zetels_van(&p.sleutel)));
+        self
+    }
+
     /// De kopie van twee sets: de set die later in de cijfers staat is de nieuwste. `None` als
     /// een van beide er niet is.
     pub fn van_twee(volgorde: &Volgorde, cijfers: &Cijfers, a: &str, b: &str) -> Option<Zetelstand> {

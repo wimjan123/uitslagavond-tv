@@ -2,7 +2,7 @@
 //! kleuren de Stoelen in de Uitslagindeling.
 
 use gedeeld::cijfers::Invoer;
-use gedeeld::uitslagindeling::{Uitslagvolgorde, zaal_voor_set};
+use gedeeld::uitslagindeling::{Uitslagvolgorde, Zetelstand, zaal_voor_set};
 use gedeeld::{Graphic, Herkomst, Indeling, Opdracht, Stand, Weigering};
 
 struct Proef {
@@ -46,7 +46,13 @@ impl Proef {
         Ok(())
     }
 
+    /// De Stoelen van een Zetelverdeling: de Partijen van groot naar klein, van links naar rechts.
     fn zaal(&self, set: &str) -> Vec<gedeeld::Kleur> {
+        Zetelstand::van(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap().op_grootte().stoelkleuren()
+    }
+
+    /// De Stoelen in de vaste volgorde van de Uitslagindeling.
+    fn vaste_zaal(&self, set: &str) -> Vec<gedeeld::Kleur> {
         zaal_voor_set(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap()
     }
 }
@@ -63,6 +69,9 @@ fn toon_kleurt_de_stoelen_in_de_uitslagindeling() {
     assert!(p.stand.stoelkleuren.is_empty(), "klaarzetten kleurt de Ether nog niet");
     p.doe(Opdracht::Toon { versie: None }).unwrap();
     assert_eq!(p.stand.stoelkleuren, p.zaal("prognose"));
+    // ROOD heeft in de prognose meer Zetels, dus staat links, ook al komt BLAUW eerst in de vaste volgorde
+    assert_ne!(p.stand.stoelkleuren, p.vaste_zaal("prognose"));
+    assert_eq!(p.stand.stoelkleuren[gedeeld::uitslagindeling::stoelen_van_links_naar_rechts()[0]], "#d4202c".parse().unwrap());
     assert_eq!(p.stand.camera.standpunt, gedeeld::camera::ZAAL_BOOG, "standaard een rustige totaalboog");
 
     // een Titelkaart erna laat de kleuren staan
@@ -165,19 +174,19 @@ fn labels(graphic: &Graphic, stand: &Stand) -> Vec<(Option<String>, Option<u16>)
 }
 
 #[test]
-fn de_labels_voor_naam_en_zetels_staan_aan_of_uit_in_de_volgorde_van_de_uitslagindeling() {
+fn de_labels_voor_naam_en_zetels_staan_aan_of_uit_van_groot_naar_klein() {
     let mut p = Proef::new();
     let met = |namen, zetels| Graphic::Zetelverdeling { set: "prognose".into(), namen, zetels, indeling: Indeling::Uitslagindeling, cijfers: None };
     p.doe(Opdracht::ZetKlaar { graphic: met(true, true), standpunt: None }).unwrap();
     let g = p.stand.klaar.clone().unwrap().graphic;
     assert_eq!(
         labels(&g, &p.stand),
-        [(Some("BLAUW".into()), Some(60)), (Some("ROOD".into()), Some(80))]
+        [(Some("ROOD".into()), Some(80)), (Some("BLAUW".into()), Some(60))]
     );
 
     p.doe(Opdracht::ZetKlaar { graphic: met(true, false), standpunt: None }).unwrap();
     let g = p.stand.klaar.clone().unwrap().graphic;
-    assert_eq!(labels(&g, &p.stand), [(Some("BLAUW".into()), None), (Some("ROOD".into()), None)]);
+    assert_eq!(labels(&g, &p.stand), [(Some("ROOD".into()), None), (Some("BLAUW".into()), None)]);
 
     p.doe(Opdracht::ZetKlaar { graphic: met(false, false), standpunt: None }).unwrap();
     let g = p.stand.klaar.clone().unwrap().graphic;

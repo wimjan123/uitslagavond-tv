@@ -1247,8 +1247,10 @@ impl Stand {
         let volgorde = self.uitslagvolgorde.bepaal(&self.cijfers);
         if let Graphic::Zetelverdeling { set, indeling, cijfers, .. } = &mut g {
             *cijfers = Some(match indeling {
+                // van groot naar klein, anders dan de vaste volgorde van de andere Graphics
                 Indeling::Uitslagindeling => Zetelstand::van(&volgorde, &self.cijfers, set)
-                    .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?,
+                    .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?
+                    .op_grootte(),
                 Indeling::Zaalindeling => {
                     Zetelstand::van_zaal(&volgorde, &self.cijfers, &self.kamer, &self.zaalindeling)
                 }
