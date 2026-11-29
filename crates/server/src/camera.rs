@@ -2230,10 +2230,10 @@ mod tests {
         // begint meteen achter A, en rijdt zonder stil te staan naar voren
         assert!(afstand(0) > 2.0, "{}", afstand(0));
         assert!(afstand(T) < afstand(0) - 0.05, "beweegt direct tijdens de Opbouw");
-        assert!((1..7).all(|s| afstand(s * T) < afstand((s - 1) * T)), "steeds naar voren");
-        // en staat na de Opbouw (ruim 7 seconden voor 60 en 90 Zetels) stil op totaal A
-        assert!(afstand(8 * T) < 0.05);
-        assert!(afstand(10 * T) < 0.05);
+        assert!((1..11).all(|s| afstand(s * T) < afstand((s - 1) * T)), "steeds naar voren");
+        // en staat na de Opbouw (ruim 12 seconden voor 60 en 90 Zetels) stil op totaal A
+        assert!(afstand(13 * T) < 0.05);
+        assert!(afstand(15 * T) < 0.05);
     }
 
     #[test]
