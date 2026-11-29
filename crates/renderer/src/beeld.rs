@@ -136,8 +136,8 @@ pub const BEELD: Beeldinstellingen = Beeldinstellingen {
     // een zachte gloed om de spots en het daklicht, niet meer
     bloom: 0.05,
     bloom_drempel: 1.2,
-    // de bak is warm (lampen van 3000 K); koeler maakt wit weer wit en geeft de rustige,
-    // koele studiokleur achter de Graphics (council-ronde 1)
+    // neutraal: de bak is warm (lampen van 3000 K) en dat klopt met de foto's. Koeler (-0,03,
+    // council-ronde 1) maakte het hout olijfbeige en het tapijt blauwgroen
     temperatuur: 0.0,
     verzadiging: 1.05,
     occlusie: 0.6,

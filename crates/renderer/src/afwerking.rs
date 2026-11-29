@@ -30,6 +30,9 @@ pub struct Afwerking {
     pub fijner: f32,
     /// Hoe sterk de normal map het oppervlak laat golven (1 is zoals het model).
     pub relief: f32,
+    /// Metaal (0 tot 1) in plaats van de textuur, samen met [`Afwerking::ruwheid`]; `None` is
+    /// geen metaal.
+    pub metaal: Option<f32>,
 }
 
 const GEWOON: Afwerking = Afwerking {
@@ -40,6 +43,7 @@ const GEWOON: Afwerking = Afwerking {
     contrast: 1.0,
     fijner: 1.0,
     relief: 1.0,
+    metaal: None,
 };
 
 /// Fineer en perenhout: iets donkerder, zijdeglans gelakt (een smalle glans op de randen van de
@@ -87,27 +91,40 @@ pub const STOELLEER: Afwerking = Afwerking {
     ..STOF
 };
 
-/// Het tapijt: het vlekkenpatroon met wat minder contrast, en donkerder. Met minder dan de helft
-/// van het contrast las het als een vlakke game-vloer (council-ronde 4).
+/// Het tapijt: grijsgroen en donkerder dan het model, met de lichte vegen in de pool bijna zo
+/// sterk als in het model, zoals op foto zaal-3. Met minder dan de helft van het contrast las het
+/// als een vlakke game-vloer (council-ronde 4).
 pub const TAPIJT: Afwerking = Afwerking {
-    kleur: [0.66, 0.66, 0.57],
-    contrast: 0.65,
+    kleur: [0.62, 0.63, 0.55],
+    contrast: 0.9,
     ..GEWOON
 };
 
-/// Het plafond: donkerder en koeler, een rustige achtergrond achter de Graphics bovenin.
+/// Het plafond: iets donkerder dan het model, een rustige achtergrond achter de Graphics bovenin,
+/// maar warm beige zoals op de foto's (koeler en op 60 procent las het als grijs beton). Vanuit de
+/// studio (Standpunt A) is het plafond niet in beeld.
 pub const PLAFOND: Afwerking = Afwerking {
-    verzadiging: 0.7,
-    kleur: [0.6, 0.62, 0.66],
+    verzadiging: 0.9,
+    kleur: [0.8, 0.79, 0.77],
     ..GEWOON
 };
 
-/// De publiekstribune met het witte balkonfront: veel donkerder, zodat in het totaalbeeld de boog
+/// De publiekstribune met het witte balkonfront: donkerder, zodat in het totaalbeeld de boog
 /// van de Kamerbanken het lichtste deel is en niet het balkon erboven (council-ronde 3). Daar
 /// staat geen informatie, en bovenin komen de Graphics.
 pub const TRIBUNE: Afwerking = Afwerking {
     verzadiging: 0.75,
     kleur: [0.55, 0.55, 0.56],
+    ..GEWOON
+};
+
+/// Het geborsteld aluminium van de hanglampen en hun buizen en kastjes: glanzend metaal dat het
+/// daklicht spiegelt, zoals op de foto's. Uit het model kwam het als volledig ruw metaal (glTF zonder
+/// ruwheid), dat in de Renderer las als matgrijze kokers.
+pub const LAMPMETAAL: Afwerking = Afwerking {
+    kleur: [1.45, 1.45, 1.45],
+    ruwheid: Some(0.28),
+    metaal: Some(1.0),
     ..GEWOON
 };
 
@@ -132,6 +149,7 @@ pub fn afwerking(materiaal: &str) -> Option<Afwerking> {
         "tribune_band" | "tribune_stof" | "tribune_stof_zij" | "tribune_achter" | "tribune_kop"
         | "tribune_trede" | "tribune_tapijt" | "tribune_frame" | "tribune_lamel" | "tribune_rooster" => TRIBUNE,
         "wand" => WAND,
+        "daklicht_alu" | "daklicht_kastje" | "daklicht_buis" => LAMPMETAAL,
         _ => return None,
     })
 }
@@ -153,10 +171,10 @@ impl Afwerking {
     fn stel_bij(&self, m: &mut StandardMaterial) {
         m.base_color = self.kleur(LinearRgba::from(m.base_color)).into();
         if let Some(r) = self.ruwheid {
-            // de textuur draagt ook metaal, maar deze materialen zijn geen metaal
+            // de textuur draagt ook metaal; zonder `metaal` zijn deze materialen geen metaal
             m.metallic_roughness_texture = None;
             m.perceptual_roughness = r;
-            m.metallic = 0.0;
+            m.metallic = self.metaal.unwrap_or(0.0);
         }
         if let Some(g) = self.glans {
             m.reflectance = g;

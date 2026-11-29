@@ -2110,7 +2110,7 @@ fn licht_stoel_op(
     }
 }
 
-/// Eén honingkleurig perenhout voor bladen, fronten en randen (#D0954F), zoals op de foto's van de
+/// Eén honingkleurig perenhout voor bladen, fronten en randen (#D48E3E), zoals op de foto's van de
 /// plenaire zaal (een bureaufront op foto zaal-1 meet #9F6C30). Het model gaf elk deel een eigen
 /// oranje of geelgroene kleur, die in close-ups zalmroze en limoengroen las; daarna was het hout
 /// neutraal beuken (#C9A87C), dat in de Renderer las als vaal grijsbeige laminaat. Eén tint met
@@ -2143,10 +2143,11 @@ const RAND_DONKER: f32 = 0.55;
 /// Het leer van de Stoelen is matte stof: geen glans van de reflecties, geen snoepkleur.
 const STOF_RUWHEID: f32 = 0.62;
 const STOF_REFLECTIE: f32 = 0.45;
-/// Het eigen blauwe leer van de Stoelen, zonder partijkleur: koningsblauw zoals op de foto's (een
-/// rugleuning op foto zaal-1 meet #434D83). Het model gaf bijna zuiver blauw (#1042A2 lineair
-/// 0,005 / 0,055 / 0,36), dat in de Renderer las als elektrisch blauw.
-const EIGEN_LEER: Srgba = Srgba::rgb(0x34 as f32 / 255.0, 0x4A as f32 / 255.0, 0xA6 as f32 / 255.0);
+/// Het eigen blauwe leer van de Stoelen, zonder partijkleur: diep koningsblauw zoals op de foto's
+/// (een rugleuning op foto zaal-1 meet #434D83 in het licht, op foto zaal-3 dieper). Het model gaf
+/// bijna zuiver blauw (lineair 0,005 / 0,055 / 0,36), dat in de Renderer las als elektrisch blauw;
+/// met meer rood dan dit trekt het in de warme bak naar paars.
+const EIGEN_LEER: Srgba = Srgba::rgb(0x22 as f32 / 255.0, 0x3A as f32 / 255.0, 0x9A as f32 / 255.0);
 
 /// De helderheid van een lineaire kleur, zoals het oog hem ziet (Rec. 709).
 fn helderheid(k: LinearRgba) -> f32 {
