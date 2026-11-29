@@ -268,7 +268,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       setStandpuntKeuze("stoel-shot");
     } else if (id === "Zetelverdeling") {
       setCameraModus("kies");
-      setStandpuntKeuze("zaal-opbouw");
+      setStandpuntKeuze("zaal-boog");
     } else if (id === "Zetelbalk" || id === "TweeSets") {
       setCameraModus("kies");
       setStandpuntKeuze(BOVEN_HET_PANEEL);

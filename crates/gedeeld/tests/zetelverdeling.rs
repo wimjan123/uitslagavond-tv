@@ -63,6 +63,7 @@ fn toon_kleurt_de_stoelen_in_de_uitslagindeling() {
     assert!(p.stand.stoelkleuren.is_empty(), "klaarzetten kleurt de Ether nog niet");
     p.doe(Opdracht::Toon { versie: None }).unwrap();
     assert_eq!(p.stand.stoelkleuren, p.zaal("prognose"));
+    assert_eq!(p.stand.camera.standpunt, gedeeld::camera::ZAAL_BOOG, "standaard een rustige totaalboog");
 
     // een Titelkaart erna laat de kleuren staan
     let kaart = Graphic::Titelkaart { kop: "Even pauze".into(), regel: String::new() };

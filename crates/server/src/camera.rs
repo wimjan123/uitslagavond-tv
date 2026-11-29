@@ -2229,7 +2229,8 @@ mod tests {
             cijfers: None,
         };
         let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
-        doe(&mut stand, &mut v, Opdracht::ZetKlaar { graphic: g, standpunt: None });
+        // Opbouw meebewegen is niet meer de standaard (dat is de totaalboog), maar blijft te kiezen
+        doe(&mut stand, &mut v, Opdracht::ZetKlaar { graphic: g, standpunt: Some(gedeeld::camera::ZAAL_OPBOUW.into()) });
         doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
         assert_eq!(stand.camera.standpunt, gedeeld::camera::ZAAL_OPBOUW);
         regie.volg(&stand, 0);
