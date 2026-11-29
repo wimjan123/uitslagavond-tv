@@ -70,29 +70,42 @@ pub fn sterkte(beeldhoek: f32, hoogte: f32) -> f32 {
 /// Waar de camera op scherp stelt, in meter: de uitgelichte Stoel als die in beeld is, anders de
 /// mediaan van de Stoelen in het midden van het beeld. `None` zonder Stoel in beeld.
 pub fn scherp_op(camera: &Transform, beeldhoek: f32, uitgelicht: Option<usize>) -> Option<f32> {
-    let naar_camera = camera.to_matrix().inverse();
-    let th = (beeldhoek / 2.0).tan();
-    let tw = th * crate::BREEDTE as f32 / crate::HOOGTE as f32;
-    // het leer van de rugleuning, iets onder de bovenrand
-    let diepte = |i: usize| {
-        let p = gedeeld::zaalkaart::STOELPLEKKEN[i];
-        let v = naar_camera.transform_point3(Vec3::new(p[0], p[1] - 0.2, p[2]));
-        let d = -v.z;
-        (d > 0.3).then(|| (d, v.x / d / tw, v.y / d / th))
-    };
-    if let Some((d, x, y)) = uitgelicht.and_then(diepte)
+    let diepte = stoel_in_camera(camera, beeldhoek);
+    if let Some((d, x, y)) = uitgelicht.and_then(&diepte)
         && x.abs() < 1.0
         && y.abs() < 1.0
     {
         return Some(d);
     }
     let mut midden: Vec<f32> = (0..gedeeld::AANTAL_STOELEN)
-        .filter_map(diepte)
+        .filter_map(&diepte)
         .filter(|&(_, x, y)| x.abs() < 0.5 && y.abs() < 0.6)
         .map(|(d, _, _)| d)
         .collect();
     midden.sort_by(f32::total_cmp);
     midden.get(midden.len() / 2).copied()
+}
+
+/// Of er ergens in beeld een Stoel staat (ook aan de rand, niet alleen in het midden).
+pub fn stoel_in_beeld(camera: &Transform, beeldhoek: f32) -> bool {
+    let diepte = stoel_in_camera(camera, beeldhoek);
+    (0..gedeeld::AANTAL_STOELEN)
+        .filter_map(diepte)
+        .any(|(_, x, y)| x.abs() < 1.0 && y.abs() < 1.0)
+}
+
+/// Per Stoel de afstand tot de camera en de plek in beeld (-1 tot 1 van rand tot rand), van het
+/// leer van de rugleuning iets onder de bovenrand; `None` als hij achter of vlak bij de camera staat.
+fn stoel_in_camera(camera: &Transform, beeldhoek: f32) -> impl Fn(usize) -> Option<(f32, f32, f32)> + use<> {
+    let naar_camera = camera.to_matrix().inverse();
+    let th = (beeldhoek / 2.0).tan();
+    let tw = th * crate::BREEDTE as f32 / crate::HOOGTE as f32;
+    move |i: usize| {
+        let p = gedeeld::zaalkaart::STOELPLEKKEN[i];
+        let v = naar_camera.transform_point3(Vec3::new(p[0], p[1] - 0.2, p[2]));
+        let d = -v.z;
+        (d > 0.3).then(|| (d, v.x / d / tw, v.y / d / th))
+    }
 }
 
 fn stel_scherpte_bij(
@@ -198,5 +211,21 @@ mod tests {
         // zonder uitgelichte Stoel: op de Stoelen in het midden, verder weg
         let midden = scherp_op(&camera, shot.beeldhoek, None).unwrap();
         assert!(midden > 2.0 && midden < 12.0, "{midden}");
+    }
+
+    #[test]
+    fn een_stoel_aan_de_rand_staat_in_beeld_ook_als_het_midden_leeg_is() {
+        // een smalle lens op een Stoel, dan zo ver gedraaid dat hij aan de rand van het beeld staat
+        let p = gedeeld::zaalkaart::STOELPLEKKEN[0];
+        let stoel = Vec3::new(p[0], p[1] - 0.2, p[2]);
+        let fov = 0.3_f32;
+        let recht = Transform::from_translation(stoel + Vec3::new(0.0, 0.3, 0.0) - Vec3::new(stoel.x, 0.0, stoel.z).normalize() * 3.0)
+            .looking_at(stoel, Vec3::Y);
+        assert!(stoel_in_beeld(&recht, fov), "recht ervoor");
+        let tw = (fov / 2.0).tan() * crate::BREEDTE as f32 / crate::HOOGTE as f32;
+        let rand = recht.with_rotation(recht.rotation * Quat::from_rotation_y((0.8 * tw).atan()));
+        assert!(stoel_in_beeld(&rand, fov), "aan de rand");
+        let omhoog = recht.looking_to(Vec3::Y, Vec3::Z);
+        assert!(!stoel_in_beeld(&omhoog, fov), "naar het plafond");
     }
 }

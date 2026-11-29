@@ -49,6 +49,8 @@ const ZAAL_WEG: [&str; 1] = ["middenvak_alu"];
 
 const NOODUITGANG: &str = "nooduitgang";
 const NOODUITGANG_LICHT: f32 = 0.03;
+/// De straal in meter van een vlak licht uit de bak, live als spot: alleen voor de glans.
+const VLAK_LICHT_STRAAL: f32 = 0.8;
 
 pub struct ZaalPlugin {
     /// Map met de bestanden uit `zaal/maak.sh`; `None` voor een Renderer zonder Zaal.
@@ -78,6 +80,8 @@ impl Plugin for ZaalPlugin {
             app.add_plugins((OmgevingPlugin, AfwerkingPlugin, crate::occlusie::OcclusiePlugin, crate::schil::SchilPlugin, crate::studio::StudioPlugin, crate::lens::LensPlugin))
                 .insert_resource(ZaalMap(map.clone()))
                 .init_resource::<ModelGeladen>()
+                // de schaduwkaart van het sleutellicht: met 1024 px waren de randen getrapt
+                .insert_resource(bevy::light::PointLightShadowMap { size: 2048 })
                 .insert_resource(GlobalAmbientLight {
                     color: Color::srgb(1.0, 0.95, 0.88),
                     brightness: crate::beeld::BEELD.omgeving,
@@ -460,13 +464,20 @@ fn laad(
             ));
         } else {
             let half = (l.kegel / 2.0).min(1.5);
+            // Een vlak licht (zoals boven het podium, 20 bij 1,6 m) heeft geen zachte rand in de
+            // bak, maar als één spot gaf het een glanskegel met een harde rand: een lichte vlek met
+            // een gebogen rand op de voorwand. Daarom valt zijn glans vanaf het midden geleidelijk
+            // af, en is de bron zo groot dat de glans breed en zacht is.
+            let vlak = l.soort == "AREA";
+            let zacht = if vlak { 1.0 } else { l.zacht };
             commands.spawn((
                 SpotLight {
                     color: kleur,
                     intensity: l.lumen,
                     range: crate::beeld::BEELD.lamp_bereik,
+                    radius: if vlak { VLAK_LICHT_STRAAL } else { 0.0 },
                     outer_angle: half,
-                    inner_angle: half * (1.0 - l.zacht).clamp(0.0, 1.0),
+                    inner_angle: half * (1.0 - zacht).clamp(0.0, 1.0),
                     shadow_maps_enabled: false,
                     affects_lightmapped_mesh_diffuse: false,
                     ..default()
@@ -1230,17 +1241,35 @@ const SLEUTEL_LUMEN: f32 = 7000.0;
 /// [`SLEUTEL_HOOGSTE_Y`] (het plafond hangt op 5,15 m).
 const SLEUTEL_AFSTAND: f32 = 4.0;
 const SLEUTEL_HOOGSTE_Y: f32 = 4.7;
+/// Achter de letterband (z vanaf 4,6) hangt het plafond van de nis achter de Voorzitter op 4,14 m,
+/// en onder de publiekstribune (vanaf 12,9 m van het midden) op 2,71 m. Daar hangt de spot zo ver
+/// eronder. Hing hij erboven, dan scheen hij door de opening en tekende de rand van dat plafond een
+/// harde lichtvlek op de wand.
+const NIS_Z: f32 = 4.6;
+const NIS_HOOGSTE_Y: f32 = 3.9;
+const TRIBUNE_STRAAL: f32 = 12.9;
+const TRIBUNE_HOOGSTE_Y: f32 = 2.5;
+/// De spot blijft zo ver binnen de voorwand (z 6,54) en de ronde wand (14,59 m van het midden).
+const VOORWAND_Z: f32 = 6.3;
+const WAND_STRAAL: f32 = 14.3;
 /// Waar het vandaan komt, gezien vanaf de camera: zoveel graden naar links en omhoog. Meer opzij
 /// dan van voren, zodat een rugleuning van licht naar schaduw loopt.
 const SLEUTEL_OPZIJ: f32 = 72.0;
 const SLEUTEL_OMHOOG: f32 = 42.0;
 /// De halve kegel in radialen; het licht valt vanaf het midden geleidelijk af tot de rand.
 const SLEUTEL_KEGEL: f32 = 0.75;
+/// De straal van de spot in meter, zoals een softbox: hoe groter, hoe zachter de rand van zijn
+/// schaduwen (PCSS). Met harde schaduwen tekenden de wandcamera en de rand van de tribune
+/// getrapte, harde banen op de wand.
+const SLEUTEL_STRAAL: f32 = 0.6;
 /// Bij de Persoonskaart is de spot zoveel zwakker: de Zaal is daar achtergrond, en een fel
 /// verlichte Stoel trok eerder het oog dan het gezicht op de kaart (council-ronde 5).
 const PERSOON_SLEUTEL: f32 = 0.3;
 /// Op deze afstand van de camera stelt hij scherp als er geen Stoel in het midden staat.
 const SLEUTEL_STANDAARD_AFSTAND: f32 = 5.0;
+/// Zo lang doet de close-up-belichting erover om aan of uit te gaan als er een Stoel in of uit
+/// beeld komt, in seconden.
+const STOEL_UIT_BEELD_S: f32 = 0.6;
 /// Hoeveel van het gebakken licht het leer van de Stoelen bij een volle close-up houdt.
 const SLEUTEL_GEBAKKEN: f32 = 0.4;
 /// Hoeveel van het gebakken licht de rest van de Zaal bij een volle close-up houdt.
@@ -1264,7 +1293,20 @@ fn sleutelrichting(camera: &Transform) -> Vec3 {
 fn sleutelplek(camera: &Transform, afstand: f32) -> (Vec3, Vec3) {
     let doel = camera.translation + camera.forward().as_vec3() * afstand;
     let mut plek = doel - sleutelrichting(camera) * SLEUTEL_AFSTAND;
-    plek.y = plek.y.min(SLEUTEL_HOOGSTE_Y);
+    plek.z = plek.z.min(VOORWAND_Z);
+    let rond = plek.xz();
+    if plek.z < 0.0 && rond.length() > WAND_STRAAL {
+        let binnen = rond.normalize() * WAND_STRAAL;
+        (plek.x, plek.z) = (binnen.x, binnen.y);
+    }
+    let hoogste = if plek.z > NIS_Z {
+        NIS_HOOGSTE_Y
+    } else if plek.z < 0.0 && plek.xz().length() > TRIBUNE_STRAAL {
+        TRIBUNE_HOOGSTE_Y
+    } else {
+        SLEUTEL_HOOGSTE_Y
+    };
+    plek.y = plek.y.min(hoogste);
     (plek, doel)
 }
 
@@ -1293,8 +1335,24 @@ fn zet_sleutellicht(
     mut materialen: ResMut<Assets<StandardMaterial>>,
     mut vorig: Local<Option<f32>>,
     mut wapen_wit: Local<HashMap<AssetId<StandardMaterial>, Color>>,
+    tijd: Res<Time>,
+    mut stoel_in_beeld: Local<Option<f32>>,
 ) {
-    let nabij = nabijheid.map_or(0.0, |n| n.0);
+    // De close-up-belichting is er voor een Stoel: zonder Stoel in beeld (de vlag, de katheder,
+    // een wand) viel de spot willekeurig op de architectuur en tekenden plafondranden harde
+    // lichtvlekken. Dan vloeit hij in [`STOEL_UIT_BEELD_S`] terug naar het gewone gebakken licht.
+    let stoel = camera.iter().next().is_some_and(|(c, projectie)| {
+        let fov = match projectie {
+            Projection::Perspective(p) => p.fov,
+            _ => 0.5,
+        };
+        crate::lens::stoel_in_beeld(c, fov)
+    });
+    let doel = if stoel { 1.0 } else { 0.0 };
+    let f = stoel_in_beeld.get_or_insert(doel);
+    let stap = tijd.delta_secs() / STOEL_UIT_BEELD_S;
+    *f = if *f < doel { (*f + stap).min(doel) } else { (*f - stap).max(doel) };
+    let nabij = nabijheid.map_or(0.0, |n| n.0) * kleurgolf::zacht(*f);
     let Ok((mut l, mut plek, mut zicht)) = licht.single_mut() else {
         commands.spawn((
             Sleutellicht,
@@ -1302,10 +1360,11 @@ fn zet_sleutellicht(
                 intensity: 0.0,
                 color: Color::linear_rgb(1.0, 0.95, 0.88),
                 range: 14.0,
-                radius: 0.4,
+                radius: SLEUTEL_STRAAL,
                 outer_angle: SLEUTEL_KEGEL,
                 inner_angle: 0.0,
                 shadow_maps_enabled: true,
+                soft_shadows_enabled: true,
                 affects_lightmapped_mesh_diffuse: true,
                 ..default()
             },
@@ -3026,6 +3085,24 @@ mod tests {
         let k = LinearRgba::from(k);
         assert!(k.red < 0.01 && k.alpha < 0.5, "van dichtbij een donkere laag over het leer: {k:?}");
         assert_eq!(straalt.red + straalt.green + straalt.blue, 0.0, "zonder eigen licht");
+    }
+
+    #[test]
+    fn het_sleutellicht_hangt_in_de_nis_en_onder_de_tribune_onder_het_lage_plafond() {
+        // de camera op de vlag naast de Voorzitter: de spot zou in de nis boven 4,14 m hangen
+        let camera = Transform::from_xyz(5.0, 2.2, 2.5).looking_at(Vec3::new(7.1, 2.2, 6.2), Vec3::Y);
+        let (plek, _) = sleutelplek(&camera, 4.0);
+        assert!(plek.z <= VOORWAND_Z, "binnen de voorwand: {plek}");
+        if plek.z > NIS_Z {
+            assert!(plek.y < 4.14, "onder het plafond van de nis: {plek}");
+        }
+        // een camera op de achterste rij links: de spot onder de tribune en binnen de wand
+        let camera = Transform::from_xyz(-6.0, 3.0, -6.0).looking_at(Vec3::new(-9.0, 1.5, -10.0), Vec3::Y);
+        let (plek, _) = sleutelplek(&camera, 5.0);
+        assert!(plek.xz().length() <= WAND_STRAAL + 1e-3, "binnen de wand: {plek}");
+        if plek.xz().length() > TRIBUNE_STRAAL {
+            assert!(plek.y < 2.71, "onder de tribune: {plek}");
+        }
     }
 }
 

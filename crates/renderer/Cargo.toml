@@ -35,6 +35,8 @@ bevy = { workspace = true, features = [
     "jpeg",
     # TonyMcMapface heeft een opzoektabel nodig
     "tonemapping_luts",
+    # zachte schaduwen (PCSS) van het sleutellicht in een close-up
+    "experimental_pbr_pcss",
     "zstd_rust",
 ] }
 

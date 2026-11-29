@@ -1,7 +1,7 @@
 """Maakt van het Zaalmodel (zie zaal/README.md) de bestanden die de Renderer laadt. Start via `zaal/maak.sh`.
 
     blender -b --factory-startup <tweede-kamer>/blend/zaal.blend --python-exit-code 1 \
-        --python zaal/export.py -- --uit <map> [--bak 8192] [--samples 512] [--stoelbak 3072] [--geen-bak]
+        --python zaal/export.py -- --uit <map> [--bak 8192] [--samples 512] [--stoelbak 4096] [--geen-bak]
             [--omgeving 1024] [--omgeving-samples 256] [--alleen-omgeving] [--beelden zaal-3,... [--beelden-samples 64] [--beelden-map <map>]]
 
 `--alleen-omgeving` maakt in een bestaande map alleen het omgevingsbeeld opnieuw (en werkt het manifest bij), zonder
@@ -56,7 +56,7 @@ def optie(naam, standaard=None):
 UIT = os.path.abspath(optie("--uit", "uit"))
 BAK_PX = int(optie("--bak", 8192))
 SAMPLES = int(optie("--samples", 512))
-STOEL_PX = int(optie("--stoelbak", 3072))
+STOEL_PX = int(optie("--stoelbak", 4096))
 # Vorm van de eilanden bij het inpakken van de lichtkaart-UV. CONCAVE vult de kaart veel beter dan AABB (de ronde
 # delen van de zaal lieten met AABB het grootste deel van de kaart leeg), zodat elk vlak meer pixels krijgt.
 PAK = optie("--pak", "CONCAVE")
