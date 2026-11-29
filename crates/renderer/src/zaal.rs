@@ -1346,7 +1346,7 @@ fn zet_sleutellicht(
             Projection::Perspective(p) => p.fov,
             _ => 0.5,
         };
-        crate::lens::scherp_op(c, fov, uitlichting.stoel).is_some()
+        crate::lens::stoel_in_beeld(c, fov)
     });
     let doel = if stoel { 1.0 } else { 0.0 };
     let f = stoel_in_beeld.get_or_insert(doel);
