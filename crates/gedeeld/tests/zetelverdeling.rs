@@ -72,7 +72,7 @@ fn toon_kleurt_de_stoelen_in_de_uitslagindeling() {
     // ROOD heeft in de prognose meer Zetels, dus staat links, ook al komt BLAUW eerst in de vaste volgorde
     assert_ne!(p.stand.stoelkleuren, p.vaste_zaal("prognose"));
     assert_eq!(p.stand.stoelkleuren[gedeeld::uitslagindeling::stoelen_van_links_naar_rechts()[0]], "#d4202c".parse().unwrap());
-    assert_eq!(p.stand.camera.standpunt, gedeeld::camera::ZAAL_BOOG, "standaard een rustige totaalboog");
+    assert_eq!(p.stand.camera.standpunt, gedeeld::camera::ZAAL_OPBOUW, "standaard de push-in met de Opbouw");
 
     // een Titelkaart erna laat de kleuren staan
     let kaart = Graphic::Titelkaart { kop: "Even pauze".into(), regel: String::new() };

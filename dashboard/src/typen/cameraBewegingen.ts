@@ -41,7 +41,7 @@ export const STOELBEWEGINGEN: readonly GerichteBeweging[] = [
 
 /** De gerichte camerabewegingen voor de Zetelverdeling in de Zaal. */
 export const ZAALBEWEGINGEN: readonly GerichteBeweging[] = [
-  { sleutel: "zaal-opbouw", naam: "Opbouw meebewegen", toelichting: "Volgt elke oplichtende Partij vanuit hoog overzicht en opent naar alle 150 zetels", duur_s: 14 },
+  { sleutel: "zaal-opbouw", naam: "Push-in met de Opbouw", toelichting: "Rustige rit naar voren op het totaal, die zacht stopt als de Opbouw klaar is", duur_s: 14 },
   { sleutel: "zaal-veeg", naam: "Overzicht links naar rechts", toelichting: "Glijdt hoog van links naar rechts over de fracties en eindigt op totaaloverzicht", duur_s: 14 },
   { sleutel: "zaal-bovenaf", naam: "Hoog overzicht naar totaal", toelichting: "Begint steil boven de halve cirkel (alle 150 zetels) en kantelt naar totaaloverzicht", duur_s: 10 },
   { sleutel: "zaal-boog", naam: "Rustige totaalboog", toelichting: "Zachte studiobeweging waarbij alle 150 zetels de hele tijd volledig in beeld blijven", duur_s: 16 },
