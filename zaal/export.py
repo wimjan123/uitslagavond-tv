@@ -315,7 +315,7 @@ def onderkant(o):
 def licht_voor_bak():
     """Dezelfde lichtbronnen en sterktes als de Cycles-foto's, zodat de bak lijkt op die foto's."""
     schaal = {"LichtVul": 0.0, "LichtPlafond": 0.6, "LichtVoor": 1.0, "LichtDak": 1.0, "LichtTribune": 0.5,
-              "LichtSpotTribune": 0.6}
+              "LichtSpotTribune": 1.0}
     for o in list(bpy.data.objects):
         if o.type != "LIGHT":
             continue
@@ -323,7 +323,9 @@ def licht_voor_bak():
             if o.name.startswith(naam):
                 o.data.energy *= f
         if o.name.startswith("LichtSpotTribune"):
-            o.data.spot_size = 1.5
+            # hooguit 86 graden, anders lichten ze de ruggen van de Stoelen aan. Het model van na november 2026 heeft
+            # smalle spots vlak voor de wand, die een lichtboog op de wand achter de banken tekenen (foto zaal-1).
+            o.data.spot_size = min(o.data.spot_size, 1.5)
         if o.name == "LichtDak":
             o.data.spread = 1.0
         if o.name == "LichtVoor":

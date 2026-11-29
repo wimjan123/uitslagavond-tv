@@ -30,6 +30,9 @@ pub struct Afwerking {
     pub fijner: f32,
     /// Hoe sterk de normal map het oppervlak laat golven (1 is zoals het model).
     pub relief: f32,
+    /// Metaal (0 tot 1) in plaats van de textuur, samen met [`Afwerking::ruwheid`]; `None` is
+    /// geen metaal.
+    pub metaal: Option<f32>,
 }
 
 const GEWOON: Afwerking = Afwerking {
@@ -40,26 +43,29 @@ const GEWOON: Afwerking = Afwerking {
     contrast: 1.0,
     fijner: 1.0,
     relief: 1.0,
+    metaal: None,
 };
 
-/// Fineer en perenhout: een kwart minder oranje, iets donkerder, zijdeglans gelakt (een smalle
-/// glans op de randen van de bladen, geen plastic) en met een fijnere nerf. Met de grove nerf en
-/// mat lak lazen de bureaus in een close-up als egale vlakken (council-ronde 4).
+/// Fineer en perenhout: iets donkerder, zijdeglans gelakt (een smalle glans op de randen van de
+/// bladen, geen plastic) en met een fijnere nerf. Met de grove nerf en mat lak lazen de bureaus in
+/// een close-up als egale vlakken (council-ronde 4). De tint komt daarna uit `zaal.rs`: één
+/// honingkleurig perenhout voor al het hout.
 pub const HOUT: Afwerking = Afwerking {
-    verzadiging: 0.62,
-    kleur: [0.86, 0.86, 0.86],
-    ruwheid: Some(0.48),
-    glans: Some(0.42),
+    verzadiging: 1.0,
+    kleur: [0.95, 0.95, 0.95],
+    ruwheid: Some(0.4),
+    glans: Some(0.45),
     fijner: 1.8,
     ..GEWOON
 };
 
-/// Het leer in de bureaubladen: donkerder en grijzer dan het hout eromheen, met een zachte
-/// glans, zodat blad en rand van elkaar verschillen (council-ronde 4: hout en bekleding waren
-/// één egale kleur).
+/// Het blad van de bureaus: donkerder dan het hout eromheen, met een zachte glans, zodat blad en
+/// rand van elkaar verschillen (council-ronde 4: hout en bekleding waren één egale kleur). De
+/// tint komt uit `zaal.rs`: hetzelfde perenhout als de rest, want op de foto's is het blad hout.
+/// Als grijsbruin leer las het van dichtbij als een doffe, zalmkleurige plaat.
 pub const BLADLEER: Afwerking = Afwerking {
-    verzadiging: 0.45,
-    kleur: [0.5, 0.5, 0.52],
+    verzadiging: 1.0,
+    kleur: [0.7, 0.7, 0.7],
     ruwheid: Some(0.55),
     glans: Some(0.35),
     ..GEWOON
@@ -85,27 +91,40 @@ pub const STOELLEER: Afwerking = Afwerking {
     ..STOF
 };
 
-/// Het tapijt: het vlekkenpatroon met wat minder contrast, en donkerder. Met minder dan de helft
-/// van het contrast las het als een vlakke game-vloer (council-ronde 4).
+/// Het tapijt: grijsgroen en donkerder dan het model, met de lichte vegen in de pool bijna zo
+/// sterk als in het model, zoals op foto zaal-3. Met minder dan de helft van het contrast las het
+/// als een vlakke game-vloer (council-ronde 4).
 pub const TAPIJT: Afwerking = Afwerking {
-    kleur: [0.72, 0.74, 0.76],
-    contrast: 0.65,
+    kleur: [0.62, 0.63, 0.55],
+    contrast: 0.9,
     ..GEWOON
 };
 
-/// Het plafond: donkerder en koeler, een rustige achtergrond achter de Graphics bovenin.
+/// Het plafond: iets donkerder dan het model, een rustige achtergrond achter de Graphics bovenin,
+/// maar warm beige zoals op de foto's (koeler en op 60 procent las het als grijs beton). Vanuit de
+/// studio (Standpunt A) is het plafond niet in beeld.
 pub const PLAFOND: Afwerking = Afwerking {
-    verzadiging: 0.7,
-    kleur: [0.6, 0.62, 0.66],
+    verzadiging: 0.9,
+    kleur: [0.8, 0.79, 0.77],
     ..GEWOON
 };
 
-/// De publiekstribune met het witte balkonfront: veel donkerder, zodat in het totaalbeeld de boog
+/// De publiekstribune met het witte balkonfront: donkerder, zodat in het totaalbeeld de boog
 /// van de Kamerbanken het lichtste deel is en niet het balkon erboven (council-ronde 3). Daar
 /// staat geen informatie, en bovenin komen de Graphics.
 pub const TRIBUNE: Afwerking = Afwerking {
     verzadiging: 0.75,
-    kleur: [0.32, 0.33, 0.35],
+    kleur: [0.55, 0.55, 0.56],
+    ..GEWOON
+};
+
+/// Het geborsteld aluminium van de hanglampen en hun buizen en kastjes: glanzend metaal dat het
+/// daklicht spiegelt, zoals op de foto's. Uit het model kwam het als volledig ruw metaal (glTF zonder
+/// ruwheid), dat in de Renderer las als matgrijze kokers.
+pub const LAMPMETAAL: Afwerking = Afwerking {
+    kleur: [1.45, 1.45, 1.45],
+    ruwheid: Some(0.28),
+    metaal: Some(1.0),
     ..GEWOON
 };
 
@@ -130,6 +149,7 @@ pub fn afwerking(materiaal: &str) -> Option<Afwerking> {
         "tribune_band" | "tribune_stof" | "tribune_stof_zij" | "tribune_achter" | "tribune_kop"
         | "tribune_trede" | "tribune_tapijt" | "tribune_frame" | "tribune_lamel" | "tribune_rooster" => TRIBUNE,
         "wand" => WAND,
+        "daklicht_alu" | "daklicht_kastje" | "daklicht_buis" => LAMPMETAAL,
         _ => return None,
     })
 }
@@ -151,10 +171,10 @@ impl Afwerking {
     fn stel_bij(&self, m: &mut StandardMaterial) {
         m.base_color = self.kleur(LinearRgba::from(m.base_color)).into();
         if let Some(r) = self.ruwheid {
-            // de textuur draagt ook metaal, maar deze materialen zijn geen metaal
+            // de textuur draagt ook metaal; zonder `metaal` zijn deze materialen geen metaal
             m.metallic_roughness_texture = None;
             m.perceptual_roughness = r;
-            m.metallic = 0.0;
+            m.metallic = self.metaal.unwrap_or(0.0);
         }
         if let Some(g) = self.glans {
             m.reflectance = g;
@@ -380,21 +400,14 @@ mod tests {
     use bevy::render::render_resource::{Extent3d, TextureDimension};
 
     #[test]
-    fn hout_wordt_een_kwart_minder_verzadigd_en_houdt_zijn_tint() {
+    fn hout_wordt_iets_donkerder_en_houdt_zijn_tint() {
         // het perenhout uit het model, lineair
         let hout = LinearRgba::rgb(1.0, 0.503, 0.06);
         let na = HOUT.kleur(hout);
-        let verzadiging = |k: LinearRgba| {
-            let (hoog, laag) = (
-                k.red.max(k.green).max(k.blue),
-                k.red.min(k.green).min(k.blue),
-            );
-            (hoog - laag) / hoog
-        };
-        assert!(verzadiging(na) < verzadiging(hout) * 0.8, "{na:?}");
+        assert!(na.red < hout.red && na.green < hout.green, "donkerder: {na:?}");
         assert!(
-            na.red > na.green && na.green > na.blue,
-            "nog steeds hout: {na:?}"
+            (na.green / na.red - hout.green / hout.red).abs() < 1e-4,
+            "dezelfde tint: {na:?}"
         );
     }
 
