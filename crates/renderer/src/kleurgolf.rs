@@ -155,15 +155,18 @@ impl Opbouw {
     pub fn actief(&self, i: usize, t: f32) -> f32 {
         let Some(k) = self.stap_van.get(i).copied().flatten() else { return 0.0 };
         let start = self.stoel_begin[i];
-        let (top, einde) = (start + OPLICHTEN * self.per_stap, self.begin[k] + self.lengte[k]);
+        let top = start + OPLICHTEN * self.per_stap;
+        // de laatste Stoel van een korte beurt is pas na het eind van de beurt op zijn top: dan
+        // zakt hij vanaf daar weg, zonder sprong
+        let uit = (self.begin[k] + self.lengte[k]).max(top);
         if t < start {
             0.0
         } else if t < top {
             zacht((t - start) / (OPLICHTEN * self.per_stap))
-        } else if t < einde {
+        } else if t < uit {
             1.0
         } else {
-            1.0 - zacht(((t - einde) / (GLOED_WEG * self.per_stap)).min(1.0))
+            1.0 - zacht(((t - uit) / (GLOED_WEG * self.per_stap)).min(1.0))
         }
     }
 
@@ -294,6 +297,13 @@ mod tests {
         assert!(o.actief(1, 1.3) > 0.0 && o.actief(1, 1.3) < 1.0, "zakt daarna weg");
         assert_eq!(o.actief(1, 1.8), 0.0);
         assert_eq!(o.actief(3, 1.0), 0.0, "zonder kleur niets");
+        // de rechtse Stoel van kleur 2 is pas na het eind van de beurt op zijn top: geen sprong
+        let mut vorige = 0.0;
+        for i in 0..400 {
+            let a = o.actief(2, i as f32 * 0.005);
+            assert!((a - vorige).abs() < 0.05, "sprong op {}: {vorige} naar {a}", i as f32 * 0.005);
+            vorige = a;
+        }
     }
 
     #[test]
