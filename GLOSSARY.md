@@ -1,20 +1,28 @@
 # uitslagavond-tv
 
-Live tv-graphics van de Tweede Kamer: een 3D-plenaire zaal waarin de zetels per partij kleuren, bediend door regie en presentator tijdens een uitzending.
+Live tv-graphics voor de Tweede Kamer, de Eerste Kamer en Provinciale Staten: een 3D-plenaire zaal en een kaart van Nederland, bediend door regie en presentator tijdens een uitzending.
 
-## Zaal en zetels
+## Zaal, kaart en zetels
 
 **Zaal**:
-De 3D-weergave van de plenaire zaal van de Tweede Kamer.
+De 3D-weergave van een plenaire zaal: de Tweede Kamer (150 Stoelen) of de Eerste Kamer (75 Stoelen). Provinciale Staten hebben geen eigen 3D-Zaal.
 _Avoid_: Kamer (dubbelzinnig met het instituut), plenair model
 
+**Kaart**:
+De weergave van Nederland met de 12 Provincies en hun gemeenten, als tweede wereld naast de Zaal waar de camera op kan inzoomen.
+_Avoid_: landkaart, map, Nederlandkaart
+
 **Stoel**:
-Een van de 150 fysieke Kamerstoelen in de Zaal, met een vaste plek (vak, rij, nummer).
+Eén fysieke zitplek in een Zaal (een losse stoel in de Tweede Kamer of één plek op een bank in de Eerste Kamer) met een vaste positie.
 _Avoid_: zitplaats
 
 **Zetel**:
-Een van de 150 politieke posities in de Tweede Kamer, toegekend aan een partij. Een Zetel wordt getoond op een Stoel.
+Een politieke positie in de Tweede Kamer (150), de Eerste Kamer (75) of Provinciale Staten van een Provincie (39 tot en met 55), toegekend aan een Partij. In een Zaal staat een Zetel op een Stoel; bij Provinciale Staten wordt hij in 2D-graphics getoond.
 _Avoid_: seat, stoel (als politieke eenheid)
+
+**Meerderheid**:
+De helft plus één van de Zetels: 76 in de Tweede Kamer, 38 in de Eerste Kamer en 20 tot en met 28 per Provincie.
+_Avoid_: kiesdrempel, meerderheidsgrens (los)
 
 **Kleurovergang**:
 De manier waarop de Stoelen van kleur wisselen: als Golf, van links naar rechts, door Vervagen, alle Stoelen tegelijk, of als Opbouw.
@@ -25,27 +33,27 @@ Een Kleurovergang die één Partij tegelijk haar kleur geeft, de grootste eerst,
 _Avoid_: onthulling (dat is de vaste Camerarit), aftellen, Opbouwen (dat is een animatie van een Blok)
 
 **Kleur uit**:
-Een Opdracht die de Stoelen in de Ether direct hun eigen blauwe leer teruggeeft, los van de Graphic. De volgende Graphic die de Stoelen kleurt, zet de kleuren weer aan.
+Een Opdracht die de Stoelen in de Ether direct hun eigen oorspronkelijke kleur teruggeeft, los van de Graphic. De volgende Graphic die de Stoelen kleurt, zet de kleuren weer aan.
 _Avoid_: stoelen uit, reset
 
 **Kleurkracht**:
-Hoe sterk gekleurde Stoelen opvallen: hoe hoger, hoe voller de kleur van het leer en hoe donkerder de rest van de Zaal eromheen.
+Hoe sterk gekleurde Stoelen opvallen: hoe hoger, hoe voller de kleur van de Stoelen en hoe donkerder de rest van de Zaal eromheen.
 _Avoid_: intensiteit, contrast
 
 **Stoelbeeld**:
-Een losse kleuring van de 150 Stoelen in de Zaal — uit een cijferset, één of meer Partijen, een Coalitie, een Stemming of losse Stoelen — met eigen Kleurovergang en Kleurkracht, zonder 2D-Graphic eroverheen.
+Een losse kleuring van de Stoelen in de Zaal — uit verkiezingscijfers, één of meer Partijen, een Coalitie, een Stemming of losse Stoelen — met eigen Kleurovergang en Kleurkracht, zonder 2D-Graphic eroverheen.
 _Avoid_: stoelstand, stoelgraphic, zaalkleuring
 
-**Zaalindeling**:
+**Stoelenplan**:
 De koppeling van Kamerleden aan Stoelen zoals de Kamer zelf de plekken in de echte zaal toewijst. Een Stoel krijgt de kleur van de Fractie van het Kamerlid dat er zit. Toont alleen de Kamer die nu zit: na een verkiezing is dat de oude Kamer tot de nieuwe beëdigd is.
-_Avoid_: plattegrond, zitplan
+_Avoid_: Zaalindeling, plattegrond, zitplan
 
 **Overig**:
 Alle Zetels van een set die een Zetelbalk of Uitslag per Partij niet per Partij toont, samen in één deel achteraan. De Regie kiest of een Graphic alle Partijen toont of de grootste zoveel plus overig.
 _Avoid_: rest, anderen
 
 **Partij**:
-Een deelnemer aan een verkiezing met een eigen lijst. Verkiezingscijfers gaan per Partij.
+Een politieke partij als één vaste identiteit (naam, kleur en logo) die kan meedoen in de Tweede Kamer, de Eerste Kamer en/of een of meer Provincies. Een regionale Partij doet alleen in haar eigen Provincie mee; OPNL is in de Eerste Kamer een eigen Partij. Verkiezingscijfers gaan per Partij.
 _Avoid_: lijst, Fractie (als het om de verkiezing gaat)
 
 **Voorganger**:
@@ -57,16 +65,38 @@ De set verkiezingscijfers waartegen winst en verlies wordt berekend, standaard d
 _Avoid_: referentieset, vorige uitslag
 
 **Fractie**:
-De groep Kamerleden in de Tweede Kamer die bij een Stemming meestal als geheel stemt. Meestal hoort een Fractie bij één Partij. Een Fractie zonder lijst is afgesplitst en heeft geen eigen Partij.
-_Avoid_: Partij (als het om de groep in de Kamer gaat)
+De groep leden van dezelfde Partij (of afsplitsing) in de Tweede Kamer, de Eerste Kamer of Provinciale Staten. In de Tweede Kamer stemt een Fractie bij een Stemming meestal als geheel. Een Fractie zonder lijst is afgesplitst en heeft geen eigen Partij.
+_Avoid_: Partij (als het om de groep leden in de Kamer of Provinciale Staten gaat)
 
 **Kamerlid**:
 Een persoon die een Zetel bezet, met naam en foto.
 _Avoid_: parlementariër, lid
 
 **Uitslagindeling**:
-De koppeling van Zetels aan Stoelen waarin elke partij één blok van voor tot achter vormt, van links naar rechts in een vaste volgorde. Alleen de Zetelverdeling zet de Partijen van groot naar klein, zodat haar Opbouw van links naar rechts loopt. Geldt voor elke set verkiezingscijfers en voor de Coalitiebouwer. Tussen de beëdiging en een nieuwe Zaalindeling ook voor de Stemmingen, met elke Fractie als één blok; bij een hoofdelijke stemming staan de Kamerleden dan voorlopig in hun blok op volgorde van de kieslijst.
+De koppeling van Zetels aan Stoelen waarin elke partij één blok van voor tot achter vormt, van links naar rechts in een vaste volgorde. Alleen de Zetelverdeling zet de Partijen van groot naar klein, zodat haar Opbouw van links naar rechts loopt. Geldt voor elke set verkiezingscijfers en voor de Coalitiebouwer. Tussen de beëdiging en een nieuw Stoelenplan ook voor de Stemmingen, met elke Fractie als één blok; bij een hoofdelijke stemming staan de Kamerleden dan voorlopig in hun blok op volgorde van de kieslijst.
 _Avoid_: halfrond, hemicycle
+
+## Provincies en Eerste Kamer
+
+**Provincie**:
+Een van de twaalf Nederlandse provincies, elk met eigen Provinciale Staten (39 tot en met 55 Zetels) en een eigen Stemwaarde.
+_Avoid_: regio, gewest
+
+**Provinciale Staten**:
+De volksvertegenwoordiging van één Provincie, die samen met de Kiescolleges de Eerste Kamer kiest.
+_Avoid_: Staten (los), Statenzaal, Statenzetel, Statenfractie
+
+**Kiescollege**:
+Een gekozen college dat naast Provinciale Staten meestemt voor de Eerste Kamer: de drie van Caribisch Nederland (Bonaire, Sint Eustatius, Saba) en het Kiescollege voor niet-ingezetenen.
+_Avoid_: kieskring
+
+**Stemwaarde**:
+Het gewicht waarmee één stem van een lid van Provinciale Staten of een Kiescollege meetelt bij de verkiezing van de Eerste Kamer.
+_Avoid_: weegfactor, stemgewicht
+
+**Doorrekening**:
+De berekende Zetels per Partij voor de Eerste Kamer, op basis van de verkiezingscijfers van de Provincies, de Kiescolleges en hun Stemwaarden.
+_Avoid_: omrekening, projectie
 
 ## Uitzending
 
@@ -82,8 +112,12 @@ _Avoid_: host, anchor
 Een apparaat met een eigen naam waarop iemand het systeem bedient: een laptop van de Regie of de tablet van de Presentator. Op een Werkplek van de Regie kan iemand alles; wie wat doet is een afspraak tussen de mensen.
 _Avoid_: client, station, rol
 
+**Uitzendmodus**:
+De keuze die vóór de uitzending vastligt voor welke verkiezing het systeem draait: Tweede Kamer, Provinciale Staten landelijk, of Provinciale Staten regionaal (voor één Provincie).
+_Avoid_: verkiezingscontext, niveau, modus (los)
+
 **Uitslagavond**:
-Een uitzending rond een Tweede Kamerverkiezing, van prognose tot uitslag.
+Een uitzending rond een Tweede Kamer- of Provinciale Statenverkiezing (inclusief Eerste Kamer), van prognose tot uitslag.
 _Avoid_: verkiezingsavond
 
 **Stand**:
@@ -127,7 +161,7 @@ Het persoonlijke proefbeeld van de Preview-renderer dat één Werkplek ziet tijd
 _Avoid_: draft, lokale preview, schets
 
 **Coalitiebouwer**:
-Een onderdeel waarin partijen worden samengevoegd tot een mogelijke coalitie, met een teller naar een meerderheid van 76 Zetels. Twee Sjablonen: Coalitie in de Zaal (de coalitie als één blok links in de Uitslagindeling, de rest donker, met een lijn bij Zetel 76) en de Coalitiebalk (een gestapelde balk met de coalitie vooraan en een streep bij 76). Werkt met elke set, ook met de Zetels van de huidige Kamer. Uitzondering op Bijwerken: elke Partij die erbij komt of eraf gaat, werkt direct bij, ook in de Ether.
+Een onderdeel waarin Partijen worden samengevoegd tegen de Meerderheid: in de Tweede Kamer om een coalitie te vormen richting 76 Zetels, en in de Eerste Kamer om steun voor wetten op te tellen richting 38 Zetels (geen eigen coalitie). Niet gebruikt voor Provinciale Staten. Twee Sjablonen: Coalitie in de Zaal (de gekozen Partijen als één blok links in de Uitslagindeling, de rest donker, met een lijn bij de Meerderheid) en de Coalitiebalk (een gestapelde balk met een streep bij de Meerderheid). Werkt met elke peiling, exitpoll, prognose, tussenstand, uitslag of Doorrekening, ook met de Zetels van de huidige Kamer. Uitzondering op Bijwerken: elke Partij die erbij komt of eraf gaat, werkt direct bij, ook in de Ether.
 _Avoid_: coalitietool, formatiespel
 
 **Sjabloon**:
@@ -163,7 +197,7 @@ Een vooraf vastgelegde camerapositie in de Zaal, waar de camera vloeiend naartoe
 _Avoid_: preset, shot
 
 **Totaal boven het paneel**:
-Een vast shot van alle 150 Stoelen van hoog achter de Voorzitter, zoals Standpunt A maar steiler, zodat de Stoelen boven een paneel onderin staan. Sjablonen met zo'n paneel kiezen het; je kiest het overal waar je een Standpunt kiest.
+Een vast shot van alle Stoelen van hoog achter de Voorzitter, zoals Standpunt A maar steiler, zodat de Stoelen boven een paneel onderin staan. Sjablonen met zo'n paneel kiezen het; je kiest het overal waar je een Standpunt kiest.
 _Avoid_: paneelstandpunt
 
 **Camerarit**:
