@@ -21,7 +21,7 @@ Een politieke positie in de Tweede Kamer (150), de Eerste Kamer (75) of Provinci
 _Avoid_: seat, stoel (als politieke eenheid)
 
 **Meerderheid**:
-De helft plus één van de Zetels: 76 in de Tweede Kamer, 38 in de Eerste Kamer en 20 tot en met 28 per Provincie.
+Meer dan de helft van de Zetels (het kleinste gehele aantal Zetels boven de helft): 76 van 150 in de Tweede Kamer, 38 van 75 in de Eerste Kamer en 20 tot en met 28 per Provincie (bij 39 tot en met 55 Zetels).
 _Avoid_: kiesdrempel, meerderheidsgrens (los)
 
 **Kleurovergang**:
@@ -69,11 +69,11 @@ De groep leden van dezelfde Partij (of afsplitsing) in de Tweede Kamer, de Eerst
 _Avoid_: Partij (als het om de groep leden in de Kamer of Provinciale Staten gaat)
 
 **Kamerlid**:
-Een persoon die een Zetel bezet, met naam en foto.
+Een persoon die een Zetel in de Tweede Kamer bezet, met naam en foto.
 _Avoid_: parlementariër, lid
 
 **Uitslagindeling**:
-De koppeling van Zetels aan Stoelen waarin elke partij één blok van voor tot achter vormt, van links naar rechts in een vaste volgorde. Alleen de Zetelverdeling zet de Partijen van groot naar klein, zodat haar Opbouw van links naar rechts loopt. Geldt voor elke set verkiezingscijfers en voor de Coalitiebouwer. Tussen de beëdiging en een nieuw Stoelenplan ook voor de Stemmingen, met elke Fractie als één blok; bij een hoofdelijke stemming staan de Kamerleden dan voorlopig in hun blok op volgorde van de kieslijst.
+De koppeling van Zetels aan Stoelen voor verkiezingscijfers en voor de Coalitiebouwer. In de Tweede Kamer vormt elke Partij één blok van voor tot achter, van links naar rechts in een vaste volgorde; alleen de Zetelverdeling zet de Partijen van groot naar klein, zodat haar Opbouw van links naar rechts loopt. Tussen de beëdiging en een nieuw Stoelenplan geldt de Uitslagindeling in de Tweede Kamer ook voor de Stemmingen, met elke Fractie als één blok (bij een hoofdelijke stemming staan de Kamerleden voorlopig in hun blok op volgorde van de kieslijst).
 _Avoid_: halfrond, hemicycle
 
 ## Provincies en Eerste Kamer
