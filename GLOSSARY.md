@@ -13,7 +13,7 @@ De weergave van Nederland met de 12 Provincies en hun gemeenten, als tweede were
 _Avoid_: landkaart, map, Nederlandkaart
 
 **Stoel**:
-Eén fysieke zitplek in een Zaal (een losse stoel in de Tweede Kamer of één plek op een bank in de Eerste Kamer) met een vaste positie.
+Eén fysieke zitplek in een Zaal (een losse stoel in de Tweede Kamer, of een halve bank dan wel de voorzittersstoel in de Eerste Kamer) met een vaste positie.
 _Avoid_: zitplaats
 
 **Zetel**:
@@ -73,7 +73,7 @@ Een persoon die een Zetel in de Tweede Kamer bezet, met naam en foto.
 _Avoid_: parlementariër, lid
 
 **Uitslagindeling**:
-De koppeling van Zetels aan Stoelen voor verkiezingscijfers en voor de Coalitiebouwer. In de Tweede Kamer vormt elke Partij één blok van voor tot achter, van links naar rechts in een vaste volgorde; alleen de Zetelverdeling zet de Partijen van groot naar klein, zodat haar Opbouw van links naar rechts loopt. Tussen de beëdiging en een nieuw Stoelenplan geldt de Uitslagindeling in de Tweede Kamer ook voor de Stemmingen, met elke Fractie als één blok (bij een hoofdelijke stemming staan de Kamerleden voorlopig in hun blok op volgorde van de kieslijst).
+De koppeling van Zetels aan Stoelen voor verkiezingscijfers en voor de Coalitiebouwer. In de Tweede Kamer vormt elke Partij één blok van voor tot achter, van links naar rechts in een vaste volgorde; alleen de Zetelverdeling zet de Partijen van groot naar klein, zodat haar Opbouw van links naar rechts loopt. In de Eerste Kamer lopen de Partijen in een U-boog: per positie vier rijen diep van het middenpad naar de wand, links vanaf de Voorzitter naar de regering (38 Stoelen, gelijk aan de Meerderheid), overstekend en rechts terug naar de Voorzitter (36 Stoelen), met de voorzittersstoel als 75e Stoel; bij de Zetelverdeling staan de Partijen ook hier van groot naar klein langs dezelfde boog. Tussen de beëdiging en een nieuw Stoelenplan geldt de Uitslagindeling in de Tweede Kamer ook voor de Stemmingen, met elke Fractie als één blok (bij een hoofdelijke stemming staan de Kamerleden voorlopig in hun blok op volgorde van de kieslijst).
 _Avoid_: halfrond, hemicycle
 
 ## Provincies en Eerste Kamer
