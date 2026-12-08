@@ -53,15 +53,15 @@ Alle Zetels van een set die een Zetelbalk of Uitslag per Partij niet per Partij 
 _Avoid_: rest, anderen
 
 **Partij**:
-Een politieke partij als één vaste identiteit (naam, kleur en logo) die kan meedoen in de Tweede Kamer, de Eerste Kamer en/of een of meer Provincies. Een regionale Partij doet alleen in haar eigen Provincie mee; OPNL is in de Eerste Kamer een eigen Partij. Verkiezingscijfers gaan per Partij.
+Een politieke partij als één vaste identiteit (naam, kleur en logo) die kan meedoen in de Tweede Kamer, de Eerste Kamer en/of een of meer Provincies. Een regionale Partij doet alleen in haar eigen Provincie mee; OPNL is in de Eerste Kamer een eigen Partij, en een gezamenlijke provinciale lijst (zoals ChristenUnie-SGP) is ook een eigen Partij. Verkiezingscijfers gaan per Partij.
 _Avoid_: lijst, Fractie (als het om de verkiezing gaat)
 
 **Voorganger**:
-Een Partij uit een eerdere verkiezing waarmee de winst en het verlies van een latere Partij worden vergeleken, zoals bij een nieuwe naam of een fusie.
+Een Partij uit een eerdere verkiezing waarmee de winst en het verlies van een latere Partij worden vergeleken, zoals bij een nieuwe naam of een fusie. Een Voorganger telt alleen mee in een onderdeel (Tweede Kamer, Eerste Kamer of Provincie) waar de opvolger ook meedoet.
 _Avoid_: oude partij, rechtsvoorganger
 
 **Vergelijkingsset**:
-De set verkiezingscijfers waartegen winst en verlies wordt berekend, standaard de vorige verkiezing. De Regie kan in een Graphic over winst en verlies een andere set kiezen. Een Partij die in de vergelijkingsset Zetels had en nu niet meer, staat daar met "-N" en "nu 0"; in de Zaal en de zetelgraphics niet.
+De set verkiezingscijfers waartegen winst en verlies wordt berekend, ingesteld per onderdeel (Tweede Kamer, Eerste Kamer of één Provincie; standaard de vorige verkiezing). De Regie kan in een Graphic over winst en verlies een andere set van datzelfde onderdeel kiezen, waaronder optionele oudere historische uitslagen. Een Partij die in de vergelijkingsset Zetels had en nu niet meer, staat daar met "-N" en "nu 0"; in de Zaal en de zetelgraphics niet.
 _Avoid_: referentieset, vorige uitslag
 
 **Fractie**:
@@ -73,7 +73,7 @@ Een persoon die een Zetel in de Tweede Kamer bezet, met naam en foto.
 _Avoid_: parlementariër, lid
 
 **Uitslagindeling**:
-De koppeling van Zetels aan Stoelen voor verkiezingscijfers en voor de Coalitiebouwer. In de Tweede Kamer vormt elke Partij één blok van voor tot achter, van links naar rechts in een vaste volgorde; alleen de Zetelverdeling zet de Partijen van groot naar klein, zodat haar Opbouw van links naar rechts loopt. In de Eerste Kamer lopen de Partijen in een U-boog: per positie vier rijen diep van het middenpad naar de wand, links vanaf de Voorzitter naar de regering (38 Stoelen, gelijk aan de Meerderheid), overstekend en rechts terug naar de Voorzitter (36 Stoelen), met de voorzittersstoel als 75e Stoel; bij de Zetelverdeling staan de Partijen ook hier van groot naar klein langs dezelfde boog. Tussen de beëdiging en een nieuw Stoelenplan geldt de Uitslagindeling in de Tweede Kamer ook voor de Stemmingen, met elke Fractie als één blok (bij een hoofdelijke stemming staan de Kamerleden voorlopig in hun blok op volgorde van de kieslijst).
+De koppeling van Zetels aan Stoelen voor verkiezingscijfers en voor de Coalitiebouwer. De sorteervolgorde van de Partijen is instelbaar tussen één gedeelde vaste volgorde van links naar rechts en van groot naar klein (bij gelijke stand de vaste volgorde). In de Tweede Kamer vormt elke Partij één blok van voor tot achter; de Zetelverdeling zet de Partijen standaard van groot naar klein, zodat haar Opbouw van links naar rechts loopt. In de Eerste Kamer lopen de Partijen in een U-boog: per positie vier rijen diep van het middenpad naar de wand, links vanaf de Voorzitter naar de regering (38 Stoelen, gelijk aan de Meerderheid), overstekend en rechts terug naar de Voorzitter (36 Stoelen), met de voorzittersstoel als 75e Stoel; bij de Zetelverdeling staan de Partijen ook hier standaard van groot naar klein langs dezelfde boog. Tussen de beëdiging en een nieuw Stoelenplan geldt de Uitslagindeling in de Tweede Kamer ook voor de Stemmingen, met elke Fractie als één blok (bij een hoofdelijke stemming staan de Kamerleden voorlopig in hun blok op volgorde van de kieslijst).
 _Avoid_: halfrond, hemicycle
 
 ## Provincies en Eerste Kamer
@@ -114,7 +114,7 @@ Een apparaat met een eigen naam waarop iemand het systeem bedient: een laptop va
 _Avoid_: client, station, rol
 
 **Uitzendmodus**:
-De keuze die vóór de uitzending vastligt voor welke verkiezing het systeem draait: Tweede Kamer, Provinciale Staten landelijk, of Provinciale Staten regionaal (voor één Provincie).
+De keuze die vóór de uitzending in het dashboard vastligt voor welke verkiezing het systeem draait: Tweede Kamer of Provinciale Staten (landelijke uitzending met de Eerste Kamer en live inzoomen op de 12 Provincies). Wisselen kan alleen als er niets in de Ether staat.
 _Avoid_: verkiezingscontext, niveau, modus (los)
 
 **Uitslagavond**:
