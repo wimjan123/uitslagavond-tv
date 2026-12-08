@@ -149,7 +149,7 @@ Het programma dat één beeld tekent en daarbij de Stand volgt: de Ether, de Res
 _Avoid_: renderprogramma, engine, beeldmotor
 
 **Videowand**:
-Een groot aanraakscherm in de studio met een eigen beeld, waarop de Presentator partijen en Kamerleden aantikt.
+Een groot aanraakscherm in de studio met een eigen beeld, los van de Ether, waarop de Presentator direct Partijen, Kamerleden en Provincies aantikt. De Regie kan meekijken, beeld sturen en aanraking tijdelijk vergrendelen.
 _Avoid_: touchscreen, touchwall
 
 **Voorbeeld**:
