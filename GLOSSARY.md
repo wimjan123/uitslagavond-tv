@@ -95,7 +95,8 @@ Het gewicht waarmee één stem van een lid van Provinciale Staten of een Kiescol
 _Avoid_: weegfactor, stemgewicht
 
 **Doorrekening**:
-De berekende Zetels per Partij voor de Eerste Kamer, op basis van de verkiezingscijfers van de Provincies, de Kiescolleges en hun Stemwaarden.
+De schatting op de Uitslagavond van de Zetels per Partij in de Eerste Kamer, die het systeem zelf uitrekent uit de Zetels van Provinciale Staten in alle 12 Provincies en hun Stemwaarden. Aanname: elk lid stemt op de eigen Partij, een regionale Partij op OPNL. De Kiescolleges tellen niet mee, behalve het Kiescollege voor niet-ingezetenen zodra zijn uitslag er is. Zolang een Provincie geen cijfers heeft, is er geen Doorrekening. Staan twee Partijen gelijk om de laatste Zetel, dan blijft die Zetel onbeslist. Een exitpoll of prognose voor de Eerste Kamer van buiten is geen Doorrekening maar gewone verkiezingscijfers.
+In beeld heet de Doorrekening Prognose Eerste Kamer; in de code en deze woordenlijst blijft het Doorrekening.
 _Avoid_: omrekening, projectie
 
 ## Uitzending
