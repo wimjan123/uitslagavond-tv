@@ -1,0 +1,231 @@
+<!doctype html>
+<!--
+  PROTOTYPE (wegwerp) voor ticket #40: Kaart van Nederland en provincies met 2D-zetelweergave.
+  Vraag: hoe zien en voelen de landelijke Kaart, het inzoomen op één Provincie en de losse
+  2D-zetelgraphic eruit op 16:9? Drie varianten (A/B/C) via ?variant= en de balk onderin;
+  alle vormgevingsknoppen staan daarnaast los in het Regie-paneel.
+  Alle verkiezingscijfers zijn VOORBEELDDATA (willekeurig gegenereerd, niet echt).
+  Kaart: (c) Kadaster / CBS, CC BY 4.0, vereenvoudigd (zie maak-kaartdata.py).
+  Openen: dubbelklik index.html. Alles (kaartdata en three.js) zit in dit ene bestand; alleen de lettertypes komen van internet.
+  Bouwen na een wijziging in kaart.js of sjabloon.html: ./bouw.sh
+-->
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · Kaart Nederland en provincies (#40)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/archivo@5/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5/index.css">
+<script>
+  // laat fouten zien in plaats van eeuwig "Kaart laden…"
+  window.addEventListener('error', (e) => { const el = document.getElementById('laden'); if (el) el.textContent = 'Fout: ' + (e.message || e); });
+</script>
+<style>
+:root {
+  --bg-well:#17181b; --bg-deck:#222327; --bg-surface:#282a30; --bg-tile:#2b2d33; --bg-input:#1b1c20;
+  --hairline:rgba(255,255,255,.085); --text:#ebedf2; --text-2:#a8adba; --text-3:#838998;
+  --amber:#f0b44c; --preview:#1d8051; --live:#c9373d; --live-bright:#e5484d;
+  --ui:'Archivo Variable', system-ui, sans-serif; --mono:'JetBrains Mono Variable', ui-monospace, monospace;
+}
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; background:var(--bg-deck); color:var(--text); font:13px/1.35 var(--ui); }
+body { display:grid; grid-template-rows:40px 1fr; overflow:hidden; }
+button, select, input { font:inherit; color:inherit; }
+
+.top { display:flex; align-items:center; gap:14px; padding:0 14px; background:var(--bg-well); border-bottom:1px solid var(--hairline); }
+.top b { font-weight:650; letter-spacing:.01em; }
+.top .proto { font:600 11px var(--mono); color:#111; background:var(--amber); padding:2px 7px; border-radius:3px; }
+.top .vb { font:600 11px var(--mono); color:var(--amber); border:1px solid var(--amber); padding:1px 6px; border-radius:3px; }
+.top .rechts { margin-left:auto; color:var(--text-3); }
+
+main { display:grid; grid-template-columns:1fr 372px; min-height:0; }
+.monitor { display:flex; flex-direction:column; min-width:0; min-height:0; padding:14px 14px 70px; gap:8px; background:var(--bg-well); }
+.monkop { display:flex; align-items:center; gap:8px; color:var(--text-2); font-size:12px; }
+.tally { width:9px; height:9px; border-radius:50%; background:var(--live-bright); box-shadow:0 0 8px var(--live-bright); }
+.wrap { position:relative; flex:1; min-height:0; }
+.frame { position:absolute; left:0; top:0; width:1920px; height:1080px; transform-origin:0 0; overflow:hidden; background:#000; outline:1px solid #000; }
+.frame canvas { position:absolute; inset:0; width:1920px; height:1080px; display:block; }
+.laag { position:absolute; inset:0; pointer-events:none; }
+.fade { opacity:0; }
+.fade img { position:absolute; inset:0; width:1920px; height:1080px; }
+.state { font:12px/1.5 var(--mono); color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.state b { color:var(--text); font-weight:500; }
+
+/* ---------- Regie-paneel (DaVinci Deck) ---------- */
+.regie { background:var(--bg-surface); border-left:1px solid var(--hairline); overflow-y:auto; padding:6px 0 80px; }
+.sec { padding:10px 14px 12px; border-bottom:1px solid var(--hairline); }
+.sec h3 { margin:0 0 8px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--text-2); display:flex; justify-content:space-between; }
+.sec h3 span { text-transform:none; letter-spacing:0; color:var(--text-3); font-weight:400; }
+.rij { display:flex; gap:6px; flex-wrap:wrap; }
+.knop { background:var(--bg-tile); border:1px solid var(--hairline); border-radius:5px; padding:6px 10px; cursor:pointer; }
+.knop:hover { border-color:rgba(255,255,255,.2); }
+.knop.aan { border-color:var(--amber); color:var(--amber); box-shadow:inset 0 0 0 1px var(--amber); }
+.seg { display:flex; background:var(--bg-input); border-radius:6px; padding:2px; gap:2px; }
+.seg button { flex:1; background:none; border:0; border-radius:4px; padding:6px 4px; cursor:pointer; color:var(--text-2); white-space:nowrap; }
+.seg button.aan { background:var(--bg-tile); color:var(--text); box-shadow:inset 0 0 0 1px var(--amber); }
+.pvgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin-top:8px; }
+.pvgrid .knop { padding:5px 4px; font-size:12px; text-align:center; }
+.mini { width:100%; height:190px; display:block; background:var(--bg-well); border-radius:6px; margin-top:8px; }
+.mini path { stroke:#17181b; stroke-width:500; cursor:pointer; }
+.mini path:hover { stroke:#fff; }
+.mini path.aan { stroke:var(--amber); stroke-width:1400; }
+.chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+.chip { display:flex; align-items:center; gap:5px; padding:3px 7px; border-radius:4px; background:var(--bg-tile); border:1px solid var(--hairline); cursor:pointer; font-size:12px; }
+.chip i { width:10px; height:10px; border-radius:2px; display:block; }
+.chip.aan { border-color:var(--amber); box-shadow:inset 0 0 0 1px var(--amber); }
+.veld { display:grid; grid-template-columns:96px 1fr 44px; align-items:center; gap:8px; margin:6px 0; color:var(--text-2); }
+.veld output { font:12px var(--mono); color:var(--text); text-align:right; }
+.veld select { grid-column:2 / 4; background:var(--bg-input); border:1px solid var(--hairline); border-radius:4px; padding:4px 6px; }
+input[type=range] { accent-color:var(--amber); width:100%; }
+.schakel { display:flex; align-items:center; gap:8px; cursor:pointer; margin:6px 0; color:var(--text-2); }
+.schakel input { accent-color:var(--amber); }
+details.fold summary { cursor:pointer; list-style:none; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--text-2); }
+details.fold summary::before { content:'▸ '; }
+details.fold[open] summary::before { content:'▾ '; }
+.hint { color:var(--text-3); font-size:12px; margin-top:6px; }
+
+.switcher { position:fixed; left:calc(50% - 186px); bottom:16px; transform:translateX(-50%); display:flex; align-items:center; gap:4px; background:#f4f4f5; color:#111; border-radius:999px; padding:4px; box-shadow:0 6px 24px rgba(0,0,0,.5); z-index:10; font-weight:600; }
+.switcher button { background:none; border:0; color:#111; width:32px; height:32px; border-radius:50%; cursor:pointer; font-size:16px; }
+.switcher button:hover { background:#ddd; }
+.switcher span { min-width:220px; text-align:center; }
+.tip { position:fixed; pointer-events:none; background:rgba(15,16,19,.95); border:1px solid var(--hairline); border-radius:5px; padding:6px 8px; font-size:12px; display:none; z-index:20; max-width:280px; }
+.tip small { color:var(--text-3); display:block; }
+.laden { position:absolute; inset:0; display:grid; place-items:center; color:var(--text-2); font:16px var(--mono); }
+
+/* ---------- Ether-beeld (16:9, 1920x1080 px) ---------- */
+.frame { font-family:var(--ui); color:#fff; }
+.lbl { position:absolute; transform:translate(-50%,-50%); white-space:nowrap; text-align:center; font-weight:650; font-size:25px; letter-spacing:.01em;
+  text-shadow:0 0 2px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.8), 0 2px 3px rgba(0,0,0,.9); transition:opacity .3s; }
+.lbl .w { display:inline-flex; align-items:center; gap:6px; margin-top:3px; padding:2px 9px 2px 6px; border-radius:4px; background:rgba(8,12,20,.82); font-size:21px; text-shadow:none; font-variant-numeric:tabular-nums; }
+.lbl .w i { width:13px; height:13px; border-radius:3px; display:block; }
+.vbtag { position:absolute; right:40px; top:34px; font:700 17px var(--mono); letter-spacing:.12em; color:#111; background:var(--amber); padding:5px 12px; border-radius:4px; }
+.bron { position:absolute; right:40px; bottom:16px; font-size:15px; color:rgba(255,255,255,.45); }
+.leg { position:absolute; background:rgba(8,12,20,.86); border-radius:10px; padding:18px 22px; min-width:300px; transition:opacity .35s; }
+.leg h4 { margin:0 0 4px; font-size:24px; font-weight:700; }
+.leg .sub { font-size:18px; color:rgba(255,255,255,.65); margin-bottom:12px; }
+.leg .r { display:flex; align-items:center; gap:12px; font-size:21px; margin:6px 0; }
+.leg .r i { width:22px; height:22px; border-radius:4px; display:block; flex:none; }
+.leg .r b { margin-left:auto; font-weight:600; font-variant-numeric:tabular-nums; padding-left:18px; }
+.leg .ramp { height:20px; border-radius:4px; margin:6px 0 6px; }
+.leg .schaal { display:flex; justify-content:space-between; font-size:18px; color:rgba(255,255,255,.8); font-variant-numeric:tabular-nums; }
+.leg.lo { left:56px; bottom:56px; } .leg.lb { left:56px; top:56px; } .leg.ro { right:56px; bottom:56px; }
+.leg.boven { left:50%; top:30px; transform:translateX(-50%); display:flex; align-items:center; gap:26px; padding:12px 24px; }
+.leg.boven h4 { margin:0; } .leg.boven .sub { margin:0; }
+.leg.boven .rs { display:flex; gap:20px; } .leg.boven .r { margin:0; white-space:nowrap; } .leg.boven .sub { white-space:nowrap; } .leg.boven .r b { padding-left:4px; }
+.leg.boven .rampw { width:320px; }
+
+.gfx { position:absolute; background:rgba(8,12,20,.9); border-radius:14px; padding:34px 38px; transition:opacity .4s, transform .4s; display:flex; flex-direction:column; }
+.gfx.weg { opacity:0; }
+.gfx.naast { right:56px; top:96px; bottom:96px; width:660px; }
+.gfx.naast.weg { transform:translateX(40px); }
+.gfx.links { left:56px; top:96px; bottom:96px; width:660px; }
+.gfx.links.weg { transform:translateX(-40px); }
+.gfx.over { left:56px; right:56px; bottom:44px; height:342px; flex-direction:row; gap:40px; padding:26px 34px; }
+.gfx.over.weg { transform:translateY(40px); }
+.gfx .kicker { font-size:19px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.6); }
+.gfx h2 { margin:2px 0 4px; font-size:54px; line-height:1.05; font-weight:750; letter-spacing:-.01em; }
+.gfx .meta { white-space:nowrap; font-size:20px; color:rgba(255,255,255,.7); display:flex; gap:12px; align-items:center; }
+.gfx .meta .vbk { font:700 14px var(--mono); letter-spacing:.1em; color:#111; background:var(--amber); padding:2px 7px; border-radius:3px; }
+.gfx svg.hr { display:block; margin:22px auto 6px; }
+.gfx .tabel { display:flex; flex-direction:column; gap:7px; margin-top:12px; }
+.gfx .pr { display:grid; grid-template-columns:16px 1fr 70px 64px; align-items:center; gap:14px; font-size:24px; }
+.gfx .pr i { width:16px; height:30px; border-radius:3px; display:block; }
+.gfx .pr b { text-align:right; font-size:30px; font-weight:750; font-variant-numeric:tabular-nums; }
+.gfx .pr em { text-align:right; font-style:normal; font-size:20px; font-variant-numeric:tabular-nums; color:rgba(255,255,255,.6); }
+.gfx .pr em.p { color:#5fd39a; } .gfx .pr em.m { color:#ff7b72; }
+.gfx.over .kop { width:380px; flex:none; display:flex; flex-direction:column; justify-content:center; }
+.gfx.over svg.hr { margin:0; align-self:center; flex:none; }
+.gfx.over .tabel { display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:min-content; column-gap:34px; row-gap:8px; margin:0; align-self:center; flex:1; }
+.gfx.over .pr { font-size:22px; grid-template-columns:14px 1fr 56px 52px; }
+.gfx.over .pr b { font-size:27px; }
+.gfx .balk { position:relative; display:flex; height:58px; border-radius:6px; overflow:hidden; margin:30px 0 26px; }
+.gfx .balk div { height:100%; border-right:2px solid rgba(8,12,20,.9); }
+.gfx .balkw { position:relative; }
+.gfx .balkw .mt { position:absolute; top:18px; bottom:14px; width:3px; background:#fff; }
+.gfx .balkw .ml { position:absolute; top:-6px; transform:translateX(-50%); font-size:17px; color:rgba(255,255,255,.8); white-space:nowrap; }
+.gfx.over .balkw { width:640px; flex:none; align-self:center; }
+.gfx .leeg { margin:auto; font-size:30px; color:rgba(255,255,255,.55); }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="proto">PROTOTYPE</span>
+  <b>Kaart Nederland en provincies</b>
+  <span class="vb">ALLE CIJFERS ZIJN VOORBEELDDATA</span>
+  <span class="rechts">ticket #40 · klik in het beeld = tikken op de Videowand · Esc = Nederland totaal · ←/→ = variant</span>
+</header>
+<main>
+  <section class="monitor">
+    <div class="monkop"><span class="tally"></span> Live (Ether) · 1920×1080</div>
+    <div class="wrap" id="wrap">
+      <div class="frame" id="frame">
+        <canvas id="cv" width="1920" height="1080"></canvas>
+        <div class="laag" id="ov">
+          <div id="labels"></div>
+          <div id="leg" class="leg lo"></div>
+          <div id="gfx" class="gfx naast weg"></div>
+          <div class="vbtag">VOORBEELDDATA</div>
+          <div class="bron">Kaart: © Kadaster / CBS, CC BY 4.0, vereenvoudigd</div>
+        </div>
+        <div class="laag fade" id="fade"><img id="fadeImg" alt=""><div id="fadeOv" class="laag"></div></div>
+        <div class="laden" id="laden">Kaart laden…</div>
+      </div>
+    </div>
+    <div class="state" id="state"></div>
+  </section>
+
+  <aside class="regie">
+    <div class="sec">
+      <h3>Standpunt <span>klik = direct naar Live</span></h3>
+      <div class="rij">
+        <button class="knop" data-sp="NL">Nederland totaal</button>
+        <button class="knop" data-sp="NLP">Nederland + paneel</button>
+      </div>
+      <svg class="mini" id="mini"></svg>
+      <div class="pvgrid" id="pvgrid"></div>
+    </div>
+    <div class="sec">
+      <h3>Overgang binnen de Kaart</h3>
+      <div class="seg" id="seg-overgang">
+        <button data-v="beweeg">Beweeg</button><button data-v="fade">Fade</button><button data-v="knip">Knip</button>
+      </div>
+      <label class="veld">Duur <input type="range" id="duur" min="0.3" max="3.5" step="0.1"><output id="duur-o"></output></label>
+    </div>
+    <div class="sec">
+      <h3>Kleurmodus</h3>
+      <div class="seg" id="seg-modus">
+        <button data-v="groot">Grootste</button><button data-v="sterkte">Eén Partij</button><button data-v="winst">Winst/verlies</button><button data-v="binnen">Binnen</button>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="hint" id="modushint"></div>
+    </div>
+    <div class="sec">
+      <h3>Cijfers <span>voorbeelddata</span></h3>
+      <label class="schakel"><input type="checkbox" id="gemCijfers"> Gemeentecijfers beschikbaar (bij inzoomen)</label>
+      <label class="veld">Binnen <input type="range" id="binnen" min="0" max="1" step="0.01"><output id="binnen-o"></output></label>
+    </div>
+    <div class="sec">
+      <details class="fold" open>
+        <summary>Vormgeving (proef)</summary>
+        <label class="veld">Hoogte <input type="range" id="hoogte" min="0" max="12" step="0.5"><output id="hoogte-o"></output></label>
+        <label class="veld">Hoek <input type="range" id="hoek" min="0" max="60" step="1"><output id="hoek-o"></output></label>
+        <label class="veld">Draaiing <input type="range" id="draai" min="-30" max="30" step="1"><output id="draai-o"></output></label>
+        <label class="veld">Lift selectie <input type="range" id="lift" min="0" max="12" step="0.5"><output id="lift-o"></output></label>
+        <label class="veld">Kleurkracht <input type="range" id="kracht" min="0.2" max="1" step="0.05"><output id="kracht-o"></output></label>
+        <label class="veld">Rest dimmen <input type="range" id="dim" min="0" max="0.95" step="0.05"><output id="dim-o"></output></label>
+        <label class="veld">Grenzen <select id="grenzen"><option value="prov">Alleen provincies</option><option value="zoom">Gemeenten alleen bij inzoomen</option><option value="alles">Provincies en gemeenten</option></select></label>
+        <label class="veld">Labels <select id="labels-k"><option value="naam">Naam</option><option value="waarde">Naam + waarde</option><option value="geen">Geen</option></select></label>
+        <label class="veld">Legenda <select id="legenda"><option value="lo">Linksonder</option><option value="lb">Linksboven</option><option value="ro">Rechtsonder</option><option value="boven">Boven (balk)</option><option value="uit">Uit</option></select></label>
+        <label class="veld">Zetelgraphic <select id="graphic"><option value="naast">Naast de Kaart (rechts)</option><option value="links">Naast de Kaart (links)</option><option value="over">Over de Kaart (onder)</option><option value="uit">Uit</option></select></label>
+        <label class="veld">Zetelvorm <select id="vorm"><option value="halfrond">Halfrond</option><option value="balk">Zetelbalk</option></select></label>
+        <label class="veld">Achtergrond <select id="water"><option value="donker">Donker</option><option value="zee">Zee (blauw)</option><option value="licht">Licht</option></select></label>
+      </details>
+    </div>
+  </aside>
+</main>
+<div class="switcher"><button id="vorige" title="Vorige variant (←)">‹</button><span id="vlabel"></span><button id="volgende" title="Volgende variant (→)">›</button></div>
+<div class="tip" id="tip"></div>
+
+<!--SCRIPT-->
+
+</body>
+</html>
