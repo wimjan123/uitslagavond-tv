@@ -38,7 +38,7 @@ export function CijfersWerkruimte() {
   if (!stand) return null;
 
   const totaal = actief ? som(actief) : 0;
-  const zetelaantal = stand.zaalplattegrond?.length ?? 150;
+  const zetelaantal = stand.zaalplattegrond?.stoelen.length ?? 150;
   const anderen = regie.bewerkingen.filter((b) => b.set === actief?.id);
 
   async function maakSet() {

@@ -6,6 +6,9 @@
 // voor-tegenbalk (onderin, of groot bij Fracties voor en tegen en de Hoofdelijke stemming).
 // Binnen de schets gelden de kleuren van de uitzending (de Stijl, docs/vormgeving.md), niet die
 // van het dashboard.
+import type { ReactNode } from "react";
+import type { Zaalplattegrond } from "../typen/Zaalplattegrond";
+import { projecteerStoelen } from "../regie/uitzendmodus";
 import type { Cijferset } from "../typen/Cijferset";
 import type { Graphic } from "../typen/Graphic";
 import type { Partij } from "../typen/Partij";
@@ -88,9 +91,11 @@ const STOELEN = [70, 88, 106, 124].flatMap((r, rij) => {
 /** De stippen van links naar rechts, zoals de Uitslagindeling de Stoelen vult. */
 const LINKS_NAAR_RECHTS = STOELEN.map((_, i) => i).sort((a, b) => STOELEN[a].hoek - STOELEN[b].hoek);
 
-/** De kleur van elke stip bij een Zetelverdeling: per Partij een taartpunt, grijs achteraan. */
-function stipkleuren(g: Graphic): string[] {
-  const kleuren = STOELEN.map(() => "#3a404c");
+/** De kleur van elke stip in de vulvolgorde van de Zaal. */
+function stipkleuren(g: Graphic, plattegrond?: Zaalplattegrond): string[] {
+  const volgorde = plattegrond?.stoelvolgorde ?? LINKS_NAAR_RECHTS;
+  const zetelaantal = plattegrond?.stoelen.length ?? 150;
+  const kleuren = volgorde.map(() => "#3a404c");
   if (!("cijfers" in g) || !g.cijfers) return kleuren;
   const zetels: string[] = [];
   // In de Coalitiebouwer staat de coalitie links als één blok en is de rest donker.
@@ -108,21 +113,19 @@ function stipkleuren(g: Graphic): string[] {
           : p.kleur;
     for (let i = 0; i < (g.cijfers.set.zetels[p.sleutel] ?? 0); i++) zetels.push(kleur);
   }
-  LINKS_NAAR_RECHTS.forEach((stip, j) => {
-    kleuren[stip] = zetels[Math.floor((j * 150) / STOELEN.length)] ?? "#6b7280";
+  volgorde.forEach((stip, j) => {
+    kleuren[stip] = zetels[Math.floor((j * zetelaantal) / volgorde.length)] ?? "#6b7280";
   });
   return kleuren;
 }
 
 /** De Persoonskaart: een zijpaneel rechts met het fotovlak en de naam, de Zaal links. */
-function PersoonskaartSchets({ graphic: g, kleuren: k, stippen }: { graphic: Extract<Graphic, { sjabloon: "Persoonskaart" }>; kleuren: Stijlkleuren; stippen: string[] }) {
+function PersoonskaartSchets({ graphic: g, kleuren: k, zaal }: { graphic: Extract<Graphic, { sjabloon: "Persoonskaart" }>; kleuren: Stijlkleuren; zaal: ReactNode }) {
   const naam = g.gegevens?.naam ?? "";
   return (
     <svg className="schets" viewBox="0 0 320 180" role="img" aria-label={`Klein beeld: Persoonskaart ${naam}`}>
       <rect width="320" height="180" fill="#0d1220" />
-      {STOELEN.map((s, i) => (
-        <circle key={i} cx={s.x} cy={s.y} r="2.6" fill={stippen[i]} />
-      ))}
+      {zaal}
       <rect x="194" width="126" height="107" fill={k.achtergrond} fillOpacity="0.95" />
       <rect x="194" y="107" width="126" height="73" fill={k.vlak} fillOpacity="0.96" />
       <rect x="210" y="36" width="50" height="50" fill={g.gegevens?.foto ? "#5a6170" : k.hoofd} fillOpacity={g.gegevens?.foto ? 1 : 0.5} />
@@ -155,14 +158,13 @@ function verschillen(partijen: Partij[], set: Cijferset, vorige: Cijferset): { k
     .sort((a, b) => b.verschil - a.verschil);
 }
 
-/** Een Zetelbalk in de schets: `breedte` pixels voor 150 Zetels. */
-function Balk({ x, y, breedte, partijen, set }: { x: number; y: number; breedte: number; partijen: Partij[]; set: Cijferset }) {
+function Balk({ x, y, breedte, partijen, set, zetelaantal }: { x: number; y: number; breedte: number; partijen: Partij[]; set: Cijferset; zetelaantal: number }) {
   let links = x;
   return (
     <>
       <rect x={x} y={y} width={breedte} height="7" fill="#ffd166" fillOpacity="0.2" />
       {delen(partijen, set).map((d, i) => {
-        const w = (d.zetels / 150) * breedte;
+        const w = (d.zetels / zetelaantal) * breedte;
         const r = <rect key={i} x={links} y={y} width={Math.max(w - 0.6, 0.3)} height="7" fill={d.kleur} />;
         links += w;
         return r;
@@ -171,15 +173,22 @@ function Balk({ x, y, breedte, partijen, set }: { x: number; y: number; breedte:
   );
 }
 
-export function Schets({ graphic, kleuren: k }: { graphic: Graphic; kleuren: Stijlkleuren }) {
+export function Schets({ graphic, kleuren: k, plattegrond }: {
+  graphic: Graphic;
+  kleuren: Stijlkleuren;
+  plattegrond?: Zaalplattegrond;
+}) {
   const stemming = "uitslag" in graphic ? graphic.uitslag : null;
   const [kop, regel] = alsTitelkaart(graphic);
-  const stippen = stipkleuren(graphic);
+  const stippen = stipkleuren(graphic, plattegrond);
+  const zetelaantal = plattegrond?.stoelen.length ?? 150;
+  const stoelen = plattegrond ? projecteerStoelen(plattegrond.stoelen) : STOELEN;
+  const zaal = stoelen.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r="2.6" fill={stippen[i]} />);
   // Een lange kop krimpt, zoals in de Renderer, tot hij op één regel past.
   const kopMaat = Math.min(14, 260 / Math.max(kop.length * 0.62, 1));
   const zetelverdeling =
     graphic.sjabloon === "Zetelverdeling" || graphic.sjabloon === "PartijUitgelicht" || graphic.sjabloon === "Coalitie";
-  if (graphic.sjabloon === "Persoonskaart") return <PersoonskaartSchets graphic={graphic} kleuren={k} stippen={stippen} />;
+  if (graphic.sjabloon === "Persoonskaart") return <PersoonskaartSchets graphic={graphic} kleuren={k} zaal={zaal} />;
   const c = "cijfers" in graphic ? graphic.cijfers : undefined;
   const paneel = (x: number, y: number, w: number, h: number) => (
     <>
@@ -206,9 +215,7 @@ export function Schets({ graphic, kleuren: k }: { graphic: Graphic; kleuren: Sti
     return (
       <svg className="schets" viewBox="0 0 320 180" role="img" aria-label={`Klein beeld: ${kop}`}>
         <rect width="320" height="180" fill="#0d1220" />
-        {STOELEN.map((s, i) => (
-          <circle key={i} cx={s.x} cy={s.y} r="2.6" fill={stippen[i]} />
-        ))}
+        {zaal}
         {paneel(16, 20, 222, 148)}
         <rect x={150} y={52} width="0.6" height="110" fill="#ffffff" fillOpacity="0.7" />
         {rijen.map((r, i) => {
@@ -229,20 +236,18 @@ export function Schets({ graphic, kleuren: k }: { graphic: Graphic; kleuren: Sti
     return (
       <svg className="schets" viewBox="0 0 320 180" role="img" aria-label={`Klein beeld: ${kop}`}>
         <rect width="320" height="180" fill="#0d1220" />
-        {STOELEN.map((s, i) => (
-          <circle key={i} cx={s.x} cy={s.y} r="2.6" fill={stippen[i]} />
-        ))}
+        {zaal}
         {graphic.sjabloon === "Zetelbalk" && (
           <>
             {paneel(16, 113, 288, 55)}
-            {c && <Balk x={24} y={145} breedte={272} partijen={c.partijen} set={c.set} />}
+            {c && <Balk x={24} y={145} breedte={272} zetelaantal={zetelaantal} partijen={c.partijen} set={c.set} />}
           </>
         )}
         {graphic.sjabloon === "TweeSets" && (
           <>
             {paneel(16, 69, 288, 99)}
-            {c?.vorige && <Balk x={24} y={107} breedte={272} partijen={c.partijen} set={c.vorige} />}
-            {c && <Balk x={24} y={139} breedte={272} partijen={c.partijen} set={c.set} />}
+            {c?.vorige && <Balk x={24} y={107} breedte={272} zetelaantal={zetelaantal} partijen={c.partijen} set={c.vorige} />}
+            {c && <Balk x={24} y={139} breedte={272} zetelaantal={zetelaantal} partijen={c.partijen} set={c.set} />}
           </>
         )}
         {graphic.sjabloon === "Coalitiebalk" && (
@@ -253,6 +258,7 @@ export function Schets({ graphic, kleuren: k }: { graphic: Graphic; kleuren: Sti
                 x={24}
                 y={145}
                 breedte={272}
+                zetelaantal={zetelaantal}
                 partijen={c.partijen.filter((p) => graphic.partijen.includes(p.sleutel))}
                 set={c.set}
               />
@@ -277,11 +283,18 @@ export function Schets({ graphic, kleuren: k }: { graphic: Graphic; kleuren: Sti
   return (
     <svg className="schets" viewBox="0 0 320 180" role="img" aria-label={`Klein beeld: ${kop}`}>
       <rect width="320" height="180" fill="#0d1220" />
-      {STOELEN.map((s, i) => (
-        <circle key={i} cx={s.x} cy={s.y} r="2.6" fill={stippen[i]} />
-      ))}
+      {zaal}
       {stemming ? (
         <Stemmingspaneel u={stemming} groot={graphic.sjabloon !== "UitslagStemming"} kleuren={k} />
+      ) : plattegrond && graphic.sjabloon === "Zetelverdeling" ? (
+        <g transform="translate(16 159)">
+          {plattegrond.stoelvolgorde.map((stoel, rang) => (
+            <rect key={stoel} x={rang * 288 / zetelaantal} width={288 / zetelaantal - 0.6}
+              height="5" fill={stippen[stoel]} />
+          ))}
+          <path d={`M ${plattegrond.meerderheid * 288 / zetelaantal - 0.3} -2 v 9`}
+            stroke={k.hoofd} strokeWidth="0.8" />
+        </g>
       ) : zetelverdeling ? (
         <>
           <rect x="16" y="9" width={balk} height="28" fill={k.vlak} fillOpacity="0.93" />

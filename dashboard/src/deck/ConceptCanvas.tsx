@@ -1,3 +1,4 @@
+import { projecteerStoelen } from "../regie/uitzendmodus";
 // Privé-Conceptbeeld (16:9) over het echte 3D-Zaalbeeld uit de server (/api/zaalbeeld) of de
 // live Preview-stream. Gebruikt de echte Rust-blokberekening (/api/conceptbeeld) zonder ooit de
 // gedeelde Stand aan te raken (ADR 0001 / ADR 0005).
@@ -65,17 +66,21 @@ export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "C
 
   const bg = zaalUrl ?? regie.beelden.Ether ?? regie.beelden.Voorbeeld;
   const kleuren = stijl?.kleuren ?? stand?.stijl.kleuren;
+  const plattegrond = stand?.zaalplattegrond;
+  const getekendeStoelen = plattegrond
+    ? projecteerStoelen(plattegrond.stoelen).map((plek, i) => ({ ...plek, kleur: stoelkleuren[i] ?? "#4c4f55" }))
+    : stoelStippen(stoelkleuren);
 
   return (
     <div className="concept-box">
       <span className="concept-tag">{label}</span>
       {bg && <img className="concept-bg-img" src={bg} alt="" draggable={false} />}
 
-      {/* Als alleen een Stoelbeeld actief is, tonen we de stoelkleuren als halve cirkel over de Zaal */}
+      {/* Als alleen een Stoelbeeld actief is, tonen we de stoelkleuren over de Zaal */}
       {!graphic && stoelkleuren.length > 0 && (
         <svg viewBox="0 0 320 180" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", zIndex: 2 }}>
           <rect width="320" height="180" fill={bg ? "rgba(13,18,32,0.45)" : "#0d1220"} />
-          {stoelStippen(stoelkleuren).map((s, i) => (
+          {getekendeStoelen.map((s, i) => (
             <circle key={i} cx={s.x} cy={s.y} r="3" fill={s.kleur} />
           ))}
         </svg>
@@ -84,7 +89,7 @@ export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "C
       {/* Graphic-preview (met echte Stijl-kleuren) over de Zaal */}
       {graphic && kleuren && (
         <div style={{ position: "absolute", inset: 0, zIndex: 2, opacity: bg ? 0.94 : 1 }}>
-          <Schets graphic={graphic} kleuren={kleuren} />
+          <Schets graphic={graphic} kleuren={kleuren} plattegrond={plattegrond} />
         </div>
       )}
 

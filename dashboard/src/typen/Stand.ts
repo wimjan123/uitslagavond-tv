@@ -19,15 +19,16 @@ import type { Uitslagvolgorde } from "./Uitslagvolgorde";
 import type { Uitzendmodus } from "./Uitzendmodus";
 import type { Volgorde } from "./Volgorde";
 import type { Zaalmelding } from "./Zaalmelding";
+import type { Zaalplattegrond } from "./Zaalplattegrond";
 
 /**
  * Alles wat op een moment vastligt over de uitzending.
  */
 export type Stand = { uitzendmodus: Uitzendmodus, 
 /**
- * Posities (x, z) van de Stoelen in PS-modus voor de plattegrond.
+ * Geometrie en stoelvolgorde van de Eerste Kamer voor het dashboard.
  */
-zaalplattegrond?: Array<[number, number]>, zaalprofiel_naam?: string, 
+zaalplattegrond?: Zaalplattegrond, zaalprofiel_naam?: string, 
 /**
  * De Graphic die klaarstaat, te zien in het Voorbeeld.
  */

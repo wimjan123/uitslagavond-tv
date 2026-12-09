@@ -190,6 +190,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     );
   }, [stand?.presets, stand?.sjablonen, groep, alleenTablet, zoek]);
 
+  const persoonOnvolledig = ps && sjabloonKeuze === "Persoonskaart" && !zonderGraphic
+    && !stand?.personen.some((persoon) => persoon.id === wieId);
+
   const conceptGraphic: Graphic | undefined = useMemo(() => {
     if (zonderGraphic) return undefined;
     const gekozenSet = setId || stand?.cijfers.sets[0]?.id || "";
@@ -691,7 +694,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   >
                     <kbd className="key">{p.nummer}</kbd>
                     <div className="preset-row-thumb">
-                      {!p.zonder_graphic && <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} />}
+                      {!p.zonder_graphic && <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />}
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div className="preset-title" title={titel}>{titel}</div>
@@ -1121,6 +1124,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 type="button"
                 className="btn sm"
                 onMouseDown={(e) => e.preventDefault()}
+                disabled={persoonOnvolledig}
                 onClick={() => void bewaarWijzigingPreset()}
               >
                 <Save size={13} />
@@ -1131,6 +1135,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 type="button"
                 className="btn sm"
                 onMouseDown={(e) => e.preventDefault()}
+                disabled={persoonOnvolledig}
                 onClick={() => void bewaarAlsNieuwePreset()}
               >
                 <Save size={13} />
@@ -1142,6 +1147,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             type="button"
             className="btn sm preview"
             onMouseDown={(e) => e.preventDefault()}
+            disabled={persoonOnvolledig}
             onClick={() => void zetKlaarUitInspector()}
           >
             <Send size={13} />
@@ -1301,7 +1307,7 @@ const PresetKaart = memo(function PresetKaart({
             <span style={{ fontSize: 11 }}>{p.stoelbeeld ? "Stoelbeeld" : `Camera ${p.standpunt ?? ""}`}</span>
           </div>
         ) : (
-          <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} />
+          <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
         )}
         <div className="preset-thumb-badges">
           <span className="preset-num">{p.nummer <= 9 ? p.nummer : `#${p.nummer}`}</span>

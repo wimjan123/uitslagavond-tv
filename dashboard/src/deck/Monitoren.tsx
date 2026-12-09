@@ -186,7 +186,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <img className="monitor-img" src={regie.beelden.Voorbeeld} alt="Preview 720p" draggable={false} />
                 ) : stand?.klaar ? (
                   <div className="monitor-schets-wrap">
-                    <Schets graphic={stand.klaar.graphic} kleuren={stand.stijl.kleuren} />
+                    <Schets graphic={stand.klaar.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
                   </div>
                 ) : (
                   <div className="monitor-placeholder">
@@ -245,7 +245,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <img className="monitor-img" src={regie.beelden.Ether} alt="Live 720p" draggable={false} />
                 ) : stand?.ether ? (
                   <div className="monitor-schets-wrap">
-                    <Schets graphic={stand.ether.graphic} kleuren={stand.ether.stijl.kleuren} />
+                    <Schets graphic={stand.ether.graphic} kleuren={stand.ether.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
                   </div>
                 ) : (
                   <div className="monitor-placeholder">

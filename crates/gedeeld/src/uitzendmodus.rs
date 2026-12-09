@@ -17,6 +17,26 @@ pub enum Uitzendmodus {
     ProvincialeStaten,
 }
 
+/// De gegevens uit het actieve zaalprofiel die het dashboard nodig heeft om de Zaal te schetsen.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Zaalplattegrond {
+    /// Posities (x, z) in de volgorde van de stoelkleuren op de draad.
+    pub stoelen: Vec<[f32; 2]>,
+    pub stoelvolgorde: Vec<usize>,
+    pub meerderheid: u32,
+}
+
+impl From<&Zaalprofiel> for Zaalplattegrond {
+    fn from(profiel: &Zaalprofiel) -> Self {
+        Self {
+            stoelen: profiel.stoelen.iter().map(|plek| [plek.positie[0], plek.positie[2]]).collect(),
+            stoelvolgorde: profiel.stoelvolgorde.clone(),
+            meerderheid: profiel.meerderheid,
+        }
+    }
+}
+
 /// Lokaal geladen zaalprofielen, gedeeld door alle kopieën van de Stand op de server.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Zaalprofielen {

@@ -68,10 +68,10 @@ pub struct Stand {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     #[ts(skip)]
     pub instellingen_per_zaal: std::collections::BTreeMap<String, uitzendmodus::Zaalinstellingen>,
-    /// Posities (x, z) van de Stoelen in PS-modus voor de plattegrond.
+    /// Geometrie en stoelvolgorde van de Eerste Kamer voor het dashboard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub zaalplattegrond: Option<Vec<[f32; 2]>>,
+    pub zaalplattegrond: Option<uitzendmodus::Zaalplattegrond>,
     /// Zaalspecifieke gegevens uit het lokale zaalpakket.
     #[serde(skip, default = "zaalprofiel::standaard")]
     #[ts(skip)]
@@ -739,7 +739,7 @@ impl Stand {
             }
         }
         self.zaalplattegrond = (self.uitzendmodus == Uitzendmodus::ProvincialeStaten)
-            .then(|| profiel.stoelen.iter().map(|plek| [plek.positie[0], plek.positie[2]]).collect());
+            .then(|| uitzendmodus::Zaalplattegrond::from(profiel.as_ref()));
         self.zaalprofiel = profiel;
         self.vul_vaste_ritten_aan();
     }

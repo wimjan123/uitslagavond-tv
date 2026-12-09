@@ -24,7 +24,7 @@ export function ZaalCameraWerkruimte() {
   const cameraBeeld = useCamera();
   const stand = regie.stand?.stand;
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
-  const stoelplekken = stand?.zaalplattegrond ?? STOELPLEKKEN;
+  const stoelplekken = stand?.zaalplattegrond?.stoelen ?? STOELPLEKKEN;
 
   // Veilige default: Preview (groen); pas op aanvraag Direct live (rood)
   const [doelModus, setDoelModus] = useState<"preview" | "live">("preview");

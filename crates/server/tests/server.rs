@@ -752,7 +752,7 @@ async fn uitzendmodus_wordt_geblokkeerd_in_de_ether_en_herstelt_na_herstart() {
     let stand = client.get(format!("http://{}/api/stand", server.adres()))
         .bearer_auth(SLEUTEL).send().await.unwrap().json::<GenummerdeStand>().await.unwrap().stand;
     assert_eq!(stand.uitzendmodus, gedeeld::Uitzendmodus::ProvincialeStaten);
-    assert_eq!(stand.zaalplattegrond.unwrap().len(), 75);
+    assert_eq!(stand.zaalplattegrond.unwrap().stoelen.len(), 75);
     assert_eq!(stand.standpunten[0], gedeeld::zaalprofiel::eerste_kamer_proef().standpunten[0]);
     server.stop().await;
 }
