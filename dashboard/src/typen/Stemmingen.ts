@@ -19,7 +19,7 @@ ingelezen: string | null,
  */
 lijst: Array<Stemming>, 
 /**
- * Waar een Stemming de Stoelen kleurt. Standaard de Zaalindeling; tussen de beëdiging en
- * een nieuwe Zaalindeling kiest de Regie de Uitslagindeling (besluit #25).
+ * Waar een Stemming de Stoelen kleurt. Standaard het Stoelenplan; tussen de beëdiging en
+ * een nieuw Stoelenplan kiest de Regie de Uitslagindeling (besluit #25).
  */
 indeling: Indeling, };

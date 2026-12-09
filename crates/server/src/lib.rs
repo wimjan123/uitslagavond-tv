@@ -13,7 +13,7 @@
 //!   JPEG) of lettertype (TrueType of OpenType) in de map `bestanden`. De server geeft het een
 //!   eigen naam bij de inhoud en antwoordt `{"naam": ...}`; die naam gaat in de Stijl.
 //! - Het invoerbestand (partijlijst en sets): de server leest het bij elke wijziging in.
-//! - Het bestand met de Zaalindeling: de server leest het bij elke wijziging in en schrijft het
+//! - Het bestand met het Stoelenplan: de server leest het bij elke wijziging in en schrijft het
 //!   terug als de Regie een Stoel geeft ([`Opdracht::GeefStoel`]).
 //! - De Kamer en de Stemmingslijst van de dag uit de open data van de Tweede Kamer: de server
 //!   haalt ze steeds opnieuw op. Na de Stemmingen haalt hij de officiële uitslag op, uit Debat
@@ -91,8 +91,8 @@ pub struct Instellingen {
     pub dashboard: Option<PathBuf>,
     /// Het JSON-invoerbestand met partijlijst en sets. De server leest het bij elke wijziging in.
     pub invoer: Option<PathBuf>,
-    /// Het bestand met de Zaalindeling, zoals `zaalindeling/tk2025.json`.
-    pub zaalindeling: Option<PathBuf>,
+    /// Het bestand met het Stoelenplan, zoals `stoelenplan/tk2025.json`.
+    pub stoelenplan: Option<PathBuf>,
     /// Kamerleden en Fracties uit de open data. Zonder deze instelling haalt de server niets op.
     pub open_data: Option<OpenData>,
 }
@@ -142,7 +142,7 @@ impl Server {
             gestopt,
             sleutel: inst.sleutel,
             bestanden: inst.map.join("bestanden"),
-            zaalindeling: inst.zaalindeling.clone(),
+            stoelenplan: inst.stoelenplan.clone(),
             map: inst.map.clone(),
             beelden: Monitor::ALLE.map(|m| watch::channel(leeg_beeld(m)).0),
             renderers: watch::channel(Renderers::default()).0,
@@ -193,8 +193,8 @@ impl Server {
         if let Some(pad) = inst.invoer {
             invoerbestand::volg(gedeeld.clone(), pad);
         }
-        if let Some(pad) = inst.zaalindeling {
-            invoerbestand::volg_zaalindeling(gedeeld.clone(), pad);
+        if let Some(pad) = inst.stoelenplan {
+            invoerbestand::volg_stoelenplan(gedeeld.clone(), pad);
         }
         if let Some(od) = inst.open_data {
             stemmingslijst::volg(gedeeld.clone(), od.clone());
@@ -227,8 +227,8 @@ impl Server {
 
 struct Gedeeld {
     kern: Mutex<Kern>,
-    /// Het bestand met de Zaalindeling; een gegeven Stoel komt erin terug.
-    zaalindeling: Option<PathBuf>,
+    /// Het bestand met het Stoelenplan; een gegeven Stoel komt erin terug.
+    stoelenplan: Option<PathBuf>,
     /// De laatste Stand, voor iedereen die meekijkt.
     uitzending: watch::Sender<GenummerdeStand>,
     /// Wordt `true` als de server stopt.
@@ -446,8 +446,8 @@ impl Gedeeld {
                 let nieuw = GenummerdeStand { volgnummer, stand };
                 match kern.opslag.schrijf_stand(&nieuw) {
                     Ok(()) => {
-                        if let (Opdracht::GeefStoel { .. }, Some(pad)) = (opdracht, &self.zaalindeling) {
-                            schrijf_zaalindeling(pad, &nieuw.stand.zaalindeling);
+                        if let (Opdracht::GeefStoel { .. }, Some(pad)) = (opdracht, &self.stoelenplan) {
+                            schrijf_stoelenplan(pad, &nieuw.stand.stoelenplan);
                         }
                         let volgnummer = nieuw.volgnummer;
                         kern.huidig = nieuw.clone();
@@ -471,12 +471,12 @@ impl Gedeeld {
     }
 }
 
-/// Schrijft de Zaalindeling terug naar haar bestand, via een tijdelijk bestand ernaast.
-fn schrijf_zaalindeling(pad: &std::path::Path, z: &gedeeld::zaalindeling::Zaalindeling) {
+/// Schrijft het Stoelenplan terug via een tijdelijk bestand ernaast.
+fn schrijf_stoelenplan(pad: &std::path::Path, z: &gedeeld::stoelenplan::Stoelenplan) {
     let tijdelijk = pad.with_extension("json.nieuw");
     let gelukt = std::fs::write(&tijdelijk, z.als_json()).and_then(|()| std::fs::rename(&tijdelijk, pad));
     if let Err(e) = gelukt {
-        tracing::error!("Zaalindeling niet teruggeschreven naar {}: {e}", pad.display());
+        tracing::error!("Stoelenplan niet teruggeschreven naar {}: {e}", pad.display());
     }
 }
 

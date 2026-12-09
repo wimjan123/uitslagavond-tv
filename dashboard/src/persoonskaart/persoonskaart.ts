@@ -46,9 +46,9 @@ export interface Kandidaat {
   foto: boolean;
 }
 
-/** De Stoel van een Kamerlid in de Zaalindeling (gelijk aan `Zaalindeling::stoel_van`). */
+/** De Stoel van een Kamerlid in het Stoelenplan (gelijk aan `Stoelenplan::stoel_van`). */
 export function stoelVan(s: Stand, kamerlid: string): Stoel | null {
-  const b = s.zaalindeling.stoelen.find((x) => x.kamerlid === kamerlid);
+  const b = s.stoelenplan.stoelen.find((x) => x.kamerlid === kamerlid);
   return b ? { vak: b.vak, rij: b.rij, nummer: b.nummer } : null;
 }
 
@@ -96,7 +96,7 @@ export function zoek(s: Stand, tekst: string, max = 12): Kandidaat[] {
 export function opStoel(s: Stand, i: number): Kandidaat | null {
   const stoel = stoelOp(i);
   if (!stoel) return null;
-  const b = s.zaalindeling.stoelen.find((x) => x.vak === stoel.vak && x.rij === stoel.rij && x.nummer === stoel.nummer);
+  const b = s.stoelenplan.stoelen.find((x) => x.vak === stoel.vak && x.rij === stoel.rij && x.nummer === stoel.nummer);
   const id = b?.kamerlid;
   if (!id) return null;
   return kandidaten(s).find((k) => k.wie.soort === "Kamerlid" && k.wie.id === id) ?? null;
@@ -108,7 +108,7 @@ export function waarschuwingen(s: Stand, wie: Wie): string[] {
   if (!k) return [wie.soort === "Kamerlid" ? "Dit Kamerlid zit niet meer in de Kamer" : "Deze persoon is gewist"];
   const uit: string[] = [];
   if (!k.foto) uit.push("Geen foto: de kaart toont de voorletters op de partijkleur");
-  if (wie.soort === "Kamerlid" && !k.stoel) uit.push("Geen Stoel in de Zaalindeling: er licht niets op en de camera gaat naar het Standpunt van het Sjabloon");
+  if (wie.soort === "Kamerlid" && !k.stoel) uit.push("Geen Stoel in het Stoelenplan: er licht niets op en de camera gaat naar het Standpunt van het Sjabloon");
   return uit;
 }
 

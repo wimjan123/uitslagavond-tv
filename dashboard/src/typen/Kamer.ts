@@ -29,6 +29,6 @@ partij_van: { [key in string]: string },
 laatste_ophaal: Kamermelding | null, 
 /**
  * Kamerleden die er bij een eerder ophalen waren en nu niet meer, zoals ze het laatst
- * waren. Voor het voorstel van een Stoel bij een wissel (zie [`crate::zaalindeling`]).
+ * waren. Voor het voorstel van een Stoel bij een wissel (zie [`crate::stoelenplan`]).
  */
 vertrokken: Array<Kamerlid>, };

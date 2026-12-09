@@ -37,7 +37,7 @@ pub enum Graphic {
     /// Dezelfde gegevens als de Fractielijst: twee kolommen partijlogo's, voor en tegen.
     FractiesVoorEnTegen { uitslag: Stemmingsuitslag },
     /// De Zetels van één set in de Zaal, in de Uitslagindeling, met labels voor naam en Zetels
-    /// aan of uit. In de Zaalindeling toont hij de Kamer die zit: elke Stoel in de kleur van de
+    /// aan of uit. In het Stoelenplan toont hij de Kamer die zit: elke Stoel in de kleur van de
     /// Fractie van wie er zit, en `set` telt niet. `cijfers` vult de server bij klaarzetten in;
     /// daarna houdt de Graphic die vast.
     Zetelverdeling {
@@ -174,7 +174,8 @@ pub enum Indeling {
     #[default]
     Uitslagindeling,
     /// De Kamer die zit: elk Kamerlid op zijn eigen Stoel.
-    Zaalindeling,
+    #[serde(alias = "Zaalindeling")]
+    Stoelenplan,
 }
 
 /// Velden van de Zetelverdeling in de [`crate::sjabloon::Invulling`]: "ja" of leeg.
@@ -206,10 +207,13 @@ impl Graphic {
                     ..Default::default()
                 };
             }
-            Graphic::Zetelverdeling { set, namen, zetels, indeling, .. } => {
+            Graphic::Zetelverdeling { set, namen, zetels, indeling, cijfers } => {
                 let set = match indeling {
                     Indeling::Uitslagindeling => set.clone(),
-                    Indeling::Zaalindeling => crate::uitslagindeling::ZAALINDELING.into(),
+                    Indeling::Stoelenplan => cijfers.as_ref().map_or_else(
+                        || crate::uitslagindeling::STOELENPLAN.into(),
+                        |c| c.set.id.clone(),
+                    ),
                 };
                 let ja = |aan: bool| if aan { "ja" } else { "" }.to_string();
                 return crate::sjabloon::Invulling {

@@ -1,11 +1,11 @@
-"""Zet de PDF "Zetelverdeling plenaire zaal" van de Tweede Kamer over naar een Zaalindeling.
+"""Zet de PDF "Zetelverdeling plenaire zaal" van de Tweede Kamer over naar een Stoelenplan.
 
 Zo is `tk2025.json` gemaakt (#53). Daarna past de Regie het bestand met de hand aan; draai dit
 script alleen opnieuw voor een nieuwe PDF.
 
     python3 -m venv /tmp/pdf && /tmp/pdf/bin/pip install pymupdf numpy scipy pillow
-    /tmp/pdf/bin/python -I zaalindeling/overzetten.py <pdf> <peildatum JJJJ-MM-DD> \
-        crates/gedeeld/src/zaalkaart.rs zaalindeling/tk2025.json [controlebeeld.png]
+    /tmp/pdf/bin/python -I stoelenplan/overzetten.py <pdf> <peildatum JJJJ-MM-DD> \
+        crates/gedeeld/src/zaalkaart.rs stoelenplan/tk2025.json [controlebeeld.png]
 
 Stap 1, de PDF: elke Stoel is een vlak in de tekening. De vlakken gaan in zes groepen (de vakken)
 op hun hoek vanaf het midden van de waaier. Per vak legt het script de 25 Stoelen van het model

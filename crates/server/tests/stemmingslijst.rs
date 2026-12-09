@@ -152,7 +152,7 @@ async fn de_server_leest_de_stemmingslijst_in_en_houdt_hem_bij() {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: Some(OpenData {
             basis,
             elke: Duration::from_millis(100),

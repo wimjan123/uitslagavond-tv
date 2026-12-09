@@ -56,14 +56,14 @@ Dat zet het programma in `~/uitslagavond/programma`, maakt `~/uitslagavond/data`
   ```
 
   Ubuntu geeft een gamepad al aan wie is ingelogd. De regel geeft hem ook aan de groep `plugdev`, zodat de server hem leest als niemand is ingelogd.
-- **Cijfers en Zaalindeling**: het pakket heeft in `start/` de uitslag van 2025 en de Zaalindeling. De server leest ze en schrijft in de Zaalindeling, dus kopieer ze eenmalig naast de data, zodat een nieuwe versie ze niet overschrijft:
+- **Cijfers en Stoelenplan**: het pakket heeft in `start/` de uitslag van 2025 en het Stoelenplan. De server leest ze en schrijft in het Stoelenplan, dus kopieer ze eenmalig naast de data, zodat een nieuwe versie ze niet overschrijft:
 
   ```sh
   cp ~/uitslagavond/programma/start/uitslag-tk2025.json ~/uitslagavond/cijfers.json
-  cp ~/uitslagavond/programma/start/tk2025.json ~/uitslagavond/zaalindeling.json
+  cp ~/uitslagavond/programma/start/tk2025.json ~/uitslagavond/stoelenplan.json
   ```
 
-  Zet dan in de instellingen `UITSLAGAVOND_SERVER_OPTIES=--invoer /home/uitslagavond/uitslagavond/cijfers.json --zaalindeling /home/uitslagavond/uitslagavond/zaalindeling.json` en herstart met `systemctl --user restart uitslagavond-server`.
+  Zet dan in de instellingen `UITSLAGAVOND_SERVER_OPTIES=--invoer /home/uitslagavond/uitslagavond/cijfers.json --stoelenplan /home/uitslagavond/uitslagavond/stoelenplan.json` en herstart met `systemctl --user restart uitslagavond-server`.
 - **De Zaal** voor het Voorbeeld: zie stap 5.
 - Controle: `systemctl --user status uitslagavond-server`, en open `http://<regie-pc>:7400/` op een laptop. De sleutel voor het dashboard staat in `~/.config/uitslagavond/omgeving`.
 
@@ -117,7 +117,7 @@ Er is geen installatiescript voor Windows en het is nog niet op een echte Window
 
 ## Wat getest is
 
-- **Ubuntu 26.04.1 zonder scherm** (de cloud-image van Ubuntu, geboot met `systemd-nspawn` en systemd 259 als init, zonder netwerk naar buiten): `installeer.sh regie` als gewone gebruiker; de server en de Renderer Voorbeeld starten, ook na een herstart zonder inlog; de server weigert zonder sleutel (401), geeft met sleutel de Stand (200) en het dashboard; met de startbestanden leest hij de cijfers en de Zaalindeling in (logboek: `LeesInvoer`, `LeesZaalindeling`); `systemctl --user stop` stopt hem netjes; `systemd-analyze --user verify` vindt niets. Het Voorbeeld tekende daar met software-Vulkan (Mesa, zoals op Ubuntu Desktop), zonder Zaal.
+- **Ubuntu 26.04.1 zonder scherm** (de cloud-image van Ubuntu, geboot met `systemd-nspawn` en systemd 259 als init, zonder netwerk naar buiten): `installeer.sh regie` als gewone gebruiker; de server en de Renderer Voorbeeld starten, ook na een herstart zonder inlog; de server weigert zonder sleutel (401), geeft met sleutel de Stand (200) en het dashboard; met de startbestanden leest hij de cijfers en het Stoelenplan in (logboek: `LeesInvoer`, `LeesStoelenplan`); `systemctl --user stop` stopt hem netjes; `systemd-analyze --user verify` vindt niets. Het Voorbeeld tekende daar met software-Vulkan (Mesa, zoals op Ubuntu Desktop), zonder Zaal.
 - **`installeer.sh ether`** zet de Renderer aan voor de GNOME-sessie; zonder sessie blijft hij uit, zoals bedoeld.
 - **Volledig scherm** in een X-server zonder scherm (Xvfb, 1920 x 1080) op een Nvidia-kaart: randloos over het hele scherm, zonder muispijl, met de lijst van monitors en de melding over de verversing in het logboek.
 - **Niet getest**: GNOME op Wayland met een echt scherm, de gamepad en de udev-regel op echte hardware, de Nvidia-driver van Ubuntu 26.04, Windows. Vsync op een echte HDMI-uitgang van 50 Hz en de mixer komen in #66 en #68.
