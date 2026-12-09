@@ -134,7 +134,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
 function SjabloonEditor() {
   const regie = useRegie();
   const stand = regie.stand!.stand;
-  const rijen = useMemo(() => sjablonenLijst(stand.sjablonen), [stand.sjablonen]);
+  const rijen = useMemo(() => sjablonenLijst(stand.sjablonen, stand.uitzendmodus), [stand.sjablonen, stand.uitzendmodus]);
 
   const [gekozenId, setGekozenId] = useState<string>(rijen[0]?.sjabloon.id ?? "titelkaart");
   const opgeslagen = useMemo(() => rijen.find((r) => r.sjabloon.id === gekozenId) ?? rijen[0], [rijen, gekozenId]);
@@ -699,7 +699,7 @@ function SjabloonEditor() {
                   { soort: "Partijbeweging", label: "Bewegingen naar de Partij" },
                   { soort: "Stoelbeweging", label: "Bewegingen naar de Stoel" },
                   { soort: "Zaalbeweging", label: "Zetelverdeling-bewegingen" },
-                  { soort: "Coalitiebeweging", label: "Coalitie & 76-grens" },
+                  { soort: "Coalitiebeweging", label: stand.uitzendmodus === "ProvincialeStaten" ? "Meerderheidsgrens" : "Coalitie & 76-grens" },
                   { soort: "Paneelbeweging", label: "Bewegingen boven het paneel" },
                   { soort: "Standpunt", label: "Standpunten" },
                   { soort: "Camerarit", label: "Cameraritten" },

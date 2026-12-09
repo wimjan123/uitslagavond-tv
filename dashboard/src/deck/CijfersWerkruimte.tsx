@@ -38,6 +38,7 @@ export function CijfersWerkruimte() {
   if (!stand) return null;
 
   const totaal = actief ? som(actief) : 0;
+  const zetelaantal = stand.zaalplattegrond?.length ?? 150;
   const anderen = regie.bewerkingen.filter((b) => b.set === actief?.id);
 
   async function maakSet() {
@@ -100,8 +101,8 @@ export function CijfersWerkruimte() {
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           {sub === "sets" && actief && (
             <>
-              <span className={`chip ${totaal === 150 ? "preview" : "warn"} mono`}>
-                {totaal} / 150
+              <span className={`chip ${totaal === zetelaantal ? "preview" : "warn"} mono`}>
+                {totaal} / {zetelaantal}
               </span>
               <button
                 type="button"
@@ -172,6 +173,7 @@ export function CijfersWerkruimte() {
                   kleur={p.kleur}
                   waarde={actief.zetels[p.sleutel] ?? 0}
                   vergrendeld={actief.vergrendeld}
+                  zetelaantal={zetelaantal}
                   opZet={(n) => void regie.stuur({ soort: "ZetZetels", set: actief.id, partij: p.sleutel, zetels: n }, BIJ)}
                 />
               ))}
@@ -245,6 +247,7 @@ function ZetelRij({
   waarde,
   vergrendeld,
   opZet,
+  zetelaantal,
 }: {
   naam: string;
   volledig: string;
@@ -252,13 +255,14 @@ function ZetelRij({
   waarde: number;
   vergrendeld: boolean;
   opZet: (n: number) => void;
+  zetelaantal: number;
 }) {
   const [tekst, setTekst] = useState(String(waarde));
   useEffect(() => setTekst(String(waarde)), [waarde]);
 
   function bewaar() {
     const n = Number.parseInt(tekst, 10);
-    if (Number.isFinite(n) && n >= 0 && n <= 150 && n !== waarde) opZet(n);
+    if (Number.isFinite(n) && n >= 0 && n <= zetelaantal && n !== waarde) opZet(n);
     else setTekst(String(waarde));
   }
 
@@ -270,7 +274,7 @@ function ZetelRij({
         className="input sm cijfers-input"
         type="number"
         min={0}
-        max={150}
+        max={zetelaantal}
         disabled={vergrendeld}
         value={tekst}
         onChange={(e) => setTekst(e.target.value)}

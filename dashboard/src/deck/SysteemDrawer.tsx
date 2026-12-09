@@ -1,11 +1,17 @@
 // Systeem-lade (Slide-over vanuit de klikbare statuspil in de Transportbalk):
 // Verbonden Renderers & versie-controle, Werkplek wisselen, datameldingen (Kamer, Zaal, Invoer).
-import { AlertTriangle, CheckCircle2, LogOut, Monitor, Server, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Lock, LogOut, Monitor, Server, X } from "lucide-react";
+import { useState } from "react";
 import { useRegie } from "../regie/regie";
+import { etherIsLeeg, UITZENDMODI } from "../regie/uitzendmodus";
+
+const UITZENDMODUS = "uitzendmodus";
 
 export function SysteemDrawer({ opSluit }: { opSluit: () => void }) {
   const regie = useRegie();
   const stand = regie.stand?.stand;
+  const [bezig, setBezig] = useState(false);
+  const live = stand && !etherIsLeeg(stand);
 
   return (
     <div className="drawer-backdrop" onClick={opSluit}>
@@ -36,10 +42,43 @@ export function SysteemDrawer({ opSluit }: { opSluit: () => void }) {
             </div>
           </div>
 
+          <div className="field">
+            <label id="uitzendmodus-label">Uitzendmodus</label>
+            <div className="seg" role="group" aria-labelledby="uitzendmodus-label"
+              aria-describedby={live ? "uitzendmodus-live" : undefined}>
+              {UITZENDMODI.map(({ id, naam }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={stand?.uitzendmodus === id ? "active amber" : ""}
+                  aria-pressed={stand?.uitzendmodus === id}
+                  disabled={!stand || regie.staat !== "verbonden" || live || bezig}
+                  onClick={async () => {
+                    if (stand?.uitzendmodus === id) return;
+                    setBezig(true);
+                    try {
+                      await regie.stuur({ soort: "ZetUitzendmodus", modus: id }, UITZENDMODUS);
+                    } finally {
+                      setBezig(false);
+                    }
+                  }}
+                >
+                  {naam}
+                </button>
+              ))}
+            </div>
+            {live && <div id="uitzendmodus-live" className="melding-balk warn"><Lock size={14} />
+              Maak de Ether leeg om van Uitzendmodus te wisselen.
+            </div>}
+            {regie.melding?.bij === UITZENDMODUS && (
+              <div role="status" className="melding-balk">{regie.melding.tekst}</div>
+            )}
+          </div>
+
           {/* Datameldingen */}
           {((stand?.cijfers.laatste_invoer?.waarschuwingen.length ?? 0) > 0 ||
             (stand?.kamer.laatste_ophaal?.fracties_nieuw.length ?? 0) > 0 ||
-            (stand?.zaalmelding.zonder_stoel.length ?? 0) > 0) && (
+            (stand?.uitzendmodus !== "ProvincialeStaten" && (stand?.zaalmelding.zonder_stoel.length ?? 0) > 0)) && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {stand?.cijfers.laatste_invoer?.waarschuwingen.map((w, i) => (
                 <div key={i} className="melding-balk warn">
@@ -53,7 +92,7 @@ export function SysteemDrawer({ opSluit }: { opSluit: () => void }) {
                   <span>Nieuwe fracties zonder kleur: {stand!.kamer.laatste_ophaal!.fracties_nieuw.join(", ")}</span>
                 </div>
               )}
-              {(stand?.zaalmelding.zonder_stoel.length ?? 0) > 0 && (
+              {(stand?.uitzendmodus !== "ProvincialeStaten" && (stand?.zaalmelding.zonder_stoel.length ?? 0) > 0) && (
                 <div className="melding-balk warn">
                   <AlertTriangle size={14} />
                   <span>
