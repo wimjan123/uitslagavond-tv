@@ -2,9 +2,9 @@
 import type { Bezetting } from "./Bezetting";
 
 /**
- * De Zaalindeling van één Kamerperiode.
+ * Het Stoelenplan van één Kamerperiode.
  */
-export type Zaalindeling = { 
+export type Stoelenplan = { 
 /**
  * Het jaar waarin de Kamer beëdigd werd, zoals "2025".
  */

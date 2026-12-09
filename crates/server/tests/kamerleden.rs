@@ -285,7 +285,7 @@ async fn start_elke(map: &Path, basis: String, elke: Duration) -> Server {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: Some(OpenData {
             basis,
             elke,

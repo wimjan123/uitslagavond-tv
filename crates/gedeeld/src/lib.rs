@@ -25,7 +25,7 @@ mod tablet;
 pub mod stemmingen;
 pub mod uitslagindeling;
 pub mod vaste_ritten;
-pub mod zaalindeling;
+pub mod stoelenplan;
 pub mod zaalkaart;
 pub mod zetelbalk;
 #[cfg(feature = "volger")]
@@ -47,7 +47,7 @@ use crate::presets::Preset;
 use crate::stemmingen::{Lijstpunt, OpgehaaldeUitslag, Stemgedrag, StemmingWeigering, Stemmingen};
 pub use crate::stoelbeeld::{Stoelbeeld, Stoelbron};
 use crate::uitslagindeling::{Uitslagvolgorde, Volgorde, Zetelstand};
-use crate::zaalindeling::{ZaalWeigering, Zaalindeling, Zaalmelding};
+use crate::stoelenplan::{Stoelenplan, ZaalWeigering, Zaalmelding};
 
 /// Versie van het systeem: de versie uit Cargo.toml plus de commit, zoals `0.1.0+4a46080` (zie
 /// `build.rs`). De server weigert een Renderer met een andere versie.
@@ -106,9 +106,9 @@ pub struct Stand {
     #[serde(default)]
     pub uitslagindeling: Volgorde,
     /// Welk Kamerlid op welke Stoel zit, uit het bestand van de Kamerperiode.
-    #[serde(default)]
-    pub zaalindeling: Zaalindeling,
-    /// Wat er niet klopt aan de Zaalindeling en de voorstellen bij een wissel: uitgerekend na
+    #[serde(default, alias = "zaalindeling")]
+    pub stoelenplan: Stoelenplan,
+    /// Wat er niet klopt aan het Stoelenplan en de voorstellen bij een wissel: uitgerekend na
     /// elke Opdracht.
     #[serde(default)]
     pub zaalmelding: Zaalmelding,
@@ -157,7 +157,7 @@ impl Default for Stand {
             presets: Vec::new(),
             uitslagvolgorde: Uitslagvolgorde::default(),
             uitslagindeling: Volgorde::default(),
-            zaalindeling: Zaalindeling::default(),
+            stoelenplan: Stoelenplan::default(),
             zaalmelding: Zaalmelding::default(),
             personen: Vec::new(),
             persoonskaart_extra: Extra::default(),
@@ -443,8 +443,8 @@ pub enum Opdracht {
     /// "Vastleggen en klaarzetten": zet de uitslag klaar als Graphic. Staat dezelfde Stemming al
     /// klaar, dan wijzigt die Graphic, zodat Bijwerken de Ether bijwerkt.
     LegStemmingVast { stemming: String },
-    /// Waar een Stemming de Stoelen kleurt: in de Zaalindeling (standaard) of, tussen de
-    /// beëdiging en een nieuwe Zaalindeling, in de Uitslagindeling met elke Fractie als één blok.
+    /// Waar een Stemming de Stoelen kleurt: in het Stoelenplan (standaard) of, tussen de
+    /// beëdiging en een nieuw Stoelenplan, in de Uitslagindeling met elke Fractie als één blok.
     ZetStemmingIndeling { indeling: Indeling },
     /// De officiële uitslagen die de server ophaalde (Controle na de uitzending). De server stuurt
     /// deze zelf. De invoer van de Regie verandert niet.
@@ -474,10 +474,15 @@ pub enum Opdracht {
     /// Zet de volgorde van de Partijen in de Uitslagindeling, vóór de uitzending.
     ZetUitslagvolgorde { volgorde: Uitslagvolgorde },
 
-    // De Zaalindeling (zie de module `zaalindeling`).
-    /// Leest het bestand met de Zaalindeling in. De server stuurt deze zelf als het bestand
+    // Het Stoelenplan (zie de module `stoelenplan`).
+    /// Leest het bestand met het Stoelenplan in. De server stuurt deze zelf als het bestand
     /// verandert.
-    LeesZaalindeling { bestand: String, zaalindeling: Zaalindeling },
+    #[serde(alias = "LeesZaalindeling")]
+    LeesStoelenplan {
+        bestand: String,
+        #[serde(alias = "zaalindeling")]
+        stoelenplan: Stoelenplan,
+    },
     /// Geeft een Kamerlid een Stoel, zoals bij het bevestigen van een voorstel na een wissel.
     GeefStoel { kamerlid: String, stoel: Stoel },
 
@@ -947,7 +952,7 @@ impl Stand {
             Opdracht::ZetStemmingIndeling { indeling } => self.stemmingen.indeling = *indeling,
             Opdracht::LegStemmingVast { stemming } => {
                 let stoelen = stemmingen::Stoelbron {
-                    zaal: &self.zaalindeling,
+                    zaal: &self.stoelenplan,
                     volgorde: &self.uitslagvolgorde.bepaal(&self.cijfers),
                 };
                 let graphic = self.stemmingen.leg_vast(stemming, &self.kamer, &self.cijfers, &stoelen)?;
@@ -1040,9 +1045,9 @@ impl Stand {
             }
             Opdracht::ZetPresetOpTablet { nummer, aan } => self.preset_mut(*nummer)?.op_tablet = *aan,
             Opdracht::ZetUitslagvolgorde { volgorde } => self.uitslagvolgorde = volgorde.clone(),
-            Opdracht::LeesZaalindeling { zaalindeling, .. } => self.zaalindeling = zaalindeling.clone(),
+            Opdracht::LeesStoelenplan { stoelenplan, .. } => self.stoelenplan = stoelenplan.clone(),
             Opdracht::GeefStoel { kamerlid, stoel } => {
-                self.zaalindeling.geef_stoel(&self.kamer, kamerlid, *stoel)?
+                self.stoelenplan.geef_stoel(&self.kamer, kamerlid, *stoel)?
             }
             Opdracht::BewaarPersoon { persoon } => self.bewaar_persoon(persoon, h.volgnummer)?,
             Opdracht::WisPersoon { persoon } => self.wis_persoon(persoon)?,
@@ -1235,7 +1240,7 @@ impl Stand {
             }
         }
         self.uitslagindeling = self.uitslagvolgorde.bepaal(&self.cijfers);
-        self.zaalmelding = self.zaalindeling.melding(&self.kamer);
+        self.zaalmelding = self.stoelenplan.melding(&self.kamer);
         self.stemmingen.reken_controle(&self.kamer);
         Ok(())
     }
@@ -1254,8 +1259,8 @@ impl Stand {
                 Indeling::Uitslagindeling => Zetelstand::van(&volgorde, &self.cijfers, set)
                     .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?
                     .op_grootte(),
-                Indeling::Zaalindeling => {
-                    Zetelstand::van_zaal(&volgorde, &self.cijfers, &self.kamer, &self.zaalindeling)
+                Indeling::Stoelenplan => {
+                    Zetelstand::van_zaal(&volgorde, &self.cijfers, &self.kamer, &self.stoelenplan)
                 }
             });
         }
@@ -1831,8 +1836,9 @@ pub enum Afzender {
     Invoerbestand { pad: String },
     /// De open data van de Tweede Kamer, die de server zelf ophaalt.
     OpenData { bron: String },
-    /// Het bestand met de Zaalindeling, dat de server zelf inleest.
-    Zaalindeling { pad: String },
+    /// Het bestand met het Stoelenplan, dat de server zelf inleest.
+    #[serde(alias = "Zaalindeling")]
+    Stoelenplan { pad: String },
     /// De gamepad aan de server, met de naam die de controller zelf opgeeft.
     Gamepad { naam: String },
 }
@@ -1845,7 +1851,7 @@ impl Afzender {
             Afzender::Renderer { rol, .. } => format!("Renderer {rol:?}"),
             Afzender::Invoerbestand { .. } => "Invoerbestand".into(),
             Afzender::OpenData { .. } => "Open data".into(),
-            Afzender::Zaalindeling { .. } => "Zaalindeling".into(),
+            Afzender::Stoelenplan { .. } => "Stoelenplan".into(),
             Afzender::Gamepad { .. } => "Gamepad".into(),
         }
     }

@@ -22,7 +22,7 @@ partij?: string,
  */
 functie?: string, 
 /**
- * De Stoel in de Zaalindeling; een eigen persoon heeft er nooit een.
+ * De Stoel in het Stoelenplan; een eigen persoon heeft er nooit een.
  */
 stoel?: Stoel, leeftijd?: number, woonplaats?: string, geboorteplaats?: string, 
 /**

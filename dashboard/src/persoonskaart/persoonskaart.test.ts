@@ -29,7 +29,7 @@ const stand = {
     partij_van: { "f-rood": "rood" },
   },
   cijfers: { partijen: [{ sleutel: "rood", kort: "ROOD" }] },
-  zaalindeling: {
+  stoelenplan: {
     stoelen: [
       { vak: 2, rij: 3, nummer: 1, kamerlid: "noelle", naam: "" },
       { vak: 1, rij: 1, nummer: 1, kamerlid: "dirk", naam: "" },

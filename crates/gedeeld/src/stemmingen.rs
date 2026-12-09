@@ -19,7 +19,7 @@ use ts_rs::TS;
 use crate::cijfers::Cijfers;
 use crate::kamer::{Kamer, Kamerlid};
 use crate::uitslagindeling::{Volgorde, stoelen_van_links_naar_rechts};
-use crate::zaalindeling::Zaalindeling;
+use crate::stoelenplan::Stoelenplan;
 use crate::{AANTAL_STOELEN, Graphic, Indeling};
 
 mod controle;
@@ -41,25 +41,25 @@ pub struct Stemmingen {
     pub ingelezen: Option<String>,
     /// In de volgorde van de Stemmingslijst; moties die de Regie intypte staan achteraan.
     pub lijst: Vec<Stemming>,
-    /// Waar een Stemming de Stoelen kleurt. Standaard de Zaalindeling; tussen de beëdiging en
-    /// een nieuwe Zaalindeling kiest de Regie de Uitslagindeling (besluit #25).
-    #[serde(default = "zaalindeling")]
+    /// Waar een Stemming de Stoelen kleurt. Standaard het Stoelenplan; tussen de beëdiging en
+    /// een nieuw Stoelenplan kiest de Regie de Uitslagindeling (besluit #25).
+    #[serde(default = "stoelenplan")]
     pub indeling: Indeling,
 }
 
 impl Default for Stemmingen {
     fn default() -> Self {
-        Stemmingen { dag: None, ingelezen: None, lijst: Vec::new(), indeling: Indeling::Zaalindeling }
+        Stemmingen { dag: None, ingelezen: None, lijst: Vec::new(), indeling: Indeling::Stoelenplan }
     }
 }
 
-fn zaalindeling() -> Indeling {
-    Indeling::Zaalindeling
+fn stoelenplan() -> Indeling {
+    Indeling::Stoelenplan
 }
 
 /// Waar Vastleggen de Stoelen van een Stemming vandaan haalt.
 pub struct Stoelbron<'a> {
-    pub zaal: &'a Zaalindeling,
+    pub zaal: &'a Stoelenplan,
     /// De Uitslagindeling van nu.
     pub volgorde: &'a Volgorde,
 }
@@ -496,7 +496,7 @@ pub struct Stemmingsuitslag {
     pub fracties: Vec<FractieInUitslag>,
     pub afwijkend: Vec<AfwijkendInUitslag>,
     /// Waar de Stoelen gekleurd zijn.
-    #[serde(default = "zaalindeling")]
+    #[serde(default = "stoelenplan")]
     pub indeling: Indeling,
     /// Kamerleden staan op een Stoel die het systeem koos: een hoofdelijke stemming in de
     /// Uitslagindeling, met de Kamerleden binnen het blok van hun Fractie op volgorde van de
@@ -601,7 +601,7 @@ impl Stemmingsuitslag {
         let sg = &s.stemgedrag;
         let voorlopig = indeling == Indeling::Uitslagindeling && sg.hoofdelijk;
         let stoelen = match indeling {
-            Indeling::Zaalindeling => bron
+            Indeling::Stoelenplan => bron
                 .zaal
                 .kamerleden(kamer)
                 .into_iter()

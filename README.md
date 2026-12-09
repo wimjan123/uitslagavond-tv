@@ -141,14 +141,14 @@ Per Stemming: **Uitkomst anders**, **Verschil per Fractie**, **Wacht op officiee
 
 De vertraging van Debat Direct meten: de server schrijft de eerste keer dat Debat Direct een uitslag heeft in zijn log hoeveel minuten na de hamerslag dat was (`Debat Direct heeft de uitslag van <nummer>: <n> minuten na de hamerslag (<hamerslag>)`). Dezelfde tijden staan per Stemming in `stand.json` (`controle.debat_direct_gezien` en `controle.officieel.hamerslag`) en in de tabel.
 
-## Zaalindeling: Kamerleden op hun Stoel
+## Stoelenplan voor de Tweede Kamer
 
-Start de server met `--zaalindeling zaalindeling/tk2025.json`. Dat bestand zegt per Stoel (vak, rij, nummer) welk Kamerlid er zit, met het id uit de open data; de naam staat er alleen bij om het te kunnen lezen. De Fractie volgt uit het Kamerlid, dus na een overstap kleurt de Stoel vanzelf naar de nieuwe Fractie.
+Start de server met `--stoelenplan stoelenplan/tk2025.json`. Dat bestand zegt per Stoel (vak, rij, nummer) welk Kamerlid er zit, met het id uit de open data; de naam staat er alleen bij om het te kunnen lezen. De Fractie volgt uit het Kamerlid, dus na een overstap kleurt de Stoel vanzelf naar de nieuwe Fractie. Een bestaand startcommando met `--zaalindeling` kan het eigen bestand blijven gebruiken.
 
-- `tk2025.json` is overgezet uit de PDF [Zetelverdeling plenaire zaal, november 2025](https://www.tweedekamer.nl/sites/default/files/2025-11/202511%20Zetelverdeling%20plenaire%20zaal.pdf) met `zaalindeling/overzetten.py`, met de Kamerleden van 22 november 2026. De PDF toont alleen blokken per Fractie, geen namen: binnen een blok staat de fractievoorzitter voorop en de rest op volgorde van de FractieZetel. Een afgesplitste Fractie (Groep Markuszower, Lid Keijzer) zit achterin het blok waar ze uit kwam.
+- `tk2025.json` is overgezet uit de PDF [Zetelverdeling plenaire zaal, november 2025](https://www.tweedekamer.nl/sites/default/files/2025-11/202511%20Zetelverdeling%20plenaire%20zaal.pdf) met `stoelenplan/overzetten.py`, met de Kamerleden van 22 november 2026. De PDF toont alleen blokken per Fractie, geen namen: binnen een blok staat de fractievoorzitter voorop en de rest op volgorde van de FractieZetel. Een afgesplitste Fractie (Groep Markuszower, Lid Keijzer) zit achterin het blok waar ze uit kwam.
 - Stoelen verschuiven: pas het bestand aan. De server leest het binnen een halve seconde in. De controle (ontbrekende of dubbele Stoelen, een Kamerlid op twee Stoelen) staat in het dashboard bij Systeem, onder de Kamer.
 - Bij een wissel stelt het dashboard voor dat het nieuwe Kamerlid de Stoel van de vertrokken persoon krijgt (eerst op dezelfde FractieZetel, anders in dezelfde Fractie). **Geef Stoel** bevestigt dat, en de server schrijft het terug in het bestand. Tot dan heeft het nieuwe Kamerlid geen Stoel.
-- De Zetelverdeling in de Zaal kiest bij Maken de Uitslagindeling (een set, per Partij één blok) of de Zaalindeling (de Kamer die zit, elk Kamerlid op zijn eigen Stoel).
+- Kies bij de Zetelverdeling in de Zaal in **Regie** voor **Uitslagindeling** (een set, per Partij één blok) of **Stoelenplan** (de Kamer die zit, elk Kamerlid op zijn eigen Stoel).
 
 ## Camera: Vrije camera, eigen Standpunten en Cameraritten
 

@@ -388,10 +388,10 @@ export function ZaalCameraWerkruimte() {
                 </button>
                 <button
                   type="button"
-                  className={indeling === "Zaalindeling" ? "active amber" : ""}
-                  onClick={() => setIndeling("Zaalindeling")}
+                  className={indeling === "Stoelenplan" ? "active amber" : ""}
+                  onClick={() => setIndeling("Stoelenplan")}
                 >
-                  Echte stoelen
+                  Stoelenplan
                 </button>
               </div>
             </div>

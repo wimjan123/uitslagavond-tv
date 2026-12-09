@@ -3,7 +3,7 @@ import type { Controle } from "./Controle";
 import type { Stoelvoorstel } from "./Stoelvoorstel";
 
 /**
- * Wat het dashboard over de Zaalindeling laat zien: uitgerekend na elke Opdracht.
+ * Wat het dashboard over het Stoelenplan laat zien: uitgerekend na elke Opdracht.
  */
 export type Zaalmelding = { controle: Controle, 
 /**
