@@ -22,7 +22,7 @@ async fn start(map: &Path) -> Server {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: None,
     })
     .await
@@ -176,7 +176,7 @@ async fn server_start_niet_zonder_sleutel() {
         sleutel: String::new(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: None,
     })
     .await;
@@ -542,7 +542,7 @@ async fn start_op(map: &Path, adres: std::net::SocketAddr) -> Server {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: None,
     })
     .await

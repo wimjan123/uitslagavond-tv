@@ -6,7 +6,7 @@ use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::{Foto, Fractie, Kamerlid};
 use gedeeld::persoonskaart::{Extra, Wie};
 use gedeeld::sjabloon::vast_sjabloon;
-use gedeeld::zaalindeling::{Bezetting, Zaalindeling};
+use gedeeld::stoelenplan::{Bezetting, Stoelenplan};
 use gedeeld::{Graphic, Herkomst, Opdracht, Stand, Stoel, Weigering};
 
 struct Proef {
@@ -54,12 +54,12 @@ impl Proef {
             fracties: vec![Fractie { id: "rood-f".into(), afkorting: "ROOD".into(), naam: "Rode Partij".into(), zetels: 2 }],
         })
         .unwrap();
-        let zaalindeling = Zaalindeling {
+        let stoelenplan = Stoelenplan {
             kamerperiode: "2025".into(),
             bron: String::new(),
             stoelen: vec![Bezetting { vak: 2, rij: 3, nummer: 1, kamerlid: Some("sanne".into()), naam: "Sanne Vries".into() }],
         };
-        p.doe(Opdracht::LeesZaalindeling { bestand: "proef.json".into(), zaalindeling }).unwrap();
+        p.doe(Opdracht::LeesStoelenplan { bestand: "proef.json".into(), stoelenplan }).unwrap();
         p
     }
 

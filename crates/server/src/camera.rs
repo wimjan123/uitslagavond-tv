@@ -1217,7 +1217,7 @@ mod tests {
         use gedeeld::camera::shot_op_stoel;
         use gedeeld::kamer::{Foto, Fractie, Kamerlid};
         use gedeeld::persoonskaart::{Extra, Wie};
-        use gedeeld::zaalindeling::{Bezetting, Zaalindeling};
+        use gedeeld::stoelenplan::{Bezetting, Stoelenplan};
         let mut stand = Stand::default();
         let mut v = 0;
         // VOORBEELDGEGEVENS: een verzonnen Kamerlid op Stoel 4-5-2
@@ -1246,12 +1246,12 @@ mod tests {
             fracties: vec![fractie],
         });
         let stoel = Stoel { vak: 4, rij: 5, nummer: 2 };
-        let zaalindeling = Zaalindeling {
+        let stoelenplan = Stoelenplan {
             kamerperiode: "2025".into(),
             bron: String::new(),
             stoelen: vec![Bezetting { vak: 4, rij: 5, nummer: 2, kamerlid: Some("proef".into()), naam: String::new() }],
         };
-        doe(&mut stand, &mut v, Opdracht::LeesZaalindeling { bestand: "proef".into(), zaalindeling });
+        doe(&mut stand, &mut v, Opdracht::LeesStoelenplan { bestand: "proef".into(), stoelenplan });
         let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
         let graphic = Graphic::Persoonskaart {
             wie: Wie::Kamerlid { id: "proef".into() },

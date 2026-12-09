@@ -1,4 +1,4 @@
-//! Let op een bestand dat de Regie bijhoudt (het invoerbestand of de Zaalindeling) en leest het
+//! Let op een bestand dat de Regie bijhoudt (het invoerbestand of het Stoelenplan) en leest het
 //! in zodra het verandert.
 //!
 //! De server kijkt elke 200 ms of de inhoud anders is. Een nieuwe inhoud leest hij pas in als
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gedeeld::cijfers::Invoer;
-use gedeeld::zaalindeling::Zaalindeling;
+use gedeeld::stoelenplan::Stoelenplan;
 use gedeeld::{Afzender, Opdracht};
 
 use crate::Gedeeld;
@@ -30,14 +30,14 @@ pub(crate) fn volg(g: Arc<Gedeeld>, pad: PathBuf) {
     });
 }
 
-/// Het bestand met de Zaalindeling. Een onleesbaar bestand laat de Zaalindeling zoals hij was.
-pub(crate) fn volg_zaalindeling(g: Arc<Gedeeld>, pad: PathBuf) {
+/// Het bestand met het Stoelenplan. Een onleesbaar bestand laat het Stoelenplan zoals het was.
+pub(crate) fn volg_stoelenplan(g: Arc<Gedeeld>, pad: PathBuf) {
     let naam = pad.display().to_string();
-    let afzender = Afzender::Zaalindeling { pad: naam.clone() };
+    let afzender = Afzender::Stoelenplan { pad: naam.clone() };
     volg_bestand(g, pad, afzender, move |inhoud| {
-        Ok(Opdracht::LeesZaalindeling {
+        Ok(Opdracht::LeesStoelenplan {
             bestand: naam.clone(),
-            zaalindeling: Zaalindeling::uit_json(inhoud)?,
+            stoelenplan: Stoelenplan::uit_json(inhoud)?,
         })
     });
 }

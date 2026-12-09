@@ -1,4 +1,4 @@
-//! De Sjablonen voor Stemmingen (#56): de Stoelen per stem in de Zaalindeling, de voorlopige
+//! De Sjablonen voor Stemmingen (#56): de Stoelen per stem in het Stoelenplan, de voorlopige
 //! vulling in de Uitslagindeling, en wat de drie Sjablonen invullen. Alles via `Stand::voer_uit`.
 //! VOORBEELDGEGEVENS: verzonnen Kamerleden en vijf Fracties die samen 150 Zetels hebben.
 
@@ -6,7 +6,7 @@ use gedeeld::kamer::{Foto, Fractie, Kamerlid};
 use gedeeld::sjabloon::{GRIJS, STEM_TEGEN, STEM_VOOR};
 use gedeeld::stemmingen::{AfwijkendeStem, GetikteFractie, Lijstpunt, Stem, Stemgedrag};
 use gedeeld::uitslagindeling::stoelen_van_links_naar_rechts;
-use gedeeld::zaalindeling::{Bezetting, Zaalindeling};
+use gedeeld::stoelenplan::{Bezetting, Stoelenplan};
 use gedeeld::{Graphic, Herkomst, Indeling, Kleur, Opdracht, Stand, Stoel};
 
 /// (id, afkorting, Zetels). Zonder partijlijst komen ze erbij als Fractie zonder lijst, met de
@@ -154,14 +154,14 @@ fn een_gewone_stemming_in_de_uitslagindeling_kleurt_elke_fractie_als_een_blok() 
 }
 
 #[test]
-fn in_de_zaalindeling_krijgt_alleen_de_stoel_van_de_afwijkende_stem_de_andere_kleur() {
+fn in_het_stoelenplan_krijgt_alleen_de_stoel_van_de_afwijkende_stem_de_andere_kleur() {
     let mut p = Proef::nieuw();
     // Eerste en Tweede (SP) en Zonderlijst (PVV) hebben een Stoel; Derde (SP) niet. Alle andere
     // Stoelen zijn leeg.
     let stoelen = [(Stoel { vak: 1, rij: 1, nummer: 1 }, "k-sp1"), (Stoel { vak: 1, rij: 1, nummer: 2 }, "k-sp2"), (Stoel { vak: 6, rij: 6, nummer: 6 }, "k-pvv")];
-    p.doe(Opdracht::LeesZaalindeling {
+    p.doe(Opdracht::LeesStoelenplan {
         bestand: "proef.json".into(),
-        zaalindeling: Zaalindeling {
+        stoelenplan: Stoelenplan {
             kamerperiode: "2025".into(),
             bron: "voorbeeldgegevens".into(),
             stoelen: stoelen
@@ -172,7 +172,7 @@ fn in_de_zaalindeling_krijgt_alleen_de_stoel_van_de_afwijkende_stem_de_andere_kl
     });
     let g = p.stem_en_leg_vast(false);
     let Graphic::UitslagStemming { uitslag } = &g else { panic!("{g:?}") };
-    assert_eq!(uitslag.indeling, Indeling::Zaalindeling, "standaard de Zaalindeling");
+    assert_eq!(uitslag.indeling, Indeling::Stoelenplan, "standaard het Stoelenplan");
     assert!(!uitslag.voorlopig);
     let kleuren = g.stoelkleuren().unwrap();
     let kleur = |s: Stoel| kleuren[s.index().unwrap()];

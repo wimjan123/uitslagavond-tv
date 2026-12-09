@@ -4,4 +4,4 @@ import type { Rol } from "./Rol";
 /**
  * Wie een Opdracht stuurt of de Stand volgt. Komt in het logboek.
  */
-export type Afzender = { "soort": "Werkplek", naam: string, } | { "soort": "Tablet", naam: string, } | { "soort": "Renderer", rol: Rol, versie: string, machine: string, } | { "soort": "Knop", naam: string, } | { "soort": "Invoerbestand", pad: string, } | { "soort": "OpenData", bron: string, } | { "soort": "Zaalindeling", pad: string, } | { "soort": "Gamepad", naam: string, };
+export type Afzender = { "soort": "Werkplek", naam: string, } | { "soort": "Tablet", naam: string, } | { "soort": "Renderer", rol: Rol, versie: string, machine: string, } | { "soort": "Knop", naam: string, } | { "soort": "Invoerbestand", pad: string, } | { "soort": "OpenData", bron: string, } | { "soort": "Stoelenplan", pad: string, } | { "soort": "Gamepad", naam: string, };

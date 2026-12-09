@@ -16,7 +16,7 @@ async fn start(map: &Path, invoer: &Path) -> Server {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: Some(invoer.to_owned()),
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: None,
     })
     .await
