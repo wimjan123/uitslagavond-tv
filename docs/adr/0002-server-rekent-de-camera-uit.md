@@ -11,3 +11,4 @@ De server rekent de camerapositie 100 keer per seconde zelf uit en stuurt die na
 - Tussen de stick en het beeld zit ongeveer 60 ms vertraging. Dat is geaccepteerd.
 - De server heeft de onzichtbare ruimte nodig waarin de camera mag vliegen, zodat hij zelf kan voorkomen dat de camera door een muur of tussen de Stoelen gaat.
 - Opslaan als Standpunt en opnemen als Camerarit lezen de positie bij de server. De Ether hoeft niets terug te melden.
+- Ook voor de Kaart (Nederland totaal, Nederland met ruimte voor paneel en de 12 automatische provincie-Standpunten uit het RD-kaartbestand) rekent de server de camera uit, zodat Ether en Reserve ook op de Kaart gelijk blijven.

@@ -44,6 +44,10 @@ _Avoid_: intensiteit, contrast
 Een losse kleuring van de Stoelen in de Zaal — uit verkiezingscijfers, één of meer Partijen, een Coalitie, een Stemming of losse Stoelen — met eigen Kleurovergang en Kleurkracht, zonder 2D-Graphic eroverheen.
 _Avoid_: stoelstand, stoelgraphic, zaalkleuring
 
+**Kaartbeeld**:
+Een losse kleuring van de Provincies en gemeenten op de Kaart (grootste Partij, sterkte van één Partij, winst en verlies, of binnen/nog niet binnen) inclusief kaartlegenda en labels, als tegenhanger van Stoelbeeld zonder 2D-Graphic eroverheen.
+_Avoid_: kaartkleuring, kaartstand, kaartgraphic
+
 **Stoelenplan**:
 De koppeling van Kamerleden aan Stoelen zoals de Kamer zelf de plekken in de echte zaal toewijst. Een Stoel krijgt de kleur van de Fractie van het Kamerlid dat er zit. Toont alleen de Kamer die nu zit: na een verkiezing is dat de oude Kamer tot de nieuwe beëdigd is.
 _Avoid_: Zaalindeling, plattegrond, zitplan
@@ -122,7 +126,7 @@ Een uitzending rond een Tweede Kamer- of Provinciale Statenverkiezing (inclusief
 _Avoid_: verkiezingsavond
 
 **Stand**:
-Alles wat op een moment vastligt over de uitzending: de cijfers, en voor zowel het Voorbeeld als de Ether de drie lagen — camera (Standpunt, Camerarit of Vrije camera), Stoelbeeld en Graphic — plus de gekozen overgang.
+Alles wat op een moment vastligt over de uitzending: de cijfers, voor zowel het Voorbeeld als de Ether de drie lagen (camera met Standpunt, Camerarit of Vrije camera, Stoelbeeld of Kaartbeeld, en Graphic) plus de gekozen overgang, en een eigen onderdeel voor het beeld en de vergrendeling van de Videowand.
 _Avoid_: status, state, toestand
 
 **Overvloeien**:
@@ -195,11 +199,11 @@ Een Sjabloon dat één persoon toont: een Kamerlid, of iemand die de Regie zelf 
 _Avoid_: Kamerlid-kaart, naamkaart
 
 **Preset**:
-Een opgeslagen combinatie van een Graphic, een Stoelbeeld en/of een Standpunt of Camerarit die de Regie met één klik klaarzet, met de gegevens zoals ze waren bij het opslaan.
+Een opgeslagen combinatie van een Graphic, een Stoelbeeld of Kaartbeeld en/of een Standpunt of Camerarit die de Regie met één klik klaarzet, met de gegevens zoals ze waren bij het opslaan.
 _Avoid_: knop, favoriet (en nooit voor een camerapositie: dat is een Standpunt)
 
 **Standpunt**:
-Een vooraf vastgelegde camerapositie in de Zaal, waar de camera vloeiend naartoe beweegt.
+Een vooraf vastgelegde camerapositie in de Zaal of boven de Kaart, waar de camera vloeiend naartoe beweegt.
 _Avoid_: preset, shot
 
 **Totaal boven het paneel**:

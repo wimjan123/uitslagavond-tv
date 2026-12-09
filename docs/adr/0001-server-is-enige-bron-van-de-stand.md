@@ -12,3 +12,4 @@ Eén server op een eigen regie-pc houdt de Stand bij. Elke Opdracht (dashboard, 
 - Elke Renderer moet uit twee opeenvolgende Standen zelf afleiden welke animatie hoort. Die logica zit in de Renderer, niet in de server.
 - Ether en Reserve lopen niet beeld-voor-beeld gelijk (geen genlock); een verschil van een of twee beelden is geaccepteerd.
 - Valt de server weg, dan houden de Renderers het laatste beeld vast tot hij terug is. De server zet de Stand na elke wijziging op schijf.
+- De Videowand heeft een eigen onderdeel in dezelfde Stand (los van Ether en Voorbeeld) en stuurt bij elke aanraking een gewone Opdracht naar de server, zodat het dashboard live kan meekijken, beeld sturen en aanraking vergrendelen, en de Videowand na een herstart direct herstelt.
