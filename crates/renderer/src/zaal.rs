@@ -644,6 +644,7 @@ fn kleur_de_bies(
 /// De kleurgolf: waar elke Stoel vandaan komt, waar hij heen gaat en hoe ver de golf is.
 #[derive(Resource, Default)]
 struct Golf {
+    langs_boog: bool,
     /// Er is al een Stand op de Stoelen gezet. Daarvoor (de eerste Stand na het opstarten) komt
     /// de kleur meteen, zonder golf (ADR 0001).
     begonnen: bool,
@@ -700,7 +701,12 @@ impl Golf {
         };
         match self.vorm {
             Overgangsvorm::Golf | Overgangsvorm::Vervagen => {
-                let f = kleurgolf::voortgang(self.vorm, self.rang[i], self.rang.len().saturating_sub(1), self.tijd, self.duur);
+                let (rang, laatste) = (self.rang[i], self.rang.len().saturating_sub(1));
+                let f = if self.langs_boog && self.vorm == Overgangsvorm::Vervagen {
+                    kleurgolf::vervaag_langs_boog(rang, laatste, self.tijd, self.duur)
+                } else {
+                    kleurgolf::voortgang(self.vorm, rang, laatste, self.tijd, self.duur)
+                };
                 if f >= 1.0 || van == lineair(naar) {
                     Stoelstand::Klaar
                 } else if f <= 0.0 {
@@ -980,11 +986,13 @@ fn kleur_stoelen(
     nabijheid: Option<Res<crate::lens::Nabijheid>>,
 ) {
     let veranderd = standen.is_changed() || !nieuw_leer.is_empty();
-    let nabij = nabijheid.map_or(0.0, |n| n.0);
-    if !veranderd && !golf.bezig && nabij == golf.nabij {
+    let langs_boog = standen.huidig.as_ref()
+        .is_some_and(|s| s.stand.uitzendmodus == gedeeld::Uitzendmodus::ProvincialeStaten);
+    if leer.is_empty() && !langs_boog && !golf.langs_boog {
         return;
     }
-    if leer.is_empty() {
+    let nabij = nabijheid.map_or(0.0, |n| n.0);
+    if !veranderd && !golf.bezig && nabij == golf.nabij {
         return;
     }
     if !nieuw_leer.is_empty() {
@@ -1009,7 +1017,8 @@ fn kleur_stoelen(
         }
         (golf.kracht, golf.nabij) = (kracht, nabij);
     }
-    if golf.rang.is_empty() {
+    if profiel.is_changed() || golf.rang.is_empty() {
+        *golf = Golf::default();
         let mut rang = vec![0; profiel.0.stoelaantal];
         for (r, &i) in profiel.0.stoelvolgorde.iter().enumerate() {
             rang[i] = r;
@@ -1029,6 +1038,7 @@ fn kleur_stoelen(
             .unwrap_or_default();
         let doel: Vec<Option<Kleur>> = (0..profiel.0.stoelaantal).map(|i| kleuren.get(i).copied()).collect();
         let ether_toon = standen.huidig.as_ref().and_then(|s| s.stand.ether.as_ref()).map(|e| e.getoond);
+        golf.langs_boog = langs_boog;
         if !golf.begonnen || !nieuw_leer.is_empty() {
             golf.van = doel.iter().map(|k| lineair(*k)).collect();
             golf.van_straalt = doel.iter().map(|k| straalt(*k)).collect();
@@ -1061,10 +1071,12 @@ fn kleur_stoelen(
                 golf.naar = doel;
                 golf.tijd = 0.0;
                 (golf.vorm, golf.duur) = (vorm, duur);
-                golf.opbouw = if vorm == Overgangsvorm::Opbouw {
-                    kleurgolf::Opbouw::nieuw(&golf.naar, &golf.rang, duur, overgang.opbouw)
-                } else {
-                    kleurgolf::Opbouw::default()
+                golf.opbouw = match vorm {
+                    Overgangsvorm::Opbouw if golf.langs_boog => kleurgolf::Opbouw::langs_boog(
+                        &golf.naar, &golf.rang, &profiel.0.stoelvolgorde, duur, overgang.opbouw,
+                    ),
+                    Overgangsvorm::Opbouw => kleurgolf::Opbouw::nieuw(&golf.naar, &golf.rang, duur, overgang.opbouw),
+                    _ => kleurgolf::Opbouw::default(),
                 };
                 golf.bezig = true;
             }

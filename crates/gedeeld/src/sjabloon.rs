@@ -1425,6 +1425,10 @@ pub const STEM_VOOR: Kleur = Kleur { r: 0x29, g: 0xb8, b: 0x94 };
 pub const STEM_TEGEN: Kleur = Kleur { r: 0xc0, g: 0x28, b: 0x3a };
 
 /// De `id` van de vaste Sjablonen voor Stemmingen.
+pub fn is_stemmingssjabloon(id: &str) -> bool {
+    matches!(id, UITSLAG_STEMMING | HOOFDELIJKE_STEMMING | FRACTIES_VOOR_EN_TEGEN)
+}
+
 pub const UITSLAG_STEMMING: &str = "uitslag-stemming";
 pub const FRACTIES_VOOR_EN_TEGEN: &str = "fracties-voor-en-tegen";
 pub const HOOFDELIJKE_STEMMING: &str = "hoofdelijke-stemming";

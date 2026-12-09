@@ -917,3 +917,80 @@ fn de_naambalk_van_de_titelkaart_past_om_de_tekst() {
     assert!(tl < 1782, "de kop steekt uit: {tl}");
     assert!((rl - tl).abs_diff(48) <= 6, "marge achter een lange kop: {}", rl - tl);
 }
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_zetelstrook_eerste_kamer_toont_75_vakjes_en_bouwt_in_20_seconden_op() {
+    use gedeeld::Indeling;
+    use gedeeld::sjabloon::{Opbouwwijze, ZETELVERDELING, vast_sjabloon};
+
+    let mut app = app(kopie("zetelstrook-ek"));
+    app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(Duration::from_secs(30));
+    let mut stand = stand_met_cijfers(r#"{"a":1,"b":38,"c":36}"#);
+    let mut volgnummer = 1;
+    let mut opdracht = |stand: &mut Stand, o| {
+        volgnummer += 1;
+        stand.voer_uit(&o, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        GenummerdeStand { volgnummer, stand: stand.clone() }
+    };
+    opdracht(&mut stand, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+    app.world_mut().resource_mut::<crate::zaal::Profiel>().0 = stand.zaalprofiel.clone();
+    let verdeel = Opdracht::ZetKlaar {
+        graphic: Graphic::Zetelverdeling {
+            set: "nu".into(), indeling: Indeling::VasteUitslagvolgorde,
+            namen: false, zetels: false, cijfers: None,
+        },
+        standpunt: None,
+    };
+    let toon = Opdracht::Toon { versie: None };
+
+    // Meet in de onderste helft van de strook, weg van labels, de drie verzadigde partijkleuren.
+    let aantal_vakjes = |beeld: &Rgb| {
+        let heeft_kleur = |x| {
+            let [r, g, b] = beeld.get_pixel(x, 870).0.map(i16::from);
+            r > g.max(b) + 35 || g > r.max(b) + 35 || b > r.max(g) + 35
+        };
+        (97..1824).filter(|&x| heeft_kleur(x) && !heeft_kleur(x - 1)).count()
+            + usize::from(heeft_kleur(96))
+    };
+    for wijze in [Opbouwwijze::Samen, Opbouwwijze::Vullen, Opbouwwijze::Vloeiend] {
+        let mut sjabloon = vast_sjabloon(ZETELVERDELING).unwrap();
+        sjabloon.kleurovergang.as_mut().unwrap().opbouw = wijze;
+        opdracht(&mut stand, Opdracht::ZetSjabloon { sjabloon });
+        let klaar = opdracht(&mut stand, verdeel.clone());
+        app.world_mut().resource_mut::<Standen>().huidig = Some(klaar);
+        for _ in 0..15 {
+            stap(&mut app);
+        }
+        let live = opdracht(&mut stand, toon.clone());
+        app.world_mut().resource_mut::<Standen>().huidig = Some(live);
+        stap(&mut app);
+
+        let ga_verder = |app: &mut App, seconden| {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(seconden)));
+            stap(app);
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
+        };
+        ga_verder(&mut app, 8);
+        let half = opname(&mut app);
+        let aantal = aantal_vakjes(&half);
+        assert!((1..74).contains(&aantal), "{wijze:?}: {aantal} vakjes na acht seconden");
+        assert!(app.world().resource::<crate::zaal::Opbouwstand>().bezig);
+
+        ga_verder(&mut app, 11);
+        assert!(app.world().resource::<crate::zaal::Opbouwstand>().bezig, "{wijze:?}: na 19 s nog bezig");
+        ga_verder(&mut app, 2);
+        let eind = opname(&mut app);
+        if let Some(map) = bewijs() {
+            std::fs::create_dir_all(&map).unwrap();
+            eind.save(map.join(format!("zetelstrook-ek-{wijze:?}.png"))).unwrap();
+        }
+        assert!(!app.world().resource::<crate::zaal::Opbouwstand>().bezig, "{wijze:?}: na 21 s klaar");
+        assert_eq!(aantal_vakjes(&eind), 75, "{wijze:?}");
+        let grens = eind.get_pixel(971, 852).0;
+        assert!(grens.iter().all(|&kanaal| kanaal > 160), "streep na vak 38: {grens:?}");
+        let uit = opdracht(&mut stand, Opdracht::AllesUit);
+        app.world_mut().resource_mut::<Standen>().huidig = Some(uit);
+        ga_verder(&mut app, 2);
+    }
+}

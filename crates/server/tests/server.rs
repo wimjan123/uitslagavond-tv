@@ -728,3 +728,31 @@ async fn twee_werkplekken_bewerken_dezelfde_set_per_vakje_telt_de_laatste_wijzig
     drop(invoer);
     bewerkingen(&mut regie, |b| b.is_empty()).await;
 }
+
+#[tokio::test]
+async fn uitzendmodus_wordt_geblokkeerd_in_de_ether_en_herstelt_na_herstart() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let url = format!("http://{}/api/opdracht", server.adres());
+    let client = http();
+    for opdracht in [zet_klaar("Uitslagavond"), Opdracht::Toon { versie: None }] {
+        client.post(&url).bearer_auth(SLEUTEL).json(&opdracht).send().await.unwrap().error_for_status().unwrap();
+    }
+    let ps = Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten };
+    let geweigerd = client.post(&url).bearer_auth(SLEUTEL).json(&ps).send().await.unwrap();
+    assert_eq!(geweigerd.status().as_u16(), 422);
+    assert!(matches!(geweigerd.json::<BerichtVanServer>().await.unwrap(),
+        BerichtVanServer::Geweigerd { reden } if reden.contains("Ether")));
+    for opdracht in [Opdracht::UitBeeld, ps] {
+        client.post(&url).bearer_auth(SLEUTEL).json(&opdracht).send().await.unwrap().error_for_status().unwrap();
+    }
+    server.stop().await;
+
+    let server = start(map.path()).await;
+    let stand = client.get(format!("http://{}/api/stand", server.adres()))
+        .bearer_auth(SLEUTEL).send().await.unwrap().json::<GenummerdeStand>().await.unwrap().stand;
+    assert_eq!(stand.uitzendmodus, gedeeld::Uitzendmodus::ProvincialeStaten);
+    assert_eq!(stand.zaalplattegrond.unwrap().stoelen.len(), 75);
+    assert_eq!(stand.standpunten[0], gedeeld::zaalprofiel::eerste_kamer_proef().standpunten[0]);
+    server.stop().await;
+}

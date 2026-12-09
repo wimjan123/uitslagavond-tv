@@ -110,7 +110,7 @@ function TabletScherm() {
                           <span>Stoelbeeld</span>
                         </div>
                       ) : (
-                        <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} />
+                        <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
                       )}
                       <div className="preset-thumb-badges">
                         <span className="preset-num">{p.nummer}</span>

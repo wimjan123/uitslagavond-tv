@@ -104,6 +104,7 @@ interface MenuPositie {
 export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) {
   const regie = useRegie();
   const stand = regie.stand?.stand;
+  const ps = stand?.uitzendmodus === "ProvincialeStaten";
 
   // Media Pool UI state
   const [weergave, setWeergave] = useState<"kaarten" | "lijst">(() =>
@@ -129,7 +130,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const [partijSleutel, setPartijSleutel] = useState("");
   const [indeling, setIndeling] = useState<Indeling>("Uitslagindeling");
   const [wieId, setWieId] = useState("");
-  const [wieSoort, setWieSoort] = useState<"Kamerlid" | "Eigen">("Kamerlid");
+  const [nieuwePersoon, setNieuwePersoon] = useState("");
+  const [persoonOpslaan, setPersoonOpslaan] = useState(false);
+  const [wieSoort, setWieSoort] = useState<"Kamerlid" | "Eigen">(ps ? "Eigen" : "Kamerlid");
   const [eigenVelden, setEigenVelden] = useState<Record<string, string>>({});
   const [cameraModus, setCameraModus] = useState<"blijf" | "kies">("blijf");
   const [standpuntKeuze, setStandpuntKeuze] = useState<string>("A");
@@ -165,8 +168,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     if (!setId && stand.cijfers.sets[0]) setSetId(stand.cijfers.sets[0].id);
     if (!tweedeSetId && stand.cijfers.sets[1]) setTweedeSetId(stand.cijfers.sets[1].id);
     if (!partijSleutel && stand.cijfers.partijen[0]) setPartijSleutel(stand.cijfers.partijen[0].sleutel);
-    if (!wieId && stand.kamer.kamerleden[0]) setWieId(stand.kamer.kamerleden[0].id);
-  }, [stand?.cijfers.sets.length, stand?.cijfers.partijen.length, stand?.kamer.kamerleden.length]);
+    const persoon = wieSoort === "Eigen" ? stand.personen[0] : stand.kamer.kamerleden[0];
+    if (!wieId && persoon) setWieId(persoon.id);
+  }, [stand?.cijfers.sets.length, stand?.cijfers.partijen.length, stand?.kamer.kamerleden.length, stand?.personen.length, wieSoort, wieId]);
 
   const eigenSjablonen = useMemo(() => {
     if (!stand) return [];
@@ -185,6 +189,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         (!p.zonder_graphic && sjabloonNaam(p.graphic, stand.sjablonen).toLowerCase().includes(q)),
     );
   }, [stand?.presets, stand?.sjablonen, groep, alleenTablet, zoek]);
+
+  const persoonOnvolledig = ps && sjabloonKeuze === "Persoonskaart" && !zonderGraphic
+    && !stand?.personen.some((persoon) => persoon.id === wieId);
 
   const conceptGraphic: Graphic | undefined = useMemo(() => {
     if (zonderGraphic) return undefined;
@@ -219,12 +226,12 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       case "Persoonskaart":
         return {
           sjabloon: "Persoonskaart",
-          wie: wieSoort === "Eigen" ? { soort: "Eigen", id: wieId } : { soort: "Kamerlid", id: wieId },
+          wie: ps || wieSoort === "Eigen" ? { soort: "Eigen", id: wieId } : { soort: "Kamerlid", id: wieId },
           regel,
           extra: stand?.persoonskaart_extra ?? { leeftijd: false, woonplaats: false, geboorteplaats: false, in_de_kamer_sinds: false },
         };
     }
-  }, [zonderGraphic, sjabloonKeuze, kop, regel, setId, tweedeSetId, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra]);
+  }, [zonderGraphic, sjabloonKeuze, kop, regel, setId, tweedeSetId, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps]);
 
   const persoonHeeftStoel = useMemo(() => {
     if (!stand || sjabloonKeuze !== "Persoonskaart" || wieSoort !== "Kamerlid" || !wieId) return false;
@@ -585,7 +592,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             >
               Alle
             </button>
-            {GROEPEN.map((g) => (
+            {GROEPEN.filter((g) => !ps || g !== "Stemmingen").map((g) => (
               <button
                 key={g}
                 type="button"
@@ -593,7 +600,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setGroep(g)}
               >
-                {g}
+                {ps && g === "Coalitiebouwer" ? "Meerderheidsbouwer" : g}
               </button>
             ))}
           </div>
@@ -687,7 +694,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   >
                     <kbd className="key">{p.nummer}</kbd>
                     <div className="preset-row-thumb">
-                      {!p.zonder_graphic && <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} />}
+                      {!p.zonder_graphic && <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />}
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div className="preset-title" title={titel}>{titel}</div>
@@ -784,7 +791,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                     : cameraProfiel === "HeleZaal"
                       ? "Zetelverdeling"
                       : cameraProfiel === "CoalitieZaal"
-                        ? "Coalitie & 76"
+                        ? (ps ? "Meerderheidsgrens" : "Coalitie & 76")
                         : cameraProfiel === "BovenPaneel"
                           ? "Boven paneel"
                           : "Wissel camera"}
@@ -834,7 +841,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                     onClick={() => kiesSjabloon(t.id)}
                   >
                     <span className="tpl-tile-name">{t.naam}</span>
-                    <span className="tpl-tile-sub">{t.groep}</span>
+                    <span className="tpl-tile-sub">{ps && t.id === "Persoonskaart" ? "Eigen persoon" : t.groep}</span>
                   </button>
                 ))}
                 {eigenSjablonen.map((s) => {
@@ -906,7 +913,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                       {s.label}
                     </option>
                   ))}
-                  {sjabloonKeuze === "Zetelverdeling" && <option value="huidige-kamer">Huidige Kamer</option>}
+                  {sjabloonKeuze === "Zetelverdeling" && !ps && <option value="huidige-kamer">Huidige Kamer</option>}
                 </select>
               </div>
             )}
@@ -920,15 +927,23 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   className={indeling === "Uitslagindeling" ? "active amber" : ""}
                   onClick={() => setIndeling("Uitslagindeling")}
                 >
-                  Uitslagindeling
+                  {ps ? "Groot naar klein" : "Uitslagindeling"}
                 </button>
-                <button
-                  type="button"
-                  className={indeling === "Stoelenplan" ? "active amber" : ""}
-                  onClick={() => setIndeling("Stoelenplan")}
-                >
-                  Stoelenplan
-                </button>
+                {ps ? (
+                  <button type="button"
+                    className={indeling === "VasteUitslagvolgorde" ? "active amber" : ""}
+                    onClick={() => setIndeling("VasteUitslagvolgorde")}
+                  >
+                    Vaste volgorde
+                  </button>
+                ) : (
+                  <button type="button"
+                    className={indeling === "Stoelenplan" ? "active amber" : ""}
+                    onClick={() => setIndeling("Stoelenplan")}
+                  >
+                    Stoelenplan
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -964,7 +979,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             <>
               <div className="field">
                 <label>Persoon</label>
-                <div className="seg" style={{ marginBottom: 4 }}>
+                {!ps && <div className="seg" style={{ marginBottom: 4 }}>
                   <button
                     type="button"
                     className={wieSoort === "Kamerlid" ? "active amber" : ""}
@@ -985,8 +1000,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   >
                     Eigen persoon
                   </button>
-                </div>
-                <select className="select" value={wieId} onChange={(e) => setWieId(e.target.value)}>
+                </div>}
+                <select className="select" aria-label="Persoon" value={wieId} onChange={(e) => setWieId(e.target.value)}>
                   {wieSoort === "Kamerlid"
                     ? stand.kamer.kamerleden.map((k) => (
                         <option key={k.id} value={k.id}>
@@ -1000,6 +1015,32 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                       ))}
                 </select>
               </div>
+              {ps && <div className="field">
+                <label htmlFor="insp-persoon-nieuw">Eigen persoon toevoegen</label>
+                <div className="persoon-toevoegen">
+                  <input id="insp-persoon-nieuw" className="input" placeholder="Naam" maxLength={60}
+                    value={nieuwePersoon} onChange={(e) => setNieuwePersoon(e.target.value)} />
+                  <button type="button" className="btn sm" disabled={!nieuwePersoon.trim() || persoonOpslaan}
+                    onClick={async () => {
+                      setPersoonOpslaan(true);
+                      try {
+                        const a = await regie.stuur({
+                          soort: "BewaarPersoon",
+                          persoon: { id: "", naam: nieuwePersoon.trim(), foto: false, regel: "" },
+                        }, KLAAR_BIJ);
+                        if (a.uitgevoerd) {
+                          setWieId(`p${a.volgnummer}`);
+                          setNieuwePersoon("");
+                        }
+                      } finally {
+                        setPersoonOpslaan(false);
+                      }
+                    }}
+                  >
+                    Voeg toe
+                  </button>
+                </div>
+              </div>}
               <div className="field">
                 <label htmlFor="insp-p-regel">Ondertekst</label>
                 <input id="insp-p-regel" className="input" maxLength={80} value={regel} onChange={(e) => setRegel(e.target.value)} placeholder="Bijv. Fractievoorzitter" />
@@ -1083,6 +1124,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 type="button"
                 className="btn sm"
                 onMouseDown={(e) => e.preventDefault()}
+                disabled={persoonOnvolledig}
                 onClick={() => void bewaarWijzigingPreset()}
               >
                 <Save size={13} />
@@ -1093,6 +1135,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 type="button"
                 className="btn sm"
                 onMouseDown={(e) => e.preventDefault()}
+                disabled={persoonOnvolledig}
                 onClick={() => void bewaarAlsNieuwePreset()}
               >
                 <Save size={13} />
@@ -1104,6 +1147,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             type="button"
             className="btn sm preview"
             onMouseDown={(e) => e.preventDefault()}
+            disabled={persoonOnvolledig}
             onClick={() => void zetKlaarUitInspector()}
           >
             <Send size={13} />
@@ -1263,7 +1307,7 @@ const PresetKaart = memo(function PresetKaart({
             <span style={{ fontSize: 11 }}>{p.stoelbeeld ? "Stoelbeeld" : `Camera ${p.standpunt ?? ""}`}</span>
           </div>
         ) : (
-          <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} />
+          <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
         )}
         <div className="preset-thumb-badges">
           <span className="preset-num">{p.nummer <= 9 ? p.nummer : `#${p.nummer}`}</span>

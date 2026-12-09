@@ -373,6 +373,13 @@ body.typt kbd.key {
   gap: 4px;
 }
 
+.persoon-toevoegen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
 .field > label,
 .field-label {
   font-size: 11.5px;

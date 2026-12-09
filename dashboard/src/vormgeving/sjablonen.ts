@@ -1,3 +1,4 @@
+import type { Uitzendmodus } from "../typen/Uitzendmodus";
 // Sjablonen in de vormgevingstab: de lijst (vast, aangepast, eigen), de melding bij een nieuwe
 // standaard, een nieuw eigen Sjabloon en wat de server niet opslaat. De vaste Sjablonen en hun
 // vingerafdruk komen uit crates/gedeeld (typen/standaardSjablonen.ts).
@@ -33,7 +34,7 @@ export function geldendSjabloon(bewerkt: readonly BewerktSjabloon[], id: string)
 }
 
 /** Alle Sjablonen zoals ze nu gelden: eerst de vaste (aangepast of niet), dan de eigen. */
-export function lijst(bewerkt: readonly BewerktSjabloon[]): Rij[] {
+export function lijst(bewerkt: readonly BewerktSjabloon[], modus?: Uitzendmodus): Rij[] {
   const vast: Rij[] = STANDAARD_SJABLONEN.map((s) => {
     const b = bewerkt.find((x) => x.sjabloon.id === s.id);
     if (!b) return { sjabloon: s, soort: "vast", nieuweStandaard: false };
@@ -43,7 +44,10 @@ export function lijst(bewerkt: readonly BewerktSjabloon[]): Rij[] {
   const eigen: Rij[] = bewerkt
     .filter((b) => !standaardVan(b.sjabloon.id))
     .map((b) => ({ sjabloon: b.sjabloon, soort: "eigen", nieuweStandaard: false }));
-  return [...vast, ...eigen];
+  const rijen = [...vast, ...eigen];
+  if (modus !== "ProvincialeStaten") return rijen;
+  const stemmingen = ["uitslag-stemming", "hoofdelijke-stemming", "fracties-voor-en-tegen"];
+  return rijen.filter(({ sjabloon }) => !stemmingen.includes(sjabloon.id));
 }
 
 /** Een nieuw eigen Sjabloon met een `id` dat nog niet bestaat: een Vlak met een kop uit het invulveld "kop". */

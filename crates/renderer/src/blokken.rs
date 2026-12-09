@@ -1502,6 +1502,7 @@ struct Strookletters<'a> {
 /// links, 1 rechts).
 #[derive(Component)]
 pub struct Strookvak {
+    pub rang: usize,
     pub kleur: Kleur,
     pub plek: f32,
 }
@@ -1624,7 +1625,7 @@ fn bouw_zetelstrook(
                     },
                     BackgroundColor(pk.with_alpha(pk.alpha() * dekking)),
                     Deel { kleur: pk },
-                    Strookvak { kleur: d.kleur, plek: f32::from(j) / n },
+                    Strookvak { rang: (plaats + u32::from(j)) as usize, kleur: d.kleur, plek: f32::from(j) / n },
                 ));
             }
         }

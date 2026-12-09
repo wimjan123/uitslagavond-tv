@@ -178,7 +178,8 @@ pub fn maak_app(i: &Instelling) -> App {
             ..default()
         }));
     }
-    app.insert_resource(zaal::Profiel(profiel));
+    app.insert_resource(zaal::Profiel(profiel))
+        .insert_resource(volging::VastZaalpakket(zaal.is_some()));
     app.insert_resource(Rolinfo {
         rol: i.rol,
         info: i.info,

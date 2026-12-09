@@ -16,13 +16,19 @@ import type { Stijl } from "./Stijl";
 import type { Stoelbeeld } from "./Stoelbeeld";
 import type { Stoelenplan } from "./Stoelenplan";
 import type { Uitslagvolgorde } from "./Uitslagvolgorde";
+import type { Uitzendmodus } from "./Uitzendmodus";
 import type { Volgorde } from "./Volgorde";
 import type { Zaalmelding } from "./Zaalmelding";
+import type { Zaalplattegrond } from "./Zaalplattegrond";
 
 /**
  * Alles wat op een moment vastligt over de uitzending.
  */
-export type Stand = { zaalprofiel_naam?: string, 
+export type Stand = { uitzendmodus: Uitzendmodus, 
+/**
+ * Geometrie en stoelvolgorde van de Eerste Kamer voor het dashboard.
+ */
+zaalplattegrond?: Zaalplattegrond, zaalprofiel_naam?: string, 
 /**
  * De Graphic die klaarstaat, te zien in het Voorbeeld.
  */
