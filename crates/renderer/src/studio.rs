@@ -35,7 +35,7 @@ const ONDER: [(f32, f32); 5] = [(0.0, 0.0), (0.18, 0.3), (0.45, 0.62), (0.75, 0.
 /// Zoveel ruimte (van -1 tot 1 over de hoogte) blijft tussen het verloop en de Stoelen.
 const MARGE: f32 = 0.01;
 /// Een rugleuning met de Stoel eronder: van de bovenrand tot zoveel meter lager.
-const STOEL_HOOGTE: f32 = 0.8;
+
 
 /// Zo ver voor de lens staat het vlak, in meter: net achter het near-vlak van de camera (0,05).
 const AFSTAND: f32 = 0.08;
@@ -45,8 +45,6 @@ const RUIMER: f32 = 1.25;
 
 /// Vanaf deze hoogte van de camera (meter) begint het verloop, en op deze hoogte is het er
 /// helemaal: het plafond hangt op 5,15 m, Standpunt A staat op 10 m.
-const VANAF_Y: f32 = 5.5;
-const HELEMAAL_Y: f32 = 8.0;
 
 /// Het vlak met het verloop, als kind van de hoofdcamera, met waar de Stoelen stonden toen het
 /// gemaakt werd.
@@ -56,20 +54,21 @@ struct Verloop {
 }
 
 /// Hoe sterk het verloop is (0 tot 1) bij een camera op deze hoogte.
-pub fn sterkte(hoogte: f32) -> f32 {
-    let t = ((hoogte - VANAF_Y) / (HELEMAAL_Y - VANAF_Y)).clamp(0.0, 1.0);
+fn sterkte(hoogte: f32, [vanaf, helemaal]: [f32; 2]) -> f32 {
+    let t = ((hoogte - vanaf) / (helemaal - vanaf)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 /// Waar de Stoelen in beeld staan, van -1 (onderrand) tot 1 (bovenrand): de bovenkant van de
 /// hoogste rugleuning en de onderkant van de laagste Stoel. `None` als er een Stoel achter de
 /// camera staat.
-pub fn stoelen_in_beeld(camera: &Transform, beeldhoek: f32) -> Option<(f32, f32)> {
+fn stoelen_in_beeld(profiel: &gedeeld::zaalprofiel::Zaalprofiel, camera: &Transform, beeldhoek: f32) -> Option<(f32, f32)> {
     let naar_camera = camera.to_matrix().inverse();
     let th = (beeldhoek / 2.0).tan();
     let (mut boven, mut onder) = (f32::MIN, f32::MAX);
-    for p in gedeeld::zaalkaart::STOELPLEKKEN {
-        for y in [p[1], p[1] - STOEL_HOOGTE] {
+    for stoel in &profiel.stoelen {
+        let p = stoel.positie;
+        for y in [p[1], p[1] - profiel.stoelhoogte.unwrap_or(0.8)] {
             let v = naar_camera.transform_point3(Vec3::new(p[0], y, p[2]));
             if v.z >= -0.01 {
                 return None;
@@ -144,6 +143,7 @@ fn zet_verloop(
 /// Past het vlak aan de lens en de plek van de Stoelen aan, en zet de sterkte bij de hoogte van
 /// de camera.
 fn stel_verloop_bij(
+    profiel: Res<crate::zaal::Profiel>,
     camera: Query<(&Transform, &Projection), With<HoofdCamera>>,
     mut verloop: Query<
         (&ChildOf, &mut Verloop, &Mesh3d, &mut Transform, &mut Visibility, &MeshMaterial3d<StandardMaterial>),
@@ -159,9 +159,9 @@ fn stel_verloop_bij(
         if t.scale != schaal {
             t.scale = schaal;
         }
-        let s = sterkte(plek.translation.y);
+        let s = profiel.0.schil.studioverloop.map_or(0.0, |grenzen| sterkte(plek.translation.y, grenzen));
         if s > 0.0
-            && let Some(stoelen) = stoelen_in_beeld(plek, p.fov)
+            && let Some(stoelen) = stoelen_in_beeld(&profiel.0, plek, p.fov)
             && ((stoelen.0 - v.stoelen.0).abs() > 1e-3 || (stoelen.1 - v.stoelen.1).abs() > 1e-3)
             && let Some(mut m) = meshes.get_mut(&mesh.0)
         {
@@ -184,10 +184,11 @@ mod tests {
 
     #[test]
     fn het_verloop_is_er_alleen_boven_het_plafond_en_komt_vloeiend_op() {
-        assert_eq!(sterkte(1.7), 0.0, "in de Zaal geen verloop");
-        assert_eq!(sterkte(5.0), 0.0);
-        assert_eq!(sterkte(10.0), 1.0, "bij Standpunt A helemaal");
-        let half = sterkte((VANAF_Y + HELEMAAL_Y) / 2.0);
+        let grenzen = gedeeld::zaalprofiel::STANDAARD.schil.studioverloop.unwrap();
+        assert_eq!(sterkte(1.7, grenzen), 0.0, "in de Zaal geen verloop");
+        assert_eq!(sterkte(5.0, grenzen), 0.0);
+        assert_eq!(sterkte(10.0, grenzen), 1.0, "bij Standpunt A helemaal");
+        let half = sterkte((grenzen[0] + grenzen[1]) / 2.0, grenzen);
         assert!(half > 0.4 && half < 0.6);
     }
 
@@ -195,7 +196,7 @@ mod tests {
     fn het_verloop_stopt_boven_de_achterste_rij_en_begint_onder_de_voorste_stoelen() {
         for stand in [gedeeld::camera::Standpunt::vaste()[0].stand, gedeeld::camera::boven_het_paneel()] {
             let camera = crate::camera::transform(&stand);
-            let (boven, onder) = stoelen_in_beeld(&camera, stand.beeldhoek).expect("alle Stoelen voor de camera");
+            let (boven, onder) = stoelen_in_beeld(&gedeeld::zaalprofiel::STANDAARD, &camera, stand.beeldhoek).expect("alle Stoelen voor de camera");
             assert!(boven < 1.0 && onder > -1.0, "alle Stoelen in beeld: {boven} {onder}");
             let r = rijen(boven, onder);
             // tussen boven en onder is het verloop overal weg

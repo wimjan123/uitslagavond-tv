@@ -184,7 +184,8 @@ export const TEKSTBRONNEN: { bron: Exclude<Tekstbron, object>; naam: string }[] 
   { bron: "VorigeSetnaam", naam: "Naam van de vorige set" },
   { bron: "ZetelsTegenover", naam: "Zetels tegenover de vergelijkingsset" },
   { bron: "Coalitiepartijen", naam: "Partijen van de coalitie" },
-  { bron: "Coalitieregel", naam: "Tekort voor 76" },
+  { bron: "Coalitieregel", naam: "Tekort voor de meerderheid" },
+  { bron: "Zaalzetels", naam: "Aantal zetels en meerderheid" },
   { bron: "Persoonsnaam", naam: "Naam van de persoon" },
   { bron: "PartijVanPersoon", naam: "Partij van de persoon" },
 ];

@@ -16,7 +16,8 @@ pub struct LensPlugin;
 
 impl Plugin for LensPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Nabijheid>()
+        app.init_resource::<crate::zaal::Profiel>()
+            .init_resource::<Nabijheid>()
             .add_systems(PostUpdate, stel_scherpte_bij.before(TransformSystems::Propagate));
     }
 }
@@ -56,11 +57,11 @@ const MEESTE_ONSCHERPTE_PERSOON: f32 = 30.0;
 /// trok met de lege Stoel eerder het oog dan het portret (council-ronde 6).
 const VOORGROND_PERSOON: f32 = 0.85;
 /// Alleen in de Zaal: onder het plafond.
-const ONDER_Y: f32 = 5.0;
+
 
 /// Hoe sterk de onscherpte is (0 tot 1) bij deze beeldhoek (radialen) en hoogte van de camera.
-pub fn sterkte(beeldhoek: f32, hoogte: f32) -> f32 {
-    if hoogte >= ONDER_Y {
+fn sterkte(beeldhoek: f32, hoogte: f32, plafond_y: f32) -> f32 {
+    if hoogte >= plafond_y {
         return 0.0;
     }
     let t = ((VANAF_GRADEN - beeldhoek.to_degrees()) / (VANAF_GRADEN - HELEMAAL_GRADEN)).clamp(0.0, 1.0);
@@ -69,15 +70,15 @@ pub fn sterkte(beeldhoek: f32, hoogte: f32) -> f32 {
 
 /// Waar de camera op scherp stelt, in meter: de uitgelichte Stoel als die in beeld is, anders de
 /// mediaan van de Stoelen in het midden van het beeld. `None` zonder Stoel in beeld.
-pub fn scherp_op(camera: &Transform, beeldhoek: f32, uitgelicht: Option<usize>) -> Option<f32> {
-    let diepte = stoel_in_camera(camera, beeldhoek);
+pub fn scherp_op(profiel: &gedeeld::zaalprofiel::Zaalprofiel, camera: &Transform, beeldhoek: f32, uitgelicht: Option<usize>) -> Option<f32> {
+    let diepte = stoel_in_camera(profiel, camera, beeldhoek);
     if let Some((d, x, y)) = uitgelicht.and_then(&diepte)
         && x.abs() < 1.0
         && y.abs() < 1.0
     {
         return Some(d);
     }
-    let mut midden: Vec<f32> = (0..gedeeld::AANTAL_STOELEN)
+    let mut midden: Vec<f32> = (0..profiel.stoelaantal)
         .filter_map(&diepte)
         .filter(|&(_, x, y)| x.abs() < 0.5 && y.abs() < 0.6)
         .map(|(d, _, _)| d)
@@ -87,21 +88,21 @@ pub fn scherp_op(camera: &Transform, beeldhoek: f32, uitgelicht: Option<usize>) 
 }
 
 /// Of er ergens in beeld een Stoel staat (ook aan de rand, niet alleen in het midden).
-pub fn stoel_in_beeld(camera: &Transform, beeldhoek: f32) -> bool {
-    let diepte = stoel_in_camera(camera, beeldhoek);
-    (0..gedeeld::AANTAL_STOELEN)
+pub fn stoel_in_beeld(profiel: &gedeeld::zaalprofiel::Zaalprofiel, camera: &Transform, beeldhoek: f32) -> bool {
+    let diepte = stoel_in_camera(profiel, camera, beeldhoek);
+    (0..profiel.stoelaantal)
         .filter_map(diepte)
         .any(|(_, x, y)| x.abs() < 1.0 && y.abs() < 1.0)
 }
 
 /// Per Stoel de afstand tot de camera en de plek in beeld (-1 tot 1 van rand tot rand), van het
 /// leer van de rugleuning iets onder de bovenrand; `None` als hij achter of vlak bij de camera staat.
-fn stoel_in_camera(camera: &Transform, beeldhoek: f32) -> impl Fn(usize) -> Option<(f32, f32, f32)> + use<> {
+fn stoel_in_camera<'a>(profiel: &'a gedeeld::zaalprofiel::Zaalprofiel, camera: &Transform, beeldhoek: f32) -> impl Fn(usize) -> Option<(f32, f32, f32)> + use<'a> {
     let naar_camera = camera.to_matrix().inverse();
     let th = (beeldhoek / 2.0).tan();
     let tw = th * crate::BREEDTE as f32 / crate::HOOGTE as f32;
     move |i: usize| {
-        let p = gedeeld::zaalkaart::STOELPLEKKEN[i];
+        let p = profiel.stoelen.get(i)?.positie;
         let v = naar_camera.transform_point3(Vec3::new(p[0], p[1] - 0.2, p[2]));
         let d = -v.z;
         (d > 0.3).then(|| (d, v.x / d / tw, v.y / d / th))
@@ -109,6 +110,7 @@ fn stoel_in_camera(camera: &Transform, beeldhoek: f32) -> impl Fn(usize) -> Opti
 }
 
 fn stel_scherpte_bij(
+    profiel: Res<crate::zaal::Profiel>,
     mut commands: Commands,
     mut camera: Query<
         (Entity, &Transform, &Projection, Option<&DepthOfField>, Option<&mut crate::occlusie::Occlusie>, Has<ZaalOnscherp>),
@@ -120,7 +122,7 @@ fn stel_scherpte_bij(
     let b = &crate::beeld::BEELD;
     for (e, plek, projectie, nu, mut occlusie, zaal_onscherp) in &mut camera {
         let Projection::Perspective(p) = projectie else { continue };
-        let s = sterkte(p.fov, plek.translation.y);
+        let s = sterkte(p.fov, plek.translation.y, profiel.0.schil.plafond_y);
         nabijheid.set_if_neq(Nabijheid(s));
         if let Some(o) = occlusie.as_mut() {
             let (sterk, straal) = (b.occlusie + OCCLUSIE_EXTRA * s, b.occlusie_straal + (OCCLUSIE_STRAAL_DICHTBIJ - b.occlusie_straal) * s);
@@ -131,7 +133,7 @@ fn stel_scherpte_bij(
         if zaal_onscherp {
             continue;
         }
-        let afstand = (s > 0.0).then(|| scherp_op(plek, p.fov, uitlichting.stoel)).flatten();
+        let afstand = (s > 0.0).then(|| scherp_op(&profiel.0, plek, p.fov, uitlichting.stoel)).flatten();
         let persoon = uitlichting.sterkte();
         if let Some(o) = occlusie.as_mut() {
             let (voor, donker) = (afstand.unwrap_or(0.0), VOORGROND_PERSOON * persoon * s);
@@ -174,11 +176,11 @@ mod tests {
     #[test]
     fn alleen_een_close_up_in_de_zaal_is_onscherp() {
         let a = gedeeld::camera::Standpunt::vaste()[0].stand;
-        assert_eq!(sterkte(a.beeldhoek, a.positie[1]), 0.0, "Standpunt A blijft scherp");
+        assert_eq!(sterkte(a.beeldhoek, a.positie[1], 5.0), 0.0, "Standpunt A blijft scherp");
         let stoel = gedeeld::Stoel { vak: 3, rij: 2, nummer: 1 };
         let shot = gedeeld::camera::shot_op_stoel(stoel).unwrap();
-        assert_eq!(sterkte(shot.beeldhoek, shot.positie[1]), 1.0, "de Persoonskaart helemaal");
-        let half = sterkte(43.0_f32.to_radians(), 2.0);
+        assert_eq!(sterkte(shot.beeldhoek, shot.positie[1], 5.0), 1.0, "de Persoonskaart helemaal");
+        let half = sterkte(43.0_f32.to_radians(), 2.0, 5.0);
         assert!(half > 0.3 && half < 0.7, "tijdens de rit komt hij vloeiend op: {half}");
     }
 
@@ -205,11 +207,11 @@ mod tests {
         let stoel = gedeeld::Stoel { vak: 3, rij: 2, nummer: 1 };
         let shot = gedeeld::camera::shot_op_stoel(stoel).unwrap();
         let camera = crate::camera::transform(&shot);
-        let afstand = scherp_op(&camera, shot.beeldhoek, stoel.index()).unwrap();
+        let afstand = scherp_op(&gedeeld::zaalprofiel::STANDAARD, &camera, shot.beeldhoek, stoel.index()).unwrap();
         // de camera staat 3,3 m langs de vloer van de Stoel en 0,95 m hoger
         assert!((afstand - 3.45).abs() < 0.3, "{afstand}");
         // zonder uitgelichte Stoel: op de Stoelen in het midden, verder weg
-        let midden = scherp_op(&camera, shot.beeldhoek, None).unwrap();
+        let midden = scherp_op(&gedeeld::zaalprofiel::STANDAARD, &camera, shot.beeldhoek, None).unwrap();
         assert!(midden > 2.0 && midden < 12.0, "{midden}");
     }
 
@@ -221,11 +223,11 @@ mod tests {
         let fov = 0.3_f32;
         let recht = Transform::from_translation(stoel + Vec3::new(0.0, 0.3, 0.0) - Vec3::new(stoel.x, 0.0, stoel.z).normalize() * 3.0)
             .looking_at(stoel, Vec3::Y);
-        assert!(stoel_in_beeld(&recht, fov), "recht ervoor");
+        assert!(stoel_in_beeld(&gedeeld::zaalprofiel::STANDAARD, &recht, fov), "recht ervoor");
         let tw = (fov / 2.0).tan() * crate::BREEDTE as f32 / crate::HOOGTE as f32;
         let rand = recht.with_rotation(recht.rotation * Quat::from_rotation_y((0.8 * tw).atan()));
-        assert!(stoel_in_beeld(&rand, fov), "aan de rand");
+        assert!(stoel_in_beeld(&gedeeld::zaalprofiel::STANDAARD, &rand, fov), "aan de rand");
         let omhoog = recht.looking_to(Vec3::Y, Vec3::Z);
-        assert!(!stoel_in_beeld(&omhoog, fov), "naar het plafond");
+        assert!(!stoel_in_beeld(&gedeeld::zaalprofiel::STANDAARD, &omhoog, fov), "naar het plafond");
     }
 }

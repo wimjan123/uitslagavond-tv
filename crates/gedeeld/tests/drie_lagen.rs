@@ -5,7 +5,7 @@ use gedeeld::camera::{OvergangSoort, BLIJF, OVERVLOEI_MAX_MS, OVERVLOEI_MIN_MS};
 use gedeeld::cijfers::Invoer;
 use gedeeld::sjabloon::{Kleurovergang, Overgangsvorm};
 use gedeeld::stoelbeeld::{Stoelbeeld, Stoelbron};
-use gedeeld::{Graphic, Herkomst, Indeling, Kleur, Opdracht, Stand, Weigering, AANTAL_STOELEN};
+use gedeeld::{Graphic, Herkomst, Indeling, Kleur, Opdracht, Stand, Weigering};
 
 struct Proef {
     stand: Stand,
@@ -106,18 +106,18 @@ fn stoelbeeld_alleen_kleurt_stoelen_zonder_graphic_en_met_eigen_overgang_en_krac
         label: Some("Alfa uitgelicht".into()),
     };
     p.doe(Opdracht::ZetStoelbeeldKlaar { stoelbeeld: Some(sb.clone()) }).unwrap();
-    assert_eq!(p.stand.klaar_stoelkleuren.len(), AANTAL_STOELEN);
+    assert_eq!(p.stand.klaar_stoelkleuren.len(), gedeeld::zaalprofiel::STANDAARD.stoelaantal);
     assert!(p.stand.stoelkleuren.is_empty(), "nog niet live tot Take");
 
     p.doe(Opdracht::Toon { versie: None }).unwrap();
     assert!(p.stand.ether.is_none(), "geen 2D Graphic nodig voor Stoelbeeld");
-    assert_eq!(p.stand.stoelkleuren.len(), AANTAL_STOELEN);
+    assert_eq!(p.stand.stoelkleuren.len(), gedeeld::zaalprofiel::STANDAARD.stoelaantal);
     assert_eq!(p.stand.kleurovergang.vorm, Overgangsvorm::Vervagen);
     assert_eq!(p.stand.ether_kleurkracht, Some(85));
     assert_eq!(p.stand.ether_stoelbeeld, Some(sb));
 
     // Direct losse stoelen kleuren
-    let mut kleuren = vec![Kleur { r: 76, g: 79, b: 85 }; AANTAL_STOELEN];
+    let mut kleuren = vec![Kleur { r: 76, g: 79, b: 85 }; gedeeld::zaalprofiel::STANDAARD.stoelaantal];
     kleuren[0] = Kleur { r: 240, g: 180, b: 76 };
     let los = Stoelbeeld {
         bron: Stoelbron::Los { kleuren },
@@ -126,7 +126,7 @@ fn stoelbeeld_alleen_kleurt_stoelen_zonder_graphic_en_met_eigen_overgang_en_krac
         label: Some("Losse stoel".into()),
     };
     p.doe(Opdracht::ZetStoelbeeldDirect { stoelbeeld: los }).unwrap();
-    assert_eq!(p.stand.stoelkleuren.len(), AANTAL_STOELEN);
+    assert_eq!(p.stand.stoelkleuren.len(), gedeeld::zaalprofiel::STANDAARD.stoelaantal);
     assert_eq!(p.stand.ether_kleurkracht, Some(100));
 
     // AllesUit haalt stoelen en graphic samen weg
@@ -191,7 +191,7 @@ fn uitgebreide_preset_met_stoelbeeld_bewerken_en_verplaatsen() {
 
     p.doe(Opdracht::Toon { versie: None }).unwrap();
     assert_eq!(p.stand.camera.standpunt, "D");
-    assert_eq!(p.stand.stoelkleuren.len(), AANTAL_STOELEN);
+    assert_eq!(p.stand.stoelkleuren.len(), gedeeld::zaalprofiel::STANDAARD.stoelaantal);
 
     // BewerkPreset past naam en overvloei-duur aan (met clamp)
     p.doe(Opdracht::BewerkPreset {

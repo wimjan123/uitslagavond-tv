@@ -21,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Kleur;
-use crate::cijfers::{Cijfers, OVERIG, ZETELS};
+use crate::cijfers::{Cijfers, OVERIG};
+use crate::zaalprofiel::{STANDAARD, Zaalprofiel};
 use crate::stemmingen::{Besluit, Stem};
 use crate::coalitie;
 use crate::zetelbalk::{self, Balkdeel, Pijl};
@@ -832,6 +833,8 @@ pub enum Tekstbron {
     Coalitiepartijen,
     /// "1 tekort voor 76" of "meerderheid".
     Coalitieregel,
+    /// Aantal Zetels en Meerderheid uit het zaalprofiel.
+    Zaalzetels,
     Persoonsnaam,
     PartijVanPersoon,
 }
@@ -1078,7 +1081,8 @@ pub enum Inhoud {
     Zetelbalk {
         delen: Vec<Zeteldeel>,
         letter: String,
-        lijn_bij_76: bool,
+        meerderheidslijn: Option<u32>,
+        totaal_zetels: u32,
         naamletter: String,
         labels: bool,
         /// Een losse Zetelbalk: een label staat in zijn deel als het past, anders eronder op een
@@ -1199,6 +1203,8 @@ pub enum Inhoud {
     /// Leeg: niets te tonen. `delen` vult de strook van links naar rechts, met de Zetels zonder
     /// Partij achteraan; `labels` staan onder de strook.
     Zetelstrook {
+        meerderheid: u32,
+        totaal_zetels: u32,
         delen: Vec<Zeteldeel>,
         labels: Vec<Partijlabel>,
         letter: String,
@@ -1428,6 +1434,10 @@ pub const VELD_TITEL: &str = "titel";
 impl Sjabloon {
     /// Zoekt elke bron op en kiest kleuren en lettertypes uit de Stijl.
     pub fn vul_in(&self, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl) -> Vec<IngevuldBlok> {
+        self.vul_in_voor(i, cijfers, stijl, &STANDAARD)
+    }
+
+    pub fn vul_in_voor(&self, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, profiel: &Zaalprofiel) -> Vec<IngevuldBlok> {
         let in_naambalk: Vec<usize> = self
             .blokken
             .iter()
@@ -1447,7 +1457,7 @@ impl Sjabloon {
                 plek: b.plek,
                 kleur: b.kleur.in_stijl(stijl),
                 animatie: b.animatie,
-                inhoud: inhoud(b, i, cijfers, stijl, in_naambalk.contains(&n)),
+                inhoud: inhoud(b, i, cijfers, stijl, in_naambalk.contains(&n), profiel),
             })
             .collect();
         // een Vlak bij een lege tekst is niet te zien
@@ -1501,7 +1511,9 @@ fn partijlabels(i: &Invulling, set: Option<&crate::cijfers::Cijferset>, cijfers:
         .collect()
 }
 
-fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_regel: bool) -> Inhoud {
+fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_regel: bool, profiel: &Zaalprofiel) -> Inhoud {
+    let totaal_zetels = profiel.stoelaantal as u32;
+    let meerderheid = profiel.meerderheid;
     let (soort, kleur) = (&blok.soort, &blok.kleur);
     let partij_van = |bron: Partijbron| {
         let sleutel = match bron {
@@ -1515,9 +1527,9 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
     let volgorde: Vec<String> = cijfers.partijen.iter().map(|p| p.sleutel.clone()).collect();
     // De Partijen met een eigen deel: uit de gekozen (nieuwste) set, ook voor de vorige set.
     let gekozen = || set().map(|s| zetelbalk::grootste(s, &volgorde, i.grootste)).unwrap_or_default();
-    let telling = || set().map_or(coalitie::Telling { zetels: 0 }, |s| coalitie::Telling::van(s, &i.coalitie));
+    let telling = || set().map_or(coalitie::Telling { zetels: 0, drempel: meerderheid }, |s| coalitie::Telling::van_voor(s, &i.coalitie, meerderheid));
     let deel = |d: &Balkdeel, pijl: Option<Pijl>| {
-        let zetels = d.zetels.min(ZETELS) as u16;
+        let zetels = d.zetels.min(totaal_zetels) as u16;
         match d.partij.as_deref().and_then(|p| cijfers.partij(p)) {
             Some(p) => Zeteldeel {
                 partij: Some(p.sleutel.clone()),
@@ -1559,6 +1571,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             coalitie::namen(&korte)
         }
         Tekstbron::Coalitieregel => telling().regel(),
+        Tekstbron::Zaalzetels => format!("{totaal_zetels} zetels · meerderheid {meerderheid}"),
         Tekstbron::Persoonsnaam => i
             .persoon
             .as_ref()
@@ -1703,13 +1716,13 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 }
             }
             let totaal: u32 = delen.iter().map(|d| u32::from(d.zetels)).sum();
-            if totaal < ZETELS {
+            if totaal < totaal_zetels {
                 delen.push(Zeteldeel {
                     partij: None,
                     kort: String::new(),
                     kleur: stijl.kleur(Stijlkleur::Tekst),
                     dekking: RESTDEKKING,
-                    zetels: (ZETELS - totaal) as u16,
+                    zetels: (totaal_zetels - totaal) as u16,
                     pijl: None,
                     winst: None,
                 });
@@ -1717,7 +1730,8 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             Inhoud::Zetelbalk {
                 delen,
                 letter: letter.in_stijl(stijl),
-                lijn_bij_76: *lijn_bij_76,
+                meerderheidslijn: lijn_bij_76.then_some(meerderheid),
+                totaal_zetels,
                 naamletter: naamletter.in_stijl(stijl),
                 labels: *labels,
                 twee_labelrijen: *labels && !*vorige && !*pijlen && !*met_coalitie,
@@ -1790,18 +1804,20 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 .map(|d| deel(d, None))
                 .collect();
             let totaal: u32 = delen.iter().map(|d| u32::from(d.zetels)).sum();
-            if totaal < ZETELS {
+            if totaal < totaal_zetels {
                 delen.push(Zeteldeel {
                     partij: None,
                     kort: String::new(),
                     kleur: stijl.kleur(Stijlkleur::Tekst),
                     dekking: RESTDEKKING,
-                    zetels: (ZETELS - totaal) as u16,
+                    zetels: (totaal_zetels - totaal) as u16,
                     pijl: None,
                     winst: None,
                 });
             }
             Inhoud::Zetelstrook {
+                meerderheid,
+                totaal_zetels,
                 delen,
                 labels: partijlabels(i, set(), cijfers),
                 letter: letter.in_stijl(stijl),
@@ -2552,7 +2568,7 @@ fn hoofdelijke_stemming() -> Sjabloon {
 
 /// De regel rechts naast de titel van een Sjabloon met cijfers: "150 zetels · meerderheid 76".
 fn meerderheid(p: Plek) -> Blok {
-    regel(p, Tekstbron::Vast("150 zetels · meerderheid 76".into()), 30, Stijlkleur::Tekst, Uitlijning::Rechts)
+    regel(p, Tekstbron::Zaalzetels, 30, Stijlkleur::Tekst, Uitlijning::Rechts)
 }
 
 /// Een Zetelbalk van 52 pixels hoog: de lijn bij 76 in Accent met "76" erboven, en onder elk

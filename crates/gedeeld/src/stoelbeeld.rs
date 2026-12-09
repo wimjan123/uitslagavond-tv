@@ -1,4 +1,4 @@
-//! Stoelbeeld: een losse kleuring van de 150 Stoelen in de Zaal zonder 2D-Graphic eroverheen
+//! Stoelbeeld: een losse kleuring van de Stoelen in de Zaal zonder 2D-Graphic eroverheen
 //! (ADR 0005), met eigen Kleurovergang en Kleurkracht.
 
 use serde::{Deserialize, Serialize};
@@ -8,14 +8,14 @@ use crate::cijfers::CijferWeigering;
 use crate::graphic::Indeling;
 use crate::sjabloon::Kleurovergang;
 use crate::uitslagindeling::{HUIDIGE_KAMER, Zetelstand};
-use crate::{AANTAL_STOELEN, Kleur, Stand, Weigering};
+use crate::{Kleur, Stand, Weigering};
 
 /// Waar de stoelkleuren van een [`Stoelbeeld`] vandaan komen.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "soort")]
 #[ts(export)]
 pub enum Stoelbron {
-    /// Alle Stoelen terug naar hun eigen blauwe leer.
+    /// Alle Stoelen terug naar hun eigen kleur.
     Uit,
     /// Een volledige uitslagset (in de Uitslagindeling) of de huidige Kamer (in het Stoelenplan).
     Set {
@@ -37,7 +37,7 @@ pub enum Stoelbron {
     Stemming {
         stemming: String,
     },
-    /// Directe kleur per Stoel (150 kleuren, of leeg voor blauw leer), bijv. los aangeklikte Stoelen.
+    /// Directe kleur per Stoel (leeg voor de basiskleur), bijv. los aangeklikte Stoelen.
     Los {
         #[ts(type = "Array<string>")]
         kleuren: Vec<Kleur>,
@@ -89,15 +89,15 @@ impl Stoelbeeld {
                     }
                     Indeling::Uitslagindeling => zetelstand_voor(set)?,
                 };
-                Ok(zs.stoelkleuren())
+                Ok(zs.stoelkleuren_in(&stand.zaalprofiel))
             }
             Stoelbron::Partijen { set, partijen } => {
                 let zs = zetelstand_voor(set)?;
-                Ok(zs.stoelkleuren_van_partijen(partijen))
+                Ok(zs.stoelkleuren_van_partijen_in(partijen, &stand.zaalprofiel))
             }
             Stoelbron::Coalitie { set, partijen } => {
                 let zs = zetelstand_voor(set)?;
-                Ok(zs.coalitiekleuren(partijen))
+                Ok(zs.coalitiekleuren_in(partijen, &stand.zaalprofiel))
             }
             Stoelbron::Stemming { stemming } => {
                 let stoelbron = crate::stemmingen::Stoelbron {
@@ -124,9 +124,7 @@ impl Stoelbeeld {
                 Ok(uitslag.stoelkleuren().unwrap_or_default())
             }
             Stoelbron::Los { kleuren } => {
-                if !kleuren.is_empty() && kleuren.len() != AANTAL_STOELEN {
-                    return Err(Weigering::StoelkleurenAantal(kleuren.len()));
-                }
+                stand.controleer_stoelkleuren(kleuren)?;
                 Ok(kleuren.clone())
             }
         }

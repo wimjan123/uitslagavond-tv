@@ -9,9 +9,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// Het aantal Zetels in de Tweede Kamer.
-pub const ZETELS: u32 = 150;
-
 /// Sleutel in `zetels` voor de Zetels van partijen die een set niet apart noemt.
 pub const OVERIG: &str = "overig";
 
@@ -383,8 +380,8 @@ pub enum CijferWeigering {
     VoorgangerAlGekoppeld { voorganger: String, partij: String },
     #[error("een Partij kan niet haar eigen Voorganger zijn")]
     EigenVoorganger,
-    #[error("meer dan {ZETELS} Zetels kan niet")]
-    TeveelZetels,
+    #[error("meer dan {0} Zetels kan niet")]
+    TeveelZetels(u32),
     #[error("{0} staat al in de partijlijst")]
     PartijBestaatAl(String),
     #[error("een Partij heeft een naam nodig")]
@@ -562,17 +559,22 @@ impl Cijfers {
     }
 
     /// Zet de Zetels van één Partij in een set.
-    pub fn zet_zetels(
+    pub fn zet_zetels(&mut self, set: &str, partij: &str, zetels: u16) -> Result<(), CijferWeigering> {
+        self.zet_zetels_voor(set, partij, zetels, crate::zaalprofiel::STANDAARD.stoelaantal as u32)
+    }
+
+    pub fn zet_zetels_voor(
         &mut self,
         set: &str,
         partij: &str,
         zetels: u16,
+        totaal_zetels: u32,
     ) -> Result<(), CijferWeigering> {
         if self.partij(partij).is_none() && partij != OVERIG {
             return Err(CijferWeigering::OnbekendePartij(partij.into()));
         }
-        if u32::from(zetels) > ZETELS {
-            return Err(CijferWeigering::TeveelZetels);
+        if u32::from(zetels) > totaal_zetels {
+            return Err(CijferWeigering::TeveelZetels(totaal_zetels));
         }
         let s = self.set_mut(set)?;
         if s.vergrendeld {
@@ -636,6 +638,10 @@ impl Cijfers {
     /// vergrendelde set blijft gelijk. Wat binnenkwam en wat is overgeslagen staat daarna in
     /// [`Cijfers::laatste_invoer`].
     pub fn lees_invoer(&mut self, bestand: &str, ontvangen: &str, invoer: &Invoer) {
+        self.lees_invoer_voor(bestand, ontvangen, invoer, crate::zaalprofiel::STANDAARD.stoelaantal as u32);
+    }
+
+    pub fn lees_invoer_voor(&mut self, bestand: &str, ontvangen: &str, invoer: &Invoer, totaal_zetels: u32) {
         let mut m = Invoermelding {
             bestand: bestand.into(),
             ontvangen: ontvangen.into(),
@@ -646,7 +652,7 @@ impl Cijfers {
             self.verkiezing = Some(v.clone());
         }
         self.lees_partijen(&invoer.partijen, &mut m);
-        self.lees_sets(&invoer.sets, &mut m);
+        self.lees_sets(&invoer.sets, &mut m, totaal_zetels);
         if let Some(id) = &invoer.vergelijk_met {
             if self.set(id).is_some() {
                 self.vergelijk_met = Some(id.clone());
@@ -737,7 +743,7 @@ impl Cijfers {
         }
     }
 
-    fn lees_sets(&mut self, sets: &[InvoerSet], m: &mut Invoermelding) {
+    fn lees_sets(&mut self, sets: &[InvoerSet], m: &mut Invoermelding, totaal_zetels: u32) {
         let mut gezien: Vec<&str> = Vec::new();
         for s in sets {
             let mut overslaan = |reden: String| {
@@ -799,9 +805,9 @@ impl Cijfers {
             }
             m.sets_binnen.push(s.id.clone());
             let totaal = s.zetels.values().map(|&z| u32::from(z)).sum::<u32>();
-            if totaal != ZETELS {
+            if totaal != totaal_zetels {
                 m.waarschuwingen.push(format!(
-                    "{}: telt op tot {totaal} Zetels, niet {ZETELS}",
+                    "{}: telt op tot {totaal} Zetels, niet {totaal_zetels}",
                     s.id
                 ));
             }

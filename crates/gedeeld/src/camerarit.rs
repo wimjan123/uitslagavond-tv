@@ -146,9 +146,17 @@ fn kortste_hoek(d: f32) -> f32 {
 impl Camerarit {
     /// De opname: bij een vaste Camerarit die van de software, anders die uit de Stand.
     pub fn punten(&self) -> &[[f32; 6]] {
-        match self.vast.then(|| crate::vaste_ritten::opname_van(&self.letter)).flatten() {
-            Some(p) => p,
-            None => &self.opname,
+        if self.vast && self.opname.is_empty() {
+            crate::vaste_ritten::opname_van(&self.letter).unwrap_or_default()
+        } else {
+            &self.opname
+        }
+    }
+
+    pub(crate) fn zonder_opname(&self) -> Self {
+        Self {
+            letter: self.letter.clone(), naam: self.naam.clone(), toets: self.toets.clone(),
+            vast: self.vast, opname: Vec::new(), bijschaving: self.bijschaving,
         }
     }
 
@@ -467,7 +475,7 @@ impl Stand {
     }
 
     pub(crate) fn herstel_camerarit(&mut self, letter: &str, h: &Herkomst) -> Result<(), Weigering> {
-        let standaard = crate::vaste_ritten::standaard_van(letter)
+        let standaard = self.zaalprofiel.camerarit(letter).map(Camerarit::zonder_opname)
             .ok_or_else(|| Weigering::OnbekendStandpunt(letter.into()))?;
         match self.cameraritten.iter_mut().find(|r| r.letter == letter) {
             Some(r) => *r = standaard,
@@ -483,18 +491,25 @@ impl Stand {
     /// Zet de vaste Cameraritten die er niet zijn (een Stand van een oudere versie) vooraan, op
     /// volgorde. Een eigen Camerarit blijft zoals hij is.
     pub fn vul_vaste_ritten_aan(&mut self) {
-        let mut vaste = crate::vaste_ritten::vaste();
+        let mut vaste: Vec<_> = self.zaalprofiel.cameraritten.iter().map(Camerarit::zonder_opname).collect();
         vaste.retain(|v| self.camerarit(&v.letter).is_none());
         let plek = self.cameraritten.iter().take_while(|r| r.vast).count();
         self.cameraritten.splice(plek..plek, vaste);
         self.cameraritten.sort_by_key(|r| !r.vast);
     }
 
+    pub fn camerarit_met_opname(&self, letter: &str) -> Option<Camerarit> {
+        let mut rit = self.camerarit(letter)?.clone();
+        if rit.vast && let Some(bron) = self.zaalprofiel.camerarit(letter) {
+            rit.opname.clone_from(&bron.opname);
+        }
+        Some(rit)
+    }
+
     pub(crate) fn bijschaaf_camerarit(&mut self, letter: &str, b: Bijschaving, h: &Herkomst) -> Result<(), Weigering> {
-        let r = self
-            .cameraritten
-            .iter_mut()
-            .find(|r| r.letter == letter)
+        let plek = self.cameraritten.iter().position(|r| r.letter == letter)
+            .ok_or_else(|| Weigering::OnbekendStandpunt(letter.into()))?;
+        let mut r = self.camerarit_met_opname(letter)
             .ok_or_else(|| Weigering::OnbekendStandpunt(letter.into()))?;
         if !r.past(&b) {
             return Err(Weigering::RitTeKort);
@@ -522,12 +537,15 @@ impl Stand {
                     // knippen gaat voor: dan stopt hij weer
                     r.bijschaving.eind = RitEind::Stoppen;
                 } else {
-                    *r = oud;
                     return Err(Weigering::HerhalenKanNiet(reden));
                 }
             }
             _ => {}
         }
+        if r.vast {
+            r.opname.clear();
+        }
+        self.cameraritten[plek] = r;
         self.speel_af(letter, h);
         Ok(())
     }

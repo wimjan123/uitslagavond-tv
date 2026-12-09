@@ -22,25 +22,6 @@ pub const STOEL_KLAAR_LAAG: usize = 2;
 /// De laag voor Stoelen van de Ether-camera (Live).
 pub const STOEL_ETHER_LAAG: usize = 3;
 
-/// Boven deze hoogte (meter) hoort alles bij de schil: het plafond hangt op 5,15 tot 5,2 meter,
-/// de hanglampen, de spots en het daklicht daarboven.
-pub const PLAFOND_Y: f32 = 5.0;
-/// Vanaf deze z hoort alles bij de schil: de nis achter de Voorzitter met de zuil, het lage
-/// plafond (4,14 m) met de letterband en de voorwand (z 6,5). De vliegruimte van de server houdt
-/// de camera in de Zaal voor deze lijn (z 4,5).
-pub const VOOR_Z: f32 = 4.55;
-
-/// Of een punt (in de assen van Bevy) in de schil ligt.
-pub fn in_de_schil(p: Vec3) -> bool {
-    p.y >= PLAFOND_Y || p.z >= VOOR_Z
-}
-
-/// Of een camera op deze plek buiten de Zaal staat, in de schil of erachter: dan ziet hij de
-/// schil niet.
-pub fn buiten(p: Vec3) -> bool {
-    in_de_schil(p)
-}
-
 pub struct SchilPlugin;
 
 impl Plugin for SchilPlugin {
@@ -55,17 +36,9 @@ impl Plugin for SchilPlugin {
 #[derive(Component)]
 pub struct Splitsen;
 
-/// Een los voorwerp dat helemaal in de schil hangt (een hanglamp of spot, zie
-/// [`in_de_schil_volgens_naam`]): het staat altijd op de laag van de schil.
+/// Een los voorwerp dat helemaal in de schil hangt (een hanglamp of spot, volgens het zaalprofiel): het staat altijd op de laag van de schil.
 #[derive(Component)]
 pub struct Schil;
-
-/// De losse voorwerpen uit het model die helemaal in de schil hangen.
-pub fn in_de_schil_volgens_naam(naam: &str) -> bool {
-    ["Hanglamp_", "Spot", "TribuneSpot"]
-        .iter()
-        .any(|b| naam.starts_with(b))
-}
 
 /// Zet een los voorwerp van de schil op de laag van de schil.
 pub fn naar_de_schil() -> impl Bundle {
@@ -114,6 +87,7 @@ fn kant(buiten: impl IntoIterator<Item = bool>) -> Kant {
 /// Materiaal en gebakken licht blijven gelijk, dus het deel ziet er heel precies zo uit als
 /// voorheen.
 fn splits_af(
+    profiel: Res<crate::zaal::Profiel>,
     mut commands: Commands,
     delen: Query<
         (
@@ -148,7 +122,7 @@ fn splits_af(
         };
         let (mut binnen, mut schil) = (Vec::new(), Vec::new());
         for d in indices.chunks_exact(3) {
-            let doel = if d.iter().all(|&i| in_de_schil(wereld[i as usize])) {
+            let doel = if d.iter().all(|&i| profiel.0.schil.bevat(wereld[i as usize].to_array())) {
                 &mut schil
             } else {
                 &mut binnen
@@ -188,6 +162,7 @@ fn splits_af(
 /// Kiest per beeld de kant van de camera's en zet daar de delen, de losse schil en de lagen van
 /// elke camera naar.
 fn kies_kant(
+    profiel: Res<crate::zaal::Profiel>,
     mut commands: Commands,
     camera: Query<(Entity, &GlobalTransform, Option<&RenderLayers>, Option<&crate::graphic::Bron>), With<ZietSchil>>,
     mut delen: Query<(&Gesplitst, &mut Mesh3d, &mut Visibility)>,
@@ -196,7 +171,7 @@ fn kies_kant(
 ) {
     let mut plekken = Vec::new();
     for (e, plek, lagen, bron) in &camera {
-        let b = buiten(plek.translation());
+        let b = profiel.0.schil.bevat(plek.translation().to_array());
         plekken.push(b);
         let stoellaag = match bron {
             Some(crate::graphic::Bron::Klaar) => STOEL_KLAAR_LAAG,
@@ -236,6 +211,10 @@ fn kies_kant(
 mod tests {
     use super::*;
 
+    fn buiten(punt: Vec3) -> bool {
+        gedeeld::zaalprofiel::STANDAARD.schil.bevat(punt.to_array())
+    }
+
     #[test]
     fn het_plafond_en_wat_erboven_hangt_horen_bij_de_schil_de_zaal_zelf_niet() {
         // plafond, hanglamp, de zuil achter de Voorzitter, het lage plafond en de voorwand
@@ -246,11 +225,11 @@ mod tests {
             [2.0, 4.14, 6.0],
             [0.0, 3.0, 6.5],
         ] {
-            assert!(in_de_schil(Vec3::from(p)), "{p:?}");
+            assert!(buiten(Vec3::from(p)), "{p:?}");
         }
         // Stoel, wand onder het plafond, Voorzitter
         for p in [[5.5, 0.8, -1.4], [0.0, 4.9, -12.0], [0.0, 1.2, 3.0]] {
-            assert!(!in_de_schil(Vec3::from(p)), "{p:?}");
+            assert!(!buiten(Vec3::from(p)), "{p:?}");
         }
     }
 

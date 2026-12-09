@@ -10,7 +10,7 @@
 //! [`Ritbaan`] rijdt. Tijdens Oefenen stuurt de gamepad alleen het [`Spoor`] van het Voorbeeld,
 //! en neemt de regie desgevraagd de standen ervan op. Alles blijft binnen de [`Ruimte`].
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use gedeeld::Stand;
 use gedeeld::camera::{
@@ -19,67 +19,30 @@ use gedeeld::camera::{
     Stoelbeweging, TIKKEN_PER_SECONDE, Zaalbeweging, aanschuif_overgang,
 };
 use gedeeld::camerarit::{Camerarit, OPNAME_MAX_S, RitBegin, Ritbaan, als_opnamepunt};
-use serde::Deserialize;
+use gedeeld::zaalprofiel::{Achterwand, Vliegruimte, Zaalprofiel};
+#[cfg(test)]
+use gedeeld::zaalprofiel::STANDAARD;
 
-/// De onzichtbare ruimte waarin de camera mag vliegen: vloer net boven de banken, wanden binnen
-/// de muren, plafond onder de lampen. Getekend in Blender naast het model door `zaal/ruimte.py`
-/// (zie `zaal/README.md`); de server leest de maten uit `crates/gedeeld/src/ruimte.json`.
-///
-/// - Wanden: een halve cirkel om het midden van de Zaal (aan de kant van -z), en voor de
-///   Voorzitter een rechthoek tot de voorwand.
-/// - Vloer: achter per afstand tot het midden de hoogte boven de banken, voor de Voorzitter één
-///   hoogte boven balie en tafels. Over de eerste meter aan weerskanten van z = 0 loopt de ene
-///   zacht over in de andere, zodat de vloer nergens een sprong maakt.
-/// - Plafond: onder de hanglampen.
-///
-/// Losse voorwerpen (microfoons, schermen, de katheder) zitten er niet in: daar botst de camera
-/// niet mee.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Ruimte {
-    /// Straal van de halve cirkel om (0, 0) aan de kant van -z.
-    pub straal: f32,
-    /// Halve breedte (x) van het deel voor de Voorzitter, aan de kant van +z.
-    pub voor_halve_breedte: f32,
-    /// Hoe ver het deel voor de Voorzitter loopt (z).
-    pub voor_diepte: f32,
-    /// De vloer achter: `[afstand tot het midden, hoogte]`, op volgorde van afstand. Tussen twee
-    /// punten loopt hij recht.
-    pub vloer_rond: Vec<[f32; 2]>,
-    /// De vloer voor de Voorzitter.
-    pub vloer_voor: f32,
-    pub plafond: f32,
+/// De onzichtbare ruimte uit het zaalprofiel waarin de camera mag vliegen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ruimte(Vliegruimte);
+
+impl std::ops::Deref for Ruimte {
+    type Target = Vliegruimte;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
-static ZAAL: LazyLock<Ruimte> = LazyLock::new(|| {
-    serde_json::from_str(gedeeld::camera::RUIMTE_JSON).expect("ruimte.json uit zaal/ruimte.py")
-});
-
-/// Over zoveel meter rond z = 0 gaan de vloer achter en voor in elkaar over.
-const VLOER_OVERGANG: f32 = 1.0;
-
-/// De studio boven en achter de Voorzitter: daar staat Totaal vanaf voorzitter (Standpunt A),
-/// hoog boven het plafond en achter de voorwand. De Renderer laat het plafond en wat erboven
-/// hangt weg zolang de camera daar is (`crates/renderer/src/schil.rs`), zoals in een virtuele
-/// studio.
-///
-/// - Voor de Voorzitter (vanaf [`STUDIO_HELLING_VAN`]) loopt het plafond van de ruimte zacht op
-///   tot [`STUDIO_HOOGTE`] bij de voorwand van de ruimte. Zo glijdt de camera van de studio de
-///   Zaal in zonder sprong. Boven de halve cirkel, waar de hanglampen hangen, blijft het plafond
-///   zoals het was.
-/// - Achter de voorwand van de ruimte (tot [`STUDIO_DIEPTE`]) mag de camera alleen boven
-///   [`STUDIO_VLOER`]. Daar ziet hij de voorwand en de nis niet (die horen bij de schil), dus
-///   de vloer ligt zo laag dat een route van Standpunt A naar een Stoel vooraan er niet langs
-///   schampt (ronde 4: met A op 12,5 m achter het midden zakt die route bij de voorwand tot
-///   ongeveer 4,5 m).
-const STUDIO_HELLING_VAN: f32 = 0.0;
-const STUDIO_HOOGTE: f32 = 14.0;
-const STUDIO_DIEPTE: f32 = 14.0;
-const STUDIO_VLOER: f32 = 4.0;
-
 impl Ruimte {
-    /// De ruimte in de Zaal, zoals getekend in Blender.
-    pub fn zaal() -> Ruimte {
-        ZAAL.clone()
+    pub fn van_profiel(profiel: &Zaalprofiel) -> Self {
+        Self(profiel.vliegruimte.clone())
+    }
+
+    #[cfg(test)]
+    pub fn zaal() -> Self {
+        Self::van_profiel(&STANDAARD)
     }
 
     fn vloer_rond_op(&self, r: f32) -> f32 {
@@ -100,12 +63,14 @@ impl Ruimte {
             let t = t.clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
-        let (laag, t) = if z > 0.0 {
-            (self.vloer_rond_op(x.abs()), z)
-        } else {
-            (self.vloer_rond_op((x * x + z * z).sqrt()), -z)
+        let afstand = match self.achterwand {
+            Achterwand::Rond if z > 0.0 => x.abs(),
+            Achterwand::Rond => (x * x + z * z).sqrt(),
+            Achterwand::Recht => -z.min(0.0),
         };
-        let gemengd = laag + (self.vloer_voor - laag) * (1.0 - glad(t / VLOER_OVERGANG));
+        let laag = self.vloer_rond_op(afstand);
+        let t = z.abs();
+        let gemengd = laag + (self.vloer_voor - laag) * (1.0 - glad(t / self.vloer_overgang));
         if z > 0.0 {
             gemengd.max(self.vloer_voor)
         } else {
@@ -116,27 +81,30 @@ impl Ruimte {
     /// Hoe hoog de camera op deze z mag: het plafond van de ruimte, voor de Voorzitter zacht
     /// oplopend naar de studio.
     pub fn plafond_op(&self, z: f32) -> f32 {
-        let t = ((z - STUDIO_HELLING_VAN) / (self.voor_diepte - STUDIO_HELLING_VAN)).clamp(0.0, 1.0);
+        let t = ((z - self.studio.helling_van) / (self.voor_diepte - self.studio.helling_van)).clamp(0.0, 1.0);
         // zacht begin en eind: wie langs het plafond glijdt, voelt geen knik
-        self.plafond + (STUDIO_HOOGTE - self.plafond) * t * t * (3.0 - 2.0 * t)
+        self.plafond + (self.studio.hoogte - self.plafond) * t * t * (3.0 - 2.0 * t)
     }
 
     /// Of een punt in de studio achter de voorwand van de ruimte ligt.
     fn in_studio_achter(&self, p: [f32; 3], marge: f32) -> bool {
         let [x, y, z] = p;
         z > self.voor_diepte - marge
-            && z <= STUDIO_DIEPTE - marge
+            && z <= self.studio.diepte - marge
             && x.abs() <= self.voor_halve_breedte - marge
-            && y >= STUDIO_VLOER + marge
-            && y <= STUDIO_HOOGTE - marge
+            && y >= self.studio.vloer + marge
+            && y <= self.studio.hoogte - marge
     }
 
     fn binnen_wanden(&self, x: f32, z: f32, marge: f32) -> bool {
-        let in_cirkel = z <= 0.0 && x * x + z * z <= (self.straal - marge).powi(2);
+        let achter = z <= 0.0 && match self.achterwand {
+            Achterwand::Rond => x * x + z * z <= (self.straal - marge).max(0.0).powi(2),
+            Achterwand::Recht => x.abs() <= self.voor_halve_breedte - marge && -z <= self.straal - marge,
+        };
         let voor = z >= -marge
             && z <= self.voor_diepte - marge
             && x.abs() <= self.voor_halve_breedte - marge;
-        in_cirkel || voor
+        achter || voor
     }
 
     /// Of een punt in de ruimte ligt, met `marge` meter afstand tot elke rand.
@@ -157,18 +125,18 @@ impl Ruimte {
         if !self.binnen_wanden(x, z, marge) {
             // naar de rechthoek voor de Voorzitter, of naar de halve cirkel; de dichtstbijzijnde
             let (w, d, straal) = (
-                self.voor_halve_breedte - marge,
-                self.voor_diepte - marge,
-                self.straal - marge,
+                (self.voor_halve_breedte - marge).max(0.0),
+                (self.voor_diepte - marge).max(0.0),
+                (self.straal - marge).max(0.0),
             );
             let rx = x.clamp(-w, w);
             let rz = z.clamp(0.0, d);
             let cz = z.min(0.0);
             let r = (x * x + cz * cz).sqrt();
-            let (kx, kz) = if r > straal {
-                (x * straal / r, cz * straal / r)
-            } else {
-                (x, cz)
+            let (kx, kz) = match self.achterwand {
+                Achterwand::Rond if r > straal => (x * straal / r, cz * straal / r),
+                Achterwand::Rond => (x, cz),
+                Achterwand::Recht => (rx, cz.max(-straal)),
             };
             let afstand = |a: f32, b: f32| (a - x).powi(2) + (b - z).powi(2);
             (x, z) = if afstand(rx, rz) <= afstand(kx, kz) {
@@ -352,8 +320,6 @@ pub struct Route {
     punten: [[f32; 3]; 4],
 }
 
-/// Midden van de open ruimte boven de vloer van de Zaal: de boog buigt die kant op.
-const MIDDEN: [f32; 3] = [0.0, 3.4, -3.5];
 /// Hoe ver de boog uitbuigt, als deel van de afstand.
 const BOOG: f32 = 0.25;
 /// Punten waarop een route gecontroleerd wordt.
@@ -368,7 +334,7 @@ impl Route {
         let midden = lerp3(van, naar, 0.5);
         // horizontaal naar het midden van de Zaal, loodrecht op de koorde
         let koorde = norm([d[0], 0.0, d[2]]);
-        let mut opzij = [MIDDEN[0] - midden[0], 0.0, MIDDEN[2] - midden[2]];
+        let mut opzij = [ruimte.route_midden[0] - midden[0], 0.0, ruimte.route_midden[2] - midden[2]];
         let langs = dot(opzij, koorde);
         opzij = sub(opzij, scale(koorde, langs));
         if len(opzij) < 0.2 {
@@ -376,7 +342,7 @@ impl Route {
         }
         let opzij = norm(opzij);
         // en in de hoogte naar het midden: hoog onder de lampen door duikt hij omlaag
-        let hoogte = (MIDDEN[1] - midden[1]).clamp(-0.5 * BOOG * lengte, 0.5 * BOOG * lengte);
+        let hoogte = (ruimte.route_midden[1] - midden[1]).clamp(-0.5 * BOOG * lengte, 0.5 * BOOG * lengte);
         let bocht = add(scale(opzij, BOOG * lengte), [0.0, hoogte, 0.0]);
         // De grootste boog die in de ruimte blijft. Blijft geen enkele erin (van of naar de
         // studio boven het plafond), dan de boog die er het minst buiten komt: de camera glijdt
@@ -576,7 +542,7 @@ fn coalitie_zetels(stand: &Stand, voorbeeld: bool) -> u16 {
     if let Some(gedeeld::Graphic::Coalitie { partijen, cijfers: Some(c), .. }) = g {
         return gedeeld::coalitie::Telling::van(&c.set, partijen).zetels as u16;
     }
-    76
+    stand.zaalprofiel.meerderheid as u16
 }
 
 /// De stoelkleuren en de duur per Opbouw-stap in seconden voor `Zaalbeweging::Opbouw`.
@@ -585,7 +551,7 @@ fn opbouw_gegevens(stand: &Stand, voorbeeld: bool) -> (Vec<gedeeld::Kleur>, f32,
         let k = stand
             .klaar
             .as_ref()
-            .and_then(|k| k.graphic.stoelkleuren())
+            .and_then(|k| k.graphic.stoelkleuren_voor(&stand.zaalprofiel))
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| stand.stoelkleuren.clone());
         let ov = stand
@@ -602,7 +568,7 @@ fn opbouw_gegevens(stand: &Stand, voorbeeld: bool) -> (Vec<gedeeld::Kleur>, f32,
             stand
                 .ether
                 .as_ref()
-                .and_then(|e| e.graphic.stoelkleuren())
+                .and_then(|e| e.stoelkleuren_in(&stand.zaalprofiel))
                 .unwrap_or_default()
         };
         let ov = if stand.kleurovergang.vorm == gedeeld::sjabloon::Overgangsvorm::Opbouw {
@@ -623,18 +589,18 @@ impl Doel {
         stand
             .standpunt(letter)
             .map(|s| Doel::Standpunt(s.clone()))
-            .or_else(|| stand.camerarit(letter).map(|r| Doel::Rit(r.clone())))
+            .or_else(|| stand.camerarit_met_opname(letter).map(Doel::Rit))
             .or_else(|| {
                 let (beweging, stoel) = Stoelbeweging::uit_doelsleutel(letter)?;
                 if beweging.is_rit() {
-                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan(stoel)?, direct: false })
+                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(stoel, &stand.zaalprofiel)?, direct: false })
                 } else {
                     Some(Doel::Standpunt(Standpunt {
                         letter: letter.into(),
                         naam: format!("Stoel {}-{}-{}", stoel.vak, stoel.rij, stoel.nummer),
                         vast: true,
                         toets: None,
-                        stand: beweging.stand_op(stoel, 1.0)?,
+                        stand: beweging.stand_op_in(stoel, 1.0, &stand.zaalprofiel)?,
                         overgang: CameraOvergang::default(),
                         na_aankomst: NaAankomst::Stil,
                     }))
@@ -643,7 +609,7 @@ impl Doel {
             .or_else(|| {
                 let (beweging, van, tot) = Partijbeweging::uit_doelsleutel(letter)?;
                 if beweging.is_rit() {
-                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan(van, tot)?, direct: false })
+                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(van, tot, &stand.zaalprofiel)?, direct: false })
                 } else {
                     let overgang = match beweging {
                         Partijbeweging::Aanschuiven => aanschuif_overgang(),
@@ -654,7 +620,7 @@ impl Doel {
                         naam: beweging.naam().into(),
                         vast: true,
                         toets: None,
-                        stand: beweging.stand_op(van, tot, 1.0)?,
+                        stand: beweging.stand_op_in(van, tot, 1.0, &stand.zaalprofiel)?,
                         overgang,
                         na_aankomst: NaAankomst::Stil,
                     }))
@@ -665,33 +631,23 @@ impl Doel {
                 let (baan, direct) = match beweging {
                     Zaalbeweging::Opbouw => {
                         let (kleuren, per_stap, wijze) = opbouw_gegevens(stand, voorbeeld);
-                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap, wijze), true)
+                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap, wijze, &stand.zaalprofiel), true)
                     }
-                    _ => (beweging.baan(), false),
+                    _ => (beweging.baan_in(&stand.zaalprofiel), false),
                 };
                 Some(Doel::Baan { sleutel: letter.into(), baan, direct })
             })
             .or_else(|| {
                 let beweging = Coalitiebeweging::uit_sleutel(letter)?;
                 let zetels = coalitie_zetels(stand, voorbeeld);
-                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan(zetels), direct: false })
+                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(zetels, &stand.zaalprofiel), direct: false })
             })
             .or_else(|| {
                 let beweging = Paneelbeweging::uit_sleutel(letter)?;
-                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan(), direct: false })
+                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(&stand.zaalprofiel), direct: false })
             })
             .or_else(|| {
-                (letter == gedeeld::camera::BOVEN_HET_PANEEL).then(|| {
-                    Doel::Standpunt(Standpunt {
-                        letter: letter.into(),
-                        naam: "Totaal boven het paneel".into(),
-                        vast: true,
-                        toets: None,
-                        stand: gedeeld::camera::boven_het_paneel(),
-                        overgang: CameraOvergang::default(),
-                        na_aankomst: NaAankomst::Stil,
-                    })
-                })
+                stand.zaalprofiel.standpunt(letter).cloned().map(Doel::Standpunt)
             })
     }
 
@@ -1076,6 +1032,25 @@ mod tests {
     use gedeeld::{Graphic, Herkomst, Opdracht};
 
     const T: u64 = TIKKEN_PER_SECONDE as u64;
+
+    #[test]
+    fn de_camera_volgt_een_rechthoekig_zaalprofiel() {
+        let profiel = Arc::new(Zaalprofiel::uit_json(include_str!("../../../zaal/tests/afwijkend.json")).unwrap());
+        let ruimte = Ruimte::van_profiel(&profiel);
+        assert_eq!(ruimte.klem([5.0, 3.5, -6.0]), [4.0, 2.8, -5.0]);
+        assert!(ruimte.bevat([3.9, 1.3, -4.9], 0.0));
+        assert!(ruimte.bevat([1.0, 5.0, 8.0], 0.0));
+        let mut stand = Stand::default();
+        stand.gebruik_zaalprofiel(profiel);
+        assert_eq!(stand.camerastand_van("A").unwrap().positie, [1.0, 5.0, 8.0]);
+        let mut regie = Cameraregie::nieuw(&stand, 0, ruimte);
+        assert_eq!(regie.beeld(0).ether.stand.positie, [1.0, 5.0, 8.0]);
+        stand.camera.standpunt = "Q".into();
+        stand.camera.knip = true;
+        regie.volg(&stand, 1);
+        assert_eq!(regie.beeld(1).ether.stand.positie, [1.0, 1.4, 1.0]);
+        assert_eq!(regie.beeld(101).ether.stand.positie, [3.0, 1.4, 1.0]);
+    }
 
     fn ruimte() -> Ruimte {
         Ruimte::zaal()
@@ -2151,11 +2126,11 @@ mod tests {
                     let blauw = gedeeld::Kleur { r: 30, g: 90, b: 220 };
                     let groen = gedeeld::Kleur { r: 20, g: 180, b: 90 };
                     let volgorde = gedeeld::uitslagindeling::stoelen_van_links_naar_rechts();
-                    let mut kl = vec![groen; gedeeld::AANTAL_STOELEN];
+                    let mut kl = vec![groen; STANDAARD.stoelaantal];
                     for (idx, &s) in volgorde.iter().enumerate() {
                         kl[s] = if idx < 50 { rood } else if idx < 110 { blauw } else { groen };
                     }
-                    Zaalbeweging::baan_voor_opbouw(&kl, 1.5, Default::default())
+                    Zaalbeweging::baan_voor_opbouw(&kl, 1.5, Default::default(), &STANDAARD)
                 }
                 _ => b.baan(),
             };

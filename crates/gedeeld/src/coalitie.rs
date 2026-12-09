@@ -7,19 +7,21 @@
 
 use crate::cijfers::Cijferset;
 
-/// Zoveel Zetels is een meerderheid in de Tweede Kamer.
-pub const MEERDERHEID: u32 = 76;
-
 /// De Zetels van een coalitie samen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Telling {
     pub zetels: u32,
+    pub drempel: u32,
 }
 
 impl Telling {
     /// De Zetels van de `gekozen` Partijen in `set` samen. Een Partij die er twee keer in staat,
     /// telt één keer.
     pub fn van(set: &Cijferset, gekozen: &[String]) -> Telling {
+        Self::van_voor(set, gekozen, crate::zaalprofiel::STANDAARD.meerderheid)
+    }
+
+    pub fn van_voor(set: &Cijferset, gekozen: &[String], drempel: u32) -> Telling {
         let mut gezien: Vec<&str> = Vec::new();
         let mut zetels = 0;
         for p in gekozen {
@@ -28,17 +30,17 @@ impl Telling {
                 zetels += set.zetels_van(p);
             }
         }
-        Telling { zetels }
+        Telling { zetels, drempel }
     }
 
     /// Of de coalitie 76 Zetels of meer heeft.
     pub fn meerderheid(&self) -> bool {
-        self.zetels >= MEERDERHEID
+        self.zetels >= self.drempel
     }
 
     /// Hoeveel Zetels er nog nodig zijn voor 76; 0 bij een meerderheid.
     pub fn tekort(&self) -> u32 {
-        MEERDERHEID.saturating_sub(self.zetels)
+        self.drempel.saturating_sub(self.zetels)
     }
 
     /// De regel onder "zetels samen": "1 tekort voor 76", of "meerderheid".
@@ -46,7 +48,7 @@ impl Telling {
         if self.meerderheid() {
             "meerderheid".into()
         } else {
-            format!("{} tekort voor {MEERDERHEID}", self.tekort())
+            format!("{} tekort voor {}", self.tekort(), self.drempel)
         }
     }
 }
@@ -121,20 +123,20 @@ mod tests {
 
     #[test]
     fn een_meerderheid_is_76_zetels_of_meer() {
-        assert!(!Telling { zetels: 75 }.meerderheid());
-        assert!(Telling { zetels: 76 }.meerderheid());
-        assert!(Telling { zetels: 150 }.meerderheid());
-        assert!(!Telling { zetels: 0 }.meerderheid());
+        assert!(!Telling { zetels: 75, drempel: 76 }.meerderheid());
+        assert!(Telling { zetels: 76, drempel: 76 }.meerderheid());
+        assert!(Telling { zetels: 150, drempel: 76 }.meerderheid());
+        assert!(!Telling { zetels: 0, drempel: 76 }.meerderheid());
     }
 
     #[test]
     fn de_regel_noemt_het_tekort_tot_76_of_de_meerderheid() {
-        assert_eq!(Telling { zetels: 75 }.tekort(), 1);
-        assert_eq!(Telling { zetels: 75 }.regel(), "1 tekort voor 76");
-        assert_eq!(Telling { zetels: 40 }.regel(), "36 tekort voor 76");
-        assert_eq!(Telling { zetels: 76 }.tekort(), 0);
-        assert_eq!(Telling { zetels: 76 }.regel(), "meerderheid");
-        assert_eq!(Telling { zetels: 101 }.regel(), "meerderheid");
+        assert_eq!(Telling { zetels: 75, drempel: 76 }.tekort(), 1);
+        assert_eq!(Telling { zetels: 75, drempel: 76 }.regel(), "1 tekort voor 76");
+        assert_eq!(Telling { zetels: 40, drempel: 76 }.regel(), "36 tekort voor 76");
+        assert_eq!(Telling { zetels: 76, drempel: 76 }.tekort(), 0);
+        assert_eq!(Telling { zetels: 76, drempel: 76 }.regel(), "meerderheid");
+        assert_eq!(Telling { zetels: 101, drempel: 76 }.regel(), "meerderheid");
     }
 
     #[test]

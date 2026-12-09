@@ -122,15 +122,23 @@ pub struct Server {
 
 impl Server {
     pub async fn start(inst: Instellingen) -> anyhow::Result<Server> {
+        Self::start_met_zaalprofiel(inst, gedeeld::zaalprofiel::standaard()).await
+    }
+
+    pub async fn start_met_zaalprofiel(
+        inst: Instellingen,
+        profiel: Arc<gedeeld::zaalprofiel::Zaalprofiel>,
+    ) -> anyhow::Result<Server> {
         anyhow::ensure!(
             !inst.sleutel.trim().is_empty(),
             "geen sleutel: start de server met een gedeelde sleutel"
         );
         let opslag = Opslag::open(&inst.map)?;
-        let begin = opslag.lees_stand()?;
+        let mut begin = opslag.lees_stand()?;
+        begin.stand.gebruik_zaalprofiel(profiel);
         let (uitzending, _) = watch::channel(begin.clone());
         // de camera staat er al voor de eerste tik, zodat "Bewaar als Standpunt" meteen kan
-        let regie = Cameraregie::nieuw(&begin.stand, 0, Ruimte::zaal());
+        let regie = Cameraregie::nieuw(&begin.stand, 0, Ruimte::van_profiel(&begin.stand.zaalprofiel));
         let camera_begin = regie.beeld(0).ether.stand;
         let (stoppen, gestopt) = watch::channel(false);
         let gedeeld = Arc::new(Gedeeld {

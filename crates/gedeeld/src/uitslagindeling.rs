@@ -11,12 +11,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::cijfers::{Cijfers, Cijferset, Partij, Soort, ZETELS};
+use crate::cijfers::{Cijfers, Cijferset, Partij, Soort};
 use crate::kamer::Kamer;
 use crate::stoelenplan::Stoelenplan;
 use crate::sjabloon::GRIJS;
-use crate::zaalkaart::STOELPLEKKEN;
-use crate::{AANTAL_STOELEN, Kleur};
+use crate::zaalprofiel::{STANDAARD, Zaalprofiel};
+use crate::Kleur;
 
 /// Het id van de set die een Zetelverdeling in het Stoelenplan vasthoudt.
 pub const STOELENPLAN: &str = "stoelenplan";
@@ -140,80 +140,15 @@ impl Uitslagvolgorde {
     }
 }
 
-/// De 150 Stoelen (als plaats in [`crate::Stoel::alle`]) van links naar rechts in beeld vanaf
-/// de hoofdcamera achter de Voorzitter: gesorteerd op hun hoek vanaf het midden van de Zaal,
-/// bij gelijke hoek de voorste eerst.
+/// Stoelindices in vulvolgorde van de standaardzaal.
 pub fn stoelen_van_links_naar_rechts() -> Vec<usize> {
-    let hoek = |i: usize| STOELPLEKKEN[i][0].atan2(-STOELPLEKKEN[i][2]);
-    let straal = |i: usize| STOELPLEKKEN[i][0].hypot(STOELPLEKKEN[i][2]);
-    let mut v: Vec<usize> = (0..AANTAL_STOELEN).collect();
-    v.sort_by(|&a, &b| {
-        hoek(a)
-            .total_cmp(&hoek(b))
-            .then(straal(a).total_cmp(&straal(b)))
-    });
-    v
-}
-
-/// Hoe hoog de bovenrand van een rugleuning boven de vloer van zijn rij staat, en hoe ver achter
-/// de rugleuning de trede naar de volgende rij ligt, in meter (gemeten in `zaal.glb`).
-const RUGLEUNING_BOVEN_VLOER: f32 = 0.805;
-const TREDE_ACHTER_RUGLEUNING: f32 = 0.08;
-/// Zo ver ligt de lijn bij 76 boven de vloer, zodat hij er niet mee door elkaar flikkert.
-const LIJN_BOVEN_VLOER: f32 = 0.01;
-
-/// De lijn bij Zetel 76 in de Zaal (besluit #7): tussen de 75e en de 76e Stoel van links, boven
-/// gezien recht vanuit het midden van de Zaal, plat op de vloer van het middenpad. Hij loopt van
-/// voor de voorste rij tot net voor de achterwand en volgt de treden: over elke trede en langs
-/// elk stootbord omhoog, zonder eigen hoogte. Punten in meter in de assen van [`STOELPLEKKEN`],
-/// van voor naar achter.
-pub fn lijn_bij_76() -> Vec<[f32; 3]> {
-    let hoek = |i: usize| STOELPLEKKEN[i][0].atan2(-STOELPLEKKEN[i][2]);
-    let straal = |p: &[f32; 3]| p[0].hypot(p[2]);
-    let volgorde = stoelen_van_links_naar_rechts();
-    let laatste = crate::coalitie::MEERDERHEID as usize - 1;
-    let h = (hoek(volgorde[laatste - 1]) + hoek(volgorde[laatste])) / 2.0;
-    // de rijen van voor naar achter: de straal en de vloer van elke rij
-    let mut rijen: Vec<(f32, f32)> = Vec::new();
-    for p in &STOELPLEKKEN {
-        let vloer = p[1] - RUGLEUNING_BOVEN_VLOER;
-        match rijen.iter_mut().find(|(_, v)| (*v - vloer).abs() < 0.01) {
-            Some(rij) => rij.0 = rij.0.max(straal(p)),
-            None => rijen.push((straal(p), vloer)),
-        }
-    }
-    rijen.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let binnen = STOELPLEKKEN.iter().map(straal).fold(f32::MAX, f32::min);
-    let punt = |r: f32, y: f32| [r * h.sin(), y + LIJN_BOVEN_VLOER, -r * h.cos()];
-    let mut lijn = vec![punt(binnen - 0.6, rijen[0].1)];
-    for paar in rijen.windows(2) {
-        let trede = paar[0].0 + TREDE_ACHTER_RUGLEUNING;
-        lijn.push(punt(trede, paar[0].1));
-        lijn.push(punt(trede, paar[1].1));
-    }
-    let (achter, vloer) = rijen[rijen.len() - 1];
-    lijn.push(punt(achter + 2.0 * TREDE_ACHTER_RUGLEUNING, vloer));
-    lijn
-}
-
-/// Verdeelt de Stoelen: elk deel (kleur en aantal Zetels) krijgt op volgorde de volgende
-/// Stoelen van links naar rechts; wat overblijft is grijs. Geeft een kleur per Stoel in de
-/// volgorde van [`crate::Stoel::alle`].
-pub fn verdeel(delen: impl IntoIterator<Item = (Kleur, u32)>) -> Vec<Kleur> {
-    let mut kleuren = vec![GRIJS; AANTAL_STOELEN];
-    let mut stoelen = stoelen_van_links_naar_rechts().into_iter();
-    for (kleur, zetels) in delen {
-        for i in stoelen.by_ref().take(zetels as usize) {
-            kleuren[i] = kleur;
-        }
-    }
-    kleuren
+    STANDAARD.stoelvolgorde.clone()
 }
 
 /// De kleur per Stoel voor set `id` in deze volgorde. `None` als de set er niet is.
 pub fn zaal_voor_set(volgorde: &Volgorde, cijfers: &Cijfers, id: &str) -> Option<Vec<Kleur>> {
     let set = cijfers.set(id)?;
-    Some(verdeel(delen(volgorde, cijfers, set).map(|(p, z)| {
+    Some(STANDAARD.verdeel(delen(volgorde, cijfers, set).map(|(p, z)| {
         (p.kleur.parse().unwrap_or(GRIJS), z)
     })))
 }
@@ -230,12 +165,7 @@ fn delen<'a>(
         .filter_map(|s| cijfers.partij(s))
         .map(|p| (p, set.zetels_van(&p.sleutel)))
         .filter(|(_, z)| *z > 0)
-        .scan(0u32, |totaal, (p, z)| {
-            // nooit meer dan 150 Stoelen
-            let z = z.min(ZETELS - *totaal);
-            *totaal += z;
-            Some((p, z))
-        })
+
 }
 
 /// De cijfers van een Zetelverdeling zoals ze waren bij klaarzetten: de set met zijn versie en
@@ -376,12 +306,12 @@ impl Zetelstand {
     /// elk in de volgorde van de Uitslagindeling (besluit #7), en de rest grijs: in de Zaal
     /// hetzelfde donkere neutraal als bij Partij uitgelicht. Altijd in de Uitslagindeling, ook
     /// als de kopie uit het Stoelenplan komt.
-    pub fn coalitiekleuren(&self, gekozen: &[String]) -> Vec<Kleur> {
+    pub fn coalitiekleuren_in(&self, gekozen: &[String], profiel: &Zaalprofiel) -> Vec<Kleur> {
         let volgorde: Vec<String> = self.partijen.iter().map(|p| p.sleutel.clone()).collect();
         let kleur = |s: &str| {
             self.partijen.iter().find(|p| p.sleutel == s).and_then(|p| p.kleur.parse().ok()).unwrap_or(GRIJS)
         };
-        verdeel(crate::coalitie::blokken(&volgorde, gekozen).into_iter().map(|(p, in_coalitie)| {
+        profiel.verdeel(crate::coalitie::blokken(&volgorde, gekozen).into_iter().map(|(p, in_coalitie)| {
             (if in_coalitie { kleur(&p) } else { GRIJS }, self.set.zetels_van(&p))
         }))
     }
@@ -397,13 +327,17 @@ impl Zetelstand {
 
     /// De kleur per Stoel, in de volgorde van [`crate::Stoel::alle`].
     pub fn stoelkleuren(&self) -> Vec<Kleur> {
+        self.stoelkleuren_in(&STANDAARD)
+    }
+
+    pub fn stoelkleuren_in(&self, profiel: &Zaalprofiel) -> Vec<Kleur> {
         if let Some(stoelen) = &self.stoelen {
             let kleur = |s: &str| {
                 self.partijen.iter().find(|p| p.sleutel == s).and_then(|p| p.kleur.parse().ok())
             };
             return stoelen.iter().map(|p| p.as_deref().and_then(kleur).unwrap_or(GRIJS)).collect();
         }
-        verdeel(self.partijen.iter().map(|p| {
+        profiel.verdeel(self.partijen.iter().map(|p| {
             (p.kleur.parse().unwrap_or(GRIJS), self.set.zetels_van(&p.sleutel))
         }))
     }
@@ -433,16 +367,16 @@ impl Zetelstand {
 
     /// De kleur per Stoel bij Partij uitgelicht: de Stoelen van `partij` op hun plek in de
     /// Uitslagindeling en in haar kleur, alle andere grijs.
-    pub fn stoelkleuren_van(&self, partij: &str) -> Vec<Kleur> {
-        verdeel(self.partijen.iter().map(|p| {
+    pub fn stoelkleuren_van_in(&self, partij: &str, profiel: &Zaalprofiel) -> Vec<Kleur> {
+        profiel.verdeel(self.partijen.iter().map(|p| {
             let kleur = if p.sleutel == partij { p.kleur.parse().unwrap_or(GRIJS) } else { GRIJS };
             (kleur, self.set.zetels_van(&p.sleutel))
         }))
     }
 
     /// De kleur per Stoel voor één of meer uitgelichte Partijen; alle andere Stoelen grijs.
-    pub fn stoelkleuren_van_partijen(&self, gekozen: &[String]) -> Vec<Kleur> {
-        verdeel(self.partijen.iter().map(|p| {
+    pub fn stoelkleuren_van_partijen_in(&self, gekozen: &[String], profiel: &Zaalprofiel) -> Vec<Kleur> {
+        profiel.verdeel(self.partijen.iter().map(|p| {
             let kleur = if gekozen.iter().any(|g| g == &p.sleutel) {
                 p.kleur.parse().unwrap_or(GRIJS)
             } else {
