@@ -3137,14 +3137,14 @@ mod tests {
         let camera = Transform::from_xyz(5.0, 2.2, 2.5).looking_at(Vec3::new(7.1, 2.2, 6.2), Vec3::Y);
         let (plek, _) = sleutelplek(&gedeeld::zaalprofiel::STANDAARD, &camera, 4.0);
         assert!(plek.z <= 6.3, "binnen de voorwand: {plek}");
-        if plek.z > NIS_Z {
+        if plek.z > 4.6 {
             assert!(plek.y < 4.14, "onder het plafond van de nis: {plek}");
         }
         // een camera op de achterste rij links: de spot onder de tribune en binnen de wand
         let camera = Transform::from_xyz(-6.0, 3.0, -6.0).looking_at(Vec3::new(-9.0, 1.5, -10.0), Vec3::Y);
         let (plek, _) = sleutelplek(&gedeeld::zaalprofiel::STANDAARD, &camera, 5.0);
         assert!(plek.xz().length() <= 14.3 + 1e-3, "binnen de wand: {plek}");
-        if plek.xz().length() > TRIBUNE_STRAAL {
+        if plek.xz().length() > 12.9 {
             assert!(plek.y < 2.71, "onder de tribune: {plek}");
         }
     }
