@@ -43,22 +43,22 @@ export const STOELBEWEGINGEN: readonly GerichteBeweging[] = [
 export const ZAALBEWEGINGEN: readonly GerichteBeweging[] = [
   { sleutel: "zaal-opbouw", naam: "Push-in met de Opbouw", toelichting: "Rustige rit naar voren op het totaal, die zacht stopt als de Opbouw klaar is", duur_s: 14 },
   { sleutel: "zaal-veeg", naam: "Overzicht links naar rechts", toelichting: "Glijdt hoog van links naar rechts over de fracties en eindigt op totaaloverzicht", duur_s: 14 },
-  { sleutel: "zaal-bovenaf", naam: "Hoog overzicht naar totaal", toelichting: "Begint steil boven de Stoelen (alle zetels) en kantelt naar totaaloverzicht", duur_s: 10 },
-  { sleutel: "zaal-boog", naam: "Rustige totaalboog", toelichting: "Zachte studiobeweging waarbij alle zetels de hele tijd volledig in beeld blijven", duur_s: 16 },
-  { sleutel: "zaal-onthulling", naam: "Studio-onthulling naar totaal", toelichting: "Stijgt vanuit de Zaal vloeiend de studio in naar het totaaloverzicht (alle zetels)", duur_s: 10 },
+  { sleutel: "zaal-bovenaf", naam: "Hoog overzicht naar totaal", toelichting: "Begint steil boven de halve cirkel (alle 150 zetels) en kantelt naar totaaloverzicht", duur_s: 10 },
+  { sleutel: "zaal-boog", naam: "Rustige totaalboog", toelichting: "Zachte studiobeweging waarbij alle 150 zetels de hele tijd volledig in beeld blijven", duur_s: 16 },
+  { sleutel: "zaal-onthulling", naam: "Studio-onthulling naar totaal", toelichting: "Stijgt vanuit de Zaal vloeiend de studio in naar het totaaloverzicht (150 zetels)", duur_s: 10 },
 ];
 
 /** De gerichte camerabewegingen voor Coalitie in de Zaal. */
 export const COALITIEBEWEGINGEN: readonly GerichteBeweging[] = [
-  { sleutel: "coalitie-grens", naam: "Coalitie richting de meerderheidsgrens", toelichting: "Richt op het coalitieblok links en opent naar de meerderheidslijn in het midden", duur_s: 10 },
+  { sleutel: "coalitie-grens", naam: "Coalitie richting de 76-grens", toelichting: "Richt op het coalitieblok links en opent naar de 76-meerderheidslijn in het midden", duur_s: 10 },
   { sleutel: "coalitie-langs", naam: "Langs het coalitieblok naar totaal", toelichting: "Glijdt vanaf de linkerflank langs de coalitiepartijen naar het overzicht", duur_s: 12 },
-  { sleutel: "coalitie-bovenaf", naam: "Hoog op coalitie en meerderheidslijn", toelichting: "Begint steil boven de Stoelen met de meerderheidslijn en kantelt naar totaaloverzicht", duur_s: 10 },
+  { sleutel: "coalitie-bovenaf", naam: "Hoog op coalitie en 76-lijn", toelichting: "Begint steil boven de halve cirkel met de 76-lijn en kantelt naar totaaloverzicht", duur_s: 10 },
 ];
 
 /** De gerichte camerabewegingen voor Graphics met een breed paneel onderin. */
 export const PANEELBEWEGINGEN: readonly GerichteBeweging[] = [
-  { sleutel: "paneel-zweef", naam: "Rustig zweven boven het paneel", toelichting: "Zachte studiobeweging waarbij alle zetels boven het paneel blijven", duur_s: 16 },
-  { sleutel: "paneel-indalen", naam: "Indalen boven het paneel", toelichting: "Komt van hoger overzicht omlaag tot alle zetels strak boven het paneel staan", duur_s: 10 },
+  { sleutel: "paneel-zweef", naam: "Rustig zweven boven het paneel", toelichting: "Zachte studiobeweging waarbij alle 150 zetels boven het paneel blijven", duur_s: 16 },
+  { sleutel: "paneel-indalen", naam: "Indalen boven het paneel", toelichting: "Komt van hoger overzicht omlaag tot alle 150 zetels strak boven het paneel staan", duur_s: 10 },
 ];
 
 /** Welke vaste Standpunten, vaste Cameraritten en bewegingen bij elk CameraProfiel passen. */

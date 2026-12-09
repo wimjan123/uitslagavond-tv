@@ -51,6 +51,28 @@ pub struct Zaalprofiel {
     pub meerderheidslijn: Vec<[f32; 3]>,
     pub meerderheidsgetal: Option<[f32; 3]>,
     pub vloertreden: Option<Vloertreden>,
+    pub titellicht: Option<Titellicht>,
+    pub sleutellicht: Option<Sleutellicht>,
+    pub stoelhoogte: Option<f32>,
+    pub stoelvoet_voor: Option<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Titellicht {
+    pub spot: [f32; 3],
+    pub doel: [f32; 3],
+    pub vloerplek: [f32; 3],
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sleutellicht {
+    pub voor_z: f32,
+    pub straal: f32,
+    pub plafond_y: f32,
+    /// [z-grens, plafondhoogte] bij een verlaagd plafond voor in de zaal.
+    pub laag_voor: Option<[f32; 2]>,
+    /// [afstand, plafondhoogte] bij een verlaagd plafond achter in de zaal.
+    pub laag_achter: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -101,6 +123,7 @@ pub struct Stoelplek {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Materialen {
     pub basiskleur: Kleur,
+    pub opbouwkleur: Option<Kleur>,
     pub bekleding: Vec<String>,
     pub bies: Option<String>,
     pub naad: Option<String>,
@@ -180,6 +203,7 @@ pub struct Schil {
     pub plafond_y: f32,
     pub voor_z: f32,
     pub studioverloop: Option<[f32; 2]>,
+    pub studio_stil_y: Option<f32>,
     #[serde(default)]
     pub naamvoorvoegsels: Vec<String>,
 }

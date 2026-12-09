@@ -35,7 +35,7 @@ const ONDER: [(f32, f32); 5] = [(0.0, 0.0), (0.18, 0.3), (0.45, 0.62), (0.75, 0.
 /// Zoveel ruimte (van -1 tot 1 over de hoogte) blijft tussen het verloop en de Stoelen.
 const MARGE: f32 = 0.01;
 /// Een rugleuning met de Stoel eronder: van de bovenrand tot zoveel meter lager.
-const STOEL_HOOGTE: f32 = 0.8;
+
 
 /// Zo ver voor de lens staat het vlak, in meter: net achter het near-vlak van de camera (0,05).
 const AFSTAND: f32 = 0.08;
@@ -68,7 +68,7 @@ fn stoelen_in_beeld(profiel: &gedeeld::zaalprofiel::Zaalprofiel, camera: &Transf
     let (mut boven, mut onder) = (f32::MIN, f32::MAX);
     for stoel in &profiel.stoelen {
         let p = stoel.positie;
-        for y in [p[1], p[1] - STOEL_HOOGTE] {
+        for y in [p[1], p[1] - profiel.stoelhoogte.unwrap_or(0.8)] {
             let v = naar_camera.transform_point3(Vec3::new(p[0], y, p[2]));
             if v.z >= -0.01 {
                 return None;

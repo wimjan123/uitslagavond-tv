@@ -708,6 +708,13 @@ fn meng_stand(a: Camerastand, b: Camerastand, s: f32) -> Camerastand {
 }
 
 impl Zaalprofiel {
+    fn vorm_van_boven(&self) -> &'static str {
+        match self.vliegruimte.achterwand {
+            crate::zaalprofiel::Achterwand::Rond => "halve cirkel",
+            crate::zaalprofiel::Achterwand::Recht => "Stoelen",
+        }
+    }
+
     fn stand_van_opstelling(&self, opstelling: &Cameraopstelling, deel: f32) -> Option<Camerastand> {
         Some(match opstelling {
             Cameraopstelling::Standpunt { letter } => self.standpunt(letter)?.stand,
@@ -799,13 +806,15 @@ impl Zaalbeweging {
         }
     }
 
-    pub const fn toelichting(self) -> &'static str {
+    pub fn toelichting(self, profiel: &Zaalprofiel) -> String {
+        let n = profiel.stoelaantal;
+        let vorm = profiel.vorm_van_boven();
         match self {
-            Zaalbeweging::Opbouw => "Rustige rit naar voren op het totaal, die zacht stopt als de Opbouw klaar is",
-            Zaalbeweging::Veeg => "Glijdt hoog van links naar rechts over de fracties en eindigt op totaaloverzicht",
-            Zaalbeweging::Bovenaf => "Begint steil boven de Stoelen (alle zetels) en kantelt naar totaaloverzicht",
-            Zaalbeweging::Boog => "Zachte studiobeweging waarbij alle zetels de hele tijd volledig in beeld blijven",
-            Zaalbeweging::Onthulling => "Stijgt vanuit de Zaal vloeiend de studio in naar het totaaloverzicht (alle zetels)",
+            Zaalbeweging::Opbouw => "Rustige rit naar voren op het totaal, die zacht stopt als de Opbouw klaar is".into(),
+            Zaalbeweging::Veeg => "Glijdt hoog van links naar rechts over de fracties en eindigt op totaaloverzicht".into(),
+            Zaalbeweging::Bovenaf => format!("Begint steil boven de {vorm} (alle {n} zetels) en kantelt naar totaaloverzicht"),
+            Zaalbeweging::Boog => format!("Zachte studiobeweging waarbij alle {n} zetels de hele tijd volledig in beeld blijven"),
+            Zaalbeweging::Onthulling => format!("Stijgt vanuit de Zaal vloeiend de studio in naar het totaaloverzicht ({n} zetels)"),
         }
     }
 
@@ -881,19 +890,22 @@ impl Coalitiebeweging {
         }
     }
 
-    pub const fn naam(self) -> &'static str {
+    pub fn naam(self, profiel: &Zaalprofiel) -> String {
+        let n = profiel.meerderheid;
         match self {
-            Coalitiebeweging::Grens => "Coalitie richting de meerderheidsgrens",
-            Coalitiebeweging::Langs => "Langs het coalitieblok naar totaal",
-            Coalitiebeweging::Bovenaf => "Hoog op coalitie en meerderheidslijn",
+            Coalitiebeweging::Grens => format!("Coalitie richting de {n}-grens"),
+            Coalitiebeweging::Langs => "Langs het coalitieblok naar totaal".into(),
+            Coalitiebeweging::Bovenaf => format!("Hoog op coalitie en {n}-lijn"),
         }
     }
 
-    pub const fn toelichting(self) -> &'static str {
+    pub fn toelichting(self, profiel: &Zaalprofiel) -> String {
+        let n = profiel.meerderheid;
+        let vorm = profiel.vorm_van_boven();
         match self {
-            Coalitiebeweging::Grens => "Richt op het coalitieblok links en opent naar de meerderheidslijn in het midden",
-            Coalitiebeweging::Langs => "Glijdt vanaf de linkerflank langs de coalitiepartijen naar het overzicht",
-            Coalitiebeweging::Bovenaf => "Begint steil boven de Stoelen met de meerderheidslijn en kantelt naar totaaloverzicht",
+            Coalitiebeweging::Grens => format!("Richt op het coalitieblok links en opent naar de {n}-meerderheidslijn in het midden"),
+            Coalitiebeweging::Langs => "Glijdt vanaf de linkerflank langs de coalitiepartijen naar het overzicht".into(),
+            Coalitiebeweging::Bovenaf => format!("Begint steil boven de {vorm} met de {n}-lijn en kantelt naar totaaloverzicht"),
         }
     }
 
@@ -957,10 +969,11 @@ impl Paneelbeweging {
         }
     }
 
-    pub const fn toelichting(self) -> &'static str {
+    pub fn toelichting(self, profiel: &Zaalprofiel) -> String {
+        let n = profiel.stoelaantal;
         match self {
-            Paneelbeweging::Zweef => "Zachte studiobeweging waarbij alle zetels boven het paneel blijven",
-            Paneelbeweging::Indalen => "Komt van hoger overzicht omlaag tot alle zetels strak boven het paneel staan",
+            Paneelbeweging::Zweef => format!("Zachte studiobeweging waarbij alle {n} zetels boven het paneel blijven"),
+            Paneelbeweging::Indalen => format!("Komt van hoger overzicht omlaag tot alle {n} zetels strak boven het paneel staan"),
         }
     }
 
@@ -1845,15 +1858,15 @@ mod tests {
             .collect();
         let zaal: Vec<String> = Zaalbeweging::ALLE
             .into_iter()
-            .map(|b| regel(b.sleutel(), b.naam(), b.toelichting(), b.duur_s()))
+            .map(|b| regel(b.sleutel(), b.naam(), &b.toelichting(&STANDAARD), b.duur_s()))
             .collect();
         let coalitie: Vec<String> = Coalitiebeweging::ALLE
             .into_iter()
-            .map(|b| regel(b.sleutel(), b.naam(), b.toelichting(), b.duur_s()))
+            .map(|b| regel(b.sleutel(), &b.naam(&STANDAARD), &b.toelichting(&STANDAARD), b.duur_s()))
             .collect();
         let paneel: Vec<String> = Paneelbeweging::ALLE
             .into_iter()
-            .map(|b| regel(b.sleutel(), b.naam(), b.toelichting(), b.duur_s()))
+            .map(|b| regel(b.sleutel(), b.naam(), &b.toelichting(&STANDAARD), b.duur_s()))
             .collect();
         let mut profielen = Vec::new();
         for p in CameraProfiel::ALLE {

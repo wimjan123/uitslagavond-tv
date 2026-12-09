@@ -689,6 +689,7 @@ impl Golf {
         i: usize,
         lineair: impl Fn(Option<Kleur>) -> LinearRgba,
         straalt: impl Fn(Option<Kleur>) -> LinearRgba,
+        wacht: LinearRgba,
     ) -> Stoelstand {
         if !self.bezig {
             return Stoelstand::Klaar;
@@ -709,7 +710,6 @@ impl Golf {
                 }
             }
             Overgangsvorm::Opbouw => {
-                let wacht = leeg_leer();
                 match self.opbouw.deel(i, self.tijd) {
                     Opbouwdeel::Donker(f) if f <= 0.0 => Stoelstand::Wacht,
                     // zonder kleur gaat hij meteen naar zijn eigen leer
@@ -907,19 +907,15 @@ fn straling_bij(k: Kleur, kracht: f32, nabij: f32) -> LinearRgba {
     gekalibreerd(k, nabij) * ((kal.straalt + kracht * KLEUR_STRAALT) * (1.0 - (1.0 - kal.nabij_straalt) * nabij))
 }
 
-/// Bij de Opbouw wachten de lege Stoelen (nog niet aan de beurt) in donker blauwgrijs leer, en
-/// houdt elke Partij haar kleur zodra ze aan de beurt was: zo groeit de uitslag van links naar
-/// rechts. Met de wachtkleur uit de Stand (#303030, nog donkerder gemaakt) stonden de lege Stoelen
-/// als zwarte gaten in de banken (council-ronde 5). De wachtkleur zelf blijft voor de Graphics.
-const OPBOUW_LEEG: Kleur = Kleur { r: 0x2a, g: 0x31, b: 0x40 };
 /// De Partij die aan de beurt is, heeft minstens deze lichtheid (Oklab, voor het leer): een
 /// donkere partijkleur (JA21, PVV) wordt zolang iets lichter in haar eigen tint, zodat ze naast de
 /// donkere lege Stoelen te vinden is. Aan het eind van haar beurt krijgt ze haar gewone kleur terug.
 const ACTIEF_L: f32 = 0.6;
 
 /// Het leer van een lege Stoel in de Opbouw (lineair).
-fn leeg_leer() -> LinearRgba {
-    in_oklab(OPBOUW_LEEG, 1.0, 1.0) * kalibratie().albedo
+fn leeg_leer(profiel: &Zaalprofiel) -> LinearRgba {
+    let materiaal = &profiel.materialen;
+    in_oklab(materiaal.opbouwkleur.unwrap_or(materiaal.basiskleur), 1.0, 1.0) * kalibratie().albedo
 }
 
 /// Het leer van de Partij die in de Opbouw aan de beurt is (lineair): haar kleur, met minstens
@@ -996,6 +992,7 @@ fn kleur_stoelen(
     }
     let Kleur { r, g, b } = profiel.0.materialen.basiskleur;
     let eigen_leer = LinearRgba::from(Srgba::rgb_u8(r, g, b));
+    let wachtkleur = leeg_leer(&profiel.0);
     // van dichtbij anders (zie Kalibratie)
     let lineair = |k: Option<Kleur>| k.map_or(eigen_leer, |k| leer_bij(k, nabij));
     // Het leer straalt zacht in zijn eigen kleur, naar de Kleurkracht; het eigen leer en een
@@ -1054,7 +1051,7 @@ fn kleur_stoelen(
             if doel != golf.naar || overslaan || nieuwe_opbouw {
                 // vanaf wat nu te zien is, ook midden in een vorige golf
                 let nu: Vec<(LinearRgba, LinearRgba)> = (0..profiel.0.stoelaantal)
-                    .map(|i| match golf.stand(i, &lineair, &straalt) {
+                    .map(|i| match golf.stand(i, &lineair, &straalt, wachtkleur) {
                         Stoelstand::Wacht => (golf.van[i], golf.van_straalt[i]),
                         Stoelstand::Onderweg(k, st) => (k, st),
                         Stoelstand::Klaar => (lineair(golf.naar[i]), straalt(golf.naar[i])),
@@ -1080,7 +1077,7 @@ fn kleur_stoelen(
         let (true, Some(naar)) = (i < golf.van.len(), golf.naar.get(i).copied()) else {
             continue;
         };
-        let gewenst = match golf.stand(i, &lineair, &straalt) {
+        let gewenst = match golf.stand(i, &lineair, &straalt, wachtkleur) {
             Stoelstand::Klaar => match naar {
                 None => origineel.clone(),
                 Some(kleur) => match pm.per_kleur.get(&(origineel.id(), kleur)) {
@@ -1161,8 +1158,6 @@ const OPBOUWLICHT_BLIJFT: f32 = 0.85;
 /// het lichtste vlak in beeld (council-ronde 7).
 const OPBOUWLICHT_BINNEN: f32 = 0.35;
 const OPBOUWLICHT_BUITEN: f32 = 1.0;
-/// De voet van een Stoel: zoveel meter voor de rugleuning, naar het midden van de Zaal.
-const STOELVOET_VOOR: f32 = 0.3;
 /// Hoeveel van de partijkleur in het licht zit; de rest is warm wit.
 const OPBOUWLICHT_KLEUR: f32 = 0.25;
 
@@ -1185,7 +1180,8 @@ fn stoelvoeten(profiel: &Zaalprofiel, stoelen: &[usize]) -> Vec<Vec3> {
         .map(|p| {
             let p = Vec3::from(p.positie);
             // de bovenkant van de rugleuning staat 0,8 m boven de vloer van zijn rij
-            p - p.with_y(0.0).normalize_or_zero() * STOELVOET_VOOR - Vec3::Y * 0.8
+            p - p.with_y(0.0).normalize_or_zero() * profiel.stoelvoet_voor.unwrap_or(0.3)
+                - Vec3::Y * profiel.stoelhoogte.unwrap_or(0.8)
         })
         .collect()
 }
@@ -1232,20 +1228,8 @@ struct Sleutellicht;
 /// De lichtstroom van de spot bij een volle close-up, in lumen.
 const SLEUTEL_LUMEN: f32 = 7000.0;
 /// Zo ver van het punt van scherpte hangt de spot, in meter, en nooit hoger dan
-/// [`SLEUTEL_HOOGSTE_Y`] (het plafond hangt op 5,15 m).
+/// Het zaalprofiel bepaalt de maximale hoogte.
 const SLEUTEL_AFSTAND: f32 = 4.0;
-const SLEUTEL_HOOGSTE_Y: f32 = 4.7;
-/// Achter de letterband (z vanaf 4,6) hangt het plafond van de nis achter de Voorzitter op 4,14 m,
-/// en onder de publiekstribune (vanaf 12,9 m van het midden) op 2,71 m. Daar hangt de spot zo ver
-/// eronder. Hing hij erboven, dan scheen hij door de opening en tekende de rand van dat plafond een
-/// harde lichtvlek op de wand.
-const NIS_Z: f32 = 4.6;
-const NIS_HOOGSTE_Y: f32 = 3.9;
-const TRIBUNE_STRAAL: f32 = 12.9;
-const TRIBUNE_HOOGSTE_Y: f32 = 2.5;
-/// De spot blijft zo ver binnen de voorwand (z 6,54) en de ronde wand (14,59 m van het midden).
-const VOORWAND_Z: f32 = 6.3;
-const WAND_STRAAL: f32 = 14.3;
 /// Waar het vandaan komt, gezien vanaf de camera: zoveel graden naar links en omhoog. Meer opzij
 /// dan van voren, zodat een rugleuning van licht naar schaduw loopt.
 const SLEUTEL_OPZIJ: f32 = 72.0;
@@ -1284,21 +1268,36 @@ fn sleutelrichting(camera: &Transform) -> Vec3 {
 
 /// Waar de spot hangt bij een camera met deze stand die op `afstand` meter scherp staat, en het
 /// punt waar hij op richt.
-fn sleutelplek(camera: &Transform, afstand: f32) -> (Vec3, Vec3) {
+fn sleutelplek(profiel: &Zaalprofiel, camera: &Transform, afstand: f32) -> (Vec3, Vec3) {
+    use gedeeld::zaalprofiel::Achterwand;
     let doel = camera.translation + camera.forward().as_vec3() * afstand;
     let mut plek = doel - sleutelrichting(camera) * SLEUTEL_AFSTAND;
-    plek.z = plek.z.min(VOORWAND_Z);
-    let rond = plek.xz();
-    if plek.z < 0.0 && rond.length() > WAND_STRAAL {
-        let binnen = rond.normalize() * WAND_STRAAL;
-        (plek.x, plek.z) = (binnen.x, binnen.y);
+    let r = &profiel.vliegruimte;
+    let licht = profiel.sleutellicht.as_ref();
+    let voor_z = licht.map_or(r.voor_diepte, |l| l.voor_z);
+    let diepte = licht.map_or(r.straal, |l| l.straal);
+    plek.z = plek.z.min(voor_z);
+    match r.achterwand {
+        Achterwand::Rond if plek.z < 0.0 && plek.xz().length() > diepte => {
+            let binnen = plek.xz().normalize() * diepte;
+            (plek.x, plek.z) = (binnen.x, binnen.y);
+        }
+        Achterwand::Recht => {
+            plek.x = plek.x.clamp(-r.voor_halve_breedte, r.voor_halve_breedte);
+            plek.z = plek.z.max(-diepte);
+        }
+        Achterwand::Rond => {}
     }
-    let hoogste = if plek.z > NIS_Z {
-        NIS_HOOGSTE_Y
-    } else if plek.z < 0.0 && plek.xz().length() > TRIBUNE_STRAAL {
-        TRIBUNE_HOOGSTE_Y
+    let achter = match r.achterwand {
+        Achterwand::Rond => plek.xz().length(),
+        Achterwand::Recht => -plek.z,
+    };
+    let hoogste = if let Some([grens, y]) = licht.and_then(|l| l.laag_voor) && plek.z > grens {
+        y
+    } else if let Some([grens, y]) = licht.and_then(|l| l.laag_achter) && plek.z < 0.0 && achter > grens {
+        y
     } else {
-        SLEUTEL_HOOGSTE_Y
+        licht.map_or(r.plafond, |l| l.plafond_y)
     };
     plek.y = plek.y.min(hoogste);
     (plek, doel)
@@ -1376,7 +1375,7 @@ fn zet_sleutellicht(
             _ => 0.5,
         };
         let afstand = crate::lens::scherp_op(&profiel.0, c, fov, uitlichting.stoel).unwrap_or(SLEUTEL_STANDAARD_AFSTAND);
-        let (positie, doel) = sleutelplek(c, afstand);
+        let (positie, doel) = sleutelplek(&profiel.0, c, afstand);
         let nieuw = Transform::from_translation(positie).looking_at(doel, Vec3::Y);
         if *plek != nieuw {
             *plek = nieuw;
@@ -1425,7 +1424,7 @@ fn zet_sleutellicht(
 
 /// Bij de Titelkaart een gerichte lamp van boven op de middelste Stoelen, zoals een studiolamp:
 /// het midden van de Zaal licht op en de rest valt terug (council-ronde 4: het totaalbeeld onder
-/// de Titelkaart was overal even licht). Samen met de lichtplek op de vloer ([`TITELPLEK`]) het
+/// de Titelkaart was overal even licht). Samen met de lichtplek op de vloer geeft dat het
 /// punt van aandacht van het eerste beeld (council-ronde 5).
 #[derive(Component)]
 struct Titellicht;
@@ -1440,8 +1439,6 @@ const TITEL_LEER: f32 = 0.35;
 
 /// Waar de lamp hangt (net onder het plafond, voor de middelste Stoelen) en waar hij op richt, in
 /// meter.
-const TITELLICHT_PLEK: Vec3 = Vec3::new(-1.0, 4.8, -2.3);
-const TITELLICHT_DOEL: Vec3 = Vec3::new(0.0, 0.9, -4.9);
 /// De sterkte in lumen, de halve kegel in radialen en hoe lang hij erover doet om aan of uit te
 /// gaan, in seconden.
 const TITELLICHT_LUMEN: f32 = 9000.0;
@@ -1455,11 +1452,11 @@ const TITELLICHT_S: f32 = 0.8;
 /// licht. Een zichtbare bundel recht omlaag in het middenpad (council-ronde 5) las als een streep
 /// of paal zonder bron (ronde 6); nu valt er alleen licht op de middelste Stoelen en de vloer
 /// eromheen.
-const TITELPLEK: Vec3 = Vec3::new(0.0, 0.3, -5.2);
 const TITELPLEK_STRAAL: f32 = 4.2;
 const TITELPLEK_LICHT: f32 = 1.1;
 
 fn zet_titellicht(
+    profiel: Res<Profiel>,
     mut commands: Commands,
     standen: Res<Standen>,
     tijd: Res<Time>,
@@ -1467,6 +1464,7 @@ fn zet_titellicht(
     mut sterkte: ResMut<Titelsterkte>,
     mut vloer: ResMut<crate::occlusie::Vloerlicht>,
 ) {
+    let Some(plaatsen) = &profiel.0.titellicht else { return };
     let sterkte = &mut sterkte.0;
     let Ok((mut l, mut zicht)) = licht.single_mut() else {
         commands.spawn((
@@ -1481,7 +1479,7 @@ fn zet_titellicht(
                 affects_lightmapped_mesh_diffuse: true,
                 ..default()
             },
-            Transform::from_translation(TITELLICHT_PLEK).looking_at(TITELLICHT_DOEL, Vec3::Y),
+            Transform::from_translation(Vec3::from(plaatsen.spot)).looking_at(Vec3::from(plaatsen.doel), Vec3::Y),
             Visibility::Hidden,
         ));
         return;
@@ -1499,7 +1497,7 @@ fn zet_titellicht(
     }
     zicht.set_if_neq(if *sterkte > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
     let plek = (*sterkte > 0.0).then(|| crate::occlusie::Lichtkring {
-        midden: TITELPLEK,
+        midden: Vec3::from(plaatsen.vloerplek),
         straal: TITELPLEK_STRAAL,
         licht: LinearRgba::rgb(1.0, 0.93, 0.8) * (TITELPLEK_LICHT * kleurgolf::zacht(*sterkte)),
     });
@@ -1623,7 +1621,7 @@ fn dim_zaal(
             .as_ref()
             .and_then(|s| s.stand.ether.as_ref())
             .is_some_and(|e| matches!(e.graphic, gedeeld::Graphic::Titelkaart { .. }));
-        let doel = profiel.0.omgevingslicht(gekleurd, kleurkracht(&standen)) * if titel { TITEL_ZAALLICHT } else { 1.0 };
+        let doel = profiel.0.omgevingslicht(gekleurd, kleurkracht(&standen)) * if titel && profiel.0.titellicht.is_some() { TITEL_ZAALLICHT } else { 1.0 };
         let neutraal = if gekleurd { 1.0 } else { 0.0 };
         if !d.begonnen {
             (d.van, d.naar, d.nu) = (doel, doel, doel);
@@ -1974,11 +1972,11 @@ fn meerderheidslijn_kleur(accent: Kleur) -> LinearRgba {
 }
 
 /// Of de camera tussen twee beelden stilstond (of rustig bewoog in de virtuele studio).
-fn camera_stil(vorig: &Transform, nu: &Transform, dt: f32) -> bool {
+fn camera_stil(vorig: &Transform, nu: &Transform, dt: f32, studio_y: f32) -> bool {
     let dt = dt.max(1e-4);
     let schuift = vorig.translation.distance(nu.translation) / dt;
     let draait = vorig.rotation.angle_between(nu.rotation) / dt;
-    if nu.translation.y >= 6.0 {
+    if nu.translation.y >= studio_y {
         schuift < STUDIO_STIL_M_PER_S && draait < STUDIO_STIL_RAD_PER_S
     } else {
         schuift < STIL_M_PER_S && draait < STIL_RAD_PER_S
@@ -2031,7 +2029,7 @@ fn toon_meerderheidslijn(
     let nu = camera.iter().next().copied();
     for mut l in &mut lijn {
         let stil = match (l.camera, nu) {
-            (Some(vorig), Some(nu)) => camera_stil(&vorig, &nu, dt),
+            (Some(vorig), Some(nu)) => camera_stil(&vorig, &nu, dt, profiel.0.schil.studio_stil_y.unwrap_or(profiel.0.schil.plafond_y)),
             _ => true,
         };
         l.camera = nu;
@@ -2637,7 +2635,7 @@ mod tests {
         wacht(&mut app, 0.74);
         assert!(app.world().resource::<Opbouwstand>().bezig);
         assert_eq!(stap(&app), None, "eerst worden de Stoelen donker");
-        let wachtkleur = Srgba::from(leeg_leer());
+        let wachtkleur = Srgba::from(leeg_leer(&gedeeld::zaalprofiel::STANDAARD));
         let bijna = |l: &Srgba| (l.red - wachtkleur.red).abs().max((l.green - wachtkleur.green).abs()) < 0.01;
         assert!(leerkleuren(&mut app).iter().all(bijna), "alle 150 (bijna) in de wachtkleur");
 
@@ -2933,7 +2931,7 @@ mod tests {
         for (v, &i) in voeten.iter().zip(&vier) {
             let stoel = Vec3::from(gedeeld::zaalkaart::STOELPLEKKEN[i]);
             let opzij = v.with_y(0.0).distance(stoel.with_y(0.0));
-            assert!((opzij - STOELVOET_VOOR).abs() < 1e-3, "net voor de Stoel: {opzij}");
+            assert!((opzij - 0.3).abs() < 1e-3, "net voor de Stoel: {opzij}");
             assert!(v.with_y(0.0).length() < stoel.with_y(0.0).length(), "naar het midden");
             assert!(v.y < stoel.y - 0.5 && v.y > -0.5, "op de vloer: {}", v.y);
         }
@@ -3097,7 +3095,7 @@ mod tests {
 
     #[test]
     fn leeg_is_donker_blauwgrijs_niet_zwart_en_een_heel_donkere_partij_is_aan_de_beurt_iets_lichter() {
-        let leeg = Srgba::from(leeg_leer() * (1.0 / kalibratie().albedo));
+        let leeg = Srgba::from(leeg_leer(&gedeeld::zaalprofiel::STANDAARD) * (1.0 / kalibratie().albedo));
         assert!(leeg.blue > leeg.red + 0.03, "blauwgrijs: {leeg:?}");
         let licht = helderheid(LinearRgba::from(leeg));
         assert!(licht > 0.025, "geen zwart gat: {licht}");
@@ -3108,7 +3106,7 @@ mod tests {
         let ja21: Kleur = "#3a4fb8".parse().unwrap();
         let (actief, gewoon) = (actief_leer(ja21, 0.0), leer_in_de_zaal(ja21));
         assert!(helderheid(actief) >= helderheid(gewoon) - 1e-4, "nooit donkerder");
-        assert!(helderheid(actief) > 2.0 * helderheid(leeg_leer()), "veel lichter dan leeg");
+        assert!(helderheid(actief) > 2.0 * helderheid(leeg_leer(&gedeeld::zaalprofiel::STANDAARD)), "veel lichter dan leeg");
         assert!((Oklcha::from(actief).hue - Oklcha::from(gewoon).hue).abs() < 3.0, "zelfde tint");
         // een lichte Partij (VVD-oranje) verandert niet
         let vvd: Kleur = "#ff7a1a".parse().unwrap();
@@ -3119,8 +3117,8 @@ mod tests {
     fn het_sleutellicht_hangt_opzij_onder_het_plafond_en_het_wapen_wordt_reliëf() {
         // de camera van Aanschuiven bij een blok links, 5 m van de Stoelen
         let camera = Transform::from_xyz(-2.0, 3.0, 1.0).looking_at(Vec3::new(-5.0, 1.0, -3.0), Vec3::Y);
-        let (plek, doel) = sleutelplek(&camera, 5.0);
-        assert!(plek.y <= SLEUTEL_HOOGSTE_Y && plek.y > doel.y + 1.5, "van boven, onder het plafond: {plek}");
+        let (plek, doel) = sleutelplek(&gedeeld::zaalprofiel::STANDAARD, &camera, 5.0);
+        assert!(plek.y <= 4.7 && plek.y > doel.y + 1.5, "van boven, onder het plafond: {plek}");
         let naar_lamp = (plek - doel).with_y(0.0).normalize();
         let naar_camera = (camera.translation - doel).with_y(0.0).normalize();
         let hoek = naar_lamp.angle_between(naar_camera).to_degrees();
@@ -3137,15 +3135,15 @@ mod tests {
     fn het_sleutellicht_hangt_in_de_nis_en_onder_de_tribune_onder_het_lage_plafond() {
         // de camera op de vlag naast de Voorzitter: de spot zou in de nis boven 4,14 m hangen
         let camera = Transform::from_xyz(5.0, 2.2, 2.5).looking_at(Vec3::new(7.1, 2.2, 6.2), Vec3::Y);
-        let (plek, _) = sleutelplek(&camera, 4.0);
-        assert!(plek.z <= VOORWAND_Z, "binnen de voorwand: {plek}");
+        let (plek, _) = sleutelplek(&gedeeld::zaalprofiel::STANDAARD, &camera, 4.0);
+        assert!(plek.z <= 6.3, "binnen de voorwand: {plek}");
         if plek.z > NIS_Z {
             assert!(plek.y < 4.14, "onder het plafond van de nis: {plek}");
         }
         // een camera op de achterste rij links: de spot onder de tribune en binnen de wand
         let camera = Transform::from_xyz(-6.0, 3.0, -6.0).looking_at(Vec3::new(-9.0, 1.5, -10.0), Vec3::Y);
-        let (plek, _) = sleutelplek(&camera, 5.0);
-        assert!(plek.xz().length() <= WAND_STRAAL + 1e-3, "binnen de wand: {plek}");
+        let (plek, _) = sleutelplek(&gedeeld::zaalprofiel::STANDAARD, &camera, 5.0);
+        assert!(plek.xz().length() <= 14.3 + 1e-3, "binnen de wand: {plek}");
         if plek.xz().length() > TRIBUNE_STRAAL {
             assert!(plek.y < 2.71, "onder de tribune: {plek}");
         }

@@ -1695,7 +1695,7 @@ impl Stand {
             return b.naam().into();
         }
         if let Some(b) = camera::Coalitiebeweging::uit_sleutel(letter) {
-            return b.naam().into();
+            return b.naam(&self.zaalprofiel);
         }
         if let Some(b) = camera::Paneelbeweging::uit_sleutel(letter) {
             return b.naam().into();

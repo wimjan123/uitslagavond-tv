@@ -57,11 +57,11 @@ const MEESTE_ONSCHERPTE_PERSOON: f32 = 30.0;
 /// trok met de lege Stoel eerder het oog dan het portret (council-ronde 6).
 const VOORGROND_PERSOON: f32 = 0.85;
 /// Alleen in de Zaal: onder het plafond.
-const ONDER_Y: f32 = 5.0;
+
 
 /// Hoe sterk de onscherpte is (0 tot 1) bij deze beeldhoek (radialen) en hoogte van de camera.
-pub fn sterkte(beeldhoek: f32, hoogte: f32) -> f32 {
-    if hoogte >= ONDER_Y {
+fn sterkte(beeldhoek: f32, hoogte: f32, plafond_y: f32) -> f32 {
+    if hoogte >= plafond_y {
         return 0.0;
     }
     let t = ((VANAF_GRADEN - beeldhoek.to_degrees()) / (VANAF_GRADEN - HELEMAAL_GRADEN)).clamp(0.0, 1.0);
@@ -122,7 +122,7 @@ fn stel_scherpte_bij(
     let b = &crate::beeld::BEELD;
     for (e, plek, projectie, nu, mut occlusie, zaal_onscherp) in &mut camera {
         let Projection::Perspective(p) = projectie else { continue };
-        let s = sterkte(p.fov, plek.translation.y);
+        let s = sterkte(p.fov, plek.translation.y, profiel.0.schil.plafond_y);
         nabijheid.set_if_neq(Nabijheid(s));
         if let Some(o) = occlusie.as_mut() {
             let (sterk, straal) = (b.occlusie + OCCLUSIE_EXTRA * s, b.occlusie_straal + (OCCLUSIE_STRAAL_DICHTBIJ - b.occlusie_straal) * s);
@@ -176,11 +176,11 @@ mod tests {
     #[test]
     fn alleen_een_close_up_in_de_zaal_is_onscherp() {
         let a = gedeeld::camera::Standpunt::vaste()[0].stand;
-        assert_eq!(sterkte(a.beeldhoek, a.positie[1]), 0.0, "Standpunt A blijft scherp");
+        assert_eq!(sterkte(a.beeldhoek, a.positie[1], 5.0), 0.0, "Standpunt A blijft scherp");
         let stoel = gedeeld::Stoel { vak: 3, rij: 2, nummer: 1 };
         let shot = gedeeld::camera::shot_op_stoel(stoel).unwrap();
-        assert_eq!(sterkte(shot.beeldhoek, shot.positie[1]), 1.0, "de Persoonskaart helemaal");
-        let half = sterkte(43.0_f32.to_radians(), 2.0);
+        assert_eq!(sterkte(shot.beeldhoek, shot.positie[1], 5.0), 1.0, "de Persoonskaart helemaal");
+        let half = sterkte(43.0_f32.to_radians(), 2.0, 5.0);
         assert!(half > 0.3 && half < 0.7, "tijdens de rit komt hij vloeiend op: {half}");
     }
 

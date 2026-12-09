@@ -13667,6 +13667,7 @@
     "route_midden": [0, 3.4, -3.5]
   },
   "schil": {
+    "studio_stil_y": 6.0,
     "studioverloop": [5.5, 8.0],
     "plafond_y": 5,
     "voor_z": 4.55,
@@ -13674,6 +13675,7 @@
   },
   "kleurkracht_dimfactor": 0.24,
   "materialen": {
+    "opbouwkleur": "#2a3140",
     "tinten": {"perenhout": {"kleur": "#d48e3e", "factor": null}, "perenhout_blad": {"kleur": "#d48e3e", "factor": null}, "desk_leer": {"kleur": "#d48e3e", "factor": null}, "middenvak_blad": {"kleur": "#d48e3e", "factor": null}, "middenvak_paneel": {"kleur": "#d48e3e", "factor": null}, "middenvak_katheder": {"kleur": "#d48e3e", "factor": null}, "balies_kader": {"kleur": "#d48e3e", "factor": null}, "balies_kap": {"kleur": "#d48e3e", "factor": null}, "balies_kastje": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_lichta": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_lichtb": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_middena": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_middenb": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_donkera": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_donkerb": {"kleur": "#d48e3e", "factor": null}, "desk_rand": {"kleur": "#d48e3e", "factor": 0.55}, "balies_bladrand": {"kleur": "#d48e3e", "factor": 0.55}},
     "desaturatie": {"perenhout": 0.5, "perenhout_blad": 0.5, "desk_leer": 0.5, "middenvak_blad": 0.5, "middenvak_paneel": 0.5, "middenvak_katheder": 0.5, "balies_kader": 0.5, "balies_kap": 0.5, "balies_kastje": 0.5, "balies_fineer_lichta": 0.5, "balies_fineer_lichtb": 0.5, "balies_fineer_middena": 0.5, "balies_fineer_middenb": 0.5, "balies_fineer_donkera": 0.5, "balies_fineer_donkerb": 0.5, "desk_rand": 0.5, "balies_bladrand": 0.5, "balies_leer": 0.5, "balies_naad": 0.5, "hout_donker": 0.5, "lamellen_breed": 0.5},
     "verborgen": ["middenvak_alu"],
@@ -14072,5 +14074,9 @@
     "paneel-indalen": [{"tot": 1, "zacht": [1, 1], "begin": {"soort": "stand", "positie": [0.0, 13.4, 9.8], "draai": 0.0, "helling": -55.0, "beeldhoek": 56.0}, "einde": {"soort": "standpunt", "letter": "boven-het-paneel"}}]
   },
   "meerderheidsgetal": [0.0, 0.012, -0.6],
-  "vloertreden": {"vanaf":5.81,"diepte":1.325,"hoogte":0.119,"aantal":5}
+  "vloertreden": {"vanaf":5.81,"diepte":1.325,"hoogte":0.119,"aantal":5},
+  "stoelhoogte": 0.8,
+  "stoelvoet_voor": 0.3,
+  "titellicht": {"spot": [-1.0, 4.8, -2.3], "doel": [0.0, 0.9, -4.9], "vloerplek": [0.0, 0.3, -5.2]},
+  "sleutellicht": {"voor_z": 6.3, "straal": 14.3, "plafond_y": 4.7, "laag_voor": [4.6, 3.9], "laag_achter": [12.9, 2.5]}
 }
