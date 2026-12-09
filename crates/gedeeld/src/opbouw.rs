@@ -95,8 +95,12 @@ pub fn tijd_per_boog(stappen: &[(Kleur, usize)], per_stap: f32, wijze: Opbouwwij
     if stappen.is_empty() {
         return per_stap;
     }
-    let duur = duur_van_stappen(stappen.iter().map(|&(_, n)| n), 1.0, wijze) - UITLOOP + BOOG_GLOED_UITLOOP;
-    per_stap / 1.5 * 20.0 / duur
+    per_stap / 1.5 * 20.0 / duur_langs_boog(stappen, 1.0, wijze)
+}
+
+pub fn duur_langs_boog(stappen: &[(Kleur, usize)], per_stap: f32, wijze: Opbouwwijze) -> f32 {
+    let maten = stappen.iter().map(|&(_, n)| (n, if n == 1 { 0.0 } else { spreiding(wijze, n) }));
+    duur_van_stappen(maten, per_stap, wijze, BOOG_GLOED_UITLOOP)
 }
 
 /// Hoe lang een Partij met `zetels` Stoelen aan de beurt is, in seconden.
@@ -117,18 +121,25 @@ pub fn spreiding(wijze: Opbouwwijze, zetels: usize) -> f32 {
 pub fn duur(stoelkleuren: &[Kleur], per_stap: f32, wijze: Opbouwwijze) -> f32 {
     let naar: Vec<Option<Kleur>> = stoelkleuren.iter().copied().map(Some).collect();
     let rang: Vec<usize> = (0..naar.len()).collect();
-    duur_van_stappen(groepen(&naar, &rang).iter().map(|g| g.1), per_stap, wijze)
+    let groepen = groepen(&naar, &rang);
+    let maten = groepen.iter().map(|&(_, n, _)| (n, spreiding(wijze, n)));
+    duur_van_stappen(maten, per_stap, wijze, UITLOOP)
 }
 
-pub fn duur_van_stappen(zetels: impl IntoIterator<Item = usize>, per_stap: f32, wijze: Opbouwwijze) -> f32 {
+fn duur_van_stappen(
+    maten: impl IntoIterator<Item = (usize, f32)>,
+    per_stap: f32,
+    wijze: Opbouwwijze,
+    uitloop: f32,
+) -> f32 {
     let mut t = INLEIDING * per_stap;
     let mut laatste_stoel = 0.0_f32;
-    for aantal in zetels {
+    for (aantal, spreiding) in maten {
         let lengte = stapduur(aantal, per_stap, wijze);
-        laatste_stoel = laatste_stoel.max(t + spreiding(wijze, aantal) * lengte + tempo(wijze).oplichten * per_stap);
+        laatste_stoel = laatste_stoel.max(t + spreiding * lengte + tempo(wijze).oplichten * per_stap);
         t += lengte;
     }
-    t.max(laatste_stoel) + UITLOOP * per_stap
+    t.max(laatste_stoel) + uitloop * per_stap
 }
 
 #[cfg(test)]

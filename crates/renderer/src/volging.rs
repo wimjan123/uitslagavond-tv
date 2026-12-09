@@ -47,17 +47,36 @@ pub enum Verbinding {
     Verbroken(String),
 }
 
+/// Bij een geëxporteerd model liggen de stoelindices en cameraruimte lokaal vast.
+#[derive(Resource)]
+pub struct VastZaalpakket(pub bool);
+
 fn ontvang(
-    profiel: Res<crate::zaal::Profiel>,
+    vast: Res<VastZaalpakket>,
+    mut profiel: ResMut<crate::zaal::Profiel>,
     volging: Res<Volging>,
     mut standen: ResMut<Standen>,
     mut verbinding: ResMut<Verbinding>,
     mut camera: ResMut<Camerabeelden>,
+    mut einde: MessageWriter<AppExit>,
 ) {
     let volger = volging.0.lock().expect("volger");
     while let Ok(g) = volger.gebeurtenissen.try_recv() {
         match g {
             Gebeurtenis::Stand(mut s) => {
+                let verwacht = s.stand.zaalprofiel_naam.as_deref()
+                    .unwrap_or(&gedeeld::zaalprofiel::STANDAARD.naam);
+                if !vast.0 {
+                    let lokaal = s.stand.zaalprofielen.voor(s.stand.uitzendmodus);
+                    if !std::sync::Arc::ptr_eq(&profiel.0, &lokaal) {
+                        profiel.0 = lokaal;
+                    }
+                }
+                if vast.0 && profiel.0.naam != verwacht {
+                    error!("de server gebruikt zaalprofiel {verwacht}; start de Renderer met dat zaalpakket (--zaal)");
+                    einde.write(AppExit::from_code(2));
+                    return;
+                }
                 s.stand.zaalprofiel = profiel.0.clone();
                 let vorige = standen.huidig.replace(s);
                 standen.vorige = vorige;

@@ -976,7 +976,7 @@ fn volg_opbouw(
             Strookmodus::Wacht => 0.0,
             Strookmodus::Vol => 1.0,
             Strookmodus::Mee(t) => stand
-                .and_then(|o| o.opbouw.stap_van_kleur(vak.kleur).map(|k| o.opbouw.vak(k, vak.plek, t)))
+                .map(|o| o.opbouw.vak_in_strook(vak.rang, vak.kleur, vak.plek, t))
                 .unwrap_or(1.0),
         };
         let h = Val::Percent((f * 100.0).round());

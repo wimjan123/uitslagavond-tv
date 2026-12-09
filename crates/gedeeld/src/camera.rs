@@ -866,8 +866,7 @@ impl Zaalbeweging {
             let naar: Vec<_> = stoelkleuren.iter().copied().map(Some).collect();
             let (stappen, _) = opbouw::stappen_langs_boog(&naar, &profiel.stoelvolgorde);
             let per_stap = opbouw::tijd_per_boog(&stappen, per_stap_s, wijze);
-            opbouw::duur_van_stappen(stappen.iter().map(|&(_, n)| n), per_stap, wijze)
-                + (opbouw::BOOG_GLOED_UITLOOP - opbouw::UITLOOP) * per_stap
+            opbouw::duur_langs_boog(&stappen, per_stap, wijze)
         } else {
             opbouw::duur(stoelkleuren, per_stap_s.clamp(0.2, 10.0), wijze).max(2.0)
         };
