@@ -599,7 +599,7 @@ impl Stemmingsuitslag {
             })
             .collect();
         let sg = &s.stemgedrag;
-        let voorlopig = indeling == Indeling::Uitslagindeling && sg.hoofdelijk;
+        let voorlopig = indeling != Indeling::Stoelenplan && sg.hoofdelijk;
         let stoelen = match indeling {
             Indeling::Stoelenplan => bron
                 .zaal
@@ -607,7 +607,7 @@ impl Stemmingsuitslag {
                 .into_iter()
                 .map(|k| k.and_then(|k| sg.stem_van_kamerlid(k)))
                 .collect(),
-            Indeling::Uitslagindeling => sg.stoelen_in_uitslagindeling(kamer, bron.volgorde),
+            Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => sg.stoelen_in_uitslagindeling(kamer, bron.volgorde),
         };
         let kamerleden = kamer
             .fracties

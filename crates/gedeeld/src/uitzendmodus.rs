@@ -1,0 +1,100 @@
+//! De verkiezing en Zaal waarvoor de Regie de uitzending voorbereidt.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::camerarit::Camerarit;
+use crate::zaalprofiel::{self, Zaalprofiel};
+use crate::{Stand, Standpunt, Weigering};
+
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[ts(export)]
+pub enum Uitzendmodus {
+    #[default]
+    TweedeKamer,
+    ProvincialeStaten,
+}
+
+/// Lokaal geladen zaalprofielen, gedeeld door alle kopieën van de Stand op de server.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Zaalprofielen {
+    pub tweede_kamer: Arc<Zaalprofiel>,
+    pub eerste_kamer: Arc<Zaalprofiel>,
+}
+
+impl Default for Zaalprofielen {
+    fn default() -> Self {
+        Self {
+            tweede_kamer: zaalprofiel::standaard(),
+            eerste_kamer: zaalprofiel::eerste_kamer_proef(),
+        }
+    }
+}
+
+impl Zaalprofielen {
+    pub fn voor(&self, modus: Uitzendmodus) -> Arc<Zaalprofiel> {
+        Arc::clone(match modus {
+            Uitzendmodus::TweedeKamer => &self.tweede_kamer,
+            Uitzendmodus::ProvincialeStaten => &self.eerste_kamer,
+        })
+    }
+}
+
+/// Camera-instellingen en Presets worden per Zaal bewaard.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Zaalinstellingen {
+    pub standpunten: Vec<Standpunt>,
+    pub cameraritten: Vec<Camerarit>,
+    pub presets: Vec<crate::presets::Preset>,
+}
+
+impl Stand {
+    pub(crate) fn zet_uitzendmodus(&mut self, modus: Uitzendmodus) -> Result<(), Weigering> {
+        if self.uitzendmodus == modus {
+            return Ok(());
+        }
+        if !self.ether_is_leeg() {
+            return Err(Weigering::UitzendmodusEtherNietLeeg);
+        }
+
+        let profiel = self.zaalprofielen.voor(modus);
+        let bewaard = self.instellingen_per_zaal.remove(&profiel.naam);
+        self.instellingen_per_zaal.insert(
+            self.zaalprofiel.naam.clone(),
+            Zaalinstellingen {
+                standpunten: std::mem::take(&mut self.standpunten),
+                cameraritten: std::mem::take(&mut self.cameraritten),
+                presets: std::mem::take(&mut self.presets),
+            },
+        );
+
+        self.uitzendmodus = modus;
+        self.gebruik_zaalprofiel(profiel);
+        if let Some(bewaard) = bewaard {
+            self.standpunten = bewaard.standpunten;
+            self.cameraritten = bewaard.cameraritten;
+            self.presets = bewaard.presets;
+        }
+        self.klaar = None;
+        self.klaar_stoelbeeld = None;
+        self.klaar_stoelkleuren.clear();
+        self.ether_stoelbeeld = None;
+        self.ether_kleurkracht = None;
+        self.camera = Default::default();
+        Ok(())
+    }
+
+    pub fn ether_is_leeg(&self) -> bool {
+        self.ether.is_none() && self.stoelkleuren.is_empty() && self.ether_stoelbeeld.is_none()
+    }
+
+    pub(crate) fn alleen_tweede_kamer(&self) -> Result<(), Weigering> {
+        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
+            Err(Weigering::AlleenTweedeKamer)
+        } else {
+            Ok(())
+        }
+    }
+}

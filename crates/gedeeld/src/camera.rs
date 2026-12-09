@@ -857,8 +857,20 @@ impl Zaalbeweging {
         per_stap_s: f32,
         wijze: crate::sjabloon::Opbouwwijze,
         profiel: &Zaalprofiel,
+        modus: crate::Uitzendmodus,
     ) -> crate::camerarit::Ritbaan {
-        let duur = crate::opbouw::duur(stoelkleuren, per_stap_s.clamp(0.2, 10.0), wijze).max(2.0);
+        use crate::opbouw;
+        let duur = if modus == crate::Uitzendmodus::ProvincialeStaten
+            && stoelkleuren.len() == profiel.stoelaantal
+        {
+            let naar: Vec<_> = stoelkleuren.iter().copied().map(Some).collect();
+            let (stappen, _) = opbouw::stappen_langs_boog(&naar, &profiel.stoelvolgorde);
+            let per_stap = opbouw::tijd_per_boog(&stappen, per_stap_s, wijze);
+            opbouw::duur_van_stappen(stappen.iter().map(|&(_, n)| n), per_stap, wijze)
+                + (opbouw::BOOG_GLOED_UITLOOP - opbouw::UITLOOP) * per_stap
+        } else {
+            opbouw::duur(stoelkleuren, per_stap_s.clamp(0.2, 10.0), wijze).max(2.0)
+        };
         maak_gerichte_baan(duur, |t| Self::Opbouw.stand_op_in(t, profiel))
     }
 }

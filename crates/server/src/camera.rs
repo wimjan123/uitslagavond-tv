@@ -631,7 +631,7 @@ impl Doel {
                 let (baan, direct) = match beweging {
                     Zaalbeweging::Opbouw => {
                         let (kleuren, per_stap, wijze) = opbouw_gegevens(stand, voorbeeld);
-                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap, wijze, &stand.zaalprofiel), true)
+                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap, wijze, &stand.zaalprofiel, stand.uitzendmodus), true)
                     }
                     _ => (beweging.baan_in(&stand.zaalprofiel), false),
                 };
@@ -783,6 +783,7 @@ const OPNAME_MAX: usize = (OPNAME_MAX_S * TIKKEN_PER_SECONDE as f32) as usize;
 /// Rekent de camera's van de Ether en het Voorbeeld uit, tik na tik.
 #[derive(Clone, Debug)]
 pub struct Cameraregie {
+    uitzendmodus: gedeeld::Uitzendmodus,
     ruimte: Ruimte,
     ether: Spoor,
     voorbeeld: Spoor,
@@ -811,6 +812,7 @@ impl Cameraregie {
             ether.maak_vrij(tik, &ruimte);
         }
         let mut regie = Cameraregie {
+            uitzendmodus: stand.uitzendmodus,
             ruimte,
             voorbeeld: ether.clone(),
             ether,
@@ -826,6 +828,14 @@ impl Cameraregie {
 
     /// Neemt een nieuwe Stand over vanaf deze tik.
     pub fn volg(&mut self, stand: &Stand, tik: u64) {
+        if self.uitzendmodus != stand.uitzendmodus {
+            let snede_ether = self.ether.snede;
+            let snede_voorbeeld = self.voorbeeld.snede;
+            *self = Self::nieuw(stand, tik, Ruimte::van_profiel(&stand.zaalprofiel));
+            self.ether.snede = snede_ether + 1;
+            self.voorbeeld.snede = snede_voorbeeld + 1;
+            return;
+        }
         let (oud, nieuw) = (&self.keuze, &stand.camera);
         let ander_standpunt =
             (&oud.standpunt, oud.knip, oud.sinds) != (&nieuw.standpunt, nieuw.knip, nieuw.sinds);
@@ -2130,7 +2140,7 @@ mod tests {
                     for (idx, &s) in volgorde.iter().enumerate() {
                         kl[s] = if idx < 50 { rood } else if idx < 110 { blauw } else { groen };
                     }
-                    Zaalbeweging::baan_voor_opbouw(&kl, 1.5, Default::default(), &STANDAARD)
+                    Zaalbeweging::baan_voor_opbouw(&kl, 1.5, Default::default(), &STANDAARD, gedeeld::Uitzendmodus::TweedeKamer)
                 }
                 _ => b.baan(),
             };

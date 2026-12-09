@@ -12,6 +12,19 @@ uitslagavond-renderer --rol ether --zaal /pad/naar/zaal
 
 Geef de server en alle Renderers hetzelfde zaalpakket. `UITSLAGAVOND_ZAAL` is de omgevingsvariabele voor dezelfde map. Zonder profiel gebruikt de software de Tweede Kamer. Zonder `--zaal` of `UITSLAGAVOND_ZAAL` tekent de Renderer de Graphics op een effen achtergrond.
 
+## De Eerste Kamer gebruiken
+
+Start de server met `--eerste-kamer-zaal /pad/naar/eerste-kamer` of stel
+`UITSLAGAVOND_EERSTE_KAMER_ZAAL` in. De map bevat `zaal.json` uit de export.
+Open **Systeem** in het dashboard en kies **Provinciale Staten** terwijl de Ether leeg is.
+Start de Renderers met `--zaal /pad/naar/eerste-kamer`. Na een moduswissel start je Renderers met
+een 3D-model opnieuw met de map bij de gekozen Zaal.
+
+Voor een repetitie zonder 3D-model kun je de server en Renderers zonder zaalmappen starten.
+De server gebruikt dan in **Provinciale Staten** het [synthetische profiel](eerste-kamer-proef.json).
+Het profiel vult elke positie van middenpad naar wand, links naar de regering, rechts terug
+naar de Voorzitter en als laatste de voorzittersstoel. De meerderheidslijn ligt in het middenpad.
+
 Nodig: `python3`, `blender` (5.2 of nieuwer, zonder scherm met `-b`) en een Nvidia-kaart voor de bak. De hele run duurde op een RTX PRO 6000 ongeveer 6 minuten (OptiX): de zaal bakken 2 minuten 42, de Stoelen 1 minuut 23, het omgevingsbeeld 41 seconden. Op de CPU duurt het naar schatting uren.
 
 ## Formaat van zaal.json

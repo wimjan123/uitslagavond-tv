@@ -24,6 +24,8 @@ pub mod stoelbeeld;
 mod tablet;
 pub mod stemmingen;
 pub mod uitslagindeling;
+pub mod uitzendmodus;
+pub use uitzendmodus::Uitzendmodus;
 pub mod vaste_ritten;
 pub mod stoelenplan;
 pub mod zaalkaart;
@@ -58,6 +60,18 @@ pub const VERSIE: &str = env!("UITSLAGAVOND_VERSIE");
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
 #[ts(export)]
 pub struct Stand {
+    #[serde(default)]
+    pub uitzendmodus: Uitzendmodus,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub zaalprofielen: uitzendmodus::Zaalprofielen,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[ts(skip)]
+    pub instellingen_per_zaal: std::collections::BTreeMap<String, uitzendmodus::Zaalinstellingen>,
+    /// Posities (x, z) van de Stoelen in PS-modus voor de plattegrond.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub zaalplattegrond: Option<Vec<[f32; 2]>>,
     /// Zaalspecifieke gegevens uit het lokale zaalpakket.
     #[serde(skip, default = "zaalprofiel::standaard")]
     #[ts(skip)]
@@ -151,6 +165,10 @@ pub struct Stand {
 impl Default for Stand {
     fn default() -> Self {
         Stand {
+            uitzendmodus: Uitzendmodus::default(),
+            zaalprofielen: Default::default(),
+            instellingen_per_zaal: Default::default(),
+            zaalplattegrond: None,
             zaalprofiel: zaalprofiel::standaard(),
             zaalprofiel_naam: None,
             klaar: None,
@@ -248,6 +266,7 @@ impl From<Kleur> for String {
 #[serde(tag = "soort")]
 #[ts(export)]
 pub enum Opdracht {
+    ZetUitzendmodus { modus: Uitzendmodus },
     /// Zet een nieuwe Graphic klaar, in plaats van wat er klaarstond. Zonder `standpunt` gaat de
     /// camera bij Toon naar het Standpunt van het Sjabloon.
     ZetKlaar {
@@ -605,6 +624,12 @@ pub enum Weigering {
     NietsInBeeld,
     #[error("er staat al een Graphic in beeld: haal die eerst uit beeld")]
     EtherNietLeeg,
+    #[error("de Ether is niet leeg: haal de Graphic uit beeld en zet de Stoelkleuren uit vóór het wisselen van Uitzendmodus")]
+    UitzendmodusEtherNietLeeg,
+    #[error("dit Sjabloon of Stoelbeeld is alleen beschikbaar in Uitzendmodus Tweede Kamer")]
+    AlleenTweedeKamer,
+    #[error("set {set} heeft {zetels} Zetels; de Eerste Kamer heeft {maximum} Stoelen")]
+    TeVeelZetelsVoorZaal { set: String, zetels: u32, maximum: usize },
     #[error("de Stoelen hebben al hun eigen kleur")]
     KleurAlUit,
     #[error("er loopt geen Opbouw")]
@@ -713,6 +738,8 @@ impl Stand {
                 self.standpunten.insert(0, standaard.clone());
             }
         }
+        self.zaalplattegrond = (self.uitzendmodus == Uitzendmodus::ProvincialeStaten)
+            .then(|| profiel.stoelen.iter().map(|plek| [plek.positie[0], plek.positie[2]]).collect());
         self.zaalprofiel = profiel;
         self.vul_vaste_ritten_aan();
     }
@@ -729,6 +756,7 @@ impl Stand {
     /// Voert een Opdracht uit op deze Stand. Bij een weigering blijft de Stand gelijk.
     pub fn voer_uit(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Result<(), Weigering> {
         match opdracht {
+            Opdracht::ZetUitzendmodus { modus } => self.zet_uitzendmodus(*modus)?,
             Opdracht::ZetKlaar { graphic, standpunt } => {
                 graphic.controleer()?;
                 self.controleer_sjabloon_van(graphic)?;
@@ -807,6 +835,7 @@ impl Stand {
                 }
                 graphic.controleer()?;
                 self.controleer_sjabloon_van(graphic)?;
+                self.controleer_zetelstand(graphic.zetelstand())?;
                 self.controleer_standpunt_voor(self.camera_profiel(graphic), standpunt.as_deref())?;
                 // Een nieuw id: wat klaarstaat is niet deze Graphic, dus Bijwerken of de stempels
                 // van een Preset horen er niet bij.
@@ -844,7 +873,7 @@ impl Stand {
                 }
             }
             Opdracht::KleurUit => {
-                if self.stoelkleuren.is_empty() {
+                if self.stoelkleuren.is_empty() && self.ether_stoelbeeld.is_none() {
                     return Err(Weigering::KleurAlUit);
                 }
                 self.stoelkleuren.clear();
@@ -971,6 +1000,7 @@ impl Stand {
             Opdracht::OntgrendelStemming { stemming } => self.stemmingen.vergrendel(stemming, false)?,
             Opdracht::ZetStemmingIndeling { indeling } => self.stemmingen.indeling = *indeling,
             Opdracht::LegStemmingVast { stemming } => {
+                self.alleen_tweede_kamer()?;
                 let stoelen = stemmingen::Stoelbron {
                     zaal: &self.stoelenplan,
                     volgorde: &self.uitslagvolgorde.bepaal(&self.cijfers),
@@ -1034,6 +1064,12 @@ impl Stand {
             }
             Opdracht::ZetPresetKlaar { nummer } => {
                 let p = self.preset(*nummer)?.clone();
+                if !p.zonder_graphic && self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
+                    self.controleer_sjabloon_van(&p.graphic)?;
+                    self.controleer_zetelstand(p.graphic.zetelstand())?;
+                }
+                let stoelkleuren = p.stoelbeeld.as_ref()
+                    .map(|sb| sb.bereken_kleuren(self)).transpose()?;
                 self.controleer_standpunt(p.standpunt.as_deref())?;
                 if let Some(ov) = p.overgang {
                     self.camera.overgang = Some(ov);
@@ -1041,8 +1077,7 @@ impl Stand {
                 if let Some(ms) = p.overvloei_ms {
                     self.camera.overvloei_ms = ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS);
                 }
-                if let Some(sb) = p.stoelbeeld.clone() {
-                    let kleuren = sb.bereken_kleuren(self)?;
+                if let Some((sb, kleuren)) = p.stoelbeeld.clone().zip(stoelkleuren) {
                     self.klaar_stoelbeeld = Some(sb);
                     self.klaar_stoelkleuren = kleuren;
                 } else if p.zonder_graphic {
@@ -1125,7 +1160,7 @@ impl Stand {
                 self.camera.proef = None;
             }
             Opdracht::AllesUit => {
-                if self.ether.is_none() && self.stoelkleuren.is_empty() {
+                if self.ether_is_leeg() {
                     return Err(Weigering::NietsInBeeld);
                 }
                 self.ether = None;
@@ -1279,6 +1314,8 @@ impl Stand {
                 Indeling::Uitslagindeling => Zetelstand::van(&volgorde, &self.cijfers, set)
                     .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?
                     .op_grootte(),
+                Indeling::VasteUitslagvolgorde => Zetelstand::van(&volgorde, &self.cijfers, set)
+                    .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?,
                 Indeling::Stoelenplan => {
                     Zetelstand::van_zaal(&volgorde, &self.cijfers, &self.kamer, &self.stoelenplan)
                 }
@@ -1352,7 +1389,21 @@ impl Stand {
             }
             _ => {}
         }
+        self.controleer_zetelstand(g.zetelstand())?;
         Ok(g)
+    }
+
+    pub(crate) fn controleer_zetelstand(&self, cijfers: Option<&Zetelstand>) -> Result<(), Weigering> {
+        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten && let Some(cijfers) = cijfers {
+            for set in std::iter::once(&cijfers.set).chain(cijfers.vorige.iter()) {
+                let zetels = set.zetels.values().copied().map(u32::from).sum::<u32>();
+                let maximum = self.zaalprofiel.stoelaantal;
+                if zetels as usize > maximum {
+                    return Err(Weigering::TeVeelZetelsVoorZaal { set: set.label.clone(), zetels, maximum });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Het Sjabloon met dit `id` zoals het nu geldt: bewerkt door de omroep, anders het vaste.
@@ -1370,6 +1421,12 @@ impl Stand {
 
     fn controleer_sjabloon_van(&self, graphic: &Graphic) -> Result<(), Weigering> {
         let id = graphic.sjabloon_id();
+        if sjabloon::is_stemmingssjabloon(&id)
+            || matches!(graphic, Graphic::Zetelverdeling { indeling: Indeling::Stoelenplan, .. }
+                | Graphic::Persoonskaart { wie: persoonskaart::Wie::Kamerlid { .. }, .. })
+        {
+            self.alleen_tweede_kamer()?;
+        }
         match self.sjabloon(&id) {
             Some(_) => Ok(()),
             None => Err(Weigering::OnbekendSjabloon(id.into_owned())),

@@ -129,12 +129,39 @@ impl Server {
         inst: Instellingen,
         profiel: Arc<gedeeld::zaalprofiel::Zaalprofiel>,
     ) -> anyhow::Result<Server> {
+        Self::start_met_zaalprofielen(inst, gedeeld::uitzendmodus::Zaalprofielen {
+            tweede_kamer: profiel,
+            ..Default::default()
+        }).await
+    }
+
+    pub async fn start_met_zaalprofielen(
+        inst: Instellingen,
+        profielen: gedeeld::uitzendmodus::Zaalprofielen,
+    ) -> anyhow::Result<Server> {
+        anyhow::ensure!(
+            profielen.eerste_kamer.stoelaantal == 75 && profielen.eerste_kamer.meerderheid == 38,
+            "het zaalprofiel voor Provinciale Staten moet 75 Stoelen en Meerderheid 38 hebben"
+        );
+        anyhow::ensure!(
+            profielen.eerste_kamer.naam != profielen.tweede_kamer.naam,
+            "de Eerste en Tweede Kamer moeten verschillende profielnamen hebben"
+        );
         anyhow::ensure!(
             !inst.sleutel.trim().is_empty(),
             "geen sleutel: start de server met een gedeelde sleutel"
         );
         let opslag = Opslag::open(&inst.map)?;
         let mut begin = opslag.lees_stand()?;
+        let profiel = profielen.voor(begin.stand.uitzendmodus);
+        anyhow::ensure!(
+            begin.stand.uitzendmodus != gedeeld::Uitzendmodus::ProvincialeStaten
+                || begin.stand.ether_is_leeg()
+                || begin.stand.zaalprofiel_naam.as_deref() == Some(&profiel.naam),
+            "de Ether is niet leeg: gebruik het opgeslagen Eerste Kamer-profiel {}",
+            begin.stand.zaalprofiel_naam.as_deref().unwrap_or("(onbekend)")
+        );
+        begin.stand.zaalprofielen = profielen;
         begin.stand.gebruik_zaalprofiel(profiel);
         let (uitzending, _) = watch::channel(begin.clone());
         // de camera staat er al voor de eerste tik, zodat "Bewaar als Standpunt" meteen kan

@@ -74,20 +74,23 @@ impl Stoelbeeld {
         let volgorde = stand.uitslagvolgorde.bepaal(&stand.cijfers);
         let onbekend = |set: &str| Weigering::from(CijferWeigering::OnbekendeSet(set.into()));
         let zetelstand_voor = |set: &str| -> Result<Zetelstand, Weigering> {
-            if set == HUIDIGE_KAMER {
-                Ok(Zetelstand::van_kamer(&volgorde, &stand.cijfers, &stand.kamer))
+            let zetelstand = if set == HUIDIGE_KAMER {
+                Zetelstand::van_kamer(&volgorde, &stand.cijfers, &stand.kamer)
             } else {
-                Zetelstand::van(&volgorde, &stand.cijfers, set).ok_or_else(|| onbekend(set))
-            }
+                Zetelstand::van(&volgorde, &stand.cijfers, set).ok_or_else(|| onbekend(set))?
+            };
+            stand.controleer_zetelstand(Some(&zetelstand))?;
+            Ok(zetelstand)
         };
         match &self.bron {
             Stoelbron::Uit => Ok(Vec::new()),
             Stoelbron::Set { set, indeling } => {
                 let zs = match indeling {
                     Indeling::Stoelenplan => {
+                        stand.alleen_tweede_kamer()?;
                         Zetelstand::van_zaal(&volgorde, &stand.cijfers, &stand.kamer, &stand.stoelenplan)
                     }
-                    Indeling::Uitslagindeling => zetelstand_voor(set)?,
+                    Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => zetelstand_voor(set)?,
                 };
                 Ok(zs.stoelkleuren_in(&stand.zaalprofiel))
             }
@@ -100,6 +103,7 @@ impl Stoelbeeld {
                 Ok(zs.coalitiekleuren_in(partijen, &stand.zaalprofiel))
             }
             Stoelbron::Stemming { stemming } => {
+                stand.alleen_tweede_kamer()?;
                 let stoelbron = crate::stemmingen::Stoelbron {
                     zaal: &stand.stoelenplan,
                     volgorde: &volgorde,

@@ -22,9 +22,12 @@ struct Opties {
     /// Map met het gebouwde dashboard.
     #[arg(long, default_value = "dashboard/dist")]
     dashboard: PathBuf,
-    /// Map met het zaalprofiel uit zaal/maak.sh.
+    /// Map met het zaalprofiel van de Tweede Kamer uit zaal/maak.sh.
     #[arg(long, env = "UITSLAGAVOND_ZAAL")]
     zaal: Option<PathBuf>,
+    /// Map met het zaalprofiel van de Eerste Kamer. Zonder map geldt het synthetische proefprofiel.
+    #[arg(long, env = "UITSLAGAVOND_EERSTE_KAMER_ZAAL")]
+    eerste_kamer_zaal: Option<PathBuf>,
     /// Het JSON-invoerbestand met partijlijst en sets, bijvoorbeeld `cijfers/uitslag-tk2025.json`.
     /// De server leest het bij elke wijziging opnieuw in.
     #[arg(long)]
@@ -65,7 +68,9 @@ async fn main() -> anyhow::Result<()> {
     }
     let profiel = o.zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad)
         .transpose()?.unwrap_or_else(gedeeld::zaalprofiel::standaard);
-    let server = Server::start_met_zaalprofiel(Instellingen {
+    let eerste_kamer = o.eerste_kamer_zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad)
+        .transpose()?.unwrap_or_else(gedeeld::zaalprofiel::eerste_kamer_proef);
+    let server = Server::start_met_zaalprofielen(Instellingen {
         adres: o.adres,
         map: o.map,
         sleutel: o.sleutel,
@@ -78,7 +83,7 @@ async fn main() -> anyhow::Result<()> {
             peildatum: o.peildatum,
             debat_direct: Some(o.debat_direct),
         }),
-    }, profiel)
+    }, gedeeld::uitzendmodus::Zaalprofielen { tweede_kamer: profiel, eerste_kamer })
     .await?;
     wacht_op_stop().await?;
     tracing::info!("stoppen");

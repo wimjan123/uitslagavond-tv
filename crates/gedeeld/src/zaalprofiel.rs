@@ -27,6 +27,15 @@ pub fn standaard() -> Arc<Zaalprofiel> {
     Arc::clone(&STANDAARD)
 }
 
+/// Synthetische zaal voor repetitie en beeldproeven zonder het 3D-model.
+pub fn eerste_kamer_proef() -> Arc<Zaalprofiel> {
+    static PROFIEL: LazyLock<Arc<Zaalprofiel>> = LazyLock::new(|| {
+        let json = include_str!("../../../zaal/eerste-kamer-proef.json");
+        Arc::new(Zaalprofiel::uit_json(json).expect("meegeleverd proefprofiel Eerste Kamer"))
+    });
+    Arc::clone(&PROFIEL)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Zaalprofiel {
     pub versie: u8,

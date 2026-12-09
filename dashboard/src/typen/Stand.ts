@@ -16,13 +16,18 @@ import type { Stijl } from "./Stijl";
 import type { Stoelbeeld } from "./Stoelbeeld";
 import type { Stoelenplan } from "./Stoelenplan";
 import type { Uitslagvolgorde } from "./Uitslagvolgorde";
+import type { Uitzendmodus } from "./Uitzendmodus";
 import type { Volgorde } from "./Volgorde";
 import type { Zaalmelding } from "./Zaalmelding";
 
 /**
  * Alles wat op een moment vastligt over de uitzending.
  */
-export type Stand = { zaalprofiel_naam?: string, 
+export type Stand = { uitzendmodus: Uitzendmodus, 
+/**
+ * Posities (x, z) van de Stoelen in PS-modus voor de plattegrond.
+ */
+zaalplattegrond?: Array<[number, number]>, zaalprofiel_naam?: string, 
 /**
  * De Graphic die klaarstaat, te zien in het Voorbeeld.
  */

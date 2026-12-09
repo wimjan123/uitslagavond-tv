@@ -173,6 +173,8 @@ pub enum Indeling {
     /// De Zetels van een set, per Partij één blok van voor tot achter.
     #[default]
     Uitslagindeling,
+    /// De Uitslagindeling in de vaste partijvolgorde, ook in de Zetelverdeling.
+    VasteUitslagvolgorde,
     /// De Kamer die zit: elk Kamerlid op zijn eigen Stoel.
     #[serde(alias = "Zaalindeling")]
     Stoelenplan,
@@ -209,7 +211,7 @@ impl Graphic {
             }
             Graphic::Zetelverdeling { set, namen, zetels, indeling, cijfers } => {
                 let set = match indeling {
-                    Indeling::Uitslagindeling => set.clone(),
+                    Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => set.clone(),
                     Indeling::Stoelenplan => cijfers.as_ref().map_or_else(
                         || crate::uitslagindeling::STOELENPLAN.into(),
                         |c| c.set.id.clone(),
