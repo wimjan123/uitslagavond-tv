@@ -35,6 +35,7 @@ pub struct GraphicPlugin;
 
 impl Plugin for GraphicPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::zaal::Profiel>();
         app.insert_resource(Sjablonen(vaste_sjablonen()))
             .add_systems(
                 Update,
@@ -254,6 +255,7 @@ fn stand_van(standen: &Standen) -> std::borrow::Cow<'_, Stand> {
 
 #[allow(clippy::too_many_arguments)]
 fn voer_overgang(
+    profiel: Res<crate::zaal::Profiel>,
     mut commands: Commands,
     standen: Res<Standen>,
     sjablonen: Res<Sjablonen>,
@@ -293,6 +295,7 @@ fn voer_overgang(
                 &wens.invulling,
                 wens.cijfers(&stand),
                 &wens.stijl,
+                &profiel.0,
                 fase,
             );
         };
@@ -308,7 +311,7 @@ fn voer_overgang(
                     w.sjabloon(&sjablonen).is_some_and(|s| {
                         *s == kaart.sjabloon
                             && w.stijl == kaart.stijl
-                            && s.vul_in(&w.invulling, w.cijfers(&stand), &w.stijl) == kaart.blokken
+                            && s.vul_in_voor(&w.invulling, w.cijfers(&stand), &w.stijl, &profiel.0) == kaart.blokken
                     })
                 }
                 (None, None) => true,
@@ -346,7 +349,7 @@ fn voer_overgang(
                 } else {
                     let nieuwe = kaart
                         .sjabloon
-                        .vul_in(&n.invulling, n.cijfers(&stand), &kaart.stijl);
+                        .vul_in_voor(&n.invulling, n.cijfers(&stand), &kaart.stijl, &profiel.0);
                     werk_bij(
                         &mut commands,
                         &mut bestanden,
@@ -479,9 +482,10 @@ pub(crate) fn spawn_kaart(
     invulling: &Invulling,
     cijfers: &Cijfers,
     stijl: &Stijl,
+    profiel: &gedeeld::zaalprofiel::Zaalprofiel,
     fase: Fase,
 ) -> Entity {
-    let blokken = sjabloon.vul_in(invulling, cijfers, stijl);
+    let blokken = sjabloon.vul_in_voor(invulling, cijfers, stijl, profiel);
     let kaart = commands
         .spawn((
             ChildOf(laag),

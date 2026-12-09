@@ -139,6 +139,8 @@ pub fn maak_app(i: &Instelling) -> App {
     let zaal = i.zaal.as_ref().map(|m| {
         std::fs::canonicalize(m).unwrap_or_else(|e| panic!("--zaal {}: {e}", m.display()))
     });
+    let profiel = zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad).transpose()
+        .unwrap_or_else(|fout| panic!("{fout}")).unwrap_or_else(gedeeld::zaalprofiel::standaard);
     let assets = AssetPlugin {
         file_path: zaal
             .as_ref()
@@ -176,6 +178,7 @@ pub fn maak_app(i: &Instelling) -> App {
             ..default()
         }));
     }
+    app.insert_resource(zaal::Profiel(profiel));
     app.insert_resource(Rolinfo {
         rol: i.rol,
         info: i.info,

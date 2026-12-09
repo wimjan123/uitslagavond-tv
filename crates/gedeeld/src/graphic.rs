@@ -363,15 +363,19 @@ impl Graphic {
     /// De kleuren van de Stoelen bij deze Graphic. `None`: de Zaal houdt de kleuren van de
     /// vorige Graphic.
     pub fn stoelkleuren(&self) -> Option<Vec<crate::Kleur>> {
+        self.stoelkleuren_voor(&crate::zaalprofiel::STANDAARD)
+    }
+
+    pub fn stoelkleuren_voor(&self, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
         match self {
             Graphic::UitslagStemming { uitslag }
             | Graphic::HoofdelijkeStemming { uitslag }
             | Graphic::FractiesVoorEnTegen { uitslag } => uitslag.stoelkleuren(),
-            Graphic::PartijUitgelicht { partij, cijfers, .. } => cijfers.as_ref().map(|c| c.stoelkleuren_van(partij)),
+            Graphic::PartijUitgelicht { partij, cijfers, .. } => cijfers.as_ref().map(|c| c.stoelkleuren_van_in(partij, profiel)),
             Graphic::Coalitie { partijen, cijfers, .. } | Graphic::Coalitiebalk { partijen, cijfers, .. } => {
-                cijfers.as_ref().map(|c| c.coalitiekleuren(partijen))
+                cijfers.as_ref().map(|c| c.coalitiekleuren_in(partijen, profiel))
             }
-            _ => self.zetelstand().map(Zetelstand::stoelkleuren),
+            _ => self.zetelstand().map(|z| z.stoelkleuren_in(profiel)),
         }
     }
 
@@ -435,17 +439,17 @@ impl Graphic {
 
     /// De kleuren van de Stoelen bij deze Graphic in een Sjabloon dat zegt wat de Stoelen doen.
     /// `None`: de Zaal houdt de kleuren van de vorige Graphic.
-    pub fn stoelkleuren_in(&self, stoelen: crate::sjabloon::Stoelen) -> Option<Vec<crate::Kleur>> {
+    pub fn stoelkleuren_in(&self, stoelen: crate::sjabloon::Stoelen, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
         use crate::sjabloon::Stoelen;
         match stoelen {
-            Stoelen::Gegevens => self.stoelkleuren(),
+            Stoelen::Gegevens => self.stoelkleuren_voor(profiel),
             Stoelen::Houden => None,
             Stoelen::Uit => Some(Vec::new()),
             Stoelen::PartijUitgelicht => {
                 let (partij, cijfers) = (self.partij()?, self.zetelstand()?);
-                Some(cijfers.stoelkleuren_van(partij))
+                Some(cijfers.stoelkleuren_van_in(partij, profiel))
             }
-            Stoelen::StoelUitgelicht => Some(vec![crate::sjabloon::GRIJS; crate::AANTAL_STOELEN]),
+            Stoelen::StoelUitgelicht => Some(vec![crate::sjabloon::GRIJS; profiel.stoelaantal]),
         }
     }
 
@@ -638,8 +642,8 @@ impl GraphicInBeeld {
 
     /// De kleuren van de Stoelen zoals het Sjabloon van deze Graphic zegt. `None`: de Zaal houdt
     /// de kleuren van de vorige Graphic.
-    pub fn stoelkleuren(&self) -> Option<Vec<crate::Kleur>> {
-        self.graphic.stoelkleuren_in(self.sjabloon.as_ref().map(|s| s.stoelen).unwrap_or_default())
+    pub fn stoelkleuren_in(&self, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
+        self.graphic.stoelkleuren_in(self.sjabloon.as_ref().map(|s| s.stoelen).unwrap_or_default(), profiel)
     }
 
     /// De Kleurovergang van het Sjabloon van deze Graphic, of anders die van haar Stijl.

@@ -157,8 +157,7 @@ fn een_fractie_zonder_lijst_staat_direct_rechts_naast_haar_oude_fractie() {
 
 #[test]
 fn de_lijn_bij_76_scheidt_de_eerste_75_stoelen_van_links_van_de_rest() {
-    use gedeeld::uitslagindeling::lijn_bij_76;
-    let lijn = lijn_bij_76();
+    let lijn = &gedeeld::zaalprofiel::STANDAARD.meerderheidslijn;
     let (voor, achter) = (lijn[0], lijn[lijn.len() - 1]);
     // aan welke kant van de lijn (boven gezien) een punt ligt
     let kant = |p: [f32; 3]| {

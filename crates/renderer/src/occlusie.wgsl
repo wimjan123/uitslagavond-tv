@@ -19,6 +19,8 @@ struct Instellingen {
     omhoog: vec4<f32>,
     // het midden van de Zaal op de vloer (de oorsprong van de wereld) in de ruimte van de camera
     oorsprong: vec4<f32>,
+    treden: vec4<f32>,
+    achter: vec4<f32>,
     // lichtkringen: midden (xyz) en straal (w), en het extra licht per kanaal
     kring_a: vec4<f32>,
     kring_a_licht: vec4<f32>,
@@ -64,14 +66,15 @@ fn vlak(v: vec3<f32>) -> vec3<f32> {
     return v - s.omhoog.xyz * dot(v, s.omhoog.xyz);
 }
 
-// De vloer van de Zaal: de rijen Stoelen staan op treden rond het midden, elke rij 1,325 m verder
-// en 0,119 m hoger; de eerste rij en alles ervoor op 0 (zie gedeeld::zaalkaart). 1 op de vloer
-// (tapijt en treden), 0 op een bureau, zitting of de tribune.
+// Hoogte van de trede op deze plek boven de vloer van de Zaal.
+fn hoogte_trede(v: vec3<f32>) -> f32 {
+    let r = select(length(vlak(v)), dot(v, s.achter.xyz), s.achter.w == 1.0);
+    return s.treden.z * clamp(ceil((r - s.treden.x) / s.treden.y), 0.0, s.treden.w);
+}
+
 fn op_de_vloer(p: vec3<f32>) -> f32 {
     let v = p - s.oorsprong.xyz;
-    let r = length(vlak(v));
-    let rij = clamp(ceil((r - 5.81) / 1.325), 0.0, 5.0);
-    let boven = dot(v, s.omhoog.xyz) - 0.119 * rij;
+    let boven = dot(v, s.omhoog.xyz) - hoogte_trede(v);
     return 1.0 - smoothstep(0.06, 0.16, abs(boven));
 }
 
@@ -79,11 +82,8 @@ fn op_de_vloer(p: vec3<f32>) -> f32 {
 // hij één gloed is en geen losse stukken tussen de bureaus (council-ronde 7).
 fn op_de_treden(p: vec3<f32>) -> f32 {
     let v = p - s.oorsprong.xyz;
-    let r = length(vlak(v));
-    let rij = clamp(ceil((r - 5.81) / 1.325), 0.0, 5.0);
-    let boven = dot(v, s.omhoog.xyz) - 0.119 * rij;
-    // van de trede van de rij ervoor (0,119 lager) tot net boven de eigen trede
-    let buiten = max(boven - 0.02, -0.119 - boven);
+    let boven = dot(v, s.omhoog.xyz) - hoogte_trede(v);
+    let buiten = max(boven - 0.02, -s.treden.z - boven);
     return 1.0 - smoothstep(0.04, 0.12, buiten);
 }
 

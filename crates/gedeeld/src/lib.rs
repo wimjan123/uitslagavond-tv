@@ -27,6 +27,7 @@ pub mod uitslagindeling;
 pub mod vaste_ritten;
 pub mod zaalindeling;
 pub mod zaalkaart;
+pub mod zaalprofiel;
 pub mod zetelbalk;
 #[cfg(feature = "volger")]
 pub mod volger;
@@ -57,6 +58,13 @@ pub const VERSIE: &str = env!("UITSLAGAVOND_VERSIE");
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
 #[ts(export)]
 pub struct Stand {
+    /// Zaalspecifieke gegevens uit het lokale zaalpakket.
+    #[serde(skip, default = "zaalprofiel::standaard")]
+    #[ts(skip)]
+    pub zaalprofiel: std::sync::Arc<zaalprofiel::Zaalprofiel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub zaalprofiel_naam: Option<String>,
     /// De Graphic die klaarstaat, te zien in het Voorbeeld.
     #[serde(default)]
     pub klaar: Option<KlaargezetteGraphic>,
@@ -143,6 +151,8 @@ pub struct Stand {
 impl Default for Stand {
     fn default() -> Self {
         Stand {
+            zaalprofiel: zaalprofiel::standaard(),
+            zaalprofiel_naam: None,
             klaar: None,
             ether: None,
             stoelkleuren: Vec::new(),
@@ -170,14 +180,8 @@ impl Default for Stand {
     }
 }
 
-/// Aantal Stoelen in de Zaal.
-pub const AANTAL_STOELEN: usize = 150;
-
 /// Hoe lang de rest van een overgeslagen Opbouw duurt, in milliseconden ([`Opdracht::SlaOpbouwOver`]).
 pub const OPBOUW_OVERSLAAN_MS: u16 = 500;
-
-/// Stoelen per rij in elk vak, van voor (rij 1) naar achter (rij 6).
-pub const STOELEN_PER_RIJ: [u8; 6] = [2, 3, 4, 5, 5, 6];
 
 /// Een Stoel in de Zaal, met zijn vaste plek. Vak 1 staat rechts in beeld vanaf de
 /// Voorzitter (#7). Dezelfde nummering als het model (`Stoel_<vak>_<rij>_<nummer>`).
@@ -190,29 +194,16 @@ pub struct Stoel {
 }
 
 impl Stoel {
-    /// Alle 150 Stoelen: vak na vak, in elk vak rij na rij, in elke rij op nummer.
+    /// Stoelen van het standaardzaalprofiel, in de volgorde van de Stand.
     pub fn alle() -> impl Iterator<Item = Stoel> {
-        (1..=6u8).flat_map(|vak| {
-            STOELEN_PER_RIJ.iter().zip(1u8..).flat_map(move |(&n, rij)| {
-                (1..=n).map(move |nummer| Stoel { vak, rij, nummer })
-            })
-        })
+        zaalprofiel::STANDAARD.stoelen.iter().map(|plek| plek.stoel)
     }
 
-    /// Plaats van deze Stoel in [`Stoel::alle`] en dus in [`Stand::stoelkleuren`].
-    /// `None` als de Stoel niet in de Zaal bestaat.
+    /// Plaats van deze Stoel in het standaardzaalprofiel.
     pub fn index(&self) -> Option<usize> {
-        let per_vak: usize = STOELEN_PER_RIJ.iter().map(|&n| n as usize).sum();
-        let rijen = STOELEN_PER_RIJ.get(usize::from(self.rij).checked_sub(1)?)?;
-        if !(1..=6).contains(&self.vak) || self.nummer == 0 || self.nummer > *rijen {
-            return None;
-        }
-        let voor: usize = STOELEN_PER_RIJ[..usize::from(self.rij) - 1]
-            .iter()
-            .map(|&n| n as usize)
-            .sum();
-        Some(usize::from(self.vak - 1) * per_vak + voor + usize::from(self.nummer) - 1)
+        zaalprofiel::STANDAARD.index(*self)
     }
+
 }
 
 /// Een kleur in sRGB. Reist als hexcode, zoals `"#d4202c"`.
@@ -643,8 +634,8 @@ pub enum Weigering {
     HerhalenKanNiet(String),
     #[error("er moet minstens {RIT_MIN_S} s van de Camerarit overblijven")]
     RitTeKort,
-    #[error("er zijn {AANTAL_STOELEN} stoelkleuren nodig (of geen), niet {0}")]
-    StoelkleurenAantal(usize),
+    #[error("er zijn {verwacht} stoelkleuren nodig (of geen), niet {gekregen}")]
+    StoelkleurenAantal { verwacht: usize, gekregen: usize },
     #[error(transparent)]
     Cijfers(#[from] CijferWeigering),
     #[error(transparent)]
@@ -699,6 +690,37 @@ pub struct Herkomst<'a> {
 }
 
 impl Stand {
+    /// Koppel het lokaal geladen profiel aan een Stand. De Regie behoudt haar bewerkingen
+    /// wanneer dezelfde Zaal opnieuw wordt geopend.
+    pub fn gebruik_zaalprofiel(&mut self, profiel: std::sync::Arc<zaalprofiel::Zaalprofiel>) {
+        let nieuw = (profiel.as_ref() != zaalprofiel::STANDAARD.as_ref()).then(|| profiel.naam.clone());
+        if self.zaalprofiel_naam != nieuw {
+            self.standpunten.retain(|s| !s.vast);
+            self.cameraritten.retain(|r| !r.vast);
+            self.stoelkleuren.clear();
+            self.klaar_stoelkleuren.clear();
+            self.ether_stoelbeeld = None;
+            self.klaar_stoelbeeld = None;
+        }
+        self.zaalprofiel_naam = nieuw;
+        for standaard in profiel.standpunten.iter().filter(|s| s.letter != camera::BOVEN_HET_PANEEL).rev() {
+            if self.standpunt(&standaard.letter).is_none() {
+                self.standpunten.insert(0, standaard.clone());
+            }
+        }
+        self.zaalprofiel = profiel;
+        self.vul_vaste_ritten_aan();
+    }
+
+    pub(crate) fn controleer_stoelkleuren(&self, kleuren: &[Kleur]) -> Result<(), Weigering> {
+        let verwacht = self.zaalprofiel.stoelaantal;
+        if kleuren.is_empty() || kleuren.len() == verwacht {
+            Ok(())
+        } else {
+            Err(Weigering::StoelkleurenAantal { verwacht, gekregen: kleuren.len() })
+        }
+    }
+
     /// Voert een Opdracht uit op deze Stand. Bij een weigering blijft de Stand gelijk.
     pub fn voer_uit(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Result<(), Weigering> {
         match opdracht {
@@ -801,7 +823,7 @@ impl Stand {
                 ether.versie = klaar.versie;
                 ether.graphic = klaar.graphic.clone();
                 ether.standpunt = klaar.standpunt.clone();
-                if let Some(k) = ether.stoelkleuren() {
+                if let Some(k) = ether.stoelkleuren_in(&self.zaalprofiel) {
                     self.stoelkleuren = k;
                     self.kleurovergang = ether.kleurovergang().bij_bijwerken();
                 }
@@ -887,17 +909,15 @@ impl Stand {
             }
             Opdracht::WisStandpunt { letter } => self.wis_standpunt(letter)?,
             Opdracht::ZetStoelkleuren { kleuren } => {
-                if !kleuren.is_empty() && kleuren.len() != AANTAL_STOELEN {
-                    return Err(Weigering::StoelkleurenAantal(kleuren.len()));
-                }
+                self.controleer_stoelkleuren(kleuren)?;
                 self.stoelkleuren = kleuren.clone();
                 self.kleurovergang = self.stijl_van_ether().kleurovergang;
             }
             Opdracht::LeesInvoer { bestand, ontvangen, invoer } => {
-                self.cijfers.lees_invoer(bestand, ontvangen, invoer)
+                self.cijfers.lees_invoer_voor(bestand, ontvangen, invoer, self.zaalprofiel.stoelaantal as u32)
             }
             Opdracht::ZetZetels { set, partij, zetels } => {
-                self.cijfers.zet_zetels(set, partij, *zetels)?
+                self.cijfers.zet_zetels_voor(set, partij, *zetels, self.zaalprofiel.stoelaantal as u32)?
             }
             Opdracht::VergrendelSet { set } => self.cijfers.vergrendel(set, true)?,
             Opdracht::OntgrendelSet { set } => self.cijfers.vergrendel(set, false)?,
@@ -1462,7 +1482,7 @@ impl Stand {
             && zet(&mut e.graphic, gekozen)
         {
             e.versie = h.volgnummer;
-            if let Some(k) = e.stoelkleuren() {
+            if let Some(k) = e.stoelkleuren_in(&self.zaalprofiel) {
                 self.stoelkleuren = k;
                 self.kleurovergang = e.kleurovergang().bij_bijwerken();
             }
@@ -1530,7 +1550,7 @@ impl Stand {
                 self.kies_standpunt(&letter, knip, h);
             }
         }
-        if met_stoelen && let Some(k) = ether.stoelkleuren() {
+        if met_stoelen && let Some(k) = ether.stoelkleuren_in(&self.zaalprofiel) {
             self.stoelkleuren = k;
             self.kleurovergang = ether.kleurovergang();
             self.ether_stoelbeeld = None;
@@ -1573,13 +1593,13 @@ impl Stand {
         let letter = if letter == camera::BLIJF { self.camera.standpunt.as_str() } else { letter };
         self.standpunt(letter)
             .map(|s| s.stand)
-            .or_else(|| self.camerarit(letter).and_then(Camerarit::beginstand))
-            .or_else(|| camera::Stoelbeweging::uit_doelsleutel(letter).and_then(|(b, s)| b.stand_op(s, 0.0)))
-            .or_else(|| camera::Partijbeweging::uit_doelsleutel(letter).and_then(|(b, van, tot)| b.stand_op(van, tot, 0.0)))
-            .or_else(|| camera::Zaalbeweging::uit_sleutel(letter).map(|b| b.stand_op(0.0)))
-            .or_else(|| camera::Coalitiebeweging::uit_sleutel(letter).map(|b| b.stand_op(76, 0.0)))
-            .or_else(|| camera::Paneelbeweging::uit_sleutel(letter).map(|b| b.stand_op(0.0)))
-            .or_else(|| (letter == camera::BOVEN_HET_PANEEL).then(camera::boven_het_paneel))
+            .or_else(|| self.camerarit_met_opname(letter).and_then(|r| r.beginstand()))
+            .or_else(|| camera::Stoelbeweging::uit_doelsleutel(letter).and_then(|(b, s)| b.stand_op_in(s, 0.0, &self.zaalprofiel)))
+            .or_else(|| camera::Partijbeweging::uit_doelsleutel(letter).and_then(|(b, van, tot)| b.stand_op_in(van, tot, 0.0, &self.zaalprofiel)))
+            .or_else(|| camera::Zaalbeweging::uit_sleutel(letter).map(|b| b.stand_op_in(0.0, &self.zaalprofiel)))
+            .or_else(|| camera::Coalitiebeweging::uit_sleutel(letter).map(|b| b.stand_op_in(self.zaalprofiel.meerderheid as u16, 0.0, &self.zaalprofiel)))
+            .or_else(|| camera::Paneelbeweging::uit_sleutel(letter).map(|b| b.stand_op_in(0.0, &self.zaalprofiel)))
+            .or_else(|| self.zaalprofiel.standpunt(letter).filter(|s| s.letter == camera::BOVEN_HET_PANEEL).map(|s| s.stand))
     }
 
     /// Het [`camera::CameraProfiel`] van een Graphic: welke Standpunten en bewegingen erbij passen.
@@ -1621,14 +1641,16 @@ impl Stand {
         if letter == camera::BOVEN_HET_PANEEL {
             return profiel.mag_boven_het_paneel();
         }
-        if camera::Partijbeweging::uit_sleutel(letter).is_some()
-            || camera::Partijbeweging::uit_doelsleutel(letter).is_some()
-        {
+        if let Some((_, _, tot)) = camera::Partijbeweging::uit_doelsleutel(letter) {
+            return profiel.mag_partijbeweging() && tot < self.zaalprofiel.stoelaantal;
+        }
+        if camera::Partijbeweging::uit_sleutel(letter).is_some() {
             return profiel.mag_partijbeweging();
         }
-        if camera::Stoelbeweging::uit_sleutel(letter).is_some()
-            || camera::Stoelbeweging::uit_doelsleutel(letter).is_some()
-        {
+        if let Some((_, stoel)) = camera::Stoelbeweging::uit_doelsleutel(letter) {
+            return profiel.mag_stoelbeweging() && self.zaalprofiel.index(stoel).is_some();
+        }
+        if camera::Stoelbeweging::uit_sleutel(letter).is_some() {
             return profiel.mag_stoelbeweging();
         }
         if camera::Zaalbeweging::uit_sleutel(letter).is_some() {
@@ -1962,13 +1984,22 @@ mod tests {
     }
 
     #[test]
+    fn een_zaal_met_75_stoelen_accepteert_75_kleuren() {
+        let mut stand = Stand::default();
+        stand.gebruik_zaalprofiel(zaalprofiel::afwijkend());
+        let rood: Kleur = "#d4202c".parse().unwrap();
+        stand.voer_uit(&Opdracht::ZetStoelkleuren { kleuren: vec![rood; 75] }, &H).unwrap();
+        assert_eq!(stand.stoelkleuren, vec![rood; 75]);
+    }
+
+    #[test]
     fn een_onvolledige_lijst_stoelkleuren_wordt_geweigerd() {
         let mut stand = Stand::default();
         let fout = stand.voer_uit(
             &Opdracht::ZetStoelkleuren { kleuren: vec![Kleur { r: 1, g: 2, b: 3 }; 149] },
             &H,
         );
-        assert_eq!(fout, Err(Weigering::StoelkleurenAantal(149)));
+        assert_eq!(fout, Err(Weigering::StoelkleurenAantal { verwacht: 150, gekregen: 149 }));
         assert!(stand.stoelkleuren.is_empty());
         // leeg mag: dan krijgen de Stoelen hun eigen kleur terug
         stand.voer_uit(&Opdracht::ZetStoelkleuren { kleuren: vec![] }, &H).unwrap();

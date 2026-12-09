@@ -48,6 +48,7 @@ pub enum Verbinding {
 }
 
 fn ontvang(
+    profiel: Res<crate::zaal::Profiel>,
     volging: Res<Volging>,
     mut standen: ResMut<Standen>,
     mut verbinding: ResMut<Verbinding>,
@@ -56,7 +57,8 @@ fn ontvang(
     let volger = volging.0.lock().expect("volger");
     while let Ok(g) = volger.gebeurtenissen.try_recv() {
         match g {
-            Gebeurtenis::Stand(s) => {
+            Gebeurtenis::Stand(mut s) => {
+                s.stand.zaalprofiel = profiel.0.clone();
                 let vorige = standen.huidig.replace(s);
                 standen.vorige = vorige;
             }

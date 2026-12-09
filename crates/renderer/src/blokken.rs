@@ -596,7 +596,8 @@ pub fn bouw_inhoud(
         Inhoud::Zetelbalk {
             delen,
             letter,
-            lijn_bij_76,
+            meerderheidslijn,
+            totaal_zetels,
             naamletter,
             labels,
             twee_labelrijen,
@@ -608,7 +609,7 @@ pub fn bouw_inhoud(
                 align_items: AlignItems::Stretch,
                 ..vol
             });
-            let breed = |d: &Zeteldeel| f32::from(d.zetels) / gedeeld::cijfers::ZETELS as f32;
+            let breed = |d: &Zeteldeel| f32::from(d.zetels) / *totaal_zetels as f32;
             let letters = Labelletters {
                 cijfers: letter,
                 naam: naamletter,
@@ -729,8 +730,8 @@ pub fn bouw_inhoud(
                     zetellabel(commands, bestanden, label, d, was, vorig.as_ref().map(|v| v.duur), &letters, 30.0, dekking);
                 }
             }
-            if *lijn_bij_76 {
-                let x = b * 76.0 / gedeeld::cijfers::ZETELS as f32;
+            if let Some(meerderheid) = meerderheidslijn {
+                let x = b * *meerderheid as f32 / *totaal_zetels as f32;
                 commands.spawn((
                     ChildOf(binnen),
                     Node {
@@ -755,7 +756,7 @@ pub fn bouw_inhoud(
                         },
                     ))
                     .id();
-                let t = tekst_deel(commands, bestanden, label, "76", letter, 30.0, k, Uitlijning::Links, dekking);
+                let t = tekst_deel(commands, bestanden, label, &meerderheid.to_string(), letter, 30.0, k, Uitlijning::Links, dekking);
                 commands.entity(t).insert(TextLayout::no_wrap());
             }
         }
@@ -1382,6 +1383,8 @@ pub fn bouw_inhoud(
             }
         }
         Inhoud::Zetelstrook {
+            meerderheid,
+            totaal_zetels,
             delen,
             labels,
             letter,
@@ -1396,6 +1399,8 @@ pub fn bouw_inhoud(
             Strookletters { cijfers: letter, naam: naamletter, tekst: kleur(*tekstkleur), naam_kleur: kleur(*naamkleur), vlak: kleur(*vlakkleur) },
             delen,
             labels,
+            *meerderheid,
+            *totaal_zetels,
             k,
             b,
             dekking,
@@ -1562,11 +1567,13 @@ fn bouw_zetelstrook(
     l: Strookletters,
     delen: &[Zeteldeel],
     labels: &[gedeeld::sjabloon::Partijlabel],
+    meerderheid: u32,
+    totaal_zetels: u32,
     k: Color,
     b: f32,
     dekking: f32,
 ) {
-    let totaal = delen.iter().map(|d| u32::from(d.zetels)).sum::<u32>().max(gedeeld::cijfers::ZETELS);
+    let totaal = delen.iter().map(|d| u32::from(d.zetels)).sum::<u32>().max(totaal_zetels);
     let cw = b / totaal as f32;
     let gat = if cw >= 8.0 { 2.0 } else { 1.0 };
     let leeg = k.with_alpha(0.16);
@@ -1625,12 +1632,12 @@ fn bouw_zetelstrook(
     }
     // de streep bij 76, met het getal erboven
     // in het gat na de 76e Zetel, zoals bij de Zetelbalk
-    let x76 = (76.0 * cw - gat / 2.0 - 1.0).round();
+    let grens_x = (meerderheid as f32 * cw - gat / 2.0 - 1.0).round();
     commands.spawn((
         ChildOf(binnen),
         Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(x76),
+            left: Val::Px(grens_x),
             top: Val::Px(STROOK_Y - 12.0),
             width: Val::Px(2.0),
             height: Val::Px(STROOK_HOOG + 24.0),
@@ -1639,12 +1646,12 @@ fn bouw_zetelstrook(
         BackgroundColor(k.with_alpha(dekking)),
         Deel { kleur: k },
     ));
-    let zesenzeventig = commands
+    let meerderheidslabel = commands
         .spawn((
             ChildOf(binnen),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(x76 - 40.0),
+                left: Val::Px(grens_x - 40.0),
                 top: Val::Px(STROOK_Y - 46.0),
                 width: Val::Px(82.0),
                 justify_content: JustifyContent::Center,
@@ -1652,7 +1659,7 @@ fn bouw_zetelstrook(
             },
         ))
         .id();
-    let t = tekst_deel(commands, bestanden, zesenzeventig, "76", l.cijfers, 26.0, k, Uitlijning::Midden, dekking);
+    let t = tekst_deel(commands, bestanden, meerderheidslabel, &meerderheid.to_string(), l.cijfers, 26.0, k, Uitlijning::Midden, dekking);
     commands.entity(t).insert(TextLayout::no_wrap());
 
     // het scorebord: per Partij haar kleur, Zetels en korte naam, op gelijke afstand

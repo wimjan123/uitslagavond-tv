@@ -22,6 +22,9 @@ struct Opties {
     /// Map met het gebouwde dashboard.
     #[arg(long, default_value = "dashboard/dist")]
     dashboard: PathBuf,
+    /// Map met het zaalprofiel uit zaal/maak.sh.
+    #[arg(long, env = "UITSLAGAVOND_ZAAL")]
+    zaal: Option<PathBuf>,
     /// Het JSON-invoerbestand met partijlijst en sets, bijvoorbeeld `cijfers/uitslag-tk2025.json`.
     /// De server leest het bij elke wijziging opnieuw in.
     #[arg(long)]
@@ -60,7 +63,9 @@ async fn main() -> anyhow::Result<()> {
     if !o.dashboard.join("index.html").exists() {
         tracing::warn!("geen dashboard in {}: bouw het met `npm run build` in dashboard/", o.dashboard.display());
     }
-    let server = Server::start(Instellingen {
+    let profiel = o.zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad)
+        .transpose()?.unwrap_or_else(gedeeld::zaalprofiel::standaard);
+    let server = Server::start_met_zaalprofiel(Instellingen {
         adres: o.adres,
         map: o.map,
         sleutel: o.sleutel,
@@ -73,7 +78,7 @@ async fn main() -> anyhow::Result<()> {
             peildatum: o.peildatum,
             debat_direct: Some(o.debat_direct),
         }),
-    })
+    }, profiel)
     .await?;
     wacht_op_stop().await?;
     tracing::info!("stoppen");

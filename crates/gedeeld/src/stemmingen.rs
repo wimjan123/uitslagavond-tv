@@ -20,7 +20,7 @@ use crate::cijfers::Cijfers;
 use crate::kamer::{Kamer, Kamerlid};
 use crate::uitslagindeling::{Volgorde, stoelen_van_links_naar_rechts};
 use crate::zaalindeling::Zaalindeling;
-use crate::{AANTAL_STOELEN, Graphic, Indeling};
+use crate::{Graphic, Indeling};
 
 mod controle;
 pub use controle::{
@@ -234,7 +234,7 @@ impl Stemgedrag {
     /// krijgen de Kamerleden binnen hun blok op volgorde van de kieslijst een Stoel, met hun eigen
     /// stem; anders heeft niemand een Stoel en kleurt een afwijkende stem niets.
     fn stoelen_in_uitslagindeling(&self, kamer: &Kamer, volgorde: &Volgorde) -> Vec<Option<Stem>> {
-        let mut uit = vec![None; AANTAL_STOELEN];
+        let mut uit = vec![None; crate::zaalprofiel::STANDAARD.stoelaantal];
         let mut fracties: Vec<_> = kamer.fracties.iter().collect();
         fracties.sort_by_key(|f| {
             kamer.partij_van.get(&f.id).map_or(usize::MAX, |p| volgorde.plaats(p))
@@ -672,7 +672,7 @@ impl Stemmingsuitslag {
     /// zonder stem. `None` voor een uitslag zonder Stoelen (van vóór #56).
     pub fn stoelkleuren(&self) -> Option<Vec<crate::Kleur>> {
         use crate::sjabloon::{GRIJS, STEM_TEGEN, STEM_VOOR};
-        (self.stoelen.len() == AANTAL_STOELEN).then(|| {
+        (self.stoelen.len() == crate::zaalprofiel::STANDAARD.stoelaantal).then(|| {
             self.stoelen
                 .iter()
                 .map(|s| match s {
