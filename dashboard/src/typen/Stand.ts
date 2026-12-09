@@ -22,7 +22,7 @@ import type { Zaalmelding } from "./Zaalmelding";
 /**
  * Alles wat op een moment vastligt over de uitzending.
  */
-export type Stand = { 
+export type Stand = { zaalprofiel_naam?: string, 
 /**
  * De Graphic die klaarstaat, te zien in het Voorbeeld.
  */

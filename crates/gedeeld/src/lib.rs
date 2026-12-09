@@ -1733,9 +1733,11 @@ impl Stand {
                     && l != camera::BLIJF
                     && l != camera::BOVEN_HET_PANEEL
                     && camera::Partijbeweging::uit_sleutel(l).is_none()
-                    && camera::Partijbeweging::uit_doelsleutel(l).is_none()
+                    && !camera::Partijbeweging::uit_doelsleutel(l)
+                        .is_some_and(|(_, _, tot)| tot < self.zaalprofiel.stoelaantal)
                     && camera::Stoelbeweging::uit_sleutel(l).is_none()
-                    && camera::Stoelbeweging::uit_doelsleutel(l).is_none()
+                    && !camera::Stoelbeweging::uit_doelsleutel(l)
+                        .is_some_and(|(_, stoel)| self.zaalprofiel.index(stoel).is_some())
                     && camera::Zaalbeweging::uit_sleutel(l).is_none()
                     && camera::Coalitiebeweging::uit_sleutel(l).is_none()
                     && camera::Paneelbeweging::uit_sleutel(l).is_none() =>

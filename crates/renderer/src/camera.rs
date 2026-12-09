@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use gedeeld::Rol;
-use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand, Standpunt, TIKKEN_PER_SECONDE};
+use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand, TIKKEN_PER_SECONDE};
 
 use crate::Rolinfo;
 use crate::beeld::HoofdCamera;
@@ -28,7 +28,8 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Camerabeelden>()
+        app.init_resource::<crate::zaal::Profiel>()
+            .init_resource::<Camerabeelden>()
             .add_systems(PostUpdate, zet_camera.before(TransformSystems::Propagate));
     }
 }
@@ -145,16 +146,17 @@ pub fn projectie(stand: &Camerastand) -> Projection {
 
 /// Waar de camera staat zolang er nog geen stand van de server is: het gekozen Standpunt (of het
 /// begin van de gekozen Camerarit) uit de Stand, of anders Totaal vanaf voorzitter.
-pub fn zonder_server(standen: &Standen, rol: Rol) -> Camerastand {
+fn zonder_server(standen: &Standen, rol: Rol, profiel: &gedeeld::zaalprofiel::Zaalprofiel) -> Camerastand {
+    let totaal = || profiel.standpunt("A").expect("vast Standpunt A").stand;
     let Some(s) = standen.huidig.as_ref().map(|s| &s.stand) else {
-        return Standpunt::vaste()[0].stand;
+        return totaal();
     };
     let letter = match (&s.klaar, rol) {
         (Some(k), Rol::Voorbeeld) => k.standpunt(),
         _ => std::borrow::Cow::Borrowed(s.camera.standpunt.as_str()),
     };
     s.camerastand_van(&letter)
-        .unwrap_or(Standpunt::vaste()[0].stand)
+        .unwrap_or_else(totaal)
 }
 
 fn zet(stand: &Camerastand, t: &mut Transform, p: &mut Projection) {
@@ -170,6 +172,7 @@ fn zet(stand: &Camerastand, t: &mut Transform, p: &mut Projection) {
 }
 
 fn zet_camera(
+    profiel: Res<crate::zaal::Profiel>,
     beelden: Res<Camerabeelden>,
     standen: Res<Standen>,
     rolinfo: Res<Rolinfo>,
@@ -178,8 +181,8 @@ fn zet_camera(
 ) {
     let (e, v) = beelden.op(Instant::now()).unwrap_or_else(|| {
         (
-            zonder_server(&standen, Rol::Ether),
-            zonder_server(&standen, Rol::Voorbeeld),
+            zonder_server(&standen, Rol::Ether, &profiel.0),
+            zonder_server(&standen, Rol::Voorbeeld, &profiel.0),
         )
     });
     let eigen = if rolinfo.rol == Rol::Voorbeeld { v } else { e };
