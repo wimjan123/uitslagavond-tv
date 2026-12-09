@@ -2,7 +2,7 @@
 import type { Stoel } from "./Stoel";
 
 /**
- * Wat er niet klopt aan een Zaalindeling. Leeg: alles in orde.
+ * Wat er niet klopt aan een Stoelenplan. Leeg: alles in orde.
  */
 export type Controle = { 
 /**

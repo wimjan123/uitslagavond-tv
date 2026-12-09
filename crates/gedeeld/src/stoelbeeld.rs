@@ -17,7 +17,7 @@ use crate::{Kleur, Stand, Weigering};
 pub enum Stoelbron {
     /// Alle Stoelen terug naar hun eigen kleur.
     Uit,
-    /// Een volledige uitslagset (in Uitslagindeling) of de huidige Kamer (in Zaalindeling).
+    /// Een volledige uitslagset (in de Uitslagindeling) of de huidige Kamer (in het Stoelenplan).
     Set {
         set: String,
         #[serde(default)]
@@ -84,8 +84,8 @@ impl Stoelbeeld {
             Stoelbron::Uit => Ok(Vec::new()),
             Stoelbron::Set { set, indeling } => {
                 let zs = match indeling {
-                    Indeling::Zaalindeling => {
-                        Zetelstand::van_zaal(&volgorde, &stand.cijfers, &stand.kamer, &stand.zaalindeling)
+                    Indeling::Stoelenplan => {
+                        Zetelstand::van_zaal(&volgorde, &stand.cijfers, &stand.kamer, &stand.stoelenplan)
                     }
                     Indeling::Uitslagindeling => zetelstand_voor(set)?,
                 };
@@ -101,7 +101,7 @@ impl Stoelbeeld {
             }
             Stoelbron::Stemming { stemming } => {
                 let stoelbron = crate::stemmingen::Stoelbron {
-                    zaal: &stand.zaalindeling,
+                    zaal: &stand.stoelenplan,
                     volgorde: &volgorde,
                 };
                 let s = stand

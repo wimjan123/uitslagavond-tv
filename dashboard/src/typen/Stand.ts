@@ -14,9 +14,9 @@ import type { Standpunt } from "./Standpunt";
 import type { Stemmingen } from "./Stemmingen";
 import type { Stijl } from "./Stijl";
 import type { Stoelbeeld } from "./Stoelbeeld";
+import type { Stoelenplan } from "./Stoelenplan";
 import type { Uitslagvolgorde } from "./Uitslagvolgorde";
 import type { Volgorde } from "./Volgorde";
-import type { Zaalindeling } from "./Zaalindeling";
 import type { Zaalmelding } from "./Zaalmelding";
 
 /**
@@ -87,9 +87,9 @@ uitslagindeling: Volgorde,
 /**
  * Welk Kamerlid op welke Stoel zit, uit het bestand van de Kamerperiode.
  */
-zaalindeling: Zaalindeling, 
+stoelenplan: Stoelenplan, 
 /**
- * Wat er niet klopt aan de Zaalindeling en de voorstellen bij een wissel: uitgerekend na
+ * Wat er niet klopt aan het Stoelenplan en de voorstellen bij een wissel: uitgerekend na
  * elke Opdracht.
  */
 zaalmelding: Zaalmelding, 

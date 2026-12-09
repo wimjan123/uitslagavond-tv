@@ -11,7 +11,7 @@ async fn start(map: &std::path::Path) -> Server {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: None,
     })
     .await

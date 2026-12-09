@@ -6,7 +6,7 @@ use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::{Foto, Fractie, Kamerlid};
 use gedeeld::persoonskaart::{EigenPersoon, Extra, Persoonsgegevens, Wie};
 use gedeeld::sjabloon::{Inhoud, Stijl, vast_sjabloon};
-use gedeeld::zaalindeling::{Bezetting, Zaalindeling};
+use gedeeld::stoelenplan::{Bezetting, Stoelenplan};
 use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Stand, Stoel, Weigering};
 
 /// 22 november 2026, 12.00 uur UTC.
@@ -66,8 +66,8 @@ impl Proef {
         })
         .unwrap();
         let stoelen = vec![Bezetting { vak: 2, rij: 3, nummer: 1, kamerlid: Some("sanne".into()), naam: "Sanne de Vries".into() }];
-        let zaalindeling = Zaalindeling { kamerperiode: "2025".into(), bron: String::new(), stoelen };
-        p.doe(Opdracht::LeesZaalindeling { bestand: "proef.json".into(), zaalindeling }).unwrap();
+        let stoelenplan = Stoelenplan { kamerperiode: "2025".into(), bron: String::new(), stoelen };
+        p.doe(Opdracht::LeesStoelenplan { bestand: "proef.json".into(), stoelenplan }).unwrap();
         p
     }
 

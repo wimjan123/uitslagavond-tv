@@ -13,13 +13,13 @@ use ts_rs::TS;
 
 use crate::cijfers::{Cijfers, Cijferset, Partij, Soort};
 use crate::kamer::Kamer;
-use crate::zaalindeling::Zaalindeling;
+use crate::stoelenplan::Stoelenplan;
 use crate::sjabloon::GRIJS;
 use crate::zaalprofiel::{STANDAARD, Zaalprofiel};
 use crate::Kleur;
 
-/// Het id van de set die een Zetelverdeling in de Zaalindeling vasthoudt.
-pub const ZAALINDELING: &str = "zaalindeling";
+/// Het id van de set die een Zetelverdeling in het Stoelenplan vasthoudt.
+pub const STOELENPLAN: &str = "stoelenplan";
 /// Het id van de set met de Zetels van de huidige Kamer, uit de open data: per Fractie haar
 /// Zetels. De Coalitiebouwer werkt er ook mee (besluit #7).
 pub const HUIDIGE_KAMER: &str = "huidige-kamer";
@@ -176,7 +176,7 @@ fn delen<'a>(
 pub struct Zetelstand {
     pub set: Cijferset,
     pub partijen: Vec<Partij>,
-    /// Alleen in de Zaalindeling: per Stoel, in de volgorde van [`crate::Stoel::alle`], de
+    /// Alleen in het Stoelenplan: per Stoel, in de volgorde van [`crate::Stoel::alle`], de
     /// Partij van de Fractie van wie er zit. Leeg: niemand, grijs.
     #[serde(default)]
     #[ts(optional)]
@@ -238,9 +238,9 @@ impl Zetelstand {
         })
     }
 
-    /// De Kamer die zit in de Zaalindeling: per Stoel de Partij van wie er zit, en een set met
+    /// De Kamer die zit in het Stoelenplan: per Stoel de Partij van wie er zit, en een set met
     /// het aantal Stoelen per Partij voor de labels.
-    pub fn van_zaal(volgorde: &Volgorde, cijfers: &Cijfers, kamer: &Kamer, zaal: &Zaalindeling) -> Zetelstand {
+    pub fn van_zaal(volgorde: &Volgorde, cijfers: &Cijfers, kamer: &Kamer, zaal: &Stoelenplan) -> Zetelstand {
         let stoelen: Vec<Option<String>> = zaal
             .kamerleden(kamer)
             .into_iter()
@@ -258,7 +258,7 @@ impl Zetelstand {
             .collect();
         Zetelstand {
             set: Cijferset {
-                id: ZAALINDELING.into(),
+                id: STOELENPLAN.into(),
                 soort: Soort::Uitslag,
                 label: "Huidige Kamer".into(),
                 tijd: kamer.peildatum.clone(),
@@ -305,7 +305,7 @@ impl Zetelstand {
     /// De kleur per Stoel in de Coalitiebouwer: de `gekozen` Partijen samen als één blok links,
     /// elk in de volgorde van de Uitslagindeling (besluit #7), en de rest grijs: in de Zaal
     /// hetzelfde donkere neutraal als bij Partij uitgelicht. Altijd in de Uitslagindeling, ook
-    /// als de kopie uit de Zaalindeling komt.
+    /// als de kopie uit het Stoelenplan komt.
     pub fn coalitiekleuren_in(&self, gekozen: &[String], profiel: &Zaalprofiel) -> Vec<Kleur> {
         let volgorde: Vec<String> = self.partijen.iter().map(|p| p.sleutel.clone()).collect();
         let kleur = |s: &str| {
@@ -344,7 +344,7 @@ impl Zetelstand {
 
     /// De plaatsen van links naar rechts ([`stoelen_van_links_naar_rechts`]) van de eerste en de
     /// laatste Stoel van `partij`, tot en met. In de Uitslagindeling is dat haar blok; in de
-    /// Zaalindeling alles van haar meest linkse tot haar meest rechtse Kamerlid. `None` zonder
+    /// Stoelenplan alles van haar meest linkse tot haar meest rechtse Kamerlid. `None` zonder
     /// Zetels.
     pub fn plaatsen_van(&self, partij: &str) -> Option<(usize, usize)> {
         if let Some(stoelen) = &self.stoelen {

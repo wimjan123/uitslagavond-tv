@@ -29,7 +29,7 @@ pub struct Kamer {
     /// Wat het ophalen de laatste keer bracht, voor de melding in het dashboard.
     pub laatste_ophaal: Option<Kamermelding>,
     /// Kamerleden die er bij een eerder ophalen waren en nu niet meer, zoals ze het laatst
-    /// waren. Voor het voorstel van een Stoel bij een wissel (zie [`crate::zaalindeling`]).
+    /// waren. Voor het voorstel van een Stoel bij een wissel (zie [`crate::stoelenplan`]).
     #[serde(default)]
     pub vertrokken: Vec<Kamerlid>,
 }

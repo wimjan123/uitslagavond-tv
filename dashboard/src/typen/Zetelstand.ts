@@ -9,7 +9,7 @@ import type { Partij } from "./Partij";
  */
 export type Zetelstand = { set: Cijferset, partijen: Array<Partij>, 
 /**
- * Alleen in de Zaalindeling: per Stoel, in de volgorde van [`crate::Stoel::alle`], de
+ * Alleen in het Stoelenplan: per Stoel, in de volgorde van [`crate::Stoel::alle`], de
  * Partij van de Fractie van wie er zit. Leeg: niemand, grijs.
  */
 stoelen?: Array<string | null>, 

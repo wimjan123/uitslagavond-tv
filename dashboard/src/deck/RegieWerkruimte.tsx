@@ -913,7 +913,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
           {!zonderGraphic && sjabloonKeuze === "Zetelverdeling" && (
             <div className="field">
-              <label>Zaalindeling</label>
+              <label>Indeling</label>
               <div className="seg">
                 <button
                   type="button"
@@ -924,10 +924,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 </button>
                 <button
                   type="button"
-                  className={indeling === "Zaalindeling" ? "active amber" : ""}
-                  onClick={() => setIndeling("Zaalindeling")}
+                  className={indeling === "Stoelenplan" ? "active amber" : ""}
+                  onClick={() => setIndeling("Stoelenplan")}
                 >
-                  Echte stoelen
+                  Stoelenplan
                 </button>
               </div>
             </div>

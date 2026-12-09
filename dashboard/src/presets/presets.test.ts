@@ -9,7 +9,7 @@ import type { Stand } from "../typen/Stand";
 const titelkaart = (kop: string): Graphic => ({ sjabloon: "Titelkaart", kop, regel: "" });
 const stemming: Graphic = {
   sjabloon: "UitslagStemming",
-  uitslag: { stemming: "m1", titel: "Motie", nummer: null, indieners: null, voor: 80, tegen: 70, besluit: "Aangenomen", algemene_stemmen: false, fracties: [], afwijkend: [], indeling: "Zaalindeling", voorlopig: false, stoelen: [], kamerleden: [] },
+  uitslag: { stemming: "m1", titel: "Motie", nummer: null, indieners: null, voor: 80, tegen: 70, besluit: "Aangenomen", algemene_stemmen: false, fracties: [], afwijkend: [], indeling: "Stoelenplan", voorlopig: false, stoelen: [], kamerleden: [] },
 };
 
 const preset = (nummer: number, graphic: Graphic, extra: Partial<Preset> = {}): Preset => ({

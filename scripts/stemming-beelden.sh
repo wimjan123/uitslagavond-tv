@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Beelden van de drie Sjablonen voor Stemmingen in de Zaal (voorbeeldgegevens): server starten met
 # een partijlijst, de Kamer van 22 november 2026 uit de vastgelegde open data
-# (`crates/server/tests/opendata/kamerleden-2026-11-22.json`) en de Zaalindeling, twee verzonnen
+# (`crates/server/tests/opendata/kamerleden-2026-11-22.json`) en het Stoelenplan, twee verzonnen
 # moties invoeren, en per Sjabloon de Renderer (rol Ether) een reeks laten opslaan. Het laatste
 # beeld van elke reeks is het eindbeeld: `<uitmap>/<sjabloon>.png`.
 #
@@ -48,10 +48,10 @@ cat >"$map/invoer.json" <<'JSON'
   ]
 }
 JSON
-cp "$wortel/zaalindeling/tk2025.json" "$map/zaalindeling.json"
+cp "$wortel/stoelenplan/tk2025.json" "$map/stoelenplan.json"
 
 "$bin/uitslagavond-server" --adres "127.0.0.1:$poort" --map "$map" --dashboard "$map/geen-dashboard" \
-  --invoer "$map/invoer.json" --zaalindeling "$map/zaalindeling.json" --zonder-open-data \
+  --invoer "$map/invoer.json" --stoelenplan "$map/stoelenplan.json" --zonder-open-data \
   >"$map/server.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$map"' EXIT

@@ -57,7 +57,7 @@ export function SysteemDrawer({ opSluit }: { opSluit: () => void }) {
                 <div className="melding-balk warn">
                   <AlertTriangle size={14} />
                   <span>
-                    Zaalindeling:{" "}
+                    Stoelenplan:{" "}
                     {stand!.zaalmelding.zonder_stoel.length === 1
                       ? "1 Kamerlid zonder stoel"
                       : `${stand!.zaalmelding.zonder_stoel.length} Kamerleden zonder stoel`}

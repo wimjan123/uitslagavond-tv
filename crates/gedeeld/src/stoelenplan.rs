@@ -1,13 +1,13 @@
-//! De Zaalindeling: welk Kamerlid op welke Stoel zit, zoals de Kamer zelf de plekken toewijst
+//! Het Stoelenplan: welk Kamerlid op welke Stoel zit, zoals de Kamer zelf de plekken toewijst
 //! (besluiten #7, #14 en #25).
 //!
-//! Per Kamerperiode is er één bestand, zoals `zaalindeling/tk2025.json`: voor elke Stoel (vak,
+//! Per Kamerperiode is er één bestand, zoals `stoelenplan/tk2025.json`: voor elke Stoel (vak,
 //! rij, nummer) het id van het Kamerlid (`Persoon.Id` in de open data). De Fractie volgt uit het
 //! Kamerlid, dus bij een overstap verandert alleen de kleur. De Regie verschuift Stoelen door het
 //! bestand aan te passen; de server leest het bij elke wijziging in.
 //!
 //! Bij een wissel stelt het systeem voor dat het nieuwe Kamerlid de Stoel van het vertrokken
-//! Kamerlid krijgt ([`Zaalindeling::voorstellen`]); tot de Regie dat bevestigt heeft het nieuwe
+//! Kamerlid krijgt ([`Stoelenplan::voorstellen`]); tot de Regie dat bevestigt heeft het nieuwe
 //! Kamerlid geen Stoel. De FractieZetel uit de open data is geen Stoel: die helpt alleen bij het
 //! voorstel.
 
@@ -19,10 +19,10 @@ use ts_rs::TS;
 use crate::Stoel;
 use crate::kamer::{Kamer, Kamerlid};
 
-/// De Zaalindeling van één Kamerperiode.
+/// Het Stoelenplan van één Kamerperiode.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
 #[ts(export)]
-pub struct Zaalindeling {
+pub struct Stoelenplan {
     /// Het jaar waarin de Kamer beëdigd werd, zoals "2025".
     pub kamerperiode: String,
     /// Waar de indeling vandaan komt.
@@ -52,7 +52,7 @@ impl Bezetting {
     }
 }
 
-/// Wat er niet klopt aan een Zaalindeling. Leeg: alles in orde.
+/// Wat er niet klopt aan een Stoelenplan. Leeg: alles in orde.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
 #[ts(export)]
 pub struct Controle {
@@ -84,7 +84,7 @@ pub struct Stoelvoorstel {
     pub vertrokken: String,
 }
 
-/// Wat het dashboard over de Zaalindeling laat zien: uitgerekend na elke Opdracht.
+/// Wat het dashboard over het Stoelenplan laat zien: uitgerekend na elke Opdracht.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
 #[ts(export)]
 pub struct Zaalmelding {
@@ -94,7 +94,7 @@ pub struct Zaalmelding {
     pub voorstellen: Vec<Stoelvoorstel>,
 }
 
-/// Waarom de server een Opdracht over de Zaalindeling niet uitvoert.
+/// Waarom de server een Opdracht over het Stoelenplan niet uitvoert.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum ZaalWeigering {
     #[error("er is geen Kamerlid met id \"{0}\"")]
@@ -109,8 +109,8 @@ fn tekst(s: Stoel) -> String {
     format!("{}-{}-{}", s.vak, s.rij, s.nummer)
 }
 
-impl Zaalindeling {
-    pub fn uit_json(json: &str) -> Result<Zaalindeling, String> {
+impl Stoelenplan {
+    pub fn uit_json(json: &str) -> Result<Stoelenplan, String> {
         serde_json::from_str(json).map_err(|e| e.to_string())
     }
 
@@ -234,7 +234,7 @@ impl Zaalindeling {
         uit
     }
 
-    /// Wat het dashboard meldt over deze Zaalindeling en de Kamer die zit.
+    /// Wat het dashboard meldt over dit Stoelenplan en de Kamer die zit.
     pub fn melding(&self, kamer: &Kamer) -> Zaalmelding {
         if self.stoelen.is_empty() {
             return Zaalmelding::default();

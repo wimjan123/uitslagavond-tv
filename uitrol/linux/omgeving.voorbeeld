@@ -18,6 +18,6 @@ UITSLAGAVOND_SERVER=127.0.0.1:7400
 UITSLAGAVOND_MONITOR=hoofdscherm
 UITSLAGAVOND_BEELDFORMAAT=1080p50
 
-# Regie-pc: extra opties voor de server, zoals het invoerbestand met cijfers en de Zaalindeling:
-#   UITSLAGAVOND_SERVER_OPTIES=--invoer /home/uitslagavond/uitslagavond/cijfers.json --zaalindeling /home/uitslagavond/uitslagavond/zaalindeling.json
+# Regie-pc: extra opties voor de server, zoals het invoerbestand met cijfers en het Stoelenplan:
+#   UITSLAGAVOND_SERVER_OPTIES=--invoer /home/uitslagavond/uitslagavond/cijfers.json --stoelenplan /home/uitslagavond/uitslagavond/stoelenplan.json
 UITSLAGAVOND_SERVER_OPTIES=
