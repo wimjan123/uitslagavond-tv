@@ -14,6 +14,7 @@ import { Monitoren } from "./deck/Monitoren";
 import { TransportBalk } from "./deck/TransportBalk";
 import { RegieWerkruimte } from "./deck/RegieWerkruimte";
 import { ZaalCameraWerkruimte } from "./deck/ZaalCameraWerkruimte";
+import { ZaalKaartWerkruimte } from "./deck/ZaalKaartWerkruimte";
 import { StemmingenWerkruimte } from "./deck/StemmingenWerkruimte";
 import { CoalitieWerkruimte } from "./deck/CoalitieWerkruimte";
 import { MeerderheidWerkruimte } from "./deck/MeerderheidWerkruimte";
@@ -141,7 +142,7 @@ function DeckShell() {
 
       <main className="deck-main" key={stand?.uitzendmodus}>
         {pagina === "regie" && <RegieWerkruimte opGaNaarZaal={() => setPagina("zaal")} />}
-        {pagina === "zaal" && <ZaalCameraWerkruimte />}
+        {pagina === "zaal" && (ps ? <ZaalKaartWerkruimte /> : <ZaalCameraWerkruimte />)}
         {pagina === "stemmingen" && <StemmingenWerkruimte />}
         {pagina === "coalitie" && (ps
           ? <MeerderheidWerkruimte />

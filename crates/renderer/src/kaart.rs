@@ -12,6 +12,10 @@
 //!
 //! De Kaart is onverlicht en zonder toonweergave, zodat de partijkleuren precies zo in beeld
 //! komen als de Stijl en de partijlijst ze geven.
+//!
+//! Bij het Kaartbeeld horen de legenda (een balk bovenin die uitwijkt voor de Blokken van een
+//! Graphic, [`gedeeld::kaartbeeld::legendaplek`]) en de labels met naam en waarde van elke
+//! Provincie. Beide zijn UI onder het beeld van de Kaartset, in de letters en kleuren van de Stijl.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,13 +31,17 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
-use gedeeld::kaartbeeld::Kaartkleuren;
+use gedeeld::camera::Camerastand;
+use gedeeld::kaartbeeld::{self, Kaartkleuren, Legenda};
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::sjabloon::Kaartstijl;
+use gedeeld::sjabloon::{Kaartstijl, Plek, Stijl};
 use gedeeld::{Kleur, Rol, Stand, Uitzendmodus};
 use serde::Deserialize;
 
 use crate::Rolinfo;
+use crate::beeld::OvervloeiStand;
+use crate::bestanden::Bestanden;
+use crate::blokken::Letter;
 use crate::camera::Cameraplekken;
 use crate::graphic::Bron;
 use crate::volging::Standen;
@@ -59,6 +67,14 @@ const KLEUR_TEMPO: f32 = 5.0;
 const LIFT_TEMPO: f32 = 3.5;
 /// De grenzen liggen net boven het bovenvlak.
 const GRENS_HOOGTE: f32 = DIKTE + 0.08;
+/// Letters van legenda en labels, in pixels bij 1080 beeldlijnen.
+const LEGENDA_TITEL: f32 = 24.0;
+const LEGENDA_TEKST: f32 = 21.0;
+const LEGENDA_VAK: f32 = 22.0;
+const LABEL_NAAM: f32 = 24.0;
+const LABEL_WAARDE: f32 = 22.0;
+/// Hoe dicht de achtergrond van de legenda is.
+const LEGENDA_DEKKING: f32 = 0.86;
 
 pub struct KaartPlugin;
 
@@ -66,12 +82,15 @@ impl Plugin for KaartPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Kaartvormen>()
             .init_resource::<Cameraplekken>()
+            .init_resource::<OvervloeiStand>()
             .add_systems(Update, bouw_kaart)
             .add_systems(
                 PostUpdate,
-                werk_kaart_bij
+                (werk_kaart_bij, werk_legenda_en_labels_bij)
+                    .chain()
                     .after(crate::camera::ZetCamera)
-                    .before(TransformSystems::Propagate),
+                    .before(TransformSystems::Propagate)
+                    .before(bevy::ui::UiSystems::Prepare),
             );
     }
 }
@@ -281,6 +300,35 @@ pub struct Kaartset {
     grens: Option<Kleur>,
     /// Of de Kaart in dit beeld te zien was: bij een wissel naar de Kaart staat hij meteen goed.
     pub zichtbaar: bool,
+    /// Hoe dekkend het beeld van de Kaart over de Zaal ligt (0 tot 1): tussen 0 en 1 alleen
+    /// tijdens een overvloeier tussen Zaal en Kaart.
+    pub dekking: f32,
+    /// De rij bovenin met de balk van de legenda, en wat die nu toont.
+    legenda_rij: Entity,
+    legenda_balk: Entity,
+    pub legenda: Option<(Legenda, Plek)>,
+    /// Wat het Kaartbeeld vraagt: de legenda, en of de labels aan staan met hun waarden.
+    gewenste_legenda: Option<Legenda>,
+    labels_aan: bool,
+    waarden: BTreeMap<Onderdeel, String>,
+    /// De Stijl waarmee legenda en labels gebouwd zijn.
+    stijl: Option<Stijl>,
+    pub labels: Vec<Label>,
+}
+
+/// Het label van een Provincie: naam en waarde, boven haar labelpunt.
+pub struct Label {
+    pub provincie: Onderdeel,
+    knoop: Entity,
+    naam: Entity,
+    waarde: Entity,
+    /// Het labelpunt op de Kaart (`[x, z]`).
+    punt: [f32; 2],
+    /// De waarde die nu in beeld staat, en of het label te zien is.
+    pub tekst: Option<String>,
+    pub zichtbaar: bool,
+    /// Waar het midden van het label staat, in pixels van 1920 × 1080.
+    pub plek: Option<[f32; 2]>,
 }
 
 fn standaard_materiaal(materialen: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
@@ -311,6 +359,7 @@ fn bouw_kaart(
     mut materialen: ResMut<Assets<StandardMaterial>>,
     mut beelden: ResMut<Assets<Image>>,
     mut gizmos: ResMut<Assets<GizmoAsset>>,
+    mut bestanden: ResMut<Bestanden>,
     cameras: Query<(Entity, &Bron), (With<Camera3d>, Without<HeeftKaart>)>,
 ) {
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
@@ -401,6 +450,11 @@ fn bouw_kaart(
             grens_vol.push(vol);
             grens_gedimd.push(gedimd);
         }
+        let (legenda_rij, legenda_balk) = maak_legenda(&mut commands, knoop);
+        let labels = Onderdeel::PROVINCIES
+            .into_iter()
+            .map(|p| maak_label(&mut commands, &mut bestanden, knoop, p, &stand.stijl))
+            .collect();
         let (mut boven, mut wand) = (Vec::new(), Vec::new());
         for (i, (_, p)) in v.gemeenten.iter().enumerate() {
             let groep = provincies.iter().find(|(q, ..)| q == p).map(|(_, g, _)| *g);
@@ -431,8 +485,163 @@ fn bouw_kaart(
             focus: None,
             grens: Some(stand.stijl.kaart.grens),
             zichtbaar: false,
+            dekking: 0.0,
+            legenda_rij,
+            legenda_balk,
+            legenda: None,
+            gewenste_legenda: None,
+            labels_aan: false,
+            waarden: BTreeMap::new(),
+            stijl: None,
+            labels,
         });
     }
+}
+
+// ======================= legenda en labels =======================
+
+fn srgb(k: Kleur) -> Color {
+    Color::srgb_u8(k.r, k.g, k.b)
+}
+
+/// De rij bovenin (over de hele breedte, de balk in het midden) met de balk van de legenda.
+fn maak_legenda(commands: &mut Commands, knoop: Entity) -> (Entity, Entity) {
+    let rij = commands
+        .spawn((
+            ChildOf(knoop),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                top: Val::Px(kaartbeeld::LEGENDA_BOVEN as f32),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Visibility::Hidden,
+        ))
+        .id();
+    let balk = commands
+        .spawn((
+            ChildOf(rij),
+            Node {
+                height: Val::Px(kaartbeeld::LEGENDA_HOOGTE as f32),
+                padding: UiRect::horizontal(Val::Px(24.0)),
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(14.0),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+        ))
+        .id();
+    (rij, balk)
+}
+
+fn tekst(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    ouder: Entity,
+    letter: &str,
+    grootte: f32,
+    kleur: Color,
+) -> Entity {
+    bestanden.vraag(letter);
+    let font = bestanden.letter(letter).unwrap_or_else(|| bestanden.reserve());
+    commands
+        .spawn((
+            ChildOf(ouder),
+            Text::new(""),
+            TextFont::from_font_size(grootte).with_font(font),
+            TextColor(kleur),
+            TextLayout::no_wrap(),
+            TextShadow { offset: Vec2::new(0.0, 2.0), color: Color::srgba(0.0, 0.0, 0.0, 0.65) },
+            Letter(letter.to_string()),
+        ))
+        .id()
+}
+
+/// Het label van een Provincie: een knoop zonder breedte op het labelpunt, met de naam en de
+/// waarde gecentreerd eromheen.
+fn maak_label(commands: &mut Commands, bestanden: &mut Bestanden, knoop: Entity, p: Onderdeel, stijl: &Stijl) -> Label {
+    let kader = kaart::indeling().provincies.iter().find(|k| k.code == p);
+    let punt = kader.map_or([0.0, 0.0], |k| kaart::naar_kaart(k.labelpunt));
+    let label = commands
+        .spawn((
+            ChildOf(knoop),
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Px(0.0),
+                height: Val::Px(0.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Visibility::Hidden,
+        ))
+        .id();
+    let naam = tekst(commands, bestanden, label, &stijl.lettertypes.kop, LABEL_NAAM, srgb(stijl.kleuren.hoofd));
+    let waarde = tekst(commands, bestanden, label, &stijl.lettertypes.cijfers, LABEL_WAARDE, srgb(stijl.kleuren.accent));
+    if let Some(k) = kader {
+        commands.entity(naam).insert(Text::new(k.naam.clone()));
+    }
+    Label { provincie: p, knoop: label, naam, waarde, punt, tekst: None, zichtbaar: false, plek: None }
+}
+
+/// Vult de balk van de legenda opnieuw.
+fn vul_legenda(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    balk: Entity,
+    legenda: &Legenda,
+    stijl: &Stijl,
+) {
+    commands.entity(balk).despawn_related::<Children>();
+    commands.entity(balk).insert(BackgroundColor(srgb(stijl.kleuren.vlak).with_alpha(LEGENDA_DEKKING)));
+    let titel = tekst(commands, bestanden, balk, &stijl.lettertypes.kop, LEGENDA_TITEL, srgb(stijl.kleuren.hoofd));
+    commands.entity(titel).insert((Text::new(legenda.titel.clone()), Node { margin: UiRect::right(Val::Px(10.0)), ..default() }));
+    let neutraal = Color::from(eindkleur(None, false, &stijl.kaart));
+    for vak in &legenda.vakken {
+        let groep = commands
+            .spawn((ChildOf(balk), Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default() }))
+            .id();
+        commands.spawn((
+            ChildOf(groep),
+            Node {
+                width: Val::Px(LEGENDA_VAK),
+                height: Val::Px(LEGENDA_VAK),
+                border_radius: BorderRadius::all(Val::Px(4.0)),
+                ..default()
+            },
+            BackgroundColor(vak.kleur.map_or(neutraal, srgb)),
+        ));
+        if !vak.tekst.is_empty() {
+            let t = tekst(commands, bestanden, groep, &stijl.lettertypes.tekst, LEGENDA_TEKST, srgb(stijl.kleuren.tekst));
+            commands.entity(t).insert(Text::new(vak.tekst.clone()));
+        }
+    }
+}
+
+/// De Blokken van de Graphic die in dit beeld staat: daar wijkt de legenda voor uit.
+fn bezet(stand: &Stand, bron: Bron) -> Vec<Plek> {
+    let graphic = match bron {
+        Bron::Ether => stand.ether.as_ref().map(|e| (e.sjabloon.clone(), e.graphic.sjabloon_id().into_owned())),
+        Bron::Klaar => stand
+            .klaar
+            .as_ref()
+            .map(|k| (None, k.graphic.sjabloon_id().into_owned()))
+            .or_else(|| stand.ether.as_ref().map(|e| (e.sjabloon.clone(), e.graphic.sjabloon_id().into_owned()))),
+    };
+    let Some((kopie, id)) = graphic else { return Vec::new() };
+    let sjabloon = kopie.or_else(|| stand.sjabloon(&id).map(|s| s.into_owned()));
+    sjabloon.map(|s| s.blokken.iter().map(|b| b.plek).collect()).unwrap_or_default()
+}
+
+/// Waar een punt van de Kaart in beeld komt, in pixels van 1920 × 1080.
+fn in_beeld(stand: &Camerastand, [x, z]: [f32; 2], y: f32) -> Option<[f32; 2]> {
+    let [nx, ny] = stand.in_beeld([x, y, z])?;
+    let plek = [(nx + 1.0) / 2.0 * crate::BREEDTE as f32, (1.0 - ny) / 2.0 * crate::HOOGTE as f32];
+    (nx.abs() < 1.1 && ny.abs() < 1.1).then_some(plek)
 }
 
 fn projectie(beeldhoek: f32) -> Projection {
@@ -453,10 +662,11 @@ fn werk_kaart_bij(
     tijd: Res<Time>,
     standen: Res<Standen>,
     plekken: Res<Cameraplekken>,
+    overvloei: Res<OvervloeiStand>,
     vormen: Res<Kaartvormen>,
     mut sets: Query<&mut Kaartset>,
     mut cameras: Query<(&mut Camera, &mut Transform, &mut Projection), Without<Kaartset>>,
-    mut knopen: Query<&mut Visibility>,
+    mut knopen: Query<(&mut Visibility, &mut ImageNode)>,
     mut groepen: Query<&mut Transform, (Without<Camera>, Without<Gizmo>)>,
     mut grenzen: Query<&mut Gizmo>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
@@ -474,8 +684,19 @@ fn werk_kaart_bij(
         let zichtbaar = ps && punt.wereld == Wereld::Kaart;
         let snap = zichtbaar && !set.zichtbaar;
         set.zichtbaar = zichtbaar;
-        if let Ok(mut z) = knopen.get_mut(set.knoop) {
-            z.set_if_neq(if zichtbaar { Visibility::Inherited } else { Visibility::Hidden });
+        // bij een overvloeier tussen Zaal en Kaart schuift de Kaart over de Zaal heen of eraf
+        let dekking = match overvloei.wereldwissel() {
+            Some((naar, f)) if ps && set.bron == Bron::Ether => {
+                if naar == Wereld::Kaart { f } else { 1.0 - f }
+            }
+            _ => f32::from(u8::from(zichtbaar)),
+        };
+        set.dekking = dekking;
+        if let Ok((mut z, mut beeld)) = knopen.get_mut(set.knoop) {
+            z.set_if_neq(if dekking > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+            if beeld.color.alpha() != dekking {
+                beeld.color = Color::WHITE.with_alpha(dekking);
+            }
         }
         if let Ok((mut camera, mut t, mut p)) = cameras.get_mut(set.camera) {
             if camera.is_active != ps {
@@ -498,8 +719,12 @@ fn werk_kaart_bij(
         // de focus volgt de camera; op de Zaal blijft de Kaart zoals hij was
         let focus = if punt.wereld == Wereld::Kaart { punt.provincie } else { set.focus };
         if standen.is_changed() || focus != set.focus || snap {
-            let kleuren = kaartbeeld_voor(stand, set.bron).map(|kb| kb.kleuren(&stand.cijfers)).unwrap_or_default();
+            let kb = kaartbeeld_voor(stand, set.bron);
+            let kleuren = kb.map(|kb| kb.kleuren(&stand.cijfers)).unwrap_or_default();
             set.doel = doelkleuren(&v.gemeenten, &kleuren, focus, stijl);
+            set.gewenste_legenda = kb.filter(|kb| kb.legenda).and_then(|kb| kb.legenda(&stand.cijfers, focus));
+            set.labels_aan = kb.is_some_and(|kb| kb.labels);
+            set.waarden = kleuren.waarden;
         }
         if set.grens != Some(stijl.grens) {
             set.grens = Some(stijl.grens);
@@ -549,6 +774,97 @@ fn werk_kaart_bij(
                     g.handle = handle.clone();
                     g.line_config.width = breedte;
                 }
+            }
+        }
+    }
+}
+
+/// Legenda en labels: bouwt de legenda opnieuw als hij verandert, laat hem uitwijken voor de
+/// Graphic in hetzelfde beeld, en zet de labels boven hun labelpunt. Ze staan er alleen als de
+/// Kaart helemaal in beeld is.
+#[allow(clippy::too_many_arguments)]
+fn werk_legenda_en_labels_bij(
+    mut commands: Commands,
+    standen: Res<Standen>,
+    plekken: Res<Cameraplekken>,
+    mut bestanden: ResMut<Bestanden>,
+    mut sets: Query<&mut Kaartset>,
+    mut knopen: Query<(&mut Node, &mut Visibility), Without<Text>>,
+    mut teksten: Query<(&mut Text, &mut TextColor, &mut TextFont, &mut Letter)>,
+) {
+    let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
+    for mut set in &mut sets {
+        let set = &mut *set;
+        let Some(punt) = plekken.voor(set.bron) else { continue };
+        let vol = set.dekking >= 1.0;
+        let nieuwe_stijl = set.stijl.as_ref() != Some(&stand.stijl);
+        if nieuwe_stijl {
+            set.stijl = Some(stand.stijl.clone());
+            for label in &set.labels {
+                for (e, letter, kleur) in [
+                    (label.naam, &stand.stijl.lettertypes.kop, stand.stijl.kleuren.hoofd),
+                    (label.waarde, &stand.stijl.lettertypes.cijfers, stand.stijl.kleuren.accent),
+                ] {
+                    if let Ok((_, mut c, mut f, mut l)) = teksten.get_mut(e) {
+                        c.0 = srgb(kleur);
+                        if l.0 != *letter {
+                            bestanden.vraag(letter);
+                            l.0 = letter.clone();
+                            f.font = bevy::text::FontSource::Handle(bestanden.letter(letter).unwrap_or_else(|| bestanden.reserve()));
+                        }
+                    }
+                }
+            }
+        }
+
+        // de legenda
+        let plek = set
+            .gewenste_legenda
+            .as_ref()
+            .filter(|_| vol)
+            .and_then(|l| Some((l.clone(), kaartbeeld::legendaplek(l.breedte(), &bezet(stand, set.bron))?)));
+        let inhoud_anders = plek.as_ref().map(|(l, _)| l) != set.legenda.as_ref().map(|(l, _)| l);
+        if let Some((legenda, _)) = &plek
+            && (inhoud_anders || nieuwe_stijl)
+        {
+            vul_legenda(&mut commands, &mut bestanden, set.legenda_balk, legenda, &stand.stijl);
+        }
+        if let Ok((mut node, mut z)) = knopen.get_mut(set.legenda_rij) {
+            z.set_if_neq(if plek.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+            if let Some((_, p)) = &plek
+                && node.top != Val::Px(p.y as f32)
+            {
+                node.top = Val::Px(p.y as f32);
+            }
+        }
+        set.legenda = plek;
+
+        // de labels: alleen de opgetilde Provincie, of alle twaalf bij heel Nederland
+        for (i, label) in set.labels.iter_mut().enumerate() {
+            let p = label.provincie;
+            let gekozen = set.focus.is_none_or(|f| f == p);
+            let lift = set.lift.get(i).copied().unwrap_or(0.0);
+            let plek = (vol && set.labels_aan && gekozen && punt.wereld == Wereld::Kaart)
+                .then(|| in_beeld(&punt.stand, label.punt, DIKTE + lift))
+                .flatten();
+            label.zichtbaar = plek.is_some();
+            label.plek = plek;
+            if let Ok((mut node, mut z)) = knopen.get_mut(label.knoop) {
+                z.set_if_neq(if label.zichtbaar { Visibility::Inherited } else { Visibility::Hidden });
+                if let Some([x, y]) = plek {
+                    let (l, t) = (Val::Px(x), Val::Px(y));
+                    if node.left != l || node.top != t {
+                        node.left = l;
+                        node.top = t;
+                    }
+                }
+            }
+            let tekst = set.waarden.get(&p).cloned();
+            if tekst != label.tekst {
+                if let Ok((mut t, ..)) = teksten.get_mut(label.waarde) {
+                    t.0 = tekst.clone().unwrap_or_default();
+                }
+                label.tekst = tekst;
             }
         }
     }

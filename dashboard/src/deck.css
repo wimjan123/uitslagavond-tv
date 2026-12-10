@@ -928,6 +928,38 @@ input[type="checkbox"] {
   background: #dc3f45;
 }
 
+/* Automatische Fade bij een wissel tussen Zaal en Kaart */
+.take-fade {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-xs);
+  background: var(--amber-dim);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.take-fade.flits {
+  animation: take-fade-flits 2.5s var(--ease) both;
+}
+
+@keyframes take-fade-flits {
+  0% { background: var(--amber); color: #1b1c20; }
+  30% { background: var(--amber); color: #1b1c20; }
+  100% { background: var(--amber-dim); color: var(--amber); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .take-fade.flits {
+    animation: none;
+  }
+}
+
 .fade-ms-select {
   height: 26px;
   padding: 0 6px;
@@ -1701,6 +1733,141 @@ input[type="checkbox"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Zaal & Kaart (Provinciale Staten): gereedschap Zaal (EK) | Kaart (NL) */
+
+.wereld-werkruimte {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.wereld-balk {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg-deck);
+  flex-shrink: 0;
+}
+
+.wereld-balk .seg button {
+  height: 26px;
+  padding: 0 12px;
+  font-weight: 600;
+}
+
+.wereld-uitleg {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.kaart-wrap svg {
+  max-height: 300px;
+  overflow: visible;
+}
+
+.kaart-provincie {
+  fill: var(--bg-tile);
+  stroke: var(--bg-well);
+  stroke-width: 1.4px;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill var(--t-fast) var(--ease), stroke var(--t-fast) var(--ease);
+}
+
+.kaart-provincie.binnen {
+  fill: #3a3e47;
+}
+
+.kaart-provincie:hover {
+  fill: var(--bg-tile-hover);
+  stroke: var(--hairline-strong);
+}
+
+.kaart-provincie:focus-visible {
+  outline: none;
+  stroke: var(--amber);
+  stroke-width: 2px;
+}
+
+.kaart-provincie.is-preview {
+  fill: rgba(46, 166, 109, 0.32);
+  stroke: var(--preview-bright);
+  stroke-width: 2px;
+}
+
+.kaart-provincie.is-live {
+  fill: rgba(229, 72, 77, 0.3);
+  stroke: var(--live-bright);
+  stroke-width: 2px;
+}
+
+.kaart-code {
+  fill: var(--text-2);
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+  letter-spacing: 0.02em;
+}
+
+.kaart-leeg {
+  padding: 40px 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.kaart-tegel-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.kaart-tegel-code.leeg {
+  color: var(--text-3);
+}
+
+.kaart-stip {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+  opacity: 0.6;
+}
+
+.kaart-stip.binnen {
+  background: var(--preview-bright);
+  opacity: 1;
+}
+
+.kaart-modi {
+  flex-wrap: wrap;
+}
+
+.kaart-hint {
+  font-size: 11.5px;
+  color: var(--amber);
+}
+
+.kaart-status {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.kaart-provincielijst {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px 10px;
 }
 
 /* Party Selection Chips (Stoelbeeld & Coalitie) */

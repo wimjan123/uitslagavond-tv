@@ -14,7 +14,8 @@ use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand};
 use gedeeld::cijfers::{Cijfers, Cijferset, Partij, Soort};
 use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::{GenummerdeStand, Herkomst, Kaartbeeld, Kleur, Opdracht, Rol, Stand, Uitzendmodus};
+use gedeeld::kaartbeeld::{BINNEN, VERLIES, WINST};
+use gedeeld::{GenummerdeStand, Herkomst, Kaartbeeld, Kaartmodus, Kleur, Opdracht, Rol, Stand, Uitzendmodus};
 
 use crate::camera::{CameraPlugin, Camerabeelden};
 use crate::proef_gpu::{neem, stap};
@@ -27,9 +28,17 @@ const BBB: &str = "#94c11f";
 const GL: &str = "#c4122f";
 const VVD: &str = "#1f4e9c";
 
-/// VOORBEELDGEGEVENS: drie verzonnen uitslagen en gemeentecijfers in Utrecht.
+/// VOORBEELDGEGEVENS: vier verzonnen uitslagen met een vergelijking uit 2023, en gemeentecijfers
+/// in Utrecht.
 fn cijfers() -> Cijfers {
-    let partij = |s: &str, k: &str| Partij { sleutel: s.into(), naam: s.into(), kort: s.into(), kleur: k.into(), ..Default::default() };
+    let partij = |s: &str, k: &str| Partij {
+        sleutel: s.into(),
+        naam: s.into(),
+        kort: s.to_uppercase(),
+        kleur: k.into(),
+        doet_mee_in: Some(Onderdeel::PROVINCIES.into()),
+        ..Default::default()
+    };
     let set = |o: Onderdeel, zetels: &[(&str, u16)]| Cijferset {
         id: format!("ps2027-{o:?}"),
         onderdeel: o,
@@ -37,9 +46,19 @@ fn cijfers() -> Cijfers {
         zetels: zetels.iter().map(|(p, z)| (p.to_string(), *z)).collect(),
         ..Default::default()
     };
+    let in_2023 = |o: Onderdeel, zetels: &[(&str, u16)]| Cijferset {
+        id: format!("ps2023-{o:?}"),
+        jaar: Some(2023),
+        historisch: true,
+        ..set(o, zetels)
+    };
     let mut utrecht = set(Onderdeel::PV26, &[("gl", 12), ("bbb", 8)]);
     for (gm, p) in [("GM0344", "gl"), ("GM0307", "vvd"), ("GM0345", "bbb"), ("GM0353", "gl")] {
         utrecht.gemeenten.insert(gm.into(), [(p.to_string(), 1000)].into());
+    }
+    let mut utrecht_2023 = in_2023(Onderdeel::PV26, &[("gl", 12), ("bbb", 6)]);
+    for (gm, gl) in [("GM0344", 500), ("GM0307", 0), ("GM0345", 0), ("GM0353", 1000)] {
+        utrecht_2023.gemeenten.insert(gm.into(), [("gl".to_string(), gl), ("vvd".to_string(), 1000 - gl)].into());
     }
     Cijfers {
         partijen: vec![partij("bbb", BBB), partij("gl", GL), partij("vvd", VVD)],
@@ -48,17 +67,29 @@ fn cijfers() -> Cijfers {
             set(Onderdeel::PV25, &[("bbb", 14), ("vvd", 9)]),
             set(Onderdeel::PV27, &[("vvd", 12), ("gl", 11)]),
             utrecht,
+            in_2023(Onderdeel::PV20, &[("bbb", 10), ("gl", 12)]),
+            in_2023(Onderdeel::PV27, &[("vvd", 15), ("gl", 6)]),
+            utrecht_2023,
         ],
         ..Default::default()
     }
 }
 
+/// Een Kaartbeeld zonder labels: de proeven op kleur meten op de labelpunten.
+fn zonder_labels(modus: Kaartmodus, partij: Option<&str>) -> Kaartbeeld {
+    Kaartbeeld { modus, partij: partij.map(Into::into), labels: false, legenda: false, ..Default::default() }
+}
+
 fn ps_stand() -> Stand {
+    ps_stand_met(zonder_labels(Kaartmodus::GrootstePartij, None))
+}
+
+fn ps_stand_met(kaartbeeld: Kaartbeeld) -> Stand {
     let mut s = Stand::default();
     let h = Herkomst { door: "Proef", volgnummer: 1, tijd_ms: 0 };
     s.voer_uit(&Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }, &h).unwrap();
     s.cijfers = cijfers();
-    s.ether_kaartbeeld = Some(Kaartbeeld::default());
+    s.ether_kaartbeeld = Some(kaartbeeld);
     s
 }
 
@@ -246,7 +277,9 @@ fn overvloeien_en_knippen_tussen_zaal_en_kaart() {
     let zaal = p.beeld();
     bewaar(&zaal, "wissel-zaal.png");
 
-    // Toon naar Nederland totaal op Bewegen: automatisch Overvloeien van 0,8 s
+    // Toon naar Nederland totaal op Bewegen: automatisch Overvloeien van 0,8 s, een echte
+    // overvloeier van de Zaal in de Kaart
+    stand.camera.standpunt = kaart::NEDERLAND.into();
     stand.camera.overvloei_sinds = 2;
     stand.camera.overvloei_nu_ms = Some(kaart::WERELDWISSEL_OVERVLOEI_MS);
     p.stand(2, stand.clone());
@@ -304,6 +337,7 @@ fn overvloeien_van_de_echte_eerste_kamerzaal_naar_de_kaart() {
     bewaar(&zaal, "ek-zaal-a.png");
 
     let mut fade = stand;
+    fade.camera.standpunt = kaart::NEDERLAND.into();
     fade.camera.overvloei_sinds = 2;
     fade.camera.overvloei_nu_ms = Some(kaart::WERELDWISSEL_OVERVLOEI_MS);
     p.stand(2, fade);
@@ -324,4 +358,233 @@ fn overvloeien_van_de_echte_eerste_kamerzaal_naar_de_kaart() {
     let terug = p.beeld();
     bewaar(&terug, "ek-knippen-terug.png");
     assert!(verschil(kleur_bij(&terug, (960, 700)), kleur_bij(&zaal, (960, 700))) < 6.0);
+}
+
+/// De kleur die een gebied in beeld hoort te krijgen (sRGB, 0 tot 255).
+fn verwacht(kleur: Option<Kleur>, gedimd: bool) -> [f32; 3] {
+    let k = Color::from(crate::kaart::eindkleur(kleur, gedimd, &Default::default())).to_srgba();
+    [k.red, k.green, k.blue].map(|c| c * 255.0)
+}
+
+fn meng(a: &str, b: &str, t: f32) -> Kleur {
+    let (a, b): (Kleur, Kleur) = (a.parse().unwrap(), b.parse().unwrap());
+    let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Kleur { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b) }
+}
+
+fn bekijk(p: &mut Proef, volgnummer: u64, kaartbeeld: Kaartbeeld, letter: &str) -> Rgb {
+    p.stand(volgnummer, ps_stand_met(kaartbeeld));
+    p.camera(kaartpunt(letter, volgnummer as u32));
+    // de kleuren gaan vloeiend naar hun nieuwe doel
+    p.stappen(120);
+    p.beeld()
+}
+
+fn kijk_naar(b: &Rgb, stand: &Camerastand, code: &str, verwachting: [f32; 3], wat: &str) {
+    let k = kleur_bij(b, pixel(stand, labelpunt(code), DIKTE));
+    assert!(verschil(k, verwachting) < 6.0, "{wat} {code}: {k:?} tegen {verwachting:?}");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn alle_vier_kleurmodi_kleuren_heel_nederland() {
+    let mut p = Proef::nieuw();
+    let nl = kaartpunt(kaart::NEDERLAND, 0).stand;
+    let k = |hex: &str| Some(hex.parse::<Kleur>().unwrap());
+
+    // de sterkte van GL: Utrecht 60% (de top van de schaal), Noord-Holland 48%, Gelderland 0%
+    let b = bekijk(&mut p, 1, zonder_labels(Kaartmodus::Partijsterkte, Some("gl")), kaart::NEDERLAND);
+    bewaar(&b, "kaartmodus-sterkte-zonder-labels.png");
+    kijk_naar(&b, &nl, "PV26", verwacht(k(GL), false), "sterkte");
+    kijk_naar(&b, &nl, "PV25", verwacht(Some(meng("#d9dce3", GL, 0.12)), false), "sterkte");
+    let nh = kleur_bij(&b, pixel(&nl, labelpunt("PV27"), DIKTE));
+    assert!(verschil(nh, hex(GL)) > 15.0 && verschil(nh, hex("#d9dce3")) > 60.0, "Noord-Holland ertussen: {nh:?}");
+    kijk_naar(&b, &nl, "PV31", verwacht(None, false), "geen cijfers");
+
+    // winst en verlies van GL tegen 2023: Noord-Holland +5 (vol groen), Groningen -3, Utrecht 0,
+    // Gelderland zonder uitslag van 2023 neutraal
+    let b = bekijk(&mut p, 2, zonder_labels(Kaartmodus::WinstEnVerlies, Some("gl")), kaart::NEDERLAND);
+    bewaar(&b, "kaartmodus-winst-zonder-labels.png");
+    kijk_naar(&b, &nl, "PV27", verwacht(Some(WINST), false), "winst");
+    kijk_naar(&b, &nl, "PV20", verwacht(Some(meng("#d9dce3", "#d8343a", 0.6)), false), "verlies");
+    kijk_naar(&b, &nl, "PV26", verwacht(Some(BINNEN), false), "gelijk");
+    kijk_naar(&b, &nl, "PV25", verwacht(None, false), "geen vergelijking");
+
+    // binnen of nog niet binnen
+    let b = bekijk(&mut p, 3, zonder_labels(Kaartmodus::Binnen, None), kaart::NEDERLAND);
+    bewaar(&b, "kaartmodus-binnen-zonder-labels.png");
+    for code in ["PV20", "PV25", "PV26", "PV27"] {
+        kijk_naar(&b, &nl, code, verwacht(Some(BINNEN), false), "binnen");
+    }
+    kijk_naar(&b, &nl, "PV31", verwacht(None, false), "nog niet binnen");
+
+    // de grootste Partij
+    let b = bekijk(&mut p, 4, zonder_labels(Kaartmodus::GrootstePartij, None), kaart::NEDERLAND);
+    kijk_naar(&b, &nl, "PV27", verwacht(k(VVD), false), "grootste");
+
+    // en het beeld voor de uitzending, met legenda en labels
+    for (i, (modus, partij, naam)) in [
+        (Kaartmodus::GrootstePartij, None, "grootste"),
+        (Kaartmodus::Partijsterkte, Some("gl"), "sterkte"),
+        (Kaartmodus::WinstEnVerlies, Some("gl"), "winst"),
+        (Kaartmodus::Binnen, None, "binnen"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let kb = Kaartbeeld { modus, partij: partij.map(Into::into), ..Default::default() };
+        let b = bekijk(&mut p, 10 + i as u64, kb, kaart::NEDERLAND);
+        bewaar(&b, &format!("kaartmodus-{naam}.png"));
+    }
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn een_ingezoomde_provincie_kleurt_haar_gemeenten_in_elke_modus() {
+    let mut p = Proef::nieuw();
+    let utrecht = kaartpunt("kaart-PV26", 0).stand;
+    let stad = kaart::naar_kaart([136_000.0, 456_000.0]); // GM0344, alleen GL
+    let amersfoort = kaart::naar_kaart([155_000.0, 463_000.0]); // GM0307, alleen VVD
+    let gemeente = |b: &Rgb, punt| kleur_bij(b, pixel(&utrecht, punt, DIKTE + LIFT));
+    let gl: Kleur = GL.parse().unwrap();
+
+    let b = bekijk(&mut p, 1, zonder_labels(Kaartmodus::Partijsterkte, Some("gl")), "kaart-PV26");
+    bewaar(&b, "kaartmodus-sterkte-utrecht.png");
+    assert!(verschil(gemeente(&b, stad), verwacht(Some(gl), false)) < 6.0, "100% GL");
+    assert!(verschil(gemeente(&b, amersfoort), verwacht(Some(meng("#d9dce3", GL, 0.12)), false)) < 6.0, "0% GL");
+
+    let b = bekijk(&mut p, 2, zonder_labels(Kaartmodus::WinstEnVerlies, Some("gl")), "kaart-PV26");
+    bewaar(&b, "kaartmodus-winst-utrecht.png");
+    // de stad +50 procentpunt (de top van de schaal), Amersfoort 0
+    assert!(verschil(gemeente(&b, stad), verwacht(Some(WINST), false)) < 6.0, "{:?}", gemeente(&b, stad));
+    assert!(verschil(gemeente(&b, amersfoort), verwacht(Some(BINNEN), false)) < 6.0);
+
+    let b = bekijk(&mut p, 3, zonder_labels(Kaartmodus::Binnen, None), "kaart-PV26");
+    assert!(verschil(gemeente(&b, stad), verwacht(Some(BINNEN), false)) < 6.0);
+    // een gemeente zonder cijfers (Utrechtse Heuvelrug, GM1581) is neutraal
+    let heuvelrug = kaart::naar_kaart([160_000.0, 445_000.0]);
+    assert!(verschil(gemeente(&b, heuvelrug), verwacht(None, false)) < 6.0, "{:?}", gemeente(&b, heuvelrug));
+    // de rest van het land blijft per Provincie, gedimd
+    let gelderland = kleur_bij(&b, pixel(&utrecht, labelpunt("PV25"), DIKTE));
+    assert!(verschil(gelderland, verwacht(Some(BINNEN), true)) < 4.0, "{gelderland:?}");
+    let _ = VERLIES;
+}
+
+fn kaartset(p: &mut Proef) -> &crate::kaart::Kaartset {
+    let mut q = p.app.world_mut().query::<&crate::kaart::Kaartset>();
+    q.iter(p.app.world()).find(|s| s.bron == crate::graphic::Bron::Ether).expect("Kaartset van de Ether")
+}
+
+/// Hoeveel pixels in een vak bijna wit zijn (letters van de labels).
+fn wit_in(b: &Rgb, [x, y]: [f32; 2], breed: u32, hoog: u32) -> usize {
+    let (x0, y0) = ((x as u32).saturating_sub(breed / 2), (y as u32).saturating_sub(hoog / 2));
+    (x0..x0 + breed)
+        .flat_map(|x| (y0..y0 + hoog).map(move |y| (x, y)))
+        .filter(|&(x, y)| x < BREEDTE && y < HOOGTE && b.get_pixel(x, y).0.iter().all(|&c| c > 215))
+        .count()
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn labels_met_naam_en_waarde_en_een_legenda_bovenin() {
+    let mut p = Proef::nieuw();
+    let b = bekijk(&mut p, 1, Kaartbeeld::default(), kaart::NEDERLAND);
+    bewaar(&b, "kaart-labels-en-legenda.png");
+    let set = kaartset(&mut p);
+    assert_eq!(set.labels.iter().filter(|l| l.zichtbaar).count(), 12, "alle twaalf Provincies");
+    let groningen = set.labels.iter().find(|l| l.provincie == Onderdeel::PV20).unwrap();
+    assert_eq!(groningen.tekst.as_deref(), Some("BBB 15"));
+    let limburg = set.labels.iter().find(|l| l.provincie == Onderdeel::PV31).unwrap();
+    assert_eq!(limburg.tekst, None, "zonder cijfers alleen de naam");
+    let utrecht = set.labels.iter().find(|l| l.provincie == Onderdeel::PV26).unwrap().plek.unwrap();
+    let (legenda, plek) = set.legenda.clone().expect("legenda");
+    assert_eq!(legenda.titel, "Grootste partij");
+    assert_eq!(plek.y, gedeeld::kaartbeeld::LEGENDA_BOVEN);
+    // wit van de naam rond het labelpunt, de donkere balk van de legenda bovenin
+    let met_label = wit_in(&b, utrecht, 160, 60);
+    let balk = kleur_bij(&b, (960, (plek.y + 6) as u32));
+    assert!(verschil(balk, hex("#070b14")) < 20.0, "de balk van de legenda: {balk:?}");
+
+    // los uit te zetten
+    let b = bekijk(&mut p, 2, Kaartbeeld { labels: false, ..Default::default() }, kaart::NEDERLAND);
+    assert!(kaartset(&mut p).labels.iter().all(|l| !l.zichtbaar));
+    // zonder label blijven alleen de witte grenzen over
+    let zonder = wit_in(&b, utrecht, 160, 60);
+    assert!(met_label > zonder + 150, "label Utrecht: {met_label} witte pixels, zonder label {zonder}");
+    assert!(kaartset(&mut p).legenda.is_some());
+    bekijk(&mut p, 3, Kaartbeeld { legenda: false, ..Default::default() }, kaart::NEDERLAND);
+    assert!(kaartset(&mut p).legenda.is_none());
+
+    // ingezoomd: alleen het label van de opgetilde Provincie, en de legenda over haar gemeenten
+    let b = bekijk(&mut p, 4, Kaartbeeld::default(), "kaart-PV26");
+    bewaar(&b, "kaart-labels-utrecht.png");
+    let set = kaartset(&mut p);
+    let zichtbaar: Vec<_> = set.labels.iter().filter(|l| l.zichtbaar).map(|l| l.provincie).collect();
+    assert_eq!(zichtbaar, [Onderdeel::PV26]);
+    let namen: Vec<_> = set.legenda.as_ref().unwrap().0.vakken.iter().map(|v| v.tekst.clone()).collect();
+    assert_eq!(namen, ["GL", "BBB", "VVD"]);
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_legenda_wijkt_uit_voor_een_graphic_bovenin() {
+    let mut p = Proef::nieuw();
+    let mut stand = ps_stand_met(Kaartbeeld { labels: false, ..Default::default() });
+    // een Titelkaart met de kop bovenin, in plaats van onderin
+    let mut sjabloon = gedeeld::sjabloon::vast_sjabloon("titelkaart").unwrap();
+    sjabloon.blokken.retain(|b| b.plek.y > 700);
+    for b in &mut sjabloon.blokken {
+        b.plek.y -= 770;
+    }
+    let bovenste = sjabloon.blokken.iter().map(|b| b.plek.y + b.plek.hoogte as i32).max().unwrap();
+    stand.ether = Some(gedeeld::GraphicInBeeld {
+        id: 1,
+        versie: 1,
+        graphic: gedeeld::Graphic::Titelkaart { kop: "Provinciale Staten".into(), regel: "Uitslagen".into() },
+        standpunt: None,
+        getoond: 2,
+        sinds_ms: 0,
+        getoond_door: "Proef".into(),
+        stijl: stand.stijl.clone(),
+        sjabloon: Some(sjabloon),
+    });
+    p.stand(1, stand);
+    p.camera(kaartpunt(kaart::NEDERLAND, 1));
+    p.stappen(60);
+    let b = p.beeld();
+    bewaar(&b, "kaart-legenda-uitgeweken.png");
+    let (_, plek) = kaartset(&mut p).legenda.clone().expect("legenda");
+    assert_eq!(plek.y, bovenste + gedeeld::kaartbeeld::LEGENDA_MARGE);
+    let balk = kleur_bij(&b, (960, (plek.y + 6) as u32));
+    assert!(verschil(balk, hex("#070b14")) < 20.0, "de balk onder de kop: {balk:?}");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn terug_van_de_kaart_naar_de_zaal_vloeit_echt_over() {
+    let mut p = Proef::nieuw();
+    let mut stand = ps_stand();
+    stand.camera.standpunt = kaart::NEDERLAND.into();
+    p.stand(1, stand.clone());
+    p.camera(kaartpunt(kaart::NEDERLAND, 0));
+    p.stappen(5);
+    let kaart_beeld = p.beeld();
+
+    // Toon naar Standpunt A op Bewegen: de Kaart schuift van de Zaal af
+    stand.camera.standpunt = "A".into();
+    stand.camera.overvloei_sinds = 2;
+    stand.camera.overvloei_nu_ms = Some(kaart::WERELDWISSEL_OVERVLOEI_MS);
+    p.stand(2, stand);
+    p.camera(zaalpunt(1));
+    p.stappen(19);
+    let halverwege = p.beeld();
+    bewaar(&halverwege, "wissel-terug-halverwege.png");
+    let utrecht = pixel(&kaartpunt(kaart::NEDERLAND, 0).stand, labelpunt("PV26"), DIKTE);
+    let (rh, rk) = (kleur_bij(&halverwege, utrecht)[0], kleur_bij(&kaart_beeld, utrecht)[0]);
+    assert!(rh > rk * 0.3 && rh < rk * 0.9, "de Kaart is halverwege nog half te zien: {rh} tegen {rk}");
+    assert!(kaartset(&mut p).dekking > 0.2 && kaartset(&mut p).dekking < 0.8);
+    p.stappen(40);
+    let eind = p.beeld();
+    assert!(kleur_bij(&eind, utrecht)[0] < rk * 0.3, "daarna alleen de Zaal");
+    assert_eq!(kaartset(&mut p).dekking, 0.0);
 }

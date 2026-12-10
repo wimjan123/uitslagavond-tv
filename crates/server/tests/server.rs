@@ -168,6 +168,19 @@ async fn server_weigert_verbinding_zonder_of_met_verkeerde_sleutel() {
 }
 
 #[tokio::test]
+async fn de_svg_kaart_van_de_provincies_staat_achter_de_sleutel() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let a = server.adres();
+    let r = http().get(format!("http://{a}/api/kaart")).send().await.unwrap();
+    assert_eq!(r.status(), 401);
+    let kaart: gedeeld::kaart::Svgkaart =
+        http().get(format!("http://{a}/api/kaart")).bearer_auth(SLEUTEL).send().await.unwrap().json().await.unwrap();
+    assert_eq!(kaart.provincies.len(), 12);
+    assert_eq!(&kaart, gedeeld::kaart::svgkaart());
+}
+
+#[tokio::test]
 async fn server_start_niet_zonder_sleutel() {
     let map = tempfile::tempdir().unwrap();
     let r = Server::start(Instellingen {
