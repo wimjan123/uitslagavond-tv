@@ -17,7 +17,8 @@ export const STANDAARD_RITTEN: Camerarit[] = [
       "zacht_stoppen": 0.0,
       "begin": "Overgang",
       "eind": "Stoppen"
-    }
+    },
+    "wereld": "Zaal"
   },
   {
     "letter": "W",
@@ -33,7 +34,8 @@ export const STANDAARD_RITTEN: Camerarit[] = [
       "zacht_stoppen": 0.0,
       "begin": "Overgang",
       "eind": "Stoppen"
-    }
+    },
+    "wereld": "Zaal"
   },
   {
     "letter": "E",
@@ -49,7 +51,8 @@ export const STANDAARD_RITTEN: Camerarit[] = [
       "zacht_stoppen": 0.0,
       "begin": "Overgang",
       "eind": "Herhalen"
-    }
+    },
+    "wereld": "Zaal"
   },
   {
     "letter": "T",
@@ -65,7 +68,8 @@ export const STANDAARD_RITTEN: Camerarit[] = [
       "zacht_stoppen": 0.0,
       "begin": "Overgang",
       "eind": "Stoppen"
-    }
+    },
+    "wereld": "Zaal"
   },
   {
     "letter": "Y",
@@ -81,7 +85,8 @@ export const STANDAARD_RITTEN: Camerarit[] = [
       "zacht_stoppen": 0.0,
       "begin": "Overgang",
       "eind": "Stoppen"
-    }
+    },
+    "wereld": "Zaal"
   },
   {
     "letter": "U",
@@ -97,7 +102,8 @@ export const STANDAARD_RITTEN: Camerarit[] = [
       "zacht_stoppen": 0.0,
       "begin": "Overgang",
       "eind": "Stoppen"
-    }
+    },
+    "wereld": "Zaal"
   }
 ];
 

@@ -102,7 +102,10 @@ impl Stand {
         self.klaar_stoelkleuren.clear();
         self.ether_stoelbeeld = None;
         self.ether_kleurkracht = None;
+        self.klaar_kaartbeeld = None;
+        self.ether_kaartbeeld = None;
         self.camera = Default::default();
+        self.ververs_kaartstandpunten();
         Ok(())
     }
 

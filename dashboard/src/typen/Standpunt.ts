@@ -2,6 +2,8 @@
 import type { CameraOvergang } from "./CameraOvergang";
 import type { Camerastand } from "./Camerastand";
 import type { NaAankomst } from "./NaAankomst";
+import type { Onderdeel } from "./Onderdeel";
+import type { Wereld } from "./Wereld";
 
 /**
  * Een vooraf vastgelegde camerapositie in de Zaal, met een letter op het toetsenbord.
@@ -20,4 +22,12 @@ vast: boolean,
  * De toets van een eigen Standpunt (J, K of L), of geen: dan kies je het in de lijst of
  * op de plattegrond. Een vast Standpunt heeft zijn letter als toets.
  */
-toets?: string, stand: Camerastand, overgang: CameraOvergang, na_aankomst: NaAankomst, };
+toets?: string, stand: Camerastand, overgang: CameraOvergang, na_aankomst: NaAankomst, 
+/**
+ * De wereld van het Standpunt: de Zaal of de Kaart.
+ */
+wereld?: Wereld, 
+/**
+ * Op de Kaart: de Provincie die omhoog komt en de rest gedimd laat (variant B).
+ */
+provincie?: Onderdeel, };

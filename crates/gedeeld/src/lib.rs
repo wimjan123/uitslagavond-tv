@@ -16,6 +16,8 @@ pub mod cijfers;
 pub mod doorrekening;
 pub mod onderdeel;
 pub mod coalitie;
+pub mod kaart;
+pub mod kaartbeeld;
 mod graphic;
 pub mod kamer;
 pub mod opbouw;
@@ -51,6 +53,7 @@ use crate::kamer::{Foto, Fractie, Kamer, KamerWeigering, Kamerlid};
 use crate::presets::Preset;
 use crate::stemmingen::{Lijstpunt, OpgehaaldeUitslag, Stemgedrag, StemmingWeigering, Stemmingen};
 pub use crate::stoelbeeld::{Stoelbeeld, Stoelbron};
+pub use crate::kaartbeeld::{Kaartbeeld, Kaartmodus};
 use crate::uitslagindeling::{Uitslagvolgorde, Volgorde, Zetelstand};
 use crate::stoelenplan::{Stoelenplan, ZaalWeigering, Zaalmelding};
 
@@ -162,6 +165,15 @@ pub struct Stand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ether_kleurkracht: Option<u8>,
+    /// Een los klaargezet Kaartbeeld in het Voorbeeld (ADR 0005).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub klaar_kaartbeeld: Option<Kaartbeeld>,
+    /// Het Kaartbeeld in de Ether. Zonder Kaartbeeld is de Kaart neutraal. Blijft staan bij een
+    /// wissel tussen Zaal en Kaart en bij Kleur uit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ether_kaartbeeld: Option<Kaartbeeld>,
 }
 
 impl Default for Stand {
@@ -196,6 +208,8 @@ impl Default for Stand {
             klaar_stoelkleuren: Vec::new(),
             ether_stoelbeeld: None,
             ether_kleurkracht: None,
+            klaar_kaartbeeld: None,
+            ether_kaartbeeld: None,
         }
     }
 }
@@ -565,6 +579,18 @@ pub enum Opdracht {
     },
     /// Past een Stoelbeeld direct toe in de Ether (Live), zonder 2D-Graphic aan te raken.
     ZetStoelbeeldDirect { stoelbeeld: Stoelbeeld },
+    /// Zet een los Kaartbeeld klaar in het Voorbeeld (`None` haalt het weg).
+    ZetKaartbeeldKlaar {
+        #[serde(default)]
+        #[ts(optional)]
+        kaartbeeld: Option<Kaartbeeld>,
+    },
+    /// Past een Kaartbeeld direct toe in de Ether (`None`: de Kaart wordt neutraal).
+    ZetKaartbeeldDirect {
+        #[serde(default)]
+        #[ts(optional)]
+        kaartbeeld: Option<Kaartbeeld>,
+    },
     /// Maakt het Voorbeeld leeg (Graphic, los Stoelbeeld en los klaargezette camera).
     WisKlaar,
     /// Haalt zowel de 2D-Graphic uit de Ether als alle stoelkleuren weg.
@@ -583,6 +609,10 @@ pub enum Opdracht {
         #[serde(default)]
         #[ts(optional)]
         stoelbeeld: Option<Stoelbeeld>,
+        /// Een los Kaartbeeld dat deze Preset klaarzet.
+        #[serde(default)]
+        #[ts(optional)]
+        kaartbeeld: Option<Kaartbeeld>,
         #[serde(default)]
         #[ts(optional)]
         overgang: Option<OvergangSoort>,
@@ -607,6 +637,10 @@ pub enum Opdracht {
         #[serde(default)]
         #[ts(optional)]
         stoelbeeld: Option<Stoelbeeld>,
+        /// Een los Kaartbeeld dat deze Preset klaarzet.
+        #[serde(default)]
+        #[ts(optional)]
+        kaartbeeld: Option<Kaartbeeld>,
         #[serde(default)]
         #[ts(optional)]
         overgang: Option<OvergangSoort>,
@@ -721,7 +755,7 @@ pub enum Weigering {
     NietOpTablet(u16),
     #[error("kleurkracht is {0}; kies tussen 0 en 100")]
     KleurkrachtOngeldig(u8),
-    #[error("een Preset heeft minstens een Graphic, Stoelbeeld of Standpunt nodig")]
+    #[error("een Preset heeft minstens een Graphic, Stoelbeeld, Kaartbeeld of Standpunt nodig")]
     PresetLeeg,
 }
 
@@ -763,6 +797,7 @@ impl Stand {
         }
         self.zaalprofiel = profiel;
         self.vul_vaste_ritten_aan();
+        self.ververs_kaartstandpunten();
     }
 
     pub(crate) fn controleer_stoelkleuren(&self, kleuren: &[Kleur]) -> Result<(), Weigering> {
@@ -813,7 +848,8 @@ impl Stand {
                 let heeft_graphic = self.klaar.is_some();
                 let heeft_stoelen = self.klaar_stoelbeeld.is_some();
                 let heeft_camera = self.camera.klaar_standpunt.is_some();
-                if !heeft_graphic && !heeft_stoelen && !heeft_camera {
+                let heeft_kaart = self.klaar_kaartbeeld.is_some();
+                if !heeft_graphic && !heeft_stoelen && !heeft_camera && !heeft_kaart {
                     return Err(Weigering::NietsKlaar);
                 }
                 let graphic_verandert = if let Some(klaar) = self.klaar.as_ref() {
@@ -824,7 +860,7 @@ impl Stand {
                 } else {
                     false
                 };
-                if !graphic_verandert && !heeft_stoelen && !heeft_camera {
+                if !graphic_verandert && !heeft_stoelen && !heeft_camera && !heeft_kaart {
                     return Err(Weigering::AlInBeeld);
                 }
                 let overgang = self.camera.overgang;
@@ -832,6 +868,7 @@ impl Stand {
                 let fade = matches!(overgang, Some(OvergangSoort::Overvloeien));
                 if fade {
                     self.camera.overvloei_sinds = h.volgnummer;
+                    self.camera.overvloei_nu_ms = None;
                 }
                 if graphic_verandert {
                     let klaar = self.klaar.as_ref().expect("graphic_verandert");
@@ -849,6 +886,9 @@ impl Stand {
                     self.kleurovergang = sb.overgang.unwrap_or_else(|| self.stijl_van_ether().kleurovergang);
                     self.ether_kleurkracht = sb.kleurkracht;
                     self.ether_stoelbeeld = if matches!(sb.bron, Stoelbron::Uit) { None } else { Some(sb) };
+                }
+                if let Some(kb) = self.klaar_kaartbeeld.take() {
+                    self.ether_kaartbeeld = Some(kb);
                 }
                 if let Some(letter) = self.camera.klaar_standpunt.take() {
                     if letter != camera::BLIJF {
@@ -1085,6 +1125,7 @@ impl Stand {
                     zonder_graphic: false,
                     standpunt: standpunt.clone(),
                     stoelbeeld: None,
+                    kaartbeeld: None,
                     overgang: None,
                     overvloei_ms: None,
                     op_tablet: false,
@@ -1130,6 +1171,9 @@ impl Stand {
                     self.klaar_stoelbeeld = None;
                     self.klaar_stoelkleuren.clear();
                 }
+                if p.kaartbeeld.is_some() || p.zonder_graphic {
+                    self.klaar_kaartbeeld = p.kaartbeeld.clone();
+                }
                 if p.zonder_graphic {
                     self.klaar = None;
                     self.camera.klaar_standpunt = p.standpunt.clone();
@@ -1139,6 +1183,9 @@ impl Stand {
                     if p.stoelbeeld.is_none() {
                         self.klaar_stoelbeeld = None;
                         self.klaar_stoelkleuren.clear();
+                    }
+                    if p.kaartbeeld.is_none() {
+                        self.klaar_kaartbeeld = None;
                     }
                     self.zet_klaar(p.graphic.clone(), p.standpunt.clone(), h);
                     self.preset_mut(*nummer)?.klaargezet_als = Some(h.volgnummer);
@@ -1198,8 +1245,11 @@ impl Stand {
                     Some(stoelbeeld.clone())
                 };
             }
+            Opdracht::ZetKaartbeeldKlaar { kaartbeeld } => self.klaar_kaartbeeld = kaartbeeld.clone(),
+            Opdracht::ZetKaartbeeldDirect { kaartbeeld } => self.ether_kaartbeeld = kaartbeeld.clone(),
             Opdracht::WisKlaar => {
                 self.klaar = None;
+                self.klaar_kaartbeeld = None;
                 self.klaar_stoelbeeld = None;
                 self.klaar_stoelkleuren.clear();
                 self.camera.klaar_standpunt = None;
@@ -1220,10 +1270,11 @@ impl Stand {
                 graphic,
                 standpunt,
                 stoelbeeld,
+                kaartbeeld,
                 overgang,
                 overvloei_ms,
             } => {
-                if graphic.is_none() && stoelbeeld.is_none() && standpunt.is_none() {
+                if graphic.is_none() && stoelbeeld.is_none() && standpunt.is_none() && kaartbeeld.is_none() {
                     return Err(Weigering::PresetLeeg);
                 }
                 self.controleer_standpunt(standpunt.as_deref())?;
@@ -1268,6 +1319,7 @@ impl Stand {
                     zonder_graphic,
                     standpunt: standpunt.clone(),
                     stoelbeeld: schoon_sb,
+                    kaartbeeld: kaartbeeld.clone(),
                     overgang: *overgang,
                     overvloei_ms: overvloei_ms.map(|ms| ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS)),
                     op_tablet: false,
@@ -1286,6 +1338,7 @@ impl Stand {
                 zonder_graphic,
                 standpunt,
                 stoelbeeld,
+                kaartbeeld,
                 overgang,
                 overvloei_ms,
             } => {
@@ -1323,6 +1376,7 @@ impl Stand {
                         .map(|s| s.chars().take(80).collect());
                     sb
                 });
+                p.kaartbeeld = kaartbeeld.clone();
                 p.overgang = *overgang;
                 p.overvloei_ms = overvloei_ms.map(|ms| ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS));
                 p.bewaard_ms = h.tijd_ms;
@@ -1884,6 +1938,16 @@ impl Stand {
     }
 
     fn kies_standpunt(&mut self, letter: &str, knip: bool, h: &Herkomst) {
+        // Tussen Zaal en Kaart kan de camera niet bewegen: in plaats van Bewegen vloeit hij over
+        // (Fade). Knippen blijft knippen.
+        let mut knip = knip;
+        let knipt_zelf = self.standpunt(letter).is_some_and(|s| s.overgang.soort == OvergangSoort::Knippen);
+        if !knip && !knipt_zelf && self.wereld_van(letter) != self.wereld_van(&self.camera.standpunt.clone()) {
+            knip = true;
+            self.camera.overvloei_sinds = h.volgnummer;
+            self.camera.overvloei_nu_ms = Some(kaart::WERELDWISSEL_OVERVLOEI_MS);
+            self.camera.wereldwissel_sinds = h.volgnummer;
+        }
         // een Standpunt kiezen zet de Vrije camera uit en stopt het afspelen in het Voorbeeld;
         // Oefenen en een opname lopen door
         self.camera.standpunt = letter.into();

@@ -1,0 +1,394 @@
+//! De Kaart: de tweede 3D-wereld naast de Zaal in Uitzendmodus Provinciale Staten (ADR 0005).
+//! Nederland met 12 Provincies en 341 gemeenten uit het gedeelde RD-kaartbestand
+//! (`assets/kaart-2027.json`, zie `scripts/kaartbestand.md`), getekend als variant B van het
+//! kaartprototype (#40): schuin van boven, 6 km dik, de gekozen Provincie 7 km opgetild.
+//!
+//! De assen van de Kaart: 1 eenheid is 1 km, x naar het oosten, y omhoog en -z naar het noorden,
+//! met de oorsprong op RD (155 000, 463 000). Een [`Camerastand`] op de Kaart gebruikt dezelfde
+//! eenheden; [`Wereld`] zegt in welke wereld hij staat.
+
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::camera::{CameraOvergang, Camerastand, NaAankomst, OvergangSoort, Standpunt};
+use crate::onderdeel::Onderdeel;
+
+/// Het RD-kaartbestand, ingebouwd zodat server en Renderers altijd dezelfde Kaart hebben.
+pub const KAARTBESTAND: &str = include_str!("../../../assets/kaart-2027.json");
+
+/// De RD-coördinaat van de oorsprong van de Kaart, in meter.
+pub const OORSPRONG: [f64; 2] = [155_000.0, 463_000.0];
+/// Hoe dik de Kaart is, in km (variant B).
+pub const DIKTE: f32 = 6.0;
+/// Hoe ver de gekozen Provincie omhoog komt, in km (variant B).
+pub const LIFT: f32 = 7.0;
+/// De camera kijkt 44 graden uit het lood naar beneden (variant B).
+pub const HELLING_GRADEN: f32 = -46.0;
+/// En is -12 graden gedraaid (variant B).
+pub const DRAAI_GRADEN: f32 = -12.0;
+/// Verticale beeldhoek op de Kaart.
+pub const BEELDHOEK_GRADEN: f32 = 28.0;
+/// Duur van de zoom tussen twee Kaart-Standpunten, in seconden (prototype).
+pub const ZOOM_S: f32 = 1.8;
+/// Hoe lang Toon overvloeit bij een wissel tussen Zaal en Kaart als de overgang op Bewegen staat.
+pub const WERELDWISSEL_OVERVLOEI_MS: u16 = 800;
+
+/// Sleutels van de vaste Kaart-Standpunten. Een Provincie heeft `kaart-PV20` tot `kaart-PV31`.
+pub const NEDERLAND: &str = "kaart-NL";
+pub const NEDERLAND_PANEEL: &str = "kaart-NL-paneel";
+
+/// Welk deel van het beeld een gebied vult: links, boven, breedte en hoogte als deel van het
+/// beeld (prototype, `rectVoor`). Heel Nederland vult bijna het hele beeld; met paneel blijft
+/// rechts ruimte vrij; een Provincie staat boven een paneel onderin.
+pub const VAK_NEDERLAND: [f32; 4] = [0.04, 0.05, 0.92, 0.9];
+pub const VAK_PANEEL: [f32; 4] = [0.02, 0.06, 0.58, 0.88];
+pub const VAK_PROVINCIE: [f32; 4] = [0.05, 0.04, 0.9, 0.6];
+/// Hoeveel van het vak het gebied hooguit vult.
+const MARGE: f32 = 0.9;
+
+/// De 3D-wereld van een Standpunt, Camerarit of camerabeeld.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[ts(export)]
+pub enum Wereld {
+    #[default]
+    Zaal,
+    Kaart,
+}
+
+/// De sleutel van het vaste Kaart-Standpunt van een Provincie.
+pub fn provinciesleutel(provincie: Onderdeel) -> String {
+    format!("kaart-{provincie:?}")
+}
+
+/// Een RD-punt (meter) als `[x, z]` op de Kaart (km).
+pub fn naar_kaart(rd: [f64; 2]) -> [f32; 2] {
+    [
+        ((rd[0] - OORSPRONG[0]) / 1000.0) as f32,
+        (-(rd[1] - OORSPRONG[1]) / 1000.0) as f32,
+    ]
+}
+
+/// Het lichte deel van het kaartbestand: de begrenzing van het land en van elke Provincie.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Kaartindeling {
+    /// `[min_x, min_y, max_x, max_y]` in RD-meter.
+    pub bbox: [f64; 4],
+    pub provincies: Vec<Provinciekader>,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Provinciekader {
+    pub code: Onderdeel,
+    pub naam: String,
+    pub bbox: [f64; 4],
+}
+
+impl Kaartindeling {
+    pub fn uit_json(json: &str) -> serde_json::Result<Self> {
+        serde_json::from_str(json)
+    }
+}
+
+/// De indeling van het ingebouwde kaartbestand.
+pub fn indeling() -> &'static Kaartindeling {
+    static INDELING: LazyLock<Kaartindeling> = LazyLock::new(|| {
+        Kaartindeling::uit_json(KAARTBESTAND).expect("ingebouwd kaartbestand")
+    });
+    &INDELING
+}
+
+/// De 14 vaste Kaart-Standpunten uit het ingebouwde kaartbestand.
+pub fn standpunten() -> &'static [Standpunt] {
+    static STANDPUNTEN: LazyLock<Vec<Standpunt>> = LazyLock::new(|| vaste_standpunten(indeling()));
+    &STANDPUNTEN
+}
+
+/// De 14 vaste Kaart-Standpunten: Nederland totaal, Nederland met ruimte voor paneel en de 12
+/// Provincies, gekadreerd op hun begrenzing in het kaartbestand.
+pub fn vaste_standpunten(indeling: &Kaartindeling) -> Vec<Standpunt> {
+    let overgang = CameraOvergang {
+        soort: OvergangSoort::Bewegen,
+        duur_s: ZOOM_S,
+        zacht_starten: 1.0,
+        zacht_stoppen: 1.0,
+    };
+    let standpunt = |letter: String, naam: String, stand, provincie| Standpunt {
+        letter,
+        naam,
+        vast: true,
+        toets: None,
+        stand,
+        overgang,
+        na_aankomst: NaAankomst::Stil,
+        wereld: Wereld::Kaart,
+        provincie,
+    };
+    let mut uit = vec![
+        standpunt(NEDERLAND.into(), "Nederland totaal".into(), kadreer(indeling.bbox, DIKTE, VAK_NEDERLAND), None),
+        standpunt(
+            NEDERLAND_PANEEL.into(),
+            "Nederland met paneel".into(),
+            kadreer(indeling.bbox, DIKTE, VAK_PANEEL),
+            None,
+        ),
+    ];
+    for p in &indeling.provincies {
+        uit.push(standpunt(
+            provinciesleutel(p.code),
+            p.naam.clone(),
+            kadreer(p.bbox, DIKTE + LIFT, VAK_PROVINCIE),
+            Some(p.code),
+        ));
+    }
+    uit
+}
+
+/// Een camera in de vaste richting van de Kaart die op `doel` (op de grond) kijkt van `afstand`
+/// km.
+pub fn stand_op(doel: [f32; 2], afstand: f32, draai: f32, helling: f32, beeldhoek: f32) -> Camerastand {
+    let mut s = Camerastand { positie: [0.0; 3], draai, helling, beeldhoek };
+    let v = s.vooruit();
+    s.positie = [doel[0] - v[0] * afstand, -v[1] * afstand, doel[1] - v[2] * afstand];
+    s
+}
+
+fn vaste_stand(doel: [f32; 2], afstand: f32) -> Camerastand {
+    stand_op(
+        doel,
+        afstand,
+        DRAAI_GRADEN.to_radians(),
+        HELLING_GRADEN.to_radians(),
+        BEELDHOEK_GRADEN.to_radians(),
+    )
+}
+
+/// Waar de camera de grond (de hoogte `y`) raakt door het punt `ndc` van het beeld (x en y van
+/// -1 tot 1, zoals [`Camerastand::in_beeld`]).
+pub fn grondpunt(s: &Camerastand, ndc: [f32; 2], y: f32) -> Option<[f32; 2]> {
+    let v = s.vooruit();
+    let (sd, cd) = s.draai.sin_cos();
+    let rechts = [cd, 0.0, -sd];
+    let boven = [
+        rechts[1] * v[2] - rechts[2] * v[1],
+        rechts[2] * v[0] - rechts[0] * v[2],
+        rechts[0] * v[1] - rechts[1] * v[0],
+    ];
+    let th = (s.beeldhoek / 2.0).tan();
+    let tw = th * 16.0 / 9.0;
+    let r: [f32; 3] = [0, 1, 2].map(|i| v[i] + rechts[i] * ndc[0] * tw + boven[i] * ndc[1] * th);
+    if r[1] >= -1e-6 {
+        return None;
+    }
+    let t = (y - s.positie[1]) / r[1];
+    (t > 0.0).then(|| [s.positie[0] + r[0] * t, s.positie[2] + r[2] * t])
+}
+
+/// De camera die een RD-begrenzing (`bbox`, met de Kaart tot `hoogte` km dik) in het `vak` van
+/// het beeld zet, in de vaste richting van variant B (prototype, `pas`).
+pub fn kadreer(bbox: [f64; 4], hoogte: f32, vak: [f32; 4]) -> Camerastand {
+    let [x0, z1] = naar_kaart([bbox[0], bbox[1]]);
+    let [x1, z0] = naar_kaart([bbox[2], bbox[3]]);
+    let hoeken: Vec<[f32; 3]> = [x0, x1]
+        .into_iter()
+        .flat_map(|x| [z0, z1].into_iter().flat_map(move |z| [0.0, hoogte].map(|y| [x, y, z])))
+        .collect();
+    let [links, top, breedte, hoog] = vak;
+    let midden = [(links + breedte / 2.0) * 2.0 - 1.0, 1.0 - (top + hoog / 2.0) * 2.0];
+    let mut doel = [(x0 + x1) / 2.0, (z0 + z1) / 2.0];
+    let mut afstand = 300.0;
+    let omvang = |s: &Camerastand| -> Option<[f32; 4]> {
+        let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for h in &hoeken {
+            let [x, y] = s.in_beeld(*h)?;
+            o = [o[0].min(x), o[1].min(y), o[2].max(x), o[3].max(y)];
+        }
+        Some(o)
+    };
+    for _ in 0..6 {
+        let (mut lo, mut hi) = (5.0f32, 4000.0f32);
+        for _ in 0..40 {
+            let d = (lo + hi) / 2.0;
+            let past = omvang(&vaste_stand(doel, d))
+                .is_some_and(|o| o[2] - o[0] <= 2.0 * breedte * MARGE && o[3] - o[1] <= 2.0 * hoog * MARGE);
+            if past { hi = d } else { lo = d }
+        }
+        afstand = hi;
+        let s = vaste_stand(doel, afstand);
+        let Some(o) = omvang(&s) else { break };
+        let (Some(a), Some(b)) = (
+            grondpunt(&s, [(o[0] + o[2]) / 2.0, (o[1] + o[3]) / 2.0], hoogte / 2.0),
+            grondpunt(&s, midden, hoogte / 2.0),
+        ) else {
+            break;
+        };
+        doel = [doel[0] + a[0] - b[0], doel[1] + a[1] - b[1]];
+    }
+    vaste_stand(doel, afstand)
+}
+
+/// Waar een camera op de Kaart naar kijkt (op de grond) en van hoe ver.
+fn doel_en_afstand(s: &Camerastand) -> Option<([f32; 2], f32)> {
+    let doel = grondpunt(s, [0.0, 0.0], 0.0)?;
+    let d = [s.positie[0] - doel[0], s.positie[1], s.positie[2] - doel[1]];
+    Some((doel, (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()))
+}
+
+/// De zoom tussen twee standen op de Kaart na voortgang `s` (0 tot 1, al zacht gemaakt): het
+/// doelpunt schuift recht, de afstand verandert gelijkmatig in verhouding en buigt halverwege
+/// licht uit naar buiten, des te meer naarmate de reis langer is (prototype, `tussen`).
+pub fn tussen(van: &Camerastand, naar: &Camerastand, s: f32) -> Camerastand {
+    let hoek = |a: f32, b: f32| {
+        use std::f32::consts::{PI, TAU};
+        a + ((b - a + PI).rem_euclid(TAU) - PI) * s
+    };
+    let draai = hoek(van.draai, naar.draai);
+    let helling = hoek(van.helling, naar.helling);
+    let beeldhoek = van.beeldhoek + (naar.beeldhoek - van.beeldhoek) * s;
+    let (Some((da, a)), Some((db, b))) = (doel_en_afstand(van), doel_en_afstand(naar)) else {
+        return Camerastand {
+            positie: [0, 1, 2].map(|i| van.positie[i] + (naar.positie[i] - van.positie[i]) * s),
+            draai,
+            helling,
+            beeldhoek,
+        };
+    };
+    let reis = ((db[0] - da[0]).powi(2) + (db[1] - da[1]).powi(2)).sqrt();
+    let bult = (reis / a.max(b) * 0.5).min(0.7);
+    let afstand = (a.ln() + (b.ln() - a.ln()) * s).exp() * (1.0 + bult * (std::f32::consts::PI * s).sin());
+    let doel = [da[0] + (db[0] - da[0]) * s, da[1] + (db[1] - da[1]) * s];
+    stand_op(doel, afstand, draai, helling, beeldhoek)
+}
+
+/// Houdt een camera boven en rond de Kaart, zoals de onzichtbare ruimte in de Zaal.
+pub fn klem(p: [f32; 3]) -> [f32; 3] {
+    [p[0].clamp(-400.0, 400.0), p[1].clamp(2.0, 3000.0), p[2].clamp(-450.0, 450.0)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kader(code: Onderdeel) -> [f64; 4] {
+        indeling().provincies.iter().find(|p| p.code == code).unwrap().bbox
+    }
+
+    fn hoeken(bbox: [f64; 4], hoogte: f32) -> Vec<[f32; 3]> {
+        let [x0, z1] = naar_kaart([bbox[0], bbox[1]]);
+        let [x1, z0] = naar_kaart([bbox[2], bbox[3]]);
+        let mut h = Vec::new();
+        for x in [x0, x1] {
+            for z in [z0, z1] {
+                for y in [0.0, hoogte] {
+                    h.push([x, y, z]);
+                }
+            }
+        }
+        h
+    }
+
+    /// De omvang in beeld als deel van het beeld: links, boven, rechts, onder.
+    fn in_beeld(s: &Camerastand, bbox: [f64; 4], hoogte: f32) -> [f32; 4] {
+        let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for h in hoeken(bbox, hoogte) {
+            let [x, y] = s.in_beeld(h).expect("voor de camera");
+            let (bx, by) = ((x + 1.0) / 2.0, (1.0 - y) / 2.0);
+            o = [o[0].min(bx), o[1].min(by), o[2].max(bx), o[3].max(by)];
+        }
+        o
+    }
+
+    #[test]
+    fn het_kaartbestand_heeft_twaalf_provincies_binnen_nederland() {
+        let k = indeling();
+        assert_eq!(k.provincies.len(), 12);
+        assert_eq!(k.provincies.iter().map(|p| p.code).collect::<Vec<_>>(), Onderdeel::PROVINCIES);
+        for p in &k.provincies {
+            assert!(p.bbox[0] >= k.bbox[0] && p.bbox[2] <= k.bbox[2], "{}", p.naam);
+            assert!(p.bbox[1] >= k.bbox[1] && p.bbox[3] <= k.bbox[3], "{}", p.naam);
+        }
+    }
+
+    #[test]
+    fn er_zijn_veertien_vaste_kaart_standpunten_in_de_kaart() {
+        let s = standpunten();
+        assert_eq!(s.len(), 14);
+        assert_eq!(s[0].letter, NEDERLAND);
+        assert_eq!(s[1].letter, NEDERLAND_PANEEL);
+        for (p, code) in s[2..].iter().zip(Onderdeel::PROVINCIES) {
+            assert_eq!(p.letter, provinciesleutel(code));
+            assert_eq!(p.provincie, Some(code));
+        }
+        for p in s {
+            assert!(p.vast && p.wereld == Wereld::Kaart && p.toets.is_none(), "{}", p.letter);
+            assert_eq!(p.overgang.soort, OvergangSoort::Bewegen);
+            assert!((p.overgang.duur() - ZOOM_S).abs() < 1e-6);
+            assert!((p.stand.helling.to_degrees() - HELLING_GRADEN).abs() < 1e-3);
+            assert!((p.stand.draai.to_degrees() - DRAAI_GRADEN).abs() < 1e-3);
+            assert!(p.stand.positie[1] > DIKTE + LIFT, "{} boven de Kaart", p.letter);
+        }
+    }
+
+    #[test]
+    fn nederland_totaal_vult_het_beeld_en_met_paneel_blijft_rechts_vrij() {
+        let k = indeling();
+        let totaal = in_beeld(&standpunten()[0].stand, k.bbox, DIKTE);
+        let paneel = in_beeld(&standpunten()[1].stand, k.bbox, DIKTE);
+        // binnen het vak, en in één richting bijna helemaal gevuld
+        for (o, vak) in [(totaal, VAK_NEDERLAND), (paneel, VAK_PANEEL)] {
+            let [l, t, b, h] = vak;
+            assert!(o[0] >= l - 0.01 && o[2] <= l + b + 0.01, "{o:?} in {vak:?}");
+            assert!(o[1] >= t - 0.01 && o[3] <= t + h + 0.01, "{o:?} in {vak:?}");
+            let gevuld = ((o[2] - o[0]) / b).max((o[3] - o[1]) / h);
+            assert!((gevuld - MARGE).abs() < 0.01, "gevuld {gevuld}");
+        }
+        assert!(paneel[2] < 0.62, "rechts vrij voor het paneel: {paneel:?}");
+        assert!(totaal[2] - totaal[0] > paneel[2] - paneel[0]);
+    }
+
+    #[test]
+    fn een_provincie_staat_opgetild_boven_het_paneel_onderin() {
+        for p in &standpunten()[2..] {
+            let code = p.provincie.unwrap();
+            let o = in_beeld(&p.stand, kader(code), DIKTE + LIFT);
+            let [l, t, b, h] = VAK_PROVINCIE;
+            assert!(o[0] >= l - 0.01 && o[2] <= l + b + 0.01, "{code:?} {o:?}");
+            assert!(o[1] >= t - 0.01 && o[3] <= t + h + 0.01, "{code:?} {o:?}");
+            let midden = [(o[0] + o[2]) / 2.0, (o[1] + o[3]) / 2.0];
+            assert!((midden[0] - 0.5).abs() < 0.02 && (midden[1] - 0.34).abs() < 0.02, "{code:?} {midden:?}");
+        }
+        // Zeeland is kleiner dan Gelderland, dus de camera staat dichterbij
+        let hoogte = |c| standpunten().iter().find(|s| s.provincie == Some(c)).unwrap().stand.positie[1];
+        assert!(hoogte(Onderdeel::PV29) < hoogte(Onderdeel::PV25));
+    }
+
+    #[test]
+    fn de_zoom_tussen_twee_provincies_zoomt_halverwege_licht_uit() {
+        let s = standpunten();
+        let (a, b) = (&s[2].stand, &s[12].stand); // Groningen naar Zeeland
+        assert_eq!(tussen(a, b, 0.0), *a);
+        let eind = tussen(a, b, 1.0);
+        for i in 0..3 {
+            assert!((eind.positie[i] - b.positie[i]).abs() < 0.01, "{eind:?} {b:?}");
+        }
+        let midden = tussen(a, b, 0.5);
+        let gewoon = (a.positie[1] * b.positie[1]).sqrt();
+        assert!(midden.positie[1] > gewoon * 1.2, "uitzoom-boog: {} tegen {gewoon}", midden.positie[1]);
+        assert!(midden.positie[1] < gewoon * 1.71);
+        // van een Provincie naar heel Nederland is er geen grote bult
+        let nl = tussen(&s[2].stand, &s[0].stand, 0.5);
+        assert!(nl.positie[1] < s[0].stand.positie[1] * 1.2);
+        // de camera blijft de hele weg in de vaste richting
+        for i in 0..=10 {
+            let t = tussen(a, b, i as f32 / 10.0);
+            assert!((t.helling - a.helling).abs() < 1e-5 && (t.draai - a.draai).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn klem_houdt_de_camera_boven_de_kaart() {
+        assert_eq!(klem([0.0, -5.0, 0.0])[1], 2.0);
+        assert_eq!(klem([9000.0, 100.0, -9000.0]), [400.0, 100.0, -450.0]);
+    }
+}

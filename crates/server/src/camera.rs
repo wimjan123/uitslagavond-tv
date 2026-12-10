@@ -19,6 +19,8 @@ use gedeeld::camera::{
     Stoelbeweging, TIKKEN_PER_SECONDE, Zaalbeweging, aanschuif_overgang,
 };
 use gedeeld::camerarit::{Camerarit, OPNAME_MAX_S, RitBegin, Ritbaan, als_opnamepunt};
+use gedeeld::kaart::{self, Wereld};
+use gedeeld::onderdeel::Onderdeel;
 use gedeeld::zaalprofiel::{Achterwand, Vliegruimte, Zaalprofiel};
 #[cfg(test)]
 use gedeeld::zaalprofiel::STANDAARD;
@@ -233,6 +235,8 @@ pub const UITGLIJDEN_S: f32 = 0.5;
 const RIJDEN: [f32; 2] = [0.6, 2.0]; // meter per seconde
 const DRAAIEN: [f32; 2] = [25.0, 70.0]; // graden per seconde
 const ZOOMEN: [f32; 2] = [10.0, 30.0]; // graden beeldhoek per seconde
+/// Zoveel keer sneller rijdt de Vrije camera op de Kaart (in km) dan in de Zaal (in meter).
+const KAART_TEMPO: f32 = 12.0;
 /// Verder omhoog of omlaag kijken kan niet: zo slaat de camera nooit over de kop.
 const MAX_HELLING: f32 = 85.0;
 const BEELDHOEK: [f32; 2] = [10.0, 100.0];
@@ -258,8 +262,9 @@ impl VrijeCamera {
         }
     }
 
-    /// Eén tik verder.
-    fn stap(&mut self, stuur: &Stuur, ruimte: &Ruimte) {
+    /// Eén tik verder, in de Zaal binnen de `ruimte`, op de Kaart (`None`) boven het land en
+    /// [`KAART_TEMPO`] keer zo snel.
+    fn stap(&mut self, stuur: &Stuur, ruimte: Option<&Ruimte>) {
         let dt = 1.0 / TIKKEN_PER_SECONDE as f32;
         let mut wens = if self.stuurbaar {
             stuur.wens()
@@ -275,6 +280,7 @@ impl VrijeCamera {
         }
         let [vooruit, opzij, omhoog, draai, kijk, zoom, snel] = self.glad;
         let tempo = |[langzaam, vlug]: [f32; 2]| langzaam + (vlug - langzaam) * snel;
+        let schaal = if ruimte.is_some() { 1.0 } else { KAART_TEMPO };
         let s = &mut self.stand;
 
         s.draai -= draai * tempo(DRAAIEN).to_radians() * dt;
@@ -295,8 +301,12 @@ impl VrijeCamera {
                 ),
                 [0.0, omhoog, 0.0],
             ),
-            tempo(RIJDEN),
+            tempo(RIJDEN) * schaal,
         );
+        let Some(ruimte) = ruimte else {
+            s.positie = kaart::klem(add(s.positie, scale(v, dt)));
+            return;
+        };
         // Bij de rand remt de camera af in de richting van de rand, en houdt hij zijn snelheid
         // langs de rand: zo glijdt hij er zacht langs.
         let binnen = ruimte.klem_binnen(s.positie, ZACHTE_RAND);
@@ -399,6 +409,9 @@ pub struct Beweging {
     na_aankomst: NaAankomst,
     /// Na de overgang rijdt de camera deze Camerarit, zonder pauze.
     rit: Option<Arc<Ritbaan>>,
+    /// Op de Kaart zoomt de overgang met een lichte uitzoom-boog ([`kaart::tussen`]) en geldt de
+    /// ruimte van de Zaal niet.
+    kaart: bool,
 }
 
 
@@ -417,6 +430,7 @@ impl Beweging {
             overgang: CameraOvergang::default(),
             na_aankomst,
             rit: None,
+            kaart: false,
         }
     }
 
@@ -432,7 +446,12 @@ impl Beweging {
             overgang,
             na_aankomst: NaAankomst::Stil,
             rit: None,
+            kaart: false,
         }
+    }
+
+    fn klem(&self, p: [f32; 3], ruimte: &Ruimte) -> [f32; 3] {
+        if self.kaart { kaart::klem(p) } else { ruimte.klem(p) }
     }
 
     /// De stand op deze tik.
@@ -441,6 +460,11 @@ impl Beweging {
         if verstreken < self.tikken {
             let t = verstreken as f32 / self.tikken as f32;
             let s = self.overgang.voortgang(t);
+            if self.kaart {
+                let mut stand = kaart::tussen(&self.van, &self.naar, s);
+                stand.positie = kaart::klem(stand.positie);
+                return stand;
+            }
             let hoek = |a: f32, b: f32| a + kortste_hoek(b - a) * s;
             return Camerastand {
                 positie: ruimte.klem(self.route.punt(s)),
@@ -465,14 +489,14 @@ impl Beweging {
                     beeldhoek: self.van.beeldhoek + (s.beeldhoek - self.van.beeldhoek) * f,
                 };
             }
-            s.positie = ruimte.klem(s.positie);
+            s.positie = self.klem(s.positie, ruimte);
             return s;
         }
         let mut stand = self.naar;
         if let NaAankomst::Schuiven { richting, cm_per_s } = self.na_aankomst {
             let sec = (verstreken - self.tikken) as f32 / TIKKEN_PER_SECONDE as f32;
             let afstand = cm_per_s / 100.0 * geschoven(sec);
-            stand.positie = ruimte.klem(add(stand.positie, scale(norm(richting), afstand)));
+            stand.positie = self.klem(add(stand.positie, scale(norm(richting), afstand)), ruimte);
         }
         stand
     }
@@ -603,6 +627,8 @@ impl Doel {
                         stand: beweging.stand_op_in(stoel, 1.0, &stand.zaalprofiel)?,
                         overgang: CameraOvergang::default(),
                         na_aankomst: NaAankomst::Stil,
+                        wereld: Wereld::Zaal,
+                        provincie: None,
                     }))
                 }
             })
@@ -623,6 +649,8 @@ impl Doel {
                         stand: beweging.stand_op_in(van, tot, 1.0, &stand.zaalprofiel)?,
                         overgang,
                         na_aankomst: NaAankomst::Stil,
+                        wereld: Wereld::Zaal,
+                        provincie: None,
                     }))
                 }
             })
@@ -655,6 +683,15 @@ impl Doel {
         Doel::van_voor(stand, letter, false)
     }
 
+    /// De wereld van het doel en op de Kaart de opgetilde Provincie.
+    fn wereld(&self) -> (Wereld, Option<Onderdeel>) {
+        match self {
+            Doel::Standpunt(s) => (s.wereld, s.provincie),
+            Doel::Rit(r) => (r.wereld, None),
+            Doel::Baan { .. } => (Wereld::Zaal, None),
+        }
+    }
+
     /// Het Doel met deze sleutel, of anders Standpunt A (dat is er altijd, tenzij de Stand stuk is).
     fn of_a_voor(stand: &Stand, letter: &str, voorbeeld: bool) -> Doel {
         Doel::van_voor(stand, letter, voorbeeld)
@@ -667,6 +704,12 @@ impl Doel {
 
     /// De beweging erheen vanaf `van`, en of dat een knip is.
     fn beweging(&self, tik: u64, van: Camerastand, knip: bool, ruimte: &Ruimte) -> (Beweging, bool) {
+        let (mut b, knipt) = self.beweging_in_de_zaal(tik, van, knip, ruimte);
+        b.kaart = self.wereld().0 == Wereld::Kaart;
+        (b, knipt)
+    }
+
+    fn beweging_in_de_zaal(&self, tik: u64, van: Camerastand, knip: bool, ruimte: &Ruimte) -> (Beweging, bool) {
         match self {
             Doel::Standpunt(s) => {
                 if knip || matches!(s.overgang.soort, OvergangSoort::Knippen | OvergangSoort::Overvloeien) {
@@ -710,6 +753,12 @@ impl Doel {
     /// Het beginbeeld van dit Doel voor het Voorbeeld: een Standpunt of het startpunt van een
     /// klaargezette Camerarit (stilstaand, zodat de rit pas bij Take op Live begint; ADR 0005).
     fn beginbeeld(&self, tik: u64) -> Beweging {
+        let mut b = self.beginbeeld_in_de_zaal(tik);
+        b.kaart = self.wereld().0 == Wereld::Kaart;
+        b
+    }
+
+    fn beginbeeld_in_de_zaal(&self, tik: u64) -> Beweging {
         match self {
             Doel::Standpunt(s) => Beweging::knip(tik, s.stand, NaAankomst::Stil),
             Doel::Rit(r) => {
@@ -728,6 +777,9 @@ pub struct Spoor {
     /// Met de Vrije camera gaat de beweging niet op: dan staat de camera waar deze hem zet.
     pub vrij: Option<VrijeCamera>,
     pub snede: u32,
+    /// De wereld waarin de camera staat, en op de Kaart de opgetilde Provincie.
+    pub wereld: Wereld,
+    pub provincie: Option<Onderdeel>,
 }
 
 impl Spoor {
@@ -742,16 +794,39 @@ impl Spoor {
         Camerapunt {
             stand: self.stand(tik, ruimte),
             snede: self.snede,
+            wereld: self.wereld,
+            provincie: self.provincie,
         }
     }
 
-    /// Naar een Standpunt of Camerarit, vanaf `van`.
+    /// Naar een Standpunt of Camerarit, vanaf `van`. Naar een andere wereld knipt de camera
+    /// altijd; het overvloeien doet de Renderer (ADR 0005).
     fn ga_naar(&mut self, tik: u64, van: Camerastand, doel: &Doel, knip: bool, ruimte: &Ruimte) {
+        let (wereld, provincie) = doel.wereld();
+        let knip = knip || wereld != self.wereld;
         let (beweging, knipt) = doel.beweging(tik, van, knip, ruimte);
         self.beweging = beweging;
         self.vrij = None;
+        self.wereld = wereld;
+        self.provincie = provincie;
         if knipt {
             self.snede = self.snede.wrapping_add(1);
+        }
+    }
+
+    /// Meteen op het beginbeeld van een Doel, zoals het Voorbeeld van een klaargezette Graphic.
+    fn knip_naar_begin(&mut self, tik: u64, doel: &Doel) {
+        (self.wereld, self.provincie) = doel.wereld();
+        self.beweging = doel.beginbeeld(tik);
+        self.vrij = None;
+        self.snede = self.snede.wrapping_add(1);
+    }
+
+    /// Een stap van de Vrije camera, in de wereld waar hij staat.
+    fn stap_vrij(&mut self, stuur: &Stuur, ruimte: &Ruimte) {
+        let ruimte = (self.wereld == Wereld::Zaal).then_some(ruimte);
+        if let Some(v) = &mut self.vrij {
+            v.stap(stuur, ruimte);
         }
     }
 
@@ -803,6 +878,8 @@ impl Cameraregie {
             beweging: Beweging::knip(tik, standpunt_of_a(stand, "A").stand, NaAankomst::Stil),
             vrij: None,
             snede: 0,
+            wereld: Wereld::Zaal,
+            provincie: None,
         };
         let doel = Doel::of_a(stand, &stand.camera.standpunt);
         let van = ether.stand(tik, &ruimte);
@@ -881,6 +958,8 @@ impl Cameraregie {
             // vanaf hier rekent het Voorbeeld zelf, vanaf waar de Ether nu is
             self.voorbeeld.beweging = self.ether.beweging.clone();
             self.voorbeeld.vrij = self.ether.vrij.clone();
+            self.voorbeeld.wereld = self.ether.wereld;
+            self.voorbeeld.provincie = self.ether.provincie;
         }
         if let Some(p) = c.proef.as_ref().filter(|p| self.laatste_proef != Some(p.sinds)) {
             self.laatste_proef = Some(p.sinds);
@@ -888,6 +967,7 @@ impl Cameraregie {
                 let van = self.ether.stand(tik, &self.ruimte);
                 // het Voorbeeld springt naar waar de Ether staat
                 self.voorbeeld.snede = self.voorbeeld.snede.wrapping_add(1);
+                self.voorbeeld.wereld = self.ether.wereld;
                 self.voorbeeld.ga_naar(tik, van, &doel, false, &self.ruimte);
                 self.bron = Voorbeeldbron::Proef;
             }
@@ -921,9 +1001,7 @@ impl Cameraregie {
         }
         let doel = Doel::of_a_voor(stand, &letter, true);
         if self.bron != Voorbeeldbron::Doel(doel.clone()) {
-            self.voorbeeld.beweging = doel.beginbeeld(tik);
-            self.voorbeeld.vrij = None;
-            self.voorbeeld.snede = self.voorbeeld.snede.wrapping_add(1);
+            self.voorbeeld.knip_naar_begin(tik, &doel);
             self.bron = Voorbeeldbron::Doel(doel);
         }
     }
@@ -932,18 +1010,14 @@ impl Cameraregie {
     /// met wat de gamepad nu doet, en neemt op. Roep dit elke tik aan, vóór
     /// [`Cameraregie::beeld`] van dezelfde tik.
     pub fn stap(&mut self, tik: u64, stuur: &Stuur) {
-        if let Some(v) = &mut self.ether.vrij {
-            v.stap(stuur, &self.ruimte);
-        }
+        self.ether.stap_vrij(stuur, &self.ruimte);
         if self.keuze.oefenen {
             // speelt het Voorbeeld iets af, dan neemt de stick het over vanaf waar het is
             if self.bron == Voorbeeldbron::Proef && stuur.stuurt() {
                 self.voorbeeld.maak_vrij(tik, &self.ruimte);
                 self.bron = Voorbeeldbron::Oefenen;
             }
-            if let Some(v) = &mut self.voorbeeld.vrij {
-                v.stap(stuur, &self.ruimte);
-            }
+            self.voorbeeld.stap_vrij(stuur, &self.ruimte);
         }
         if let Some((_, punten)) = &mut self.opname
             && punten.len() < OPNAME_MAX
@@ -958,8 +1032,8 @@ impl Cameraregie {
         let (voorbeeld, voorbeeld_rit) = match self.bron {
             Voorbeeldbron::Ether => (
                 Camerapunt {
-                    stand: ether.stand,
                     snede: self.voorbeeld.snede,
+                    ..ether
                 },
                 None,
             ),
@@ -2365,5 +2439,113 @@ mod tests {
         regie.volg(&stand, 3 * T);
         assert!((regie.beeld(3 * T).ether.stand.positie[0] + 2.0).abs() < 1e-3);
         assert!((regie.beeld(4 * T).ether.stand.positie[0] + 1.0).abs() < 1e-3, "rit rijdt nu live");
+    }
+
+    /// Een Stand in Provinciale Staten met de regie op Standpunt A in de Zaal.
+    fn ps() -> (Stand, u64, Cameraregie) {
+        let mut stand = Stand::default();
+        let mut v = 0;
+        doe(&mut stand, &mut v, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+        let regie = Cameraregie::nieuw(&stand, 0, Ruimte::van_profiel(&stand.zaalprofiel));
+        (stand, v, regie)
+    }
+
+    fn kaartstandpunten(stand: &Stand) -> Vec<Standpunt> {
+        stand.standpunten.iter().filter(|s| s.wereld == Wereld::Kaart).cloned().collect()
+    }
+
+    #[test]
+    fn de_camera_gaat_naar_elk_van_de_veertien_kaart_standpunten_zoals_het_kaartbestand_zegt() {
+        let (mut stand, mut v, mut regie) = ps();
+        let kaart = kaartstandpunten(&stand);
+        assert_eq!(kaart.len(), 14);
+        assert_eq!(kaart, kaart::vaste_standpunten(&kaart::Kaartindeling::uit_json(kaart::KAARTBESTAND).unwrap()));
+        let mut tik = 0;
+        for s in &kaart {
+            doe(&mut stand, &mut v, kies(&s.letter, false));
+            regie.volg(&stand, tik);
+            tik += 2 * T;
+            let b = regie.beeld(tik);
+            assert_eq!(b.ether.wereld, Wereld::Kaart, "{}", s.letter);
+            assert_eq!(b.ether.provincie, s.provincie, "{}", s.letter);
+            assert!(ongeveer(b.ether.stand, s.stand), "{}: {:?} tegen {:?}", s.letter, b.ether.stand, s.stand);
+        }
+    }
+
+    #[test]
+    fn van_de_zaal_naar_de_kaart_knipt_de_camera_en_wisselt_hij_van_wereld() {
+        let (mut stand, mut v, mut regie) = ps();
+        let voor = regie.beeld(0).ether;
+        assert_eq!(voor.wereld, Wereld::Zaal);
+        doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some(kaart::NEDERLAND.into()) });
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 10);
+        let na = regie.beeld(10).ether;
+        assert_eq!(na.wereld, Wereld::Kaart);
+        assert_ne!(na.snede, voor.snede, "een knip: de Renderer vult niets in");
+        let nl = standpunt(&stand, kaart::NEDERLAND);
+        assert!(ongeveer(na.stand, nl), "meteen op Nederland totaal, buiten de ruimte van de Zaal");
+        assert!(na.stand.positie[1] > 100.0, "honderden km boven de Kaart: {:?}", na.stand.positie);
+
+        // en terug knipt hij naar A in de Zaal
+        doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some("A".into()) });
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 20);
+        let terug = regie.beeld(20).ether;
+        assert_eq!(terug.wereld, Wereld::Zaal);
+        assert_eq!(terug.provincie, None);
+        assert_ne!(terug.snede, na.snede);
+        assert!(ongeveer(terug.stand, standpunt(&stand, "A")));
+    }
+
+    #[test]
+    fn binnen_de_kaart_zoomt_de_camera_in_een_komma_acht_seconden_met_een_lichte_uitzoomboog() {
+        let (mut stand, mut v, mut regie) = ps();
+        doe(&mut stand, &mut v, kies("kaart-PV20", true));
+        regie.volg(&stand, 0);
+        let snede = regie.beeld(0).ether.snede;
+        doe(&mut stand, &mut v, kies("kaart-PV29", false));
+        regie.volg(&stand, T);
+        let (a, b) = (standpunt(&stand, "kaart-PV20"), standpunt(&stand, "kaart-PV29"));
+        let halverwege = regie.beeld(T + 90).ether;
+        assert_eq!(halverwege.snede, snede, "geen knip binnen de Kaart");
+        assert_eq!(halverwege.provincie, Some(Onderdeel::PV29));
+        assert!(ongeveer(halverwege.stand, kaart::tussen(&a, &b, 0.5)));
+        assert!(halverwege.stand.positie[1] > (a.positie[1] * b.positie[1]).sqrt() * 1.2, "uitzoom-boog");
+        assert!(!ongeveer(regie.beeld(T + 179).ether.stand, b));
+        assert!(ongeveer(regie.beeld(T + 180).ether.stand, b), "na 1,8 s aangekomen");
+    }
+
+    #[test]
+    fn het_voorbeeld_toont_een_klaargezet_kaart_standpunt_terwijl_de_ether_in_de_zaal_blijft() {
+        let (mut stand, mut v, mut regie) = ps();
+        doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some("kaart-PV26".into()) });
+        regie.volg(&stand, 5);
+        let b = regie.beeld(5);
+        assert_eq!(b.ether.wereld, Wereld::Zaal);
+        assert_eq!(b.voorbeeld.wereld, Wereld::Kaart);
+        assert_eq!(b.voorbeeld.provincie, Some(Onderdeel::PV26));
+        assert!(ongeveer(b.voorbeeld.stand, standpunt(&stand, "kaart-PV26")));
+    }
+
+    #[test]
+    fn de_vrije_camera_op_de_kaart_blijft_boven_het_land_en_niet_in_de_zaal() {
+        let (mut stand, mut v, mut regie) = ps();
+        doe(&mut stand, &mut v, kies(kaart::NEDERLAND, true));
+        regie.volg(&stand, 0);
+        doe(&mut stand, &mut v, Opdracht::ZetVrijeCamera { aan: true });
+        regie.volg(&stand, 0);
+        let mut tik = 0;
+        let start = regie.beeld(0).ether.stand;
+        let vooruit = Stuur { links: [0.0, 1.0], snel: true, ..Stuur::LOS };
+        let standen = stuur(&mut regie, &mut tik, 2 * T, vooruit);
+        let eind = standen.last().unwrap();
+        assert_eq!(regie.beeld(tik).ether.wereld, Wereld::Kaart);
+        let afstand = ((eind.positie[0] - start.positie[0]).powi(2) + (eind.positie[2] - start.positie[2]).powi(2)).sqrt();
+        assert!(afstand > 20.0, "rijdt in km, niet in meter: {afstand}");
+        assert!((eind.positie[1] - start.positie[1]).abs() < 1e-3, "de ruimte van de Zaal klemt niet");
+        let omlaag = Stuur { omlaag: 1.0, snel: true, ..Stuur::LOS };
+        let standen = stuur(&mut regie, &mut tik, 60 * T, omlaag);
+        assert!(standen.iter().all(|s| s.positie[1] >= 2.0), "nooit door de Kaart");
     }
 }

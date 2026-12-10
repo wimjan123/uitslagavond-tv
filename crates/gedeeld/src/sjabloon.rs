@@ -75,6 +75,34 @@ pub struct Stijl {
     /// krijgt de standaard.
     #[serde(default = "standaard_kleurkracht")]
     pub kleurkracht: u8,
+    /// De kleuren van de Kaart in Provinciale Staten. Een Stand van vóór de Kaart krijgt de
+    /// standaard.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub kaart: Kaartstijl,
+}
+
+/// De kleuren van de Kaart (variant B van het kaartprototype): de zee eromheen, de
+/// provinciegrenzen en een gebied zonder cijfers.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+#[ts(export)]
+pub struct Kaartstijl {
+    #[ts(type = "string")]
+    pub zee: Kleur,
+    #[ts(type = "string")]
+    pub grens: Kleur,
+    #[ts(type = "string")]
+    pub neutraal: Kleur,
+}
+
+impl Default for Kaartstijl {
+    fn default() -> Self {
+        Kaartstijl {
+            zee: Kleur { r: 0x0f, g: 0x27, b: 0x40 },
+            grens: Kleur { r: 0xff, g: 0xff, b: 0xff },
+            neutraal: Kleur { r: 0x3d, g: 0x46, b: 0x54 },
+        }
+    }
 }
 
 /// De Kleurkracht van de standaardstijl, in procent.
@@ -281,6 +309,7 @@ impl Default for Stijl {
             beweging: Beweging::default(),
             kleurovergang: Kleurovergang::default(),
             kleurkracht: KLEURKRACHT,
+            kaart: Kaartstijl::default(),
         }
     }
 }
@@ -331,6 +360,7 @@ fn oude_standaard() -> Stijl {
         beweging: Beweging::default(),
         kleurovergang: Kleurovergang::default(),
         kleurkracht: KLEURKRACHT,
+        kaart: Kaartstijl::default(),
     }
 }
 
