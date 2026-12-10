@@ -115,3 +115,11 @@ test("de hoogste actuele bron en zetelsom blijven los van historische sets en ge
   assert.ok(actueel);
   assert.equal(som(actueel), zetelaantal(drenthe, "PV22"));
 });
+
+test("een net aangemaakte lege set verdringt de gevulde exitpoll niet", () => {
+  const sets: Cijfers["sets"] = [
+    { ...set("exit", "Exitpoll", { alfa: 30 }), soort: "exitpoll", onderdeel: "PV26", tijd: "21:00" },
+    { ...set("tussen", "Tussenstand", {}), soort: "tussenstand", onderdeel: "PV26", tijd: "22:00" },
+  ];
+  assert.equal(hoogsteSet(sets)?.id, "exit");
+});

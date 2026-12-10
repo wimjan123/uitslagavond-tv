@@ -21,7 +21,7 @@ import type { Standpunt } from "../typen/Standpunt";
 
 // VOORBEELDGEGEVENS
 const set = (id: string, onderdeel: Cijferset["onderdeel"], soort: Cijferset["soort"], extra: Partial<Cijferset> = {}) =>
-  ({ id, onderdeel, soort, label: id, zetels: {}, vergrendeld: false, versie: 1, ...extra }) as Cijferset;
+  ({ id, onderdeel, soort, label: id, zetels: { alfa: 1 }, vergrendeld: false, versie: 1, ...extra }) as Cijferset;
 
 const sets = [
   set("ps2023-PV26", "PV26", "uitslag", { jaar: 2023, historisch: true }),

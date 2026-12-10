@@ -43,9 +43,11 @@ export function setsIn(cijfers: Pick<Cijfers, "sets">, onderdeel: Onderdeel): Ci
   return cijfers.sets.filter((s) => onderdeelVan(s) === onderdeel);
 }
 
+/** De betrouwbaarste actuele set met cijfers (gelijk aan `Cijfers::hoogste_set`). */
 export function hoogsteSet(sets: Cijferset[]): Cijferset | undefined {
   return sets.reduce<Cijferset | undefined>((beste, set) => {
-    if (set.historisch) return beste;
+    // een net aangemaakte lege set telt niet mee
+    if (set.historisch || som(set) === 0) return beste;
     if (!beste) return set;
     const verschil = bronsoorten[set.soort].rang - bronsoorten[beste.soort].rang;
     return verschil > 0 || (verschil === 0 && (set.tijd ?? "") >= (beste.tijd ?? "")) ? set : beste;

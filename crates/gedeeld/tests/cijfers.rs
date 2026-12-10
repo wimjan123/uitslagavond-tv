@@ -460,3 +460,17 @@ fn een_graphic_wisselt_alleen_naar_een_vergelijking_in_hetzelfde_onderdeel() {
     assert_eq!(stand.cijfers.partij("cu-sgp").unwrap().eerste_kamer_partij(Onderdeel::PV29), Some("cu"));
     assert!(stand.cijfers.hoogste_set(Onderdeel::PV22).is_none());
 }
+
+#[test]
+fn een_lege_nieuwe_set_verdringt_de_gevulde_exitpoll_niet() {
+    use gedeeld::cijfers::Onderdeel;
+    // VOORBEELDGEGEVENS: een exitpoll voor Utrecht en een net aangemaakte, nog lege tussenstand
+    let stand = stand_uit(r#"{
+        "partijen":[{"sleutel":"a","naam":"A","doet_mee_in":["PV26"]}],
+        "sets":[
+            {"id":"exit","onderdeel":"PV26","label":"Exitpoll","soort":"exitpoll","tijd":"21:00","zetels":{"a":30}},
+            {"id":"tussen","onderdeel":"PV26","label":"Tussenstand","soort":"tussenstand","tijd":"22:00","zetels":{}}
+        ]
+    }"#);
+    assert_eq!(stand.cijfers.hoogste_set(Onderdeel::PV26).map(|s| s.id.as_str()), Some("exit"));
+}
