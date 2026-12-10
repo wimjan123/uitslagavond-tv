@@ -4,6 +4,7 @@
 // Rechts: Directe Inspector — direct gekoppeld aan Preview (geen verwarrend 3e minischermpje):
 //        standaard "Camera blijft lopen" zodat je een Graphic direct over een lopend pannetje legt.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { DOORREKENING, doorrekeningMelding, hoogsteSet, onderdelen, setsIn } from "../cijfers/onderdelen";
 import { createPortal } from "react-dom";
 import {
   Camera,
@@ -23,21 +24,36 @@ import {
   Trash2,
 } from "lucide-react";
 import { graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
+import { kabinetsregel, kabinetstelling, kanKabinetsteller } from "../kabinet/kabinetsteller";
 import { stoelVan } from "../persoonskaart/persoonskaart";
-import { filterPresets, GROEPEN, presetTitel, statusVan } from "../presets/presets";
+import { filterPresets, GROEPEN, presetInhoud, presetTitel, statusVan } from "../presets/presets";
 import type { Groep } from "../presets/presets";
 import { Schets } from "../presets/Schets";
 import {
   BOVEN_HET_PANEEL,
   BOVEN_HET_PANEEL_NAAM,
   cameraProfielVanGraphic,
+  coalitieGroepNaam,
   gerichteBewegingNaam,
   passendeCameraKeuzes,
 } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
 import { biedHerstel } from "../regie/herstel";
+import { TK_MEERDERHEID } from "../coalitie/meerderheid";
 import { useRegie } from "../regie/regie";
 import { PRESETS } from "../regie/take";
+import {
+  PROVINCIEBALK,
+  filterOpOnderdeel,
+  onderdelenVoorSjabloon,
+  onderdeelPillen,
+  onderdeelVanGraphic,
+  provincieKlik,
+  provincieStatus,
+  provincieVanGraphic,
+} from "../regie/provinciebalk";
+import type { Onderdeelfilter } from "../regie/provinciebalk";
+import type { Onderdeel } from "../typen/Onderdeel";
 import { benodigd, geldendSjabloon, lijst as sjablonenLijst } from "../vormgeving/sjablonen";
 import type { Graphic } from "../typen/Graphic";
 import type { Indeling } from "../typen/Indeling";
@@ -53,7 +69,7 @@ const CAMERA_GROEPEN: { soort: Camerakeus["soort"]; label: string }[] = [
   { soort: "Partijbeweging", label: "Bewegingen naar de Partij" },
   { soort: "Stoelbeweging", label: "Bewegingen naar de Stoel" },
   { soort: "Zaalbeweging", label: "Zetelverdeling-bewegingen" },
-  { soort: "Coalitiebeweging", label: "Coalitie & 76-grens" },
+  { soort: "Coalitiebeweging", label: "Coalitie & meerderheid" },
   { soort: "Paneelbeweging", label: "Bewegingen boven het paneel" },
   { soort: "Standpunt", label: "Standpunten" },
   { soort: "Camerarit", label: "Cameraritten" },
@@ -63,7 +79,7 @@ function cameraLabelKort(stand: Stand, letter: string | undefined): string {
   if (!letter) return "";
   if (letter === BLIJF) return "Loopt door";
   if (letter === BOVEN_HET_PANEEL) return BOVEN_HET_PANEEL_NAAM;
-  const gericht = gerichteBewegingNaam(letter);
+  const gericht = gerichteBewegingNaam(letter, stand.zaalplattegrond);
   if (gericht) return gericht;
   const sp = stand.standpunten.find((p) => p.letter === letter);
   if (sp) return sp.toets ?? sp.letter;
@@ -81,6 +97,7 @@ type TemplateKeuze =
   | "TweeSets"
   | "PartijUitgelicht"
   | "Persoonskaart"
+  | "Kabinetsstand"
   | `eigen:${string}`;
 
 const VASTE_TEMPLATES: { id: TemplateKeuze; naam: string; groep: string }[] = [
@@ -92,6 +109,7 @@ const VASTE_TEMPLATES: { id: TemplateKeuze; naam: string; groep: string }[] = [
   { id: "TweeSets", naam: "Twee sets", groep: "Vergelijking" },
   { id: "PartijUitgelicht", naam: "Partij uitgelicht", groep: "Focus partij" },
   { id: "Persoonskaart", naam: "Persoonskaart", groep: "Kamerlid" },
+  { id: "Kabinetsstand", naam: "Kabinetsstand", groep: "Kabinet in beide Kamers" },
 ];
 
 interface MenuPositie {
@@ -104,12 +122,17 @@ interface MenuPositie {
 export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) {
   const regie = useRegie();
   const stand = regie.stand?.stand;
+  const ps = stand?.uitzendmodus === "ProvincialeStaten";
+  const kamer = ps ? "EersteKamer" : "TweedeKamer";
+  // in Provinciale Staten kiest de Regie het onderdeel van de set: de Eerste Kamer of een Provincie
+  const [onderdeelKeuze, setOnderdeelKeuze] = useState<Onderdeel>("EersteKamer");
 
   // Media Pool UI state
   const [weergave, setWeergave] = useState<"kaarten" | "lijst">(() =>
     localStorage.getItem("deck-pool-view") === "lijst" ? "lijst" : "kaarten",
   );
   const [groep, setGroep] = useState<Groep | null>(null);
+  const [onderdeelFilter, setOnderdeelFilter] = useState<Onderdeelfilter>(null);
   const [alleenTablet, setAlleenTablet] = useState(false);
   const [zoek, setZoek] = useState("");
   const [menuPos, setMenuPos] = useState<MenuPositie | null>(null);
@@ -122,14 +145,22 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const [bewerkPresetNr, setBewerkPresetNr] = useState<number | null>(null);
   const [presetNaam, setPresetNaam] = useState("");
   const [sjabloonKeuze, setSjabloonKeuze] = useState<TemplateKeuze>("Titelkaart");
+  const aangebodenOnderdelen = onderdelenVoorSjabloon(sjabloonKeuze);
+  const setOnderdeel = !ps ? kamer : aangebodenOnderdelen.includes(onderdeelKeuze) ? onderdeelKeuze : "EersteKamer";
+  const grafiekSets = useMemo(() => stand ? setsIn(stand.cijfers, setOnderdeel) : [], [stand?.cijfers, setOnderdeel]);
   const [kop, setKop] = useState("");
   const [regel, setRegel] = useState("");
   const [setId, setSetId] = useState("");
   const [tweedeSetId, setTweedeSetId] = useState("");
   const [partijSleutel, setPartijSleutel] = useState("");
+  const [restzetelVoetnoot, zetRestzetelVoetnoot] = useState(false);
+  const [zonderVerloop, zetZonderVerloop] = useState(false);
+  const [kabinetstellerAan, zetKabinetstellerAan] = useState(false);
   const [indeling, setIndeling] = useState<Indeling>("Uitslagindeling");
   const [wieId, setWieId] = useState("");
-  const [wieSoort, setWieSoort] = useState<"Kamerlid" | "Eigen">("Kamerlid");
+  const [nieuwePersoon, setNieuwePersoon] = useState("");
+  const [persoonOpslaan, setPersoonOpslaan] = useState(false);
+  const [wieSoort, setWieSoort] = useState<"Kamerlid" | "Eigen">(ps ? "Eigen" : "Kamerlid");
   const [eigenVelden, setEigenVelden] = useState<Record<string, string>>({});
   const [cameraModus, setCameraModus] = useState<"blijf" | "kies">("blijf");
   const [standpuntKeuze, setStandpuntKeuze] = useState<string>("A");
@@ -162,11 +193,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   useEffect(() => {
     if (!stand) return;
-    if (!setId && stand.cijfers.sets[0]) setSetId(stand.cijfers.sets[0].id);
-    if (!tweedeSetId && stand.cijfers.sets[1]) setTweedeSetId(stand.cijfers.sets[1].id);
     if (!partijSleutel && stand.cijfers.partijen[0]) setPartijSleutel(stand.cijfers.partijen[0].sleutel);
-    if (!wieId && stand.kamer.kamerleden[0]) setWieId(stand.kamer.kamerleden[0].id);
-  }, [stand?.cijfers.sets.length, stand?.cijfers.partijen.length, stand?.kamer.kamerleden.length]);
+    const persoon = wieSoort === "Eigen" ? stand.personen[0] : stand.kamer.kamerleden[0];
+    if (!wieId && persoon) setWieId(persoon.id);
+  }, [stand?.cijfers.partijen.length, stand?.kamer.kamerleden.length, stand?.personen.length, wieSoort, wieId]);
 
   const eigenSjablonen = useMemo(() => {
     if (!stand) return [];
@@ -175,7 +205,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   const zichtbarePresets = useMemo(() => {
     if (!stand) return [];
-    const basis = filterPresets(stand.presets, groep, alleenTablet);
+    const basis = ps
+      ? filterOpOnderdeel(filterPresets(stand.presets, null, alleenTablet), stand, onderdeelFilter)
+      : filterPresets(stand.presets, groep, alleenTablet);
     const q = zoek.trim().toLowerCase();
     if (!q) return basis;
     return basis.filter(
@@ -184,12 +216,31 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         String(p.nummer) === q ||
         (!p.zonder_graphic && sjabloonNaam(p.graphic, stand.sjablonen).toLowerCase().includes(q)),
     );
-  }, [stand?.presets, stand?.sjablonen, groep, alleenTablet, zoek]);
+  }, [stand?.presets, stand?.sjablonen, stand?.cijfers, stand?.standpunten, groep, onderdeelFilter, alleenTablet, zoek, ps]);
+
+  const pillen = useMemo(
+    () => (stand && ps ? onderdeelPillen(stand.presets, stand) : []),
+    [stand?.presets, stand?.cijfers, stand?.standpunten, ps],
+  );
+
+  const persoonOnvolledig = ps && sjabloonKeuze === "Persoonskaart" && !zonderGraphic
+    && !stand?.personen.some((persoon) => persoon.id === wieId);
+
+  const standaardSet = (ps ? hoogsteSet(grafiekSets) : undefined) ?? grafiekSets[0];
+  const gekozenSet = (ps && setOnderdeel === "EersteKamer" && setId === DOORREKENING ? setId : grafiekSets.find((s) => s.id === setId)?.id)
+    ?? (setId === "huidige-kamer" && !ps && sjabloonKeuze === "Zetelverdeling" ? setId : standaardSet?.id ?? "");
+  const gebruiktDoorrekening = gekozenSet === DOORREKENING;
+  const doorrekeningGeblokkeerd = gebruiktDoorrekening && !grafiekSets.some((s) => s.id === DOORREKENING);
+  const restzetel_voetnoot = gebruiktDoorrekening && restzetelVoetnoot ? true : undefined;
+  const tellerMogelijk = !!stand && kanKabinetsteller(stand, gekozenSet);
+  const kabinetsteller = tellerMogelijk && kabinetstellerAan ? true : undefined;
+  const kabinetstand = stand && tellerMogelijk ? kabinetstelling(stand, gekozenSet) : null;
+  const vergelijkbareSets = grafiekSets.filter((s) => s.id !== gekozenSet);
+  const gekozenVergelijking = vergelijkbareSets.find((s) => s.id === tweedeSetId)?.id;
+  const gekozenTweede = gekozenVergelijking ?? vergelijkbareSets[0]?.id ?? gekozenSet;
 
   const conceptGraphic: Graphic | undefined = useMemo(() => {
     if (zonderGraphic) return undefined;
-    const gekozenSet = setId || stand?.cijfers.sets[0]?.id || "";
-    const gekozenTweede = tweedeSetId || stand?.cijfers.sets[1]?.id || gekozenSet;
     const gekozenPartij = partijSleutel || stand?.cijfers.partijen[0]?.sleutel || "";
     if (sjabloonKeuze.startsWith("eigen:")) {
       const id = sjabloonKeuze.slice("eigen:".length);
@@ -205,26 +256,28 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       case "Titelkaart":
         return { sjabloon: "Titelkaart", kop: kop.trim() || "Titelkaart", regel };
       case "Zetelverdeling":
-        return { sjabloon: "Zetelverdeling", set: gekozenSet, indeling, namen: true, zetels: true };
+        return { sjabloon: "Zetelverdeling", set: gekozenSet, indeling, namen: true, zetels: true, restzetel_voetnoot, kabinetsteller };
       case "Zetelbalk":
-        return { sjabloon: "Zetelbalk", set: gekozenSet };
+        return { sjabloon: "Zetelbalk", set: gekozenSet, restzetel_voetnoot, kabinetsteller };
+      case "Kabinetsstand":
+        return { sjabloon: "Kabinetsstand", set: gekozenSet };
       case "UitslagPerPartij":
-        return { sjabloon: "UitslagPerPartij", set: gekozenSet };
+        return { sjabloon: "UitslagPerPartij", set: gekozenSet, restzetel_voetnoot };
       case "WinstEnVerlies":
-        return { sjabloon: "WinstEnVerlies", set: gekozenSet, vergelijk_met: tweedeSetId || undefined };
+        return { sjabloon: "WinstEnVerlies", set: gekozenSet, vergelijk_met: gekozenVergelijking };
       case "TweeSets":
         return { sjabloon: "TweeSets", set: gekozenSet, tweede: gekozenTweede };
       case "PartijUitgelicht":
-        return { sjabloon: "PartijUitgelicht", set: gekozenSet, partij: gekozenPartij };
+        return { sjabloon: "PartijUitgelicht", set: gekozenSet, partij: gekozenPartij, zonder_verloopgrafiek: zonderVerloop || undefined };
       case "Persoonskaart":
         return {
           sjabloon: "Persoonskaart",
-          wie: wieSoort === "Eigen" ? { soort: "Eigen", id: wieId } : { soort: "Kamerlid", id: wieId },
+          wie: ps || wieSoort === "Eigen" ? { soort: "Eigen", id: wieId } : { soort: "Kamerlid", id: wieId },
           regel,
           extra: stand?.persoonskaart_extra ?? { leeftijd: false, woonplaats: false, geboorteplaats: false, in_de_kamer_sinds: false },
         };
     }
-  }, [zonderGraphic, sjabloonKeuze, kop, regel, setId, tweedeSetId, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra]);
+  }, [zonderGraphic, sjabloonKeuze, kop, regel, gekozenSet, gekozenTweede, gekozenVergelijking, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps, restzetel_voetnoot, kabinetsteller, zonderVerloop]);
 
   const persoonHeeftStoel = useMemo(() => {
     if (!stand || sjabloonKeuze !== "Persoonskaart" || wieSoort !== "Kamerlid" || !wieId) return false;
@@ -233,19 +286,22 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   const cameraProfiel = useMemo(() => {
     if (!conceptGraphic) return "Algemeen" as const;
-    return cameraProfielVanGraphic(conceptGraphic, stand?.sjablonen ?? [], persoonHeeftStoel);
-  }, [conceptGraphic, stand?.sjablonen, persoonHeeftStoel]);
+    return cameraProfielVanGraphic(conceptGraphic, stand?.sjablonen ?? [], persoonHeeftStoel, stand?.cijfers);
+  }, [conceptGraphic, stand?.sjablonen, persoonHeeftStoel, stand?.cijfers]);
 
   const passendeOpties = useMemo(() => {
     if (!stand) return [];
-    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel).filter((k) => k.letter !== BLIJF);
+    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel, stand.zaalplattegrond).filter((k) => k.letter !== BLIJF);
   }, [stand?.standpunten, stand?.cameraritten, cameraProfiel]);
 
   const standaardVoorConcept = useMemo(() => {
     if (!stand || !conceptGraphic) return passendeOpties[0]?.letter ?? "A";
-    const sj = geldendSjabloon(stand.sjablonen, sjabloonId(conceptGraphic))?.standpunt;
+    // bij een Provincie geldt het Standpunt van het Sjabloon niet: dat staat in de Zaal
+    const sj = provincieVanGraphic(conceptGraphic, stand.cijfers)
+      ? undefined
+      : geldendSjabloon(stand.sjablonen, sjabloonId(conceptGraphic))?.standpunt;
     if (sj && passendeOpties.some((o) => o.letter === sj)) return sj;
-    const basis = standaardStandpunt(conceptGraphic);
+    const basis = standaardStandpunt(conceptGraphic, stand.cijfers);
     if (basis.startsWith("stoel-")) return "stoel-shot";
     if (passendeOpties.some((o) => o.letter === basis)) return basis;
     return passendeOpties[0]?.letter ?? "A";
@@ -306,6 +362,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   function laadGraphicInVelden(g: Graphic) {
     setZonderGraphic(false);
+    const o = stand && ps ? onderdeelVanGraphic(g, stand.cijfers) : null;
+    if (o && o !== "TweedeKamer") setOnderdeelKeuze(o);
+    zetRestzetelVoetnoot("restzetel_voetnoot" in g && !!g.restzetel_voetnoot);
+    zetKabinetstellerAan("kabinetsteller" in g && !!g.kabinetsteller);
     switch (g.sjabloon) {
       case "Titelkaart":
         setSjabloonKeuze("Titelkaart");
@@ -319,6 +379,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         break;
       case "Zetelbalk":
         setSjabloonKeuze("Zetelbalk");
+        setSetId(g.set);
+        break;
+      case "Kabinetsstand":
+        setSjabloonKeuze("Kabinetsstand");
         setSetId(g.set);
         break;
       case "UitslagPerPartij":
@@ -339,6 +403,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         setSjabloonKeuze("PartijUitgelicht");
         setSetId(g.set);
         setPartijSleutel(g.partij);
+        zetZonderVerloop(!!g.zonder_verloopgrafiek);
         break;
       case "Persoonskaart":
         setSjabloonKeuze("Persoonskaart");
@@ -372,6 +437,32 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     setRegel("");
     setCameraModus("blijf");
     setOvergangKeuze("");
+  }
+
+  /** Eén klik op de provinciebalk: de betrouwbaarste set als Zetelbalk op het Kaart-Standpunt in
+   * Preview en open in de Inspector; zonder cijfers van 2027 (en bij NL) een neutrale zoom. */
+  async function klikProvincie(o: Onderdeel | null) {
+    if (!stand) return;
+    const klik = provincieKlik(stand, o);
+    setBewerkPresetNr(null);
+    setPresetNaam("");
+    setStoelbeeldDraft(undefined);
+    setCameraModus("kies");
+    setStandpuntKeuze(klik.standpunt);
+    if (o) setOnderdeelKeuze(o);
+    if (klik.graphic && klik.graphic.sjabloon === "Zetelbalk") {
+      setZonderGraphic(false);
+      setSjabloonKeuze("Zetelbalk");
+      setSetId(klik.graphic.set);
+      zetRestzetelVoetnoot(false);
+      await regie.stuur({ soort: "ZetCameraKlaar", letter: klik.standpunt }, KLAAR_BIJ);
+      await regie.stuur({ soort: "ZetKlaar", graphic: klik.graphic, standpunt: klik.standpunt }, KLAAR_BIJ);
+    } else {
+      setZonderGraphic(true);
+      // neutraal: geen Graphic van een eerder onderdeel over deze zoom
+      await regie.stuur({ soort: "WisKlaar" }, KLAAR_BIJ);
+      await regie.stuur({ soort: "ZetCameraKlaar", letter: klik.standpunt }, KLAAR_BIJ);
+    }
   }
 
   async function klikPreset(p: Preset) {
@@ -436,6 +527,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         zonder_graphic: zonderGraphic,
         standpunt: effectiefStandpunt,
         stoelbeeld: stoelbeeldDraft,
+        // de Inspector bewerkt het Kaartbeeld niet: dat van de Preset blijft staan
+        kaartbeeld: stand?.presets.find((p) => p.nummer === bewerkPresetNr)?.kaartbeeld,
         overgang: overgangKeuze || undefined,
         overvloei_ms: overgangKeuze === "Overvloeien" ? fadeMs : undefined,
       },
@@ -457,11 +550,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           {
             soort: "BewaarPresetUitgebreid",
             naam: p.naam,
-            graphic: p.zonder_graphic ? undefined : p.graphic,
-            standpunt: p.standpunt,
-            stoelbeeld: p.stoelbeeld,
-            overgang: p.overgang,
-            overvloei_ms: p.overvloei_ms,
+            ...presetInhoud(p),
           },
           PRESETS,
         ),
@@ -473,11 +562,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       {
         soort: "BewaarPresetUitgebreid",
         naam: `${presetTitel(p, stand)} (kopie)`,
-        graphic: p.zonder_graphic ? undefined : p.graphic,
-        standpunt: p.standpunt,
-        stoelbeeld: p.stoelbeeld,
-        overgang: p.overgang,
-        overvloei_ms: p.overvloei_ms,
+        ...presetInhoud(p),
       },
       PRESETS,
     );
@@ -491,12 +576,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         soort: "BewerkPreset",
         nummer: p.nummer,
         naam: nieuw || undefined,
-        graphic: p.zonder_graphic ? undefined : p.graphic,
+        ...presetInhoud(p),
         zonder_graphic: !!p.zonder_graphic,
-        standpunt: p.standpunt,
-        stoelbeeld: p.stoelbeeld,
-        overgang: p.overgang,
-        overvloei_ms: p.overvloei_ms,
       },
       PRESETS,
     );
@@ -575,7 +656,57 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           </div>
         </div>
 
+        {ps && (
+          <div className="provinciebalk" role="toolbar" aria-label="Provinciebalk: één klik zet een Provincie klaar in Preview">
+            {PROVINCIEBALK.map((v) => {
+              const st = provincieStatus(stand, v.onderdeel);
+              const stip = st.stip === "uitslag" ? " ok" : st.stip === "voorlopig" ? " warn" : "";
+              const uitleg = v.onderdeel
+                ? `${v.naam} · ${st.soort ?? "nog geen cijfers van 2027: neutrale zoom"}`
+                : "Heel Nederland · neutrale zoom";
+              return (
+                <button
+                  key={v.code}
+                  type="button"
+                  className={`provinciebalk-vak${v.onderdeel ? "" : " nl"}${st.live ? " is-live" : ""}${st.klaar ? " is-preview" : ""}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void klikProvincie(v.onderdeel)}
+                  title={uitleg}
+                  aria-label={uitleg}
+                >
+                  <span className="provinciebalk-code">{v.code}</span>
+                  {st.stip !== null && <span className={`dot${stip}`} aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="pool-toolbar">
+          {ps ? (
+          <div className="filter-pills" role="group" aria-label="Presets per onderdeel">
+            <button
+              type="button"
+              className={`filter-pill${onderdeelFilter === null ? " active" : ""}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setOnderdeelFilter(null)}
+            >
+              Alle
+            </button>
+            {pillen.map((p) => (
+              <button
+                key={p.filter}
+                type="button"
+                className={`filter-pill${onderdeelFilter === p.filter ? " active" : ""}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setOnderdeelFilter(p.filter)}
+                title={p.titel}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          ) : (
           <div className="filter-pills">
             <button
               type="button"
@@ -585,7 +716,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             >
               Alle
             </button>
-            {GROEPEN.map((g) => (
+            {GROEPEN.filter((g) => !ps || g !== "Stemmingen").map((g) => (
               <button
                 key={g}
                 type="button"
@@ -593,10 +724,11 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setGroep(g)}
               >
-                {g}
+                {ps && g === "Coalitiebouwer" ? "Meerderheidsbouwer" : g}
               </button>
             ))}
           </div>
+          )}
           <button
             type="button"
             className={`btn sm${alleenTablet ? " active" : " ghost"}`}
@@ -687,7 +819,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   >
                     <kbd className="key">{p.nummer}</kbd>
                     <div className="preset-row-thumb">
-                      {!p.zonder_graphic && <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} />}
+                      {!p.zonder_graphic && <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />}
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div className="preset-title" title={titel}>{titel}</div>
@@ -784,7 +916,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                     : cameraProfiel === "HeleZaal"
                       ? "Zetelverdeling"
                       : cameraProfiel === "CoalitieZaal"
-                        ? "Coalitie & 76"
+                        ? `Coalitie & ${stand.zaalplattegrond?.meerderheid ?? TK_MEERDERHEID}`
                         : cameraProfiel === "BovenPaneel"
                           ? "Boven paneel"
                           : "Wissel camera"}
@@ -799,7 +931,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   onChange={(e) => setStandpuntKeuze(e.target.value)}
                   aria-label="Kies passende camerabeweging of Standpunt"
                 >
-                  {CAMERA_GROEPEN.filter((g) => passendeOpties.some((o) => o.soort === g.soort)).map((g) => (
+                  {CAMERA_GROEPEN.filter((g) => passendeOpties.some((o) => o.soort === g.soort)).map((g) => ({
+                    ...g,
+                    label: g.soort === "Coalitiebeweging" ? coalitieGroepNaam(stand.zaalplattegrond) : g.label,
+                  })).map((g) => (
                     <optgroup key={g.soort} label={g.label}>
                       {passendeOpties
                         .filter((o) => o.soort === g.soort)
@@ -825,7 +960,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             <div className="field">
               <label>Sjabloon</label>
               <div className="tpl-grid">
-                {VASTE_TEMPLATES.map((t) => (
+                {VASTE_TEMPLATES.filter((t) => ps || t.id !== "Kabinetsstand").map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -834,7 +969,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                     onClick={() => kiesSjabloon(t.id)}
                   >
                     <span className="tpl-tile-name">{t.naam}</span>
-                    <span className="tpl-tile-sub">{t.groep}</span>
+                    <span className="tpl-tile-sub">{ps && t.id === "Persoonskaart" ? "Eigen persoon" : t.groep}</span>
                   </button>
                 ))}
                 {eigenSjablonen.map((s) => {
@@ -897,38 +1032,101 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               sjabloonKeuze === "WinstEnVerlies" ||
               sjabloonKeuze === "TweeSets" ||
               sjabloonKeuze === "PartijUitgelicht" ||
+              sjabloonKeuze === "Kabinetsstand" ||
               eigenNodig?.set) && (
+              <>
+              {ps && (
+                <div className="field">
+                  <label htmlFor="insp-onderdeel">Onderdeel</label>
+                  <select
+                    id="insp-onderdeel"
+                    className="select"
+                    value={setOnderdeel}
+                    onChange={(e) => {
+                      setOnderdeelKeuze(e.target.value as Onderdeel);
+                      setSetId("");
+                      setTweedeSetId("");
+                    }}
+                  >
+                    {aangebodenOnderdelen.map((o) => (
+                      <option key={o} value={o}>
+                        {onderdelen[o].naam}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="field">
                 <label htmlFor="insp-set">Cijferset</label>
-                <select id="insp-set" className="select" value={setId} onChange={(e) => setSetId(e.target.value)}>
-                  {stand.cijfers.sets.map((s) => (
+                <select id="insp-set" className="select" value={gekozenSet} onChange={(e) => setSetId(e.target.value)}>
+                  {doorrekeningGeblokkeerd && <option value={DOORREKENING} disabled>Prognose Eerste Kamer</option>}
+                  {grafiekSets.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
                     </option>
                   ))}
-                  {sjabloonKeuze === "Zetelverdeling" && <option value="huidige-kamer">Huidige Kamer</option>}
+                  {sjabloonKeuze === "Zetelverdeling" && !ps && <option value="huidige-kamer">Huidige Kamer</option>}
                 </select>
+                {doorrekeningGeblokkeerd && stand && <small className="muted">{doorrekeningMelding(stand.cijfers)}</small>}
+                {ps && grafiekSets.length === 0 && <small className="muted">Nog geen cijfers voor {onderdelen[setOnderdeel].naam}</small>}
               </div>
+              </>
             )}
+
+          {!zonderGraphic && gebruiktDoorrekening &&
+            (sjabloonKeuze === "Zetelverdeling" || sjabloonKeuze === "Zetelbalk" || sjabloonKeuze === "UitslagPerPartij") && (
+              <label className="cijfers-restzetelkeuze">
+                <input type="checkbox" checked={restzetelVoetnoot}
+                  onChange={(e) => zetRestzetelVoetnoot(e.target.checked)} />
+                Toon de laatste restzetel
+              </label>
+            )}
+
+          {!zonderGraphic && tellerMogelijk && (sjabloonKeuze === "Zetelverdeling" || sjabloonKeuze === "Zetelbalk") && (
+            <>
+              <label className="cijfers-restzetelkeuze">
+                <input type="checkbox" checked={kabinetstellerAan}
+                  onChange={(e) => zetKabinetstellerAan(e.target.checked)} />
+                Kabinetsteller rechtsboven
+              </label>
+              {kabinetstellerAan && <small className="muted">{kabinetstand ? kabinetsregel(kabinetstand) : "Leg eerst het Kabinet vast onder Meerderheid"}</small>}
+            </>
+          )}
+
+          {!zonderGraphic && sjabloonKeuze === "Kabinetsstand" && (
+            <div className="field">
+              <small className="muted">
+                {kabinetstand ? `${kabinetsregel(kabinetstand)} · verschil tegen de vergelijkingsset` : "Leg eerst het Kabinet vast onder Meerderheid"}
+              </small>
+            </div>
+          )}
 
           {!zonderGraphic && sjabloonKeuze === "Zetelverdeling" && (
             <div className="field">
-              <label>Zaalindeling</label>
+              <label>Indeling</label>
               <div className="seg">
                 <button
                   type="button"
                   className={indeling === "Uitslagindeling" ? "active amber" : ""}
                   onClick={() => setIndeling("Uitslagindeling")}
                 >
-                  Uitslagindeling
+                  {ps ? "Groot naar klein" : "Uitslagindeling"}
                 </button>
-                <button
-                  type="button"
-                  className={indeling === "Zaalindeling" ? "active amber" : ""}
-                  onClick={() => setIndeling("Zaalindeling")}
-                >
-                  Echte stoelen
-                </button>
+                {ps ? (
+                  <button type="button"
+                    className={indeling === "VasteUitslagvolgorde" ? "active amber" : ""}
+                    onClick={() => setIndeling("VasteUitslagvolgorde")}
+                  >
+                    Vaste volgorde
+                  </button>
+                ) : (
+                  <button type="button"
+                    className={indeling === "Stoelenplan" ? "active amber" : ""}
+                    onClick={() => setIndeling("Stoelenplan")}
+                  >
+                    Stoelenplan
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -936,9 +1134,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           {!zonderGraphic && (sjabloonKeuze === "TweeSets" || sjabloonKeuze === "WinstEnVerlies") && (
             <div className="field">
               <label htmlFor="insp-set2">{sjabloonKeuze === "TweeSets" ? "Tweede set" : "Vergelijk met"}</label>
-              <select id="insp-set2" className="select" value={tweedeSetId} onChange={(e) => setTweedeSetId(e.target.value)}>
+              <select id="insp-set2" className="select" value={sjabloonKeuze === "TweeSets" ? gekozenTweede : gekozenVergelijking ?? ""} onChange={(e) => setTweedeSetId(e.target.value)}>
                 {sjabloonKeuze === "WinstEnVerlies" && <option value="">Standaard vergelijkingsset</option>}
-                {stand.cijfers.sets.map((s) => (
+                {vergelijkbareSets.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
@@ -960,11 +1158,18 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             </div>
           )}
 
+          {!zonderGraphic && sjabloonKeuze === "PartijUitgelicht" && (
+            <label className="cijfers-restzetelkeuze" title="Compacte kolommen voor de laatste drie verkiezingen en nu; verbergt zich zonder historische sets">
+              <input type="checkbox" checked={!zonderVerloop} onChange={(e) => zetZonderVerloop(!e.target.checked)} />
+              Verloopgrafiek linksonder
+            </label>
+          )}
+
           {!zonderGraphic && sjabloonKeuze === "Persoonskaart" && (
             <>
               <div className="field">
                 <label>Persoon</label>
-                <div className="seg" style={{ marginBottom: 4 }}>
+                {!ps && <div className="seg" style={{ marginBottom: 4 }}>
                   <button
                     type="button"
                     className={wieSoort === "Kamerlid" ? "active amber" : ""}
@@ -985,8 +1190,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   >
                     Eigen persoon
                   </button>
-                </div>
-                <select className="select" value={wieId} onChange={(e) => setWieId(e.target.value)}>
+                </div>}
+                <select className="select" aria-label="Persoon" value={wieId} onChange={(e) => setWieId(e.target.value)}>
                   {wieSoort === "Kamerlid"
                     ? stand.kamer.kamerleden.map((k) => (
                         <option key={k.id} value={k.id}>
@@ -1000,6 +1205,32 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                       ))}
                 </select>
               </div>
+              {ps && <div className="field">
+                <label htmlFor="insp-persoon-nieuw">Eigen persoon toevoegen</label>
+                <div className="persoon-toevoegen">
+                  <input id="insp-persoon-nieuw" className="input" placeholder="Naam" maxLength={60}
+                    value={nieuwePersoon} onChange={(e) => setNieuwePersoon(e.target.value)} />
+                  <button type="button" className="btn sm" disabled={!nieuwePersoon.trim() || persoonOpslaan}
+                    onClick={async () => {
+                      setPersoonOpslaan(true);
+                      try {
+                        const a = await regie.stuur({
+                          soort: "BewaarPersoon",
+                          persoon: { id: "", naam: nieuwePersoon.trim(), foto: false, regel: "" },
+                        }, KLAAR_BIJ);
+                        if (a.uitgevoerd) {
+                          setWieId(`p${a.volgnummer}`);
+                          setNieuwePersoon("");
+                        }
+                      } finally {
+                        setPersoonOpslaan(false);
+                      }
+                    }}
+                  >
+                    Voeg toe
+                  </button>
+                </div>
+              </div>}
               <div className="field">
                 <label htmlFor="insp-p-regel">Ondertekst</label>
                 <input id="insp-p-regel" className="input" maxLength={80} value={regel} onChange={(e) => setRegel(e.target.value)} placeholder="Bijv. Fractievoorzitter" />
@@ -1083,6 +1314,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 type="button"
                 className="btn sm"
                 onMouseDown={(e) => e.preventDefault()}
+                disabled={persoonOnvolledig}
                 onClick={() => void bewaarWijzigingPreset()}
               >
                 <Save size={13} />
@@ -1093,6 +1325,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 type="button"
                 className="btn sm"
                 onMouseDown={(e) => e.preventDefault()}
+                disabled={persoonOnvolledig}
                 onClick={() => void bewaarAlsNieuwePreset()}
               >
                 <Save size={13} />
@@ -1104,6 +1337,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             type="button"
             className="btn sm preview"
             onMouseDown={(e) => e.preventDefault()}
+            disabled={persoonOnvolledig}
             onClick={() => void zetKlaarUitInspector()}
           >
             <Send size={13} />
@@ -1263,7 +1497,7 @@ const PresetKaart = memo(function PresetKaart({
             <span style={{ fontSize: 11 }}>{p.stoelbeeld ? "Stoelbeeld" : `Camera ${p.standpunt ?? ""}`}</span>
           </div>
         ) : (
-          <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} />
+          <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
         )}
         <div className="preset-thumb-badges">
           <span className="preset-num">{p.nummer <= 9 ? p.nummer : `#${p.nummer}`}</span>

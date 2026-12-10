@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use gedeeld::Stand;
 use gedeeld::cijfers::Cijfers;
 use bevy::post_process::dof::{DepthOfField, DepthOfFieldMode};
-use gedeeld::sjabloon::{Achtergrond, IngevuldBlok, Inhoud, Invulling, Sjabloon, Stijl, vaste_sjablonen};
+use gedeeld::sjabloon::{Achtergrond, IngevuldBlok, Inhoud, Invulling, Plek, Sjabloon, Stijl, vaste_sjablonen};
 
 use crate::animatie::{Aard, Tijden, Toestand, op_hele_pixels, zacht_uit};
 use crate::bestanden::Bestanden;
@@ -35,6 +35,7 @@ pub struct GraphicPlugin;
 
 impl Plugin for GraphicPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::zaal::Profiel>();
         app.insert_resource(Sjablonen(vaste_sjablonen()))
             .add_systems(
                 Update,
@@ -81,6 +82,8 @@ pub enum Bron {
     Klaar,
     /// De Graphic in de Ether.
     Ether,
+    /// Het eigen beeld van de Videowand: de PS-zetelbalk van de opgetilde Provincie (#74).
+    Videowand,
 }
 
 /// Wat een laag hoort te tonen.
@@ -218,30 +221,58 @@ fn volg_stand(standen: Res<Standen>, mut lagen: Query<&mut Laag, Without<HandGes
     };
     let stand = &huidig.stand;
     for mut laag in &mut lagen {
-        let wens = match laag.bron {
-            Bron::Ether => stand.ether.as_ref().map(|e| Wens {
-                toon: e.getoond,
-                versie: e.versie,
-                invulling: e.graphic.invulling(),
-                cijfers: e.graphic.cijfers(),
-                stijl: e.stijl.clone(),
-                sjabloon: e
-                    .sjabloon
-                    .as_ref()
-                    .map(Sjabloon::met_achtergrond)
-                    .or_else(|| stand.sjabloon(&e.graphic.sjabloon_id()).map(|s| s.met_achtergrond())),
-            }),
-            Bron::Klaar => stand.klaar.as_ref().map(|k| Wens {
-                toon: 0,
-                versie: k.versie,
-                invulling: k.graphic.invulling(),
-                cijfers: k.graphic.cijfers(),
-                stijl: stand.stijl.clone(),
-                sjabloon: stand.sjabloon(&k.graphic.sjabloon_id()).map(|s| s.met_achtergrond()),
-            }),
-        };
-        laag.gewenst = wens;
+        laag.gewenst = wens_van(stand, laag.bron);
     }
+}
+
+/// Wat de laag van deze Bron hoort te tonen.
+pub(crate) fn wens_van(stand: &Stand, bron: Bron) -> Option<Wens> {
+    match bron {
+        Bron::Ether => stand.ether.as_ref().map(|e| Wens {
+            toon: e.getoond,
+            versie: e.versie,
+            invulling: e.graphic.invulling(),
+            cijfers: e.graphic.cijfers(),
+            stijl: e.stijl.clone(),
+            sjabloon: e
+                .sjabloon
+                .as_ref()
+                .map(Sjabloon::met_achtergrond)
+                .or_else(|| stand.sjabloon(&e.graphic.sjabloon_id()).map(|s| s.met_achtergrond())),
+        }),
+        Bron::Klaar => stand.graphic_voor_voorbeeld().map(|k| Wens {
+            toon: 0,
+            versie: k.versie,
+            invulling: k.graphic.invulling(),
+            cijfers: k.graphic.cijfers(),
+            stijl: stand.stijl.clone(),
+            sjabloon: stand.sjabloon(&k.graphic.sjabloon_id()).map(|s| s.met_achtergrond()),
+        }),
+        Bron::Videowand => crate::videowand::zetelbalk(stand).map(|g| Wens {
+            toon: stand.videowand.sinds,
+            versie: stand.videowand.sinds,
+            invulling: g.invulling(),
+            cijfers: g.cijfers(),
+            stijl: stand.stijl.clone(),
+            sjabloon: stand.sjabloon(&g.sjabloon_id()).map(|s| s.met_achtergrond()),
+        }),
+    }
+}
+
+/// De plekken van de Blokken die de Graphic van deze Bron echt in beeld zet (zonder een lege
+/// Kabinetsteller met zijn waas, en zonder de achtergrond van het Sjabloon): daar wijkt de
+/// legenda van de Kaart voor uit.
+pub(crate) fn zichtbare_plekken(stand: &Stand, bron: Bron, profiel: &gedeeld::zaalprofiel::Zaalprofiel) -> Vec<Plek> {
+    let blokken = match bron {
+        Bron::Ether => stand.blokken_in_beeld(false, profiel),
+        Bron::Klaar => stand.blokken_in_beeld(true, profiel),
+        Bron::Videowand => {
+            let Some(wens) = wens_van(stand, bron) else { return Vec::new() };
+            let Some(sjabloon) = stand.sjabloon(&wens.invulling.sjabloon) else { return Vec::new() };
+            sjabloon.vul_in_voor(&wens.invulling, wens.cijfers(stand), &wens.stijl, profiel)
+        }
+    };
+    gedeeld::sjabloon::zichtbare_plekken(&blokken)
 }
 
 /// De Stand waarin de laag de gegevens opzoekt. Zonder Stand: de standaardstijl, geen cijfers.
@@ -254,6 +285,7 @@ fn stand_van(standen: &Standen) -> std::borrow::Cow<'_, Stand> {
 
 #[allow(clippy::too_many_arguments)]
 fn voer_overgang(
+    profiel: Res<crate::zaal::Profiel>,
     mut commands: Commands,
     standen: Res<Standen>,
     sjablonen: Res<Sjablonen>,
@@ -293,6 +325,7 @@ fn voer_overgang(
                 &wens.invulling,
                 wens.cijfers(&stand),
                 &wens.stijl,
+                &profiel.0,
                 fase,
             );
         };
@@ -308,7 +341,7 @@ fn voer_overgang(
                     w.sjabloon(&sjablonen).is_some_and(|s| {
                         *s == kaart.sjabloon
                             && w.stijl == kaart.stijl
-                            && s.vul_in(&w.invulling, w.cijfers(&stand), &w.stijl) == kaart.blokken
+                            && s.vul_in_voor(&w.invulling, w.cijfers(&stand), &w.stijl, &profiel.0) == kaart.blokken
                     })
                 }
                 (None, None) => true,
@@ -338,15 +371,14 @@ fn voer_overgang(
         match &nieuw {
             Some(n) if bijwerken && aanwezig.len() == 1 => {
                 let (mut kaart, blokken) = kaarten.get_mut(aanwezig[0]).expect("aanwezig");
-                if kaart.sjabloon.id != n.invulling.sjabloon {
-                    // Een ander Sjabloon onder dezelfde Toon: als een wissel.
+                let nieuwe = kaart
+                    .sjabloon
+                    .vul_in_voor(&n.invulling, n.cijfers(&stand), &kaart.stijl, &profiel.0);
+                if kaart.sjabloon.id != n.invulling.sjabloon || kaart.blokken.len() != nieuwe.len() {
                     vertrek(&mut kaart);
                     let wacht = kaart.tijden.eruit_klaar(kaart.blokken.len());
                     bouw(&mut commands, &mut bestanden, n, Fase::Wacht(wacht));
                 } else {
-                    let nieuwe = kaart
-                        .sjabloon
-                        .vul_in(&n.invulling, n.cijfers(&stand), &kaart.stijl);
                     werk_bij(
                         &mut commands,
                         &mut bestanden,
@@ -415,6 +447,7 @@ fn maak_onscherp(
     mut lagen: Query<(Entity, &Laag, &UiTargetCamera, Option<&Children>, Option<&mut Onscherp>)>,
     kaarten: Query<&Kaart>,
     mut kleur: Query<&mut bevy::render::view::ColorGrading>,
+    kaartsets: Query<&crate::kaart::Kaartset>,
 ) {
     for (id, laag, camera, kinderen, onscherp) in &mut lagen {
         let donker: Vec<Fase> = kinderen
@@ -445,18 +478,26 @@ fn maak_onscherp(
         if let Ok(mut k) = kleur.get_mut(camera.entity()) {
             *k = kleurcorrectie_achter_donker(zacht_uit(nu.0));
         }
+        let onscherp = DepthOfField {
+            mode: DepthOfFieldMode::Gaussian,
+            focal_distance: 0.2,
+            aperture_f_stops: 0.5,
+            max_circle_of_confusion_diameter: ONSCHERP_PX * zacht_uit(nu.0),
+            ..default()
+        };
+        // Zaal donker geldt voor de wereld die in beeld is: ook de Kaart van dit beeld wordt
+        // onscherp (donker wordt hij al door het vlak van de achtergrond)
+        for set in kaartsets.iter().filter(|s| s.bron == laag.bron) {
+            let Ok(mut kaartcamera) = commands.get_entity(set.camera()) else { continue };
+            if nu.0 > 0.0 {
+                kaartcamera.insert(onscherp.clone());
+            } else {
+                kaartcamera.remove::<DepthOfField>();
+            }
+        }
         let Ok(mut camera) = commands.get_entity(camera.entity()) else { continue };
         if nu.0 > 0.0 {
-            camera.insert((
-                DepthOfField {
-                    mode: DepthOfFieldMode::Gaussian,
-                    focal_distance: 0.2,
-                    aperture_f_stops: 0.5,
-                    max_circle_of_confusion_diameter: ONSCHERP_PX * zacht_uit(nu.0),
-                    ..default()
-                },
-                crate::lens::ZaalOnscherp,
-            ));
+            camera.insert((onscherp, crate::lens::ZaalOnscherp));
         } else {
             camera.remove::<(DepthOfField, crate::lens::ZaalOnscherp)>();
         }
@@ -479,9 +520,10 @@ pub(crate) fn spawn_kaart(
     invulling: &Invulling,
     cijfers: &Cijfers,
     stijl: &Stijl,
+    profiel: &gedeeld::zaalprofiel::Zaalprofiel,
     fase: Fase,
 ) -> Entity {
-    let blokken = sjabloon.vul_in(invulling, cijfers, stijl);
+    let blokken = sjabloon.vul_in_voor(invulling, cijfers, stijl, profiel);
     let kaart = commands
         .spawn((
             ChildOf(laag),
@@ -723,7 +765,7 @@ fn animeer(
                 kaart.tijd = 0.0;
             }
             Fase::Erin => {
-                let animaties: Vec<_> = kaart.sjabloon.blokken.iter().map(|b| b.animatie).collect();
+                let animaties: Vec<_> = kaart.blokken.iter().map(|b| b.animatie).collect();
                 if kaart.tijd >= kaart.tijden.erin_klaar(&animaties) {
                     kaart.fase = Fase::Staat;
                     kaart.kwam_erin = true;
@@ -744,7 +786,7 @@ fn animeer(
             let Some(blok) = kaart.blokken.get(*index).cloned() else {
                 continue;
             };
-            let animatie = kaart.sjabloon.blokken[*index].animatie;
+            let animatie = blok.animatie;
             let aard = Aard::van(&blok.inhoud);
             let t = match kaart.fase {
                 Fase::Wacht(_) => kaart.tijden.erin(&animatie, aard, 0.0),
@@ -972,7 +1014,7 @@ fn volg_opbouw(
             Strookmodus::Wacht => 0.0,
             Strookmodus::Vol => 1.0,
             Strookmodus::Mee(t) => stand
-                .and_then(|o| o.opbouw.stap_van_kleur(vak.kleur).map(|k| o.opbouw.vak(k, vak.plek, t)))
+                .map(|o| o.opbouw.vak_in_strook(vak.rang, vak.kleur, vak.plek, t))
                 .unwrap_or(1.0),
         };
         let h = Val::Percent((f * 100.0).round());

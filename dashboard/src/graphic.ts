@@ -4,6 +4,9 @@ import type { Graphic } from "./typen/Graphic";
 import type { Stand } from "./typen/Stand";
 import type { Stemmingsuitslag } from "./typen/Stemmingsuitslag";
 import { coalitieTekst } from "./coalitie/coalitie.ts";
+import { provincieVanGraphic } from "./regie/provinciebalk.ts";
+import { geldendSjabloon } from "./vormgeving/sjablonen.ts";
+import type { Cijfers } from "./typen/Cijfers";
 
 /** De naam van het Sjabloon. Een eigen Sjabloon heet zoals in `sjablonen` (de bewerkte Sjablonen van de Stand). */
 export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] = []): string {
@@ -33,9 +36,11 @@ export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] =
     case "PartijUitgelicht":
       return "Partij uitgelicht";
     case "Coalitie":
-      return "Coalitie in de Zaal";
+      return g.cijfers?.coalitiecontext ? "Meerderheid in de Zaal" : "Coalitie in de Zaal";
     case "Coalitiebalk":
-      return "Coalitiebalk";
+      return g.cijfers?.coalitiecontext ? "Meerderheidsbalk" : "Coalitiebalk";
+    case "Kabinetsstand":
+      return "Kabinetsstand";
   }
 }
 
@@ -77,8 +82,33 @@ export function stemmingVan(g: Graphic | undefined): string | null {
   return g && "uitslag" in g ? g.uitslag.stemming : null;
 }
 
-/** De letter van het standaard Standpunt van het Sjabloon (gelijk aan `Graphic::standaard_standpunt`). */
-export function standaardStandpunt(g: Graphic): string {
+/** Het Standpunt van de klaargezette Graphic (`KlaargezetteGraphic::standpunt` op de server): de
+ * eigen keuze, bij een Provincie haar Kaart-Standpunt, anders dat van het (bewerkte) Sjabloon.
+ * `null` als er geen Graphic klaarstaat. */
+export function klaarGraphicStandpunt(stand: Pick<Stand, "klaar" | "cijfers"> & Partial<Pick<Stand, "sjablonen">>): string | null {
+  const k = stand.klaar;
+  if (!k) return null;
+  if (k.standpunt) return k.standpunt;
+  if (provincieVanGraphic(k.graphic, stand.cijfers)) return standaardStandpunt(k.graphic, stand.cijfers);
+  return (
+    k.standpunt_van_sjabloon ??
+    geldendSjabloon(stand.sjablonen ?? [], sjabloonId(k.graphic))?.standpunt ??
+    standaardStandpunt(k.graphic)
+  );
+}
+
+/** Waar de camera bij Take naartoe gaat: het klaargezette Standpunt, anders dat van de
+ * klaargezette Graphic of Preset, anders blijft hij staan (`blijf`). */
+export function takeStandpunt(stand: Pick<Stand, "camera" | "klaar" | "cijfers"> & Partial<Pick<Stand, "sjablonen">>): string {
+  return stand.camera.klaar_standpunt ?? klaarGraphicStandpunt(stand) ?? "blijf";
+}
+
+/** De letter van het standaard Standpunt van het Sjabloon (gelijk aan `Graphic::standaard_standpunt`).
+ * Met `cijfers`: een Graphic met een set van een Provincie staat op het Kaart-Standpunt van die
+ * Provincie. */
+export function standaardStandpunt(g: Graphic, cijfers?: Pick<Cijfers, "sets">): string {
+  const provincie = provincieVanGraphic(g, cijfers ?? { sets: [] });
+  if (provincie) return `kaart-${provincie}`;
   switch (g.sjabloon) {
     case "Titelkaart":
     case "UitslagStemming":
@@ -89,6 +119,7 @@ export function standaardStandpunt(g: Graphic): string {
     case "WinstEnVerlies":
     case "Coalitie":
     case "Coalitiebalk":
+    case "Kabinetsstand":
     case "Eigen":
       return "A";
     case "PartijUitgelicht":
@@ -116,6 +147,7 @@ export function graphicTekst(g: Graphic): string {
     case "Zetelverdeling":
     case "Zetelbalk":
     case "UitslagPerPartij":
+    case "Kabinetsstand":
       return g.cijfers?.set.label ?? g.set;
     case "Persoonskaart":
       return g.gegevens?.naam ?? g.wie.id;
@@ -139,6 +171,14 @@ export function graphicTekst(g: Graphic): string {
 export function nieuwereCijfers(s: Stand, g: Graphic): boolean {
   const c = "cijfers" in g ? g.cijfers : undefined;
   if (!c) return false;
+  if ((g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk") && c.coalitiecontext) {
+    const oud = g.zonder_tk_context ? c.coalitiecontext.koppelingen : c.coalitiecontext;
+    const nu = g.zonder_tk_context ? s.coalitiecontext?.koppelingen : s.coalitiecontext;
+    if (JSON.stringify(oud) !== JSON.stringify(nu)) return true;
+  }
+  // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast
+  if (c.kabinet && (JSON.stringify(c.kabinet) !== JSON.stringify(s.kabinet ?? [])
+    || JSON.stringify(c.coalitiecontext ?? null) !== JSON.stringify(s.coalitiecontext ?? null))) return true;
   const sets = c.vorige ? [c.vorige, c.set] : [c.set];
   return sets.some((set) => s.cijfers.sets.some((x) => x.id === set.id && x.versie > set.versie));
 }

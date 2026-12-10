@@ -5,6 +5,7 @@
 //          (Set, 1+ Partijen, Coalitie, Stemming, Losse stoelen), Kleurovergang, Kleurkracht,
 //          Zet klaar / Direct live / Bewaar als Preset.
 import { useMemo, useState } from "react";
+import { doetMee, hoogsteSet, setsIn } from "../cijfers/onderdelen";
 import { Camera, Circle, Gamepad2, Play, Radio, Save, Send, Sparkles, Square } from "lucide-react";
 import { STOELPLEKKEN } from "../typen/zaalkaart";
 import { useCamera, useRegie } from "../regie/regie";
@@ -23,6 +24,8 @@ export function ZaalCameraWerkruimte() {
   const regie = useRegie();
   const cameraBeeld = useCamera();
   const stand = regie.stand?.stand;
+  const ps = stand?.uitzendmodus === "ProvincialeStaten";
+  const stoelplekken = stand?.zaalplattegrond?.stoelen ?? STOELPLEKKEN;
 
   // Veilige default: Preview (groen); pas op aanvraag Direct live (rood)
   const [doelModus, setDoelModus] = useState<"preview" | "live">("preview");
@@ -41,7 +44,10 @@ export function ZaalCameraWerkruimte() {
   const [kleurkracht, setKleurkracht] = useState<number>(60);
   const [presetNaam, setPresetNaam] = useState<string>("");
 
-  const effectieveSet = setId || stand?.cijfers.sets[0]?.id || "";
+  const kamer = ps ? "EersteKamer" : "TweedeKamer";
+  const zaalSets = stand ? setsIn(stand.cijfers, kamer) : [];
+  const standaardSet = (ps ? hoogsteSet(zaalSets) : undefined) ?? zaalSets[0];
+  const effectieveSet = setId || standaardSet?.id || "";
   const effectieveStemming = stemmingId || stand?.stemmingen.lijst[0]?.punt.id || "";
 
   const stoelbeeld: Stoelbeeld | null = useMemo(() => {
@@ -79,7 +85,7 @@ export function ZaalCameraWerkruimte() {
         break;
       }
       case "Los": {
-        const kleuren = Array.from({ length: 150 }, (_, i) => losseStoelen[i] ?? GRIJS);
+        const kleuren = Array.from({ length: stoelplekken.length }, (_, i) => losseStoelen[i] ?? GRIJS);
         bron = { soort: "Los", kleuren };
         const n = Object.keys(losseStoelen).length;
         autoLabel = n === 1 ? "1 losse stoel" : `${n} losse stoelen`;
@@ -92,7 +98,7 @@ export function ZaalCameraWerkruimte() {
       kleurkracht,
       label: presetNaam.trim() || autoLabel,
     };
-  }, [stand, bronSoort, effectieveSet, indeling, gekozenPartijen, effectieveStemming, losseStoelen, overgangVorm, opbouwWijze, duurMs, kleurkracht, presetNaam]);
+  }, [stand, bronSoort, effectieveSet, indeling, gekozenPartijen, effectieveStemming, losseStoelen, overgangVorm, opbouwWijze, duurMs, kleurkracht, presetNaam, stoelplekken.length]);
 
   if (!stand) return null;
 
@@ -121,10 +127,15 @@ export function ZaalCameraWerkruimte() {
   // Welke kleuren op de plattegrond tonen: bij Losse stoelen de eigen tekening, anders Preview of Live
   const kaartKleuren: string[] =
     bronSoort === "Los"
-      ? Array.from({ length: 150 }, (_, i) => losseStoelen[i] ?? "#2c3442")
-      : (stand.klaar_stoelkleuren?.length ?? 0) === 150
+      ? Array.from({ length: stoelplekken.length }, (_, i) => losseStoelen[i] ?? "#2c3442")
+      : (stand.klaar_stoelkleuren?.length ?? 0) === stoelplekken.length
         ? (stand.klaar_stoelkleuren ?? [])
         : stand.stoelkleuren;
+
+  const xs = stoelplekken.map((s) => s[0]);
+  const zs = stoelplekken.map((s) => s[1]);
+  const [minX, maxX, minZ, maxZ] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const boogWeergave = `${minX - 1} ${minZ - 1} ${maxX - minX + 2} ${maxZ - minZ + 2}`;
 
   return (
     <div className="zaal-grid">
@@ -161,26 +172,30 @@ export function ZaalCameraWerkruimte() {
         <div className="zaal-scroll">
           {regie.melding?.bij === CAMERA && <div className="melding-balk">{regie.melding.tekst}</div>}
 
-          {/* Interactieve 150-stoelen Zaalplattegrond */}
+          {/* Interactieve Zaalplattegrond (Stoelen uit het zaalprofiel) */}
           <div className="plattegrond-wrap">
-            <svg viewBox="-12 -14 24 22" role="img" aria-label="Plattegrond van de Zaal">
+            <svg viewBox={ps ? boogWeergave : "-12 -14 24 22"} role="img" aria-label={ps ? "Plattegrond van de Eerste Kamer" : "Plattegrond van de Zaal"}>
               {/* Halve cirkel achtergrond */}
+              {ps ? (
+                <rect x={minX - 0.6} y={minZ - 0.6} width={maxX - minX + 1.2} height={maxZ - minZ + 1.2} rx="0.24" fill="var(--bg-input)" />
+              ) : <>
               <path d="M -11 0 A 11 11 0 0 1 11 0 L 11 6 L -11 6 Z" fill="#1b1f29" stroke="rgba(255,255,255,0.08)" strokeWidth="0.12" />
               {/* Voorzitter */}
               <rect x="-2.4" y="3.4" width="4.8" height="1.1" rx="0.25" fill="#2b303c" />
               <text x="0" y="4.2" fontSize="0.65" fill="#838998" textAnchor="middle">
                 Voorzitter
               </text>
+              </>}
 
-              {/* 150 Stoelen */}
-              {STOELPLEKKEN.map((s, i) => {
+              {/* Stoelen */}
+              {stoelplekken.map((s, i) => {
                 const kleur = kaartKleuren[i] || "#3a455a";
                 return (
                   <circle
                     key={i}
                     cx={s[0]}
                     cy={s[1]}
-                    r={bronSoort === "Los" ? 0.34 : 0.28}
+                    r={ps ? 0.22 : bronSoort === "Los" ? 0.34 : 0.28}
                     fill={kleur}
                     stroke={bronSoort === "Los" && losseStoelen[i] ? "#ffffff" : "rgba(0,0,0,0.35)"}
                     strokeWidth={bronSoort === "Los" && losseStoelen[i] ? 0.1 : 0.05}
@@ -221,7 +236,7 @@ export function ZaalCameraWerkruimte() {
               )}
             </label>
             <div className="cam-grid">
-              {stand.standpunten.map((sp) => {
+              {stand.standpunten.filter((sp) => sp.wereld !== "Kaart").map((sp) => {
                 const toets = toetsVan(sp);
                 const isLive = !stand.camera.vrij && stand.camera.standpunt === sp.letter;
                 const isPrev = stand.camera.klaar_standpunt === sp.letter;
@@ -246,7 +261,7 @@ export function ZaalCameraWerkruimte() {
           <div className="field">
             <label>Cameraritten (wacht op beginpunt in Preview · start pas bij Take)</label>
             <div className="cam-grid">
-              {stand.cameraritten.map((r) => {
+              {stand.cameraritten.filter((r) => r.wereld !== "Kaart").map((r) => {
                 const toets = toetsVan(r);
                 const isLive = !stand.camera.vrij && stand.camera.standpunt === r.letter;
                 const isPrev = stand.camera.klaar_standpunt === r.letter;
@@ -346,7 +361,7 @@ export function ZaalCameraWerkruimte() {
                   ["Stemming", "Stemming"],
                   ["Los", "Losse stoelen"],
                 ] as const
-              ).map(([id, label]) => (
+              ).filter(([id]) => !ps || id !== "Stemming").map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
@@ -365,17 +380,17 @@ export function ZaalCameraWerkruimte() {
             <div className="field">
               <label>Cijferset</label>
               <select className="select" value={effectieveSet} onChange={(e) => setSetId(e.target.value)}>
-                {stand.cijfers.sets.map((s) => (
+                {zaalSets.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
                 ))}
-                <option value="huidige-kamer">Huidige Kamer</option>
+                {!ps && <option value="huidige-kamer">Huidige Kamer</option>}
               </select>
             </div>
           )}
 
-          {bronSoort === "Set" && (
+          {bronSoort === "Set" && !ps && (
             <div className="field">
               <label>Indeling</label>
               <div className="seg">
@@ -388,10 +403,10 @@ export function ZaalCameraWerkruimte() {
                 </button>
                 <button
                   type="button"
-                  className={indeling === "Zaalindeling" ? "active amber" : ""}
-                  onClick={() => setIndeling("Zaalindeling")}
+                  className={indeling === "Stoelenplan" ? "active amber" : ""}
+                  onClick={() => setIndeling("Stoelenplan")}
                 >
-                  Echte stoelen
+                  Stoelenplan
                 </button>
               </div>
             </div>
@@ -409,7 +424,7 @@ export function ZaalCameraWerkruimte() {
                 )}
               </label>
               <div className="partij-grid">
-                {stand.cijfers.partijen.map((p) => {
+                {stand.cijfers.partijen.filter((p) => doetMee(p, kamer)).map((p) => {
                   const aan = gekozenPartijen.includes(p.sleutel);
                   return (
                     <button

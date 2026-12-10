@@ -10,7 +10,8 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use gedeeld::Rol;
-use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand, Standpunt, TIKKEN_PER_SECONDE};
+use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand, TIKKEN_PER_SECONDE};
+use gedeeld::kaart::Wereld;
 
 use crate::Rolinfo;
 use crate::beeld::HoofdCamera;
@@ -28,14 +29,41 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Camerabeelden>()
-            .add_systems(PostUpdate, zet_camera.before(TransformSystems::Propagate));
+        app.init_resource::<crate::zaal::Profiel>()
+            .init_resource::<Camerabeelden>()
+            .init_resource::<Cameraplekken>()
+            .add_systems(PostUpdate, zet_camera.in_set(ZetCamera).before(TransformSystems::Propagate));
     }
 }
+
+/// Het systeem dat de camera's op hun plek zet; de Kaart volgt daarna.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ZetCamera;
 
 /// Een camera die het Voorbeeld meetekent, naast de hoofdcamera: die volgt de Ether.
 #[derive(Component)]
 pub struct EtherCamera;
+
+/// Waar de camera's van de Ether en het Voorbeeld nu staan, met hun wereld (Zaal of Kaart).
+/// De Kaart ([`crate::kaart`]) tekent hiermee zijn eigen camera's.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cameraplekken {
+    pub ether: Option<Camerapunt>,
+    pub voorbeeld: Option<Camerapunt>,
+    /// De camera van de Videowand, die de server uitrekent zoals die van de Ether (ADR 0002).
+    pub videowand: Option<Camerapunt>,
+}
+
+impl Cameraplekken {
+    /// De camera die een beeld met deze Bron toont.
+    pub fn voor(&self, bron: crate::graphic::Bron) -> Option<Camerapunt> {
+        match bron {
+            crate::graphic::Bron::Ether => self.ether,
+            crate::graphic::Bron::Klaar => self.voorbeeld,
+            crate::graphic::Bron::Videowand => self.videowand,
+        }
+    }
+}
 
 /// De laatste camerastanden van de server.
 #[derive(Resource)]
@@ -83,35 +111,44 @@ impl Camerabeelden {
         }
     }
 
-    /// De camera's van de Ether en het Voorbeeld op dit moment, of `None` zonder standen.
-    pub fn op(&self, moment: Instant) -> Option<(Camerastand, Camerastand)> {
+    /// De twee standen van de server rond dit moment en hoe ver het ertussen is (0 tot 1).
+    fn rond(&self, moment: Instant) -> Option<(&Camerabeeld, &Camerabeeld, f32)> {
         let r = self.tikken(moment) + self.klok? - VERTRAGING;
-        let na = self.reeks.iter().position(|b| b.tik as f64 > r);
-        let (a, b) = match na {
-            None => {
-                let l = self.reeks.back()?;
-                return Some((l.ether.stand, l.voorbeeld.stand));
+        match self.reeks.iter().position(|b| b.tik as f64 > r) {
+            None => self.reeks.back().map(|l| (l, l, 1.0)),
+            Some(0) => self.reeks.front().map(|e| (e, e, 0.0)),
+            Some(i) => {
+                let (a, b) = (&self.reeks[i - 1], &self.reeks[i]);
+                Some((a, b, ((r - a.tik as f64) / (b.tik - a.tik) as f64).clamp(0.0, 1.0) as f32))
             }
-            Some(0) => {
-                let e = self.reeks.front()?;
-                return Some((e.ether.stand, e.voorbeeld.stand));
-            }
-            Some(i) => (&self.reeks[i - 1], &self.reeks[i]),
-        };
-        let f = ((r - a.tik as f64) / (b.tik - a.tik) as f64).clamp(0.0, 1.0) as f32;
-        Some((
-            tussen(&a.ether, &b.ether, f),
-            tussen(&a.voorbeeld, &b.voorbeeld, f),
-        ))
+        }
+    }
+
+    /// De camera's van de Ether en het Voorbeeld op dit moment, of `None` zonder standen.
+    pub fn op(&self, moment: Instant) -> Option<(Camerapunt, Camerapunt)> {
+        let (a, b, f) = self.rond(moment)?;
+        Some((tussen(&a.ether, &b.ether, f), tussen(&a.voorbeeld, &b.voorbeeld, f)))
+    }
+
+    /// De camera van de Videowand op dit moment, zoals de server hem uitrekent (ADR 0002).
+    pub fn videowand(&self, moment: Instant) -> Option<Camerapunt> {
+        let (a, b, f) = self.rond(moment)?;
+        match (&a.videowand, &b.videowand) {
+            (Some(x), Some(y)) => Some(tussen(x, y, f)),
+            _ => b.videowand,
+        }
     }
 }
 
 /// Een stand tussen twee standen in. Over een knip heen vult hij niets in.
-fn tussen(a: &Camerapunt, b: &Camerapunt, f: f32) -> Camerastand {
-    if a.snede != b.snede {
-        return if f < 1.0 { a.stand } else { b.stand };
+fn tussen(a: &Camerapunt, b: &Camerapunt, f: f32) -> Camerapunt {
+    if a.snede != b.snede || a.wereld != b.wereld {
+        return if f < 1.0 { *a } else { *b };
     }
-    let (a, b) = (a.stand, b.stand);
+    Camerapunt { stand: tussen_stand(a.stand, b.stand, f), ..*b }
+}
+
+fn tussen_stand(a: Camerastand, b: Camerastand, f: f32) -> Camerastand {
     let hoek = |x: f32, y: f32| {
         use std::f32::consts::{PI, TAU};
         x + ((y - x + PI).rem_euclid(TAU) - PI) * f
@@ -145,16 +182,31 @@ pub fn projectie(stand: &Camerastand) -> Projection {
 
 /// Waar de camera staat zolang er nog geen stand van de server is: het gekozen Standpunt (of het
 /// begin van de gekozen Camerarit) uit de Stand, of anders Totaal vanaf voorzitter.
-pub fn zonder_server(standen: &Standen, rol: Rol) -> Camerastand {
+fn zonder_server(standen: &Standen, rol: Rol, profiel: &gedeeld::zaalprofiel::Zaalprofiel) -> Camerapunt {
+    let totaal = || profiel.standpunt("A").expect("vast Standpunt A").stand;
+    let punt = |stand| Camerapunt { stand, snede: 0, wereld: Default::default(), provincie: None };
     let Some(s) = standen.huidig.as_ref().map(|s| &s.stand) else {
-        return Standpunt::vaste()[0].stand;
+        return punt(totaal());
     };
     let letter = match (&s.klaar, rol) {
         (Some(k), Rol::Voorbeeld) => k.standpunt(),
         _ => std::borrow::Cow::Borrowed(s.camera.standpunt.as_str()),
     };
-    s.camerastand_van(&letter)
-        .unwrap_or(Standpunt::vaste()[0].stand)
+    let (wereld, provincie) = s.wereld_en_provincie_van(&letter);
+    Camerapunt { wereld, provincie, ..punt(s.camerastand_van(&letter).unwrap_or_else(totaal)) }
+}
+
+/// Waar de camera van de Videowand staat zolang er nog geen stand van de server is: op zijn
+/// Kaart-Standpunt (in Meerderheid heel Nederland). Buiten Provinciale Staten geen.
+fn wand_zonder_server(standen: &Standen) -> Option<Camerapunt> {
+    let s = &standen.huidig.as_ref()?.stand;
+    if s.uitzendmodus != gedeeld::Uitzendmodus::ProvincialeStaten {
+        return None;
+    }
+    let w = &s.videowand;
+    let letter = if w.stand == gedeeld::videowand::Wandstand::Meerderheid { gedeeld::kaart::NEDERLAND } else { w.standpunt.as_str() };
+    let p = s.standpunt(letter).filter(|p| p.wereld == Wereld::Kaart).or_else(|| s.standpunt(gedeeld::kaart::NEDERLAND))?;
+    Some(Camerapunt { stand: p.stand, snede: 0, wereld: Wereld::Kaart, provincie: p.provincie })
 }
 
 fn zet(stand: &Camerastand, t: &mut Transform, p: &mut Projection) {
@@ -169,25 +221,36 @@ fn zet(stand: &Camerastand, t: &mut Transform, p: &mut Projection) {
     }
 }
 
-fn zet_camera(
+pub(crate) fn zet_camera(
+    profiel: Res<crate::zaal::Profiel>,
     beelden: Res<Camerabeelden>,
     standen: Res<Standen>,
     rolinfo: Res<Rolinfo>,
+    mut plekken: ResMut<Cameraplekken>,
     mut hoofd: Query<(&mut Transform, &mut Projection), (With<HoofdCamera>, Without<EtherCamera>)>,
     mut ether: Query<(&mut Transform, &mut Projection), (With<EtherCamera>, Without<HoofdCamera>)>,
 ) {
-    let (e, v) = beelden.op(Instant::now()).unwrap_or_else(|| {
-        (
-            zonder_server(&standen, Rol::Ether),
-            zonder_server(&standen, Rol::Voorbeeld),
-        )
-    });
+    let nu = Instant::now();
+    let (e, v, videowand) = match beelden.op(nu) {
+        Some((e, v)) => (e, v, beelden.videowand(nu)),
+        None => (
+            zonder_server(&standen, Rol::Ether, &profiel.0),
+            zonder_server(&standen, Rol::Voorbeeld, &profiel.0),
+            wand_zonder_server(&standen),
+        ),
+    };
+    plekken.set_if_neq(Cameraplekken { ether: Some(e), voorbeeld: Some(v), videowand });
     let eigen = if rolinfo.rol == Rol::Voorbeeld { v } else { e };
+    // op de Kaart blijft de camera van de Zaal staan waar hij was; de Kaart tekent zijn eigen
     for (mut t, mut p) in &mut hoofd {
-        zet(&eigen, &mut t, &mut p);
+        if eigen.wereld == Wereld::Zaal {
+            zet(&eigen.stand, &mut t, &mut p);
+        }
     }
     for (mut t, mut p) in &mut ether {
-        zet(&e, &mut t, &mut p);
+        if e.wereld == Wereld::Zaal {
+            zet(&e.stand, &mut t, &mut p);
+        }
     }
 }
 
@@ -205,6 +268,8 @@ mod tests {
                 beeldhoek: 1.0,
             },
             snede,
+            wereld: Wereld::Zaal,
+            provincie: None,
         }
     }
 
@@ -215,7 +280,24 @@ mod tests {
             voorbeeld: punt(-x, 0),
             opname: None,
             voorbeeld_rit: None,
+            videowand: None,
         }
+    }
+
+    #[test]
+    fn de_videowand_volgt_de_camera_die_de_server_uitrekent() {
+        let mut c = Camerabeelden::default();
+        let t0 = c.begin;
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        for n in 0..10u64 {
+            c.neem(Camerabeeld { videowand: Some(punt(100.0 + n as f32, 3)), ..beeld(n, 0.0, 0) }, ms(n * 10));
+        }
+        // net als de Ether vier tikken terug, vloeiend ingevuld
+        let w = c.videowand(ms(95)).unwrap();
+        assert!((w.stand.positie[0] - 105.5).abs() < 1e-3, "{:?}", w.stand.positie);
+        // buiten Provinciale Staten stuurt de server geen wandcamera
+        c.neem(beeld(10, 0.0, 0), ms(100));
+        assert_eq!(c.videowand(ms(500)), None);
     }
 
     #[test]
@@ -229,10 +311,11 @@ mod tests {
         }
         // op 95 ms tekent hij 4 tikken eerder: tik 5,5
         let (e, v) = c.op(ms(95)).unwrap();
+        let (e, v) = (e.stand, v.stand);
         assert!((e.positie[0] - 5.5).abs() < 1e-3, "{:?}", e.positie);
         assert!((v.positie[0] + 5.5).abs() < 1e-3);
         // voorbij de laatste stand houdt hij die vast
-        let (e, _) = c.op(ms(500)).unwrap();
+        let e = c.op(ms(500)).unwrap().0.stand;
         assert_eq!(e.positie[0], 9.0);
     }
 
@@ -245,7 +328,7 @@ mod tests {
         c.neem(beeld(1, 1.0, 0), ms(10));
         c.neem(beeld(2, 2.0, 0), ms(60)); // 40 ms te laat
         c.neem(beeld(3, 3.0, 0), ms(61));
-        let (e, _) = c.op(ms(60)).unwrap();
+        let e = c.op(ms(60)).unwrap().0.stand;
         assert!((e.positie[0] - 2.0).abs() < 0.01, "{:?}", e.positie);
     }
 
@@ -259,10 +342,26 @@ mod tests {
         c.neem(beeld(2, 8.0, 1), ms(20));
         c.neem(beeld(3, 8.0, 1), ms(30));
         // tik 1,5: nog de oude plek, niet halverwege
-        let (e, _) = c.op(ms(55)).unwrap();
+        let e = c.op(ms(55)).unwrap().0.stand;
         assert_eq!(e.positie[0], 0.0);
-        let (e, _) = c.op(ms(62)).unwrap();
+        let e = c.op(ms(62)).unwrap().0.stand;
         assert_eq!(e.positie[0], 8.0);
+    }
+
+    #[test]
+    fn over_een_wereldwissel_heen_vult_de_renderer_niets_in() {
+        let mut c = Camerabeelden::default();
+        let t0 = c.begin;
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        c.neem(beeld(0, 0.0, 0), ms(0));
+        let mut kaart = beeld(1, 300.0, 0);
+        kaart.ether.wereld = Wereld::Kaart;
+        c.neem(kaart, ms(10));
+        c.neem(Camerabeeld { tik: 2, ..kaart }, ms(20));
+        let (e, _) = c.op(ms(45)).unwrap();
+        assert_eq!((e.wereld, e.stand.positie[0]), (Wereld::Zaal, 0.0), "halverwege nog de Zaal");
+        let (e, _) = c.op(ms(52)).unwrap();
+        assert_eq!((e.wereld, e.stand.positie[0]), (Wereld::Kaart, 300.0));
     }
 
     #[test]
@@ -275,17 +374,17 @@ mod tests {
             c.neem(beeld(5000 + n, n as f32, 0), ms(n * 10));
         }
         // de server valt weg: het laatste beeld blijft staan
-        let (e, _) = c.op(ms(3000)).unwrap();
+        let e = c.op(ms(3000)).unwrap().0.stand;
         assert_eq!(e.positie[0], 9.0);
 
         // de server komt terug en telt opnieuw vanaf tik 0, met de camera ergens anders
         c.neem(beeld(0, 40.0, 0), ms(4000));
         for t in [4000, 4005, 4030] {
-            let (e, _) = c.op(ms(t)).unwrap();
+            let e = c.op(ms(t)).unwrap().0.stand;
             assert_eq!(e.positie[0], 40.0, "op {t} ms: geen overgang vanaf de oude plek");
         }
         c.neem(beeld(1, 41.0, 0), ms(4010));
-        let (e, _) = c.op(ms(4100)).unwrap();
+        let e = c.op(ms(4100)).unwrap().0.stand;
         assert_eq!(e.positie[0], 41.0);
     }
 

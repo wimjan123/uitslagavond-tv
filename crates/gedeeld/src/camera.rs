@@ -7,6 +7,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::kaart::Wereld;
+use crate::onderdeel::Onderdeel;
 use crate::{Graphic, Stand, Weigering};
 
 /// Hoe vaak per seconde de server de camera uitrekent.
@@ -20,6 +22,8 @@ pub const SCHUIVEN_S: f32 = 20.0;
 /// De onzichtbare ruimte waarin de camera mag vliegen, zoals `zaal/ruimte.py` hem in Blender
 /// tekende. De server rekent ermee; het dashboard tekent de wanden op de plattegrond.
 pub const RUIMTE_JSON: &str = include_str!("ruimte.json");
+
+use crate::zaalprofiel::{Cameraopstelling, Zaalprofiel, STANDAARD};
 
 /// Waar een camera staat en waarheen hij kijkt.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq)]
@@ -202,73 +206,22 @@ pub struct Standpunt {
     pub overgang: CameraOvergang,
     #[serde(default)]
     pub na_aankomst: NaAankomst,
+    /// De wereld van het Standpunt: de Zaal of de Kaart.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub wereld: Wereld,
+    /// Op de Kaart: de Provincie die omhoog komt en de rest gedimd laat (variant B).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provincie: Option<Onderdeel>,
 }
 
 impl Standpunt {
     /// De zes vaste Standpunten (A, S, D, F, G, H), gekozen met beelden uit de Zaal van
     /// `zaal/maak.sh`. Ze staan binnen de onzichtbare ruimte van de server.
     pub fn vaste() -> Vec<Standpunt> {
-        let vast = |letter: &str, naam: &str, stand: Camerastand| Standpunt {
-            letter: letter.into(),
-            naam: naam.into(),
-            vast: true,
-            toets: None,
-            stand,
-            overgang: CameraOvergang::default(),
-            na_aankomst: NaAankomst::Stil,
-        };
-        vec![
-            // Virtueel, zoals in een studio: hoog boven het plafond en achter de voorwand, met
-            // een normale lens. De Renderer laat het plafond en de nis achter de Voorzitter weg
-            // zolang de camera daar staat (`crates/renderer/src/schil.rs`), de server laat hem
-            // daar vliegen (de studio in `crates/server/src/camera.rs`).
-            //
-            // Van hoog en ver, met een lens van 48 graden (council-ronde 3: 58 gaf te veel
-            // lege ruimte rond de banken): alle 150 Stoelen staan van x 39 tot 1881 en van y 433
-            // (de rugleuningen van de achterste rij, 73 px onder de kaartjes van de
-            // Zetelverdeling tot y 360) tot ongeveer 860 (de voorste Stoelen helemaal opzij; in
-            // het midden, waar het Opbouwlabel vanaf y 760 staat, tot y 686). Hoger en steiler
-            // dan in ronde 4 (10,5 m hoog, 12,5 m achter het midden, -28 graden): toen zaten de
-            // kaartjes strak tegen de achterste rij en vulden lege kabinetsbanken het onderste
-            // derde (council-ronde 4). Van hoger oogt het halfrond ronder, dus vult het meer van
-            // de hoogte bij dezelfde breedte. De Stoelen achterin zijn groter dan van dichtbij
-            // met een wijde lens, en het plafond is uit beeld. Sjablonen met een paneel onderin
-            // kiezen [`BOVEN_HET_PANEEL`].
-            vast(
-                "A",
-                "Totaal vanaf voorzitter",
-                Camerastand::uit_graden([0.0, 13.0, 11.0], 0.0, -31.5, 48.0),
-            ),
-            vast(
-                "S",
-                "Laag over de banken",
-                Camerastand::uit_graden([-3.5, 1.8, -1.0], -25.0, -6.0, 45.0),
-            ),
-            vast(
-                "D",
-                "Linkerflank",
-                Camerastand::uit_graden([-9.8, 2.8, 0.8], -30.0, -12.0, 55.0),
-            ),
-            vast(
-                "F",
-                "Rechterflank",
-                Camerastand::uit_graden([9.8, 2.8, 0.8], 30.0, -12.0, 55.0),
-            ),
-            // Hoog en steil in de virtuele studio (boven het plafond en achter de voorwand, dus
-            // zonder schil): alle 150 Stoelen staan als strakke halve cirkel in beeld (x 153 tot
-            // 1767, y 382 tot 808), vrij onder de Partijlabels en boven het Opbouwlabel.
-            vast(
-                "G",
-                "Bovenaf",
-                Camerastand::uit_graden([0.0, 13.5, 4.8], 0.0, -46.0, 66.0),
-            ),
-            // Recht voor het spreekgestoelte (x 3,19, z 2,21, 34,9 graden gedraaid), op ooghoogte.
-            vast(
-                "H",
-                "Katheder",
-                Camerastand::uit_graden([1.21, 1.7, -0.68], -145.5, -2.0, 30.0),
-            ),
-        ]
+        crate::zaalprofiel::STANDAARD.standpunten.iter()
+            .filter(|s| s.letter != BOVEN_HET_PANEEL).cloned().collect()
     }
 }
 
@@ -293,7 +246,7 @@ pub const BOVEN_HET_PANEEL: &str = "boven-het-paneel";
 
 /// De stand van [`BOVEN_HET_PANEEL`], in de studio zoals Standpunt A.
 pub fn boven_het_paneel() -> Camerastand {
-    Camerastand::uit_graden([0.0, 10.6, 12.2], 0.0, -42.5, 50.5)
+    crate::zaalprofiel::STANDAARD.standpunt(BOVEN_HET_PANEEL).expect("vast Standpunt boven het paneel").stand
 }
 
 /// Zet elk vast Standpunt dat nog op een vroegere standaard staat op de standaard van nu. Een vast
@@ -356,14 +309,14 @@ pub const STOEL_LANGS: &str = "stoel-langs";
 pub const STOEL_INDALEN: &str = "stoel-indalen";
 pub const STOEL_UITZOOMEN: &str = "stoel-uitzoomen";
 
-/// Gerichte camerabewegingen voor de Zetelverdeling in de Zaal (alle 150 zetels helder in beeld).
+/// Gerichte camerabewegingen voor de Zetelverdeling in de Zaal (alle zetels helder in beeld).
 pub const ZAAL_OPBOUW: &str = "zaal-opbouw";
 pub const ZAAL_VEEG: &str = "zaal-veeg";
 pub const ZAAL_BOVENAF: &str = "zaal-bovenaf";
 pub const ZAAL_BOOG: &str = "zaal-boog";
 pub const ZAAL_ONTHULLING: &str = "zaal-onthulling";
 
-/// Gerichte camerabewegingen voor Coalitie in de Zaal (coalitieblok en de 76-meerderheidslijn).
+/// Gerichte camerabewegingen voor Coalitie in de Zaal (coalitieblok en de meerderheidslijn).
 pub const COALITIE_GRENS: &str = "coalitie-grens";
 pub const COALITIE_LANGS: &str = "coalitie-langs";
 pub const COALITIE_BOVENAF: &str = "coalitie-bovenaf";
@@ -487,7 +440,7 @@ impl Partijbeweging {
             if let Some(rest) = sleutel.strip_prefix(b.sleutel()).and_then(|r| r.strip_prefix('-')) {
                 let (van, tot) = rest.split_once('-')?;
                 let (van, tot) = (van.parse().ok()?, tot.parse().ok()?);
-                return (van <= tot && tot < crate::AANTAL_STOELEN).then_some((b, van, tot));
+                return (van <= tot).then_some((b, van, tot));
             }
         }
         None
@@ -495,16 +448,21 @@ impl Partijbeweging {
 
     /// De camerastand op voortgang `t` (0 tot 1) voor het blok `van..=tot`.
     pub fn stand_op(self, van: usize, tot: usize, t: f32) -> Option<Camerastand> {
+        self.stand_op_in(van, tot, t, &STANDAARD)
+    }
+
+    pub fn stand_op_in(self, van: usize, tot: usize, t: f32, profiel: &Zaalprofiel) -> Option<Camerastand> {
         let s = zachte_voortgang(t, 1.0, 1.0);
         match self {
-            Partijbeweging::Aanschuiven | Partijbeweging::Vast => aanschuif_stand(van, tot),
+            Partijbeweging::Aanschuiven | Partijbeweging::Vast => aanschuif_stand_in(van, tot, profiel),
             Partijbeweging::Boog => {
-                let (midden, breed) = blok_midden_en_breedte(van, tot)?;
+                let (midden, breed) = blok_midden_en_breedte(van, tot, profiel)?;
                 let kant = if midden[0] >= 0.0 { -1.0 } else { 1.0 };
                 let rand = (midden[0].abs() / 5.0).clamp(0.0, 1.0);
                 let start = (-14.0 + 20.0 * rand) * kant;
                 let eind = (14.0 + 14.0 * rand) * kant;
                 Some(partij_stand_om(
+                    profiel,
                     midden,
                     breed,
                     start + (eind - start) * s,
@@ -516,9 +474,10 @@ impl Partijbeweging {
                 ))
             }
             Partijbeweging::Indalen => {
-                let (midden, breed) = blok_midden_en_breedte(van, tot)?;
+                let (midden, breed) = blok_midden_en_breedte(van, tot, profiel)?;
                 let kant = if midden[0] >= 0.0 { -1.0 } else { 1.0 };
                 Some(partij_stand_om(
+                    profiel,
                     midden,
                     breed,
                     (18.0 + 6.0 * s) * kant,
@@ -529,11 +488,12 @@ impl Partijbeweging {
                     4.1,
                 ))
             }
-            Partijbeweging::Langs => partij_langs_stand(van, tot, s),
+            Partijbeweging::Langs => partij_langs_stand(van, tot, s, profiel),
             Partijbeweging::Uitzoomen => {
-                let (midden, breed) = blok_midden_en_breedte(van, tot)?;
+                let (midden, breed) = blok_midden_en_breedte(van, tot, profiel)?;
                 let kant = if midden[0] >= 0.0 { -1.0 } else { 1.0 };
                 Some(partij_stand_om(
+                    profiel,
                     midden,
                     breed,
                     (28.0 - 8.0 * s) * kant,
@@ -549,13 +509,17 @@ impl Partijbeweging {
 
     /// De volledige baan van deze beweging (100 standen per seconde), voor ritten.
     pub fn baan(self, van: usize, tot: usize) -> Option<crate::camerarit::Ritbaan> {
+        self.baan_in(van, tot, &STANDAARD)
+    }
+
+    pub fn baan_in(self, van: usize, tot: usize, profiel: &Zaalprofiel) -> Option<crate::camerarit::Ritbaan> {
         if !self.is_rit() {
             return None;
         }
         let tikken = (self.duur_s() * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
         let mut standen = Vec::with_capacity(tikken + 1);
         for i in 0..=tikken {
-            standen.push(self.stand_op(van, tot, i as f32 / tikken as f32)?);
+            standen.push(self.stand_op_in(van, tot, i as f32 / tikken as f32, profiel)?);
         }
         Some(crate::camerarit::Ritbaan::uit_standen(standen, false))
     }
@@ -665,11 +629,16 @@ impl Stoelbeweging {
 
     /// De camerastand op voortgang `t` (0 tot 1) gericht op deze Stoel.
     pub fn stand_op(self, stoel: crate::Stoel, t: f32) -> Option<Camerastand> {
+        self.stand_op_in(stoel, t, &STANDAARD)
+    }
+
+    pub fn stand_op_in(self, stoel: crate::Stoel, t: f32, profiel: &Zaalprofiel) -> Option<Camerastand> {
+        let plek = profiel.stoelen[profiel.index(stoel)?].positie;
         let s = zachte_voortgang(t, 1.0, 1.0);
         match self {
-            Stoelbeweging::Shot => shot_op_stoel(stoel),
+            Stoelbeweging::Shot => stand_op_stoel(plek, SHOT_AFSTAND, SHOT_OPZIJ, SHOT_HOOGTE, SHOT_BEELDHOEK, SHOT_PLEK_X, SHOT_PLEK_Y),
             Stoelbeweging::Aanschuiven => stand_op_stoel(
-                stoel,
+                plek,
                 4.4 - 1.1 * s,
                 24.0 + 4.0 * s,
                 1.25 - 0.30 * s,
@@ -678,7 +647,7 @@ impl Stoelbeweging {
                 -0.50 - 0.15 * s,
             ),
             Stoelbeweging::Langs => stand_op_stoel(
-                stoel,
+                plek,
                 SHOT_AFSTAND,
                 14.0 + 26.0 * s,
                 SHOT_HOOGTE,
@@ -687,7 +656,7 @@ impl Stoelbeweging {
                 SHOT_PLEK_Y,
             ),
             Stoelbeweging::Indalen => stand_op_stoel(
-                stoel,
+                plek,
                 4.3 - 1.0 * s,
                 22.0 + 6.0 * s,
                 2.20 - 1.25 * s,
@@ -696,7 +665,7 @@ impl Stoelbeweging {
                 -0.35 - 0.30 * s,
             ),
             Stoelbeweging::Uitzoomen => stand_op_stoel(
-                stoel,
+                plek,
                 3.0 + 1.5 * s,
                 30.0 - 8.0 * s,
                 0.95 + 0.50 * s,
@@ -709,13 +678,17 @@ impl Stoelbeweging {
 
     /// De volledige baan van deze beweging (100 standen per seconde), voor ritten.
     pub fn baan(self, stoel: crate::Stoel) -> Option<crate::camerarit::Ritbaan> {
+        self.baan_in(stoel, &STANDAARD)
+    }
+
+    pub fn baan_in(self, stoel: crate::Stoel, profiel: &Zaalprofiel) -> Option<crate::camerarit::Ritbaan> {
         if !self.is_rit() {
             return None;
         }
         let tikken = (self.duur_s() * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
         let mut standen = Vec::with_capacity(tikken + 1);
         for i in 0..=tikken {
-            standen.push(self.stand_op(stoel, i as f32 / tikken as f32)?);
+            standen.push(self.stand_op_in(stoel, i as f32 / tikken as f32, profiel)?);
         }
         Some(crate::camerarit::Ritbaan::uit_standen(standen, false))
     }
@@ -744,14 +717,56 @@ fn meng_stand(a: Camerastand, b: Camerastand, s: f32) -> Camerastand {
     }
 }
 
-/// Standpunt A (Totaal vanaf voorzitter) en Standpunt G (Bovenaf): de vaste eindpunten van
-/// studio-overzichten.
-fn stand_totaal_a() -> Camerastand {
-    Camerastand::uit_graden([0.0, 13.0, 11.0], 0.0, -31.5, 48.0)
+impl Zaalprofiel {
+    fn vorm_van_boven(&self) -> &'static str {
+        match self.vliegruimte.achterwand {
+            crate::zaalprofiel::Achterwand::Rond => "halve cirkel",
+            crate::zaalprofiel::Achterwand::Recht => "Stoelen",
+        }
+    }
+
+    fn stand_van_opstelling(&self, opstelling: &Cameraopstelling, deel: f32) -> Option<Camerastand> {
+        Some(match opstelling {
+            Cameraopstelling::Standpunt { letter } => self.standpunt(letter)?.stand,
+            Cameraopstelling::Stand { positie, draai, helling, beeldhoek } =>
+                Camerastand::uit_graden(*positie, *draai, *helling, *beeldhoek),
+            Cameraopstelling::Richting { positie, doel, beeldhoek, variatie } => {
+                let (positie, doel, beeldhoek) = if let Some((p, d, b)) = variatie {
+                    (std::array::from_fn(|i| positie[i] + p[i] * deel),
+                     std::array::from_fn(|i| doel[i] + d[i] * deel), beeldhoek + b * deel)
+                } else {
+                    (*positie, *doel, *beeldhoek)
+                };
+                kijk_naar(positie, doel, beeldhoek)
+            }
+        })
+    }
+
+    fn stand_op_baan(&self, sleutel: &str, t: f32, deel: f32, terugval: &str) -> Camerastand {
+        if let Some(segmenten) = self.camerabewegingen.get(sleutel) {
+            let t = t.clamp(0.0, 1.0);
+            let mut begin = 0.0;
+            for segment in segmenten {
+                if t <= segment.tot
+                    && let (Some(a), Some(b)) = (
+                        self.stand_van_opstelling(&segment.begin, deel),
+                        self.stand_van_opstelling(&segment.einde, deel),
+                    )
+                {
+                    let [start, stop] = segment.zacht;
+                    return meng_stand(a, b, zachte_voortgang((t - begin) / (segment.tot - begin), start, stop));
+                }
+                begin = segment.tot;
+            }
+        }
+        self.standpunt(terugval).expect("verplicht Standpunt in zaalprofiel").stand
+    }
 }
 
-fn stand_bovenaf_g() -> Camerastand {
-    Camerastand::uit_graden([0.0, 13.5, 4.8], 0.0, -46.0, 66.0)
+fn maak_gerichte_baan(duur_s: f32, stand: impl Fn(f32) -> Camerastand) -> crate::camerarit::Ritbaan {
+    let tikken = (duur_s * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
+    let standen = (0..=tikken).map(|i| stand(i as f32 / tikken as f32)).collect();
+    crate::camerarit::Ritbaan::uit_standen(standen, false)
 }
 
 /// Een camerabeweging ontworpen voor de Zetelverdeling in de Zaal: alle 150 Stoelen blijven helder
@@ -801,13 +816,15 @@ impl Zaalbeweging {
         }
     }
 
-    pub const fn toelichting(self) -> &'static str {
+    pub fn toelichting(self, profiel: &Zaalprofiel) -> String {
+        let n = profiel.stoelaantal;
+        let vorm = profiel.vorm_van_boven();
         match self {
-            Zaalbeweging::Opbouw => "Rustige rit naar voren op het totaal, die zacht stopt als de Opbouw klaar is",
-            Zaalbeweging::Veeg => "Glijdt hoog van links naar rechts over de fracties en eindigt op totaaloverzicht",
-            Zaalbeweging::Bovenaf => "Begint steil boven de halve cirkel (alle 150 zetels) en kantelt naar totaaloverzicht",
-            Zaalbeweging::Boog => "Zachte studiobeweging waarbij alle 150 zetels de hele tijd volledig in beeld blijven",
-            Zaalbeweging::Onthulling => "Stijgt vanuit de Zaal vloeiend de studio in naar het totaaloverzicht (150 zetels)",
+            Zaalbeweging::Opbouw => "Rustige rit naar voren op het totaal, die zacht stopt als de Opbouw klaar is".into(),
+            Zaalbeweging::Veeg => "Glijdt hoog van links naar rechts over de fracties en eindigt op totaaloverzicht".into(),
+            Zaalbeweging::Bovenaf => format!("Begint steil boven de {vorm} (alle {n} zetels) en kantelt naar totaaloverzicht"),
+            Zaalbeweging::Boog => format!("Zachte studiobeweging waarbij alle {n} zetels de hele tijd volledig in beeld blijven"),
+            Zaalbeweging::Onthulling => format!("Stijgt vanuit de Zaal vloeiend de studio in naar het totaaloverzicht ({n} zetels)"),
         }
     }
 
@@ -829,90 +846,53 @@ impl Zaalbeweging {
     /// over [`Zaalbeweging::duur_s`]; met echte zetelkleuren gebruikt de server
     /// [`Zaalbeweging::baan_voor_opbouw`], even lang als de Opbouw.
     pub fn stand_op(self, t: f32) -> Camerastand {
-        let s = zachte_voortgang(t, 1.0, 1.0);
-        match self {
-            Zaalbeweging::Opbouw => push_in(t),
-            Zaalbeweging::Veeg => {
-                let links = kijk_naar([-5.6, 11.8, 10.0], [-2.0, 0.75, -6.4], 49.0);
-                let midden = Camerastand::uit_graden([0.0, 12.6, 10.8], 0.0, -32.0, 48.5);
-                let rechts = kijk_naar([5.6, 11.8, 10.0], [2.0, 0.75, -6.4], 49.0);
-                let eind = stand_totaal_a();
-                if t < 0.375 {
-                    meng_stand(links, midden, zachte_voortgang(t / 0.375, 1.0, 0.2))
-                } else if t < 0.75 {
-                    meng_stand(midden, rechts, zachte_voortgang((t - 0.375) / 0.375, 0.2, 0.8))
-                } else {
-                    meng_stand(rechts, eind, zachte_voortgang((t - 0.75) / 0.25, 0.8, 1.0))
-                }
-            }
-            Zaalbeweging::Bovenaf => meng_stand(stand_bovenaf_g(), stand_totaal_a(), s),
-            Zaalbeweging::Boog => {
-                let links = Camerastand::uit_graden([-2.8, 13.0, 11.4], -8.5, -31.5, 49.0);
-                let rechts = Camerastand::uit_graden([2.8, 13.0, 11.4], 8.5, -31.5, 49.0);
-                meng_stand(links, rechts, s)
-            }
-            Zaalbeweging::Onthulling => {
-                let plek = [0.0, 3.0 + 10.0 * s, 1.0 + 10.0 * s];
-                Camerastand::uit_graden(plek, 0.0, -16.0 - 15.5 * s, 54.0 - 6.0 * s)
-            }
-        }
+        self.stand_op_in(t, &STANDAARD)
+    }
+
+    pub fn stand_op_in(self, t: f32, profiel: &Zaalprofiel) -> Camerastand {
+        profiel.stand_op_baan(self.sleutel(), t, 0.0, "A")
     }
 
     pub fn baan(self) -> crate::camerarit::Ritbaan {
-        let tikken = (self.duur_s() * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
-        let standen = (0..=tikken)
-            .map(|i| self.stand_op(i as f32 / tikken as f32))
-            .collect();
-        crate::camerarit::Ritbaan::uit_standen(standen, false)
+        self.baan_in(&STANDAARD)
     }
 
-    /// De baan voor [`Zaalbeweging::Opbouw`]: de push-in, even lang als de Opbouw in de Renderer
-    /// ([`crate::opbouw::duur`]) bij deze kleuren per Stoel, zoveel seconden per Partij en deze
-    /// Opbouwwijze.
+    pub fn baan_in(self, profiel: &Zaalprofiel) -> crate::camerarit::Ritbaan {
+        maak_gerichte_baan(self.duur_s(), |t| self.stand_op_in(t, profiel))
+    }
+
+    /// De baan duurt even lang als de Opbouw van de stoelkleuren in de Renderer.
     pub fn baan_voor_opbouw(
         stoelkleuren: &[crate::Kleur],
         per_stap_s: f32,
         wijze: crate::sjabloon::Opbouwwijze,
+        profiel: &Zaalprofiel,
+        modus: crate::Uitzendmodus,
     ) -> crate::camerarit::Ritbaan {
-        let duur = crate::opbouw::duur(stoelkleuren, per_stap_s.clamp(0.2, 10.0), wijze).max(2.0);
-        let tikken = (duur * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
-        let standen = (0..=tikken).map(|i| push_in(i as f32 / tikken as f32)).collect();
-        crate::camerarit::Ritbaan::uit_standen(standen, false)
+        use crate::opbouw;
+        let duur = if modus == crate::Uitzendmodus::ProvincialeStaten
+            && stoelkleuren.len() == profiel.stoelaantal
+        {
+            let naar: Vec<_> = stoelkleuren.iter().copied().map(Some).collect();
+            let (stappen, _) = opbouw::stappen_langs_boog(&naar, &profiel.stoelvolgorde);
+            let per_stap = opbouw::tijd_per_boog(&stappen, per_stap_s, wijze);
+            opbouw::duur_langs_boog(&stappen, per_stap, wijze)
+        } else {
+            opbouw::duur(stoelkleuren, per_stap_s.clamp(0.2, 10.0), wijze).max(2.0)
+        };
+        maak_gerichte_baan(duur, |t| Self::Opbouw.stand_op_in(t, profiel))
     }
 }
 
-/// Waar de push-in van de Opbouw stopt: Standpunt A, iets meer naar beneden gekanteld. Zo staat
-/// het halfrond hoger in beeld (bovenin was alleen lege tribune) en blijft onderin ruimte voor de
-/// Zetelstrook, zonder dat die over de voorste Stoelen valt.
-fn stand_na_opbouw() -> Camerastand {
-    Camerastand::uit_graden([0.0, 13.0, 11.0], 0.0, -35.5, 48.0)
-}
-
-/// Waar de push-in van de Opbouw begint, ten opzichte van Standpunt A (in meter): verder naar
-/// achter en iets hoger, met dezelfde lens en kijkrichting. Genoeg om de beweging te voelen, niet
-/// zo veel dat de Stoelen in het begin klein worden; hoger dan 14 m mag de camera niet.
-const PUSH_IN_BEGIN: [f32; 3] = [0.0, 0.6, 2.6];
-
-/// De push-in op voortgang `t` (0 tot 1): van [`PUSH_IN_BEGIN`] naar Standpunt A. Hij begint al
-/// rustig in beweging (de camera knipt erheen bij Toon) en stopt zacht.
-fn push_in(t: f32) -> Camerastand {
-    let a = stand_na_opbouw();
-    let mut begin = a;
-    for k in 0..3 {
-        begin.positie[k] += PUSH_IN_BEGIN[k];
-    }
-    meng_stand(begin, a, zachte_voortgang(t, 0.4, 1.0))
-}
-
-/// Een camerabeweging voor Coalitie in de Zaal: richt op het coalitieblok links en de 76-grens.
+/// Een camerabeweging voor Coalitie in de Zaal: richt op het coalitieblok links en de meerderheidsgrens.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
 #[ts(export)]
 pub enum Coalitiebeweging {
-    /// Begint boven het coalitieblok links en opent naar de gloeiende 76-meerderheidslijn.
+    /// Begint boven het coalitieblok links en opent naar de gloeiende meerderheidslijn.
     Grens,
-    /// Glijdt vanaf de linkerflank over de coalitiepartijen richting de 76-streep en totaaloverzicht.
+    /// Glijdt vanaf de linkerflank over de coalitiepartijen richting de meerderheidslijn en totaaloverzicht.
     Langs,
-    /// Steil studio-bovenaanzicht met de 76-lijn recht door het midden, kantelend naar totaaloverzicht.
+    /// Steil studio-bovenaanzicht met de meerderheidslijn recht door het midden, kantelend naar totaaloverzicht.
     Bovenaf,
 }
 
@@ -931,19 +911,22 @@ impl Coalitiebeweging {
         }
     }
 
-    pub const fn naam(self) -> &'static str {
+    pub fn naam(self, profiel: &Zaalprofiel) -> String {
+        let n = profiel.meerderheid;
         match self {
-            Coalitiebeweging::Grens => "Coalitie richting de 76-grens",
-            Coalitiebeweging::Langs => "Langs het coalitieblok naar totaal",
-            Coalitiebeweging::Bovenaf => "Hoog op coalitie en 76-lijn",
+            Coalitiebeweging::Grens => format!("Coalitie richting de {n}-grens"),
+            Coalitiebeweging::Langs => "Langs het coalitieblok naar totaal".into(),
+            Coalitiebeweging::Bovenaf => format!("Hoog op coalitie en {n}-lijn"),
         }
     }
 
-    pub const fn toelichting(self) -> &'static str {
+    pub fn toelichting(self, profiel: &Zaalprofiel) -> String {
+        let n = profiel.meerderheid;
+        let vorm = profiel.vorm_van_boven();
         match self {
-            Coalitiebeweging::Grens => "Richt op het coalitieblok links en opent naar de 76-meerderheidslijn in het midden",
-            Coalitiebeweging::Langs => "Glijdt vanaf de linkerflank langs de coalitiepartijen naar het overzicht",
-            Coalitiebeweging::Bovenaf => "Begint steil boven de halve cirkel met de 76-lijn en kantelt naar totaaloverzicht",
+            Coalitiebeweging::Grens => format!("Richt op het coalitieblok links en opent naar de {n}-meerderheidslijn in het midden"),
+            Coalitiebeweging::Langs => "Glijdt vanaf de linkerflank langs de coalitiepartijen naar het overzicht".into(),
+            Coalitiebeweging::Bovenaf => format!("Begint steil boven de {vorm} met de {n}-lijn en kantelt naar totaaloverzicht"),
         }
     }
 
@@ -961,39 +944,21 @@ impl Coalitiebeweging {
 
     /// De camerastand op voortgang `t` (0 tot 1) voor een coalitie van `zetels` zetels (0..=150).
     pub fn stand_op(self, zetels: u16, t: f32) -> Camerastand {
-        let s = zachte_voortgang(t, 1.0, 1.0);
-        // Hoe groter de coalitie (tot 110 zetels), hoe dichter het beginpunt bij het midden staat.
-        let deel = (f32::from(zetels.clamp(10, 120)) / 120.0).clamp(0.0, 1.0);
-        match self {
-            Coalitiebeweging::Grens => {
-                let start = kijk_naar(
-                    [-5.4 + 1.8 * deel, 10.4 + 0.8 * deel, 8.8 + 0.8 * deel],
-                    [-2.8 + 1.4 * deel, 0.75, -6.2],
-                    46.0 + 1.5 * deel,
-                );
-                let eind = kijk_naar([-0.8, 12.8, 10.8], [-0.3, 0.7, -6.4], 48.0);
-                meng_stand(start, eind, s)
-            }
-            Coalitiebeweging::Langs => {
-                let links = kijk_naar([-6.8, 10.0, 8.2], [-3.6 + 1.2 * deel, 0.8, -5.8], 47.0);
-                let midden = kijk_naar([-2.2, 12.2, 10.4], [-0.6, 0.75, -6.4], 48.0);
-                let eind = stand_totaal_a();
-                if t < 0.55 {
-                    meng_stand(links, midden, zachte_voortgang(t / 0.55, 1.0, 0.3))
-                } else {
-                    meng_stand(midden, eind, zachte_voortgang((t - 0.55) / 0.45, 0.3, 1.0))
-                }
-            }
-            Coalitiebeweging::Bovenaf => meng_stand(stand_bovenaf_g(), stand_totaal_a(), s),
-        }
+        self.stand_op_in(zetels, t, &STANDAARD)
+    }
+
+    pub fn stand_op_in(self, zetels: u16, t: f32, profiel: &Zaalprofiel) -> Camerastand {
+        let referentie = (profiel.stoelaantal as f32 * 0.8).max(1.0);
+        let deel = f32::from(zetels).clamp(referentie / 12.0, referentie) / referentie;
+        profiel.stand_op_baan(self.sleutel(), t, deel, "A")
     }
 
     pub fn baan(self, zetels: u16) -> crate::camerarit::Ritbaan {
-        let tikken = (self.duur_s() * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
-        let standen = (0..=tikken)
-            .map(|i| self.stand_op(zetels, i as f32 / tikken as f32))
-            .collect();
-        crate::camerarit::Ritbaan::uit_standen(standen, false)
+        self.baan_in(zetels, &STANDAARD)
+    }
+
+    pub fn baan_in(self, zetels: u16, profiel: &Zaalprofiel) -> crate::camerarit::Ritbaan {
+        maak_gerichte_baan(self.duur_s(), |t| self.stand_op_in(zetels, t, profiel))
     }
 }
 
@@ -1025,10 +990,11 @@ impl Paneelbeweging {
         }
     }
 
-    pub const fn toelichting(self) -> &'static str {
+    pub fn toelichting(self, profiel: &Zaalprofiel) -> String {
+        let n = profiel.stoelaantal;
         match self {
-            Paneelbeweging::Zweef => "Zachte studiobeweging waarbij alle 150 zetels boven het paneel blijven",
-            Paneelbeweging::Indalen => "Komt van hoger overzicht omlaag tot alle 150 zetels strak boven het paneel staan",
+            Paneelbeweging::Zweef => format!("Zachte studiobeweging waarbij alle {n} zetels boven het paneel blijven"),
+            Paneelbeweging::Indalen => format!("Komt van hoger overzicht omlaag tot alle {n} zetels strak boven het paneel staan"),
         }
     }
 
@@ -1044,26 +1010,19 @@ impl Paneelbeweging {
     }
 
     pub fn stand_op(self, t: f32) -> Camerastand {
-        let s = zachte_voortgang(t, 1.0, 1.0);
-        match self {
-            Paneelbeweging::Zweef => {
-                let links = Camerastand::uit_graden([-2.4, 10.8, 12.4], -7.5, -44.0, 50.5);
-                let rechts = Camerastand::uit_graden([2.4, 10.8, 12.4], 7.5, -44.0, 50.5);
-                meng_stand(links, rechts, s)
-            }
-            Paneelbeweging::Indalen => {
-                let start = Camerastand::uit_graden([0.0, 13.4, 9.8], 0.0, -55.0, 56.0);
-                meng_stand(start, boven_het_paneel(), s)
-            }
-        }
+        self.stand_op_in(t, &STANDAARD)
+    }
+
+    pub fn stand_op_in(self, t: f32, profiel: &Zaalprofiel) -> Camerastand {
+        profiel.stand_op_baan(self.sleutel(), t, 0.0, BOVEN_HET_PANEEL)
     }
 
     pub fn baan(self) -> crate::camerarit::Ritbaan {
-        let tikken = (self.duur_s() * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
-        let standen = (0..=tikken)
-            .map(|i| self.stand_op(i as f32 / tikken as f32))
-            .collect();
-        crate::camerarit::Ritbaan::uit_standen(standen, false)
+        self.baan_in(&STANDAARD)
+    }
+
+    pub fn baan_in(self, profiel: &Zaalprofiel) -> crate::camerarit::Ritbaan {
+        maak_gerichte_baan(self.duur_s(), |t| self.stand_op_in(t, profiel))
     }
 }
 
@@ -1099,10 +1058,19 @@ pub enum CameraProfiel {
     Algemeen,
     /// Eigen Sjabloon met een gekozen Partij: algemene Zaal-shots én partijbewegingen.
     AlgemeenMetPartij,
+    /// Een uitslag-Sjabloon met een set van een Provincie: over de Kaart, met de vaste
+    /// Kaart-Standpunten en eigen Standpunten en Cameraritten op de Kaart.
+    Kaart,
 }
 
+/// De sleutels van de 14 vaste Kaart-Standpunten ([`crate::kaart::vaste_standpunten`]).
+pub const KAART_STANDPUNTEN: [&str; 14] = [
+    "kaart-NL", "kaart-NL-paneel", "kaart-PV20", "kaart-PV21", "kaart-PV22", "kaart-PV23", "kaart-PV24",
+    "kaart-PV25", "kaart-PV26", "kaart-PV27", "kaart-PV28", "kaart-PV29", "kaart-PV30", "kaart-PV31",
+];
+
 impl CameraProfiel {
-    pub const ALLE: [CameraProfiel; 10] = [
+    pub const ALLE: [CameraProfiel; 11] = [
         CameraProfiel::Partij,
         CameraProfiel::PersoonMetStoel,
         CameraProfiel::PersoonZonderStoel,
@@ -1113,6 +1081,7 @@ impl CameraProfiel {
         CameraProfiel::GrootPaneel,
         CameraProfiel::Algemeen,
         CameraProfiel::AlgemeenMetPartij,
+        CameraProfiel::Kaart,
     ];
 
     /// De vaste Standpunten (uit A, S, D, F, G, H) die bij dit profiel passen.
@@ -1126,6 +1095,7 @@ impl CameraProfiel {
             CameraProfiel::BovenPaneel => &["G"],
             CameraProfiel::GrootPaneel => &["G", "A"],
             CameraProfiel::Algemeen | CameraProfiel::AlgemeenMetPartij => &["A", "S", "D", "F", "G", "H"],
+            CameraProfiel::Kaart => &KAART_STANDPUNTEN,
         }
     }
 
@@ -1138,6 +1108,7 @@ impl CameraProfiel {
             CameraProfiel::BovenPaneel => &[],
             CameraProfiel::GrootPaneel => &["E", "W", "T"],
             CameraProfiel::Algemeen | CameraProfiel::AlgemeenMetPartij => &["Q", "W", "E", "T", "Y", "U"],
+            CameraProfiel::Kaart => &[],
         }
     }
 
@@ -1184,6 +1155,7 @@ impl CameraProfiel {
             CameraProfiel::GrootPaneel => "kies een overzicht of rustige rit voor achter het paneel",
             CameraProfiel::Algemeen => "kies een algemeen Standpunt of een Camerarit",
             CameraProfiel::AlgemeenMetPartij => "kies een beweging naar de Partij, een Standpunt of een Camerarit",
+            CameraProfiel::Kaart => "kies een Standpunt op de Kaart",
         }
     }
 }
@@ -1203,10 +1175,8 @@ pub fn aanschuif_uit_sleutel(sleutel: &str) -> Option<(usize, usize)> {
 }
 
 /// Het midden en de halve breedte van het blok Stoelen `van..=tot`.
-fn blok_midden_en_breedte(van: usize, tot: usize) -> Option<([f32; 3], f32)> {
-    use crate::zaalkaart::STOELPLEKKEN;
-    let volgorde = crate::uitslagindeling::stoelen_van_links_naar_rechts();
-    let plekken: Vec<[f32; 3]> = volgorde.get(van..=tot)?.iter().map(|&i| STOELPLEKKEN[i]).collect();
+fn blok_midden_en_breedte(van: usize, tot: usize, profiel: &Zaalprofiel) -> Option<([f32; 3], f32)> {
+    let plekken: Vec<[f32; 3]> = profiel.stoelvolgorde.get(van..=tot)?.iter().map(|&i| profiel.stoelen[i].positie).collect();
     if plekken.is_empty() {
         return None;
     }
@@ -1224,6 +1194,7 @@ fn blok_midden_en_breedte(van: usize, tot: usize) -> Option<([f32; 3], f32)> {
 /// gedraaid over `opzij_graden`.
 #[allow(clippy::too_many_arguments)]
 fn partij_stand_om(
+    profiel: &Zaalprofiel,
     midden: [f32; 3],
     breed: f32,
     opzij_graden: f32,
@@ -1233,7 +1204,8 @@ fn partij_stand_om(
     min_afstand: f32,
     max_hoogte: f32,
 ) -> Camerastand {
-    let recht = [AANSCHUIF_VANAF[0] - midden[0], AANSCHUIF_VANAF[1] - midden[2]];
+    let [x, z] = aanschuif_vanaf(profiel);
+    let recht = [x - midden[0], z - midden[2]];
     let (s, c) = opzij_graden.to_radians().sin_cos();
     let naar = [recht[0] * c - recht[1] * s, recht[0] * s + recht[1] * c];
     let lengte = naar[0].hypot(naar[1]).max(1e-3);
@@ -1242,7 +1214,7 @@ fn partij_stand_om(
     let mut afstand = (breed / (horizontaal / 2.0 * vulling).tan()).clamp(min_afstand, (lengte * 0.85).max(min_afstand));
     // blijf ruim voor de voorwand van de Zaal (voor_diepte = 4,50 m)
     if naar[1] > 1e-3 {
-        let max_voor = ((4.2 - midden[2]) * lengte / naar[1]).max(min_afstand);
+        let max_voor = ((aanschuif_voor_z(profiel) - midden[2]) * lengte / naar[1]).max(min_afstand);
         afstand = afstand.min(max_voor);
     }
     let positie = [
@@ -1261,10 +1233,8 @@ fn partij_stand_om(
 
 /// Laag langs de voorzijde van het blok van een Partij glijden, van de linkerrand naar de
 /// rechterrand van haar Stoelen.
-fn partij_langs_stand(van: usize, tot: usize, s: f32) -> Option<Camerastand> {
-    use crate::zaalkaart::STOELPLEKKEN;
-    let volgorde = crate::uitslagindeling::stoelen_van_links_naar_rechts();
-    let plekken: Vec<[f32; 3]> = volgorde.get(van..=tot)?.iter().map(|&i| STOELPLEKKEN[i]).collect();
+fn partij_langs_stand(van: usize, tot: usize, s: f32, profiel: &Zaalprofiel) -> Option<Camerastand> {
+    let plekken: Vec<[f32; 3]> = profiel.stoelvolgorde.get(van..=tot)?.iter().map(|&i| profiel.stoelen[i].positie).collect();
     if plekken.is_empty() {
         return None;
     }
@@ -1287,14 +1257,15 @@ fn partij_langs_stand(van: usize, tot: usize, s: f32) -> Option<Camerastand> {
     let eind_doel = mix(rechts, midden, 0.35);
     let doel = mix(start_doel, eind_doel, s);
     let kant = if doel[0] >= 0.0 { -1.0 } else { 1.0 };
-    let recht = [AANSCHUIF_VANAF[0] - doel[0], AANSCHUIF_VANAF[1] - doel[2]];
+    let [x, z] = aanschuif_vanaf(profiel);
+    let recht = [x - doel[0], z - doel[2]];
     let opzij = (12.0 + 22.0 * s) * kant;
     let (sn, cs) = opzij.to_radians().sin_cos();
     let naar = [recht[0] * cs - recht[1] * sn, recht[0] * sn + recht[1] * cs];
     let lengte = naar[0].hypot(naar[1]).max(1e-3);
     let mut afstand = (breed * 0.85 + 2.2).clamp(2.8, (lengte * 0.80).max(2.8));
     if naar[1] > 1e-3 {
-        let max_voor = ((4.2 - doel[2]) * lengte / naar[1]).max(2.5);
+        let max_voor = ((aanschuif_voor_z(profiel) - doel[2]) * lengte / naar[1]).max(2.5);
         afstand = afstand.min(max_voor);
     }
     let positie = [
@@ -1314,10 +1285,14 @@ fn partij_langs_stand(van: usize, tot: usize, s: f32) -> Option<Camerastand> {
 /// Waar Aanschuiven eindigt: schuin van voren op het blok, vanaf de kant van de Voorzitter, zo ver
 /// dat het hele blok in beeld past, en hoog genoeg om over de banken ervoor te kijken.
 pub fn aanschuif_stand(van: usize, tot: usize) -> Option<Camerastand> {
-    let (midden, breed) = blok_midden_en_breedte(van, tot)?;
+    aanschuif_stand_in(van, tot, &STANDAARD)
+}
+
+fn aanschuif_stand_in(van: usize, tot: usize, profiel: &Zaalprofiel) -> Option<Camerastand> {
+    let (midden, breed) = blok_midden_en_breedte(van, tot, profiel)?;
     let kant = if midden[0] >= 0.0 { -1.0 } else { 1.0 };
     Some(partij_stand_om(
-        midden,
+                    profiel,        midden,
         breed,
         kant * AANSCHUIF_OPZIJ,
         AANSCHUIF_HOOGTE,
@@ -1328,8 +1303,14 @@ pub fn aanschuif_stand(van: usize, tot: usize) -> Option<Camerastand> {
     ))
 }
 
-/// Vanaf dit punt (x, z) kijkt Aanschuiven naar een blok: voor de Voorzitter, in het midden.
-const AANSCHUIF_VANAF: [f32; 2] = [0.0, 1.5];
+fn aanschuif_vanaf(profiel: &Zaalprofiel) -> [f32; 2] {
+    let [x, _, z] = profiel.vliegruimte.route_midden;
+    profiel.aanschuif_vanaf.unwrap_or([x, z])
+}
+
+fn aanschuif_voor_z(profiel: &Zaalprofiel) -> f32 {
+    profiel.aanschuif_voor_z.unwrap_or(profiel.vliegruimte.voor_diepte - 0.3)
+}
 /// Zoveel graden draait Aanschuiven van recht voor het blok naar de middenlijn van de Zaal, en zo
 /// hoog boven het blok staat de camera (plus een deel van de afstand). Recht van voren en hoog
 /// (1,2 m plus 0,18 van de afstand) keek hij op de rijen als op een plat vlak met de muur in het
@@ -1351,7 +1332,7 @@ pub fn stoelsleutel(stoel: crate::Stoel) -> String {
 fn parse_stoel_delen(rest: &str) -> Option<crate::Stoel> {
     let mut d = rest.split('-').map(str::parse::<u8>);
     let stoel = crate::Stoel { vak: d.next()?.ok()?, rij: d.next()?.ok()?, nummer: d.next()?.ok()? };
-    (d.next().is_none() && stoel.index().is_some()).then_some(stoel)
+    (d.next().is_none() && stoel.vak > 0 && stoel.rij > 0 && stoel.nummer > 0).then_some(stoel)
 }
 
 /// De Stoel bij een sleutel van [`stoelsleutel`].
@@ -1362,7 +1343,7 @@ pub fn stoel_uit_sleutel(sleutel: &str) -> Option<crate::Stoel> {
 /// Een camerastand gericht op een Stoel, vanaf schuin voor de Stoel naar de middenlijn van de Zaal,
 /// zodat de Stoel op `(plek_x, plek_y)` in beeld staat (links van het zijpaneel van de Persoonskaart).
 fn stand_op_stoel(
-    stoel: crate::Stoel,
+    p: [f32; 3],
     afstand: f32,
     opzij_graden: f32,
     hoogte: f32,
@@ -1370,7 +1351,6 @@ fn stand_op_stoel(
     plek_x: f32,
     plek_y: f32,
 ) -> Option<Camerastand> {
-    let p = crate::zaalkaart::STOELPLEKKEN[stoel.index()?];
     // recht voor de Stoel: naar het midden van de Zaal
     let r = (p[0] * p[0] + p[2] * p[2]).sqrt().max(1e-3);
     let voor = [-p[0] / r, -p[2] / r];
@@ -1401,13 +1381,13 @@ fn stand_op_stoel(
 /// de Zaal waar het Kamerlid naartoe kijkt, met de Stoel links in beeld (de kaart staat rechts).
 /// Het is een stand als die van een Standpunt; de server rekent de overgang erheen uit.
 pub fn shot_op_stoel(stoel: crate::Stoel) -> Option<Camerastand> {
-    stand_op_stoel(stoel, SHOT_AFSTAND, SHOT_OPZIJ, SHOT_HOOGTE, SHOT_BEELDHOEK, SHOT_PLEK_X, SHOT_PLEK_Y)
+    Stoelbeweging::Shot.stand_op(stoel, 1.0)
 }
 
 impl Standpunt {
     /// De toets op het toetsenbord: de letter van een vast Standpunt, J, K of L, of geen.
     pub fn toets(&self) -> Option<&str> {
-        if self.vast { Some(&self.letter) } else { self.toets.as_deref() }
+        if self.vast && self.wereld == Wereld::Zaal { Some(&self.letter) } else { self.toets.as_deref() }
     }
 
     /// Hoe de Regie het Standpunt herkent, zoals "Standpunt J (Close-up)".
@@ -1457,6 +1437,7 @@ fn graphic_naam(g: &Graphic) -> String {
         Graphic::PartijUitgelicht { .. } => "Partij uitgelicht",
         Graphic::Coalitie { .. } => "Coalitie in de Zaal",
         Graphic::Coalitiebalk { .. } => "Coalitiebalk",
+        Graphic::Kabinetsstand { .. } => "Kabinetsstand",
         Graphic::Eigen { id, .. } => id,
     };
     let kop = match g {
@@ -1471,7 +1452,8 @@ fn graphic_naam(g: &Graphic) -> String {
         | Graphic::WinstEnVerlies { set, cijfers, .. }
         | Graphic::PartijUitgelicht { set, cijfers, .. }
         | Graphic::Coalitie { set, cijfers, .. }
-        | Graphic::Coalitiebalk { set, cijfers, .. } => {
+        | Graphic::Coalitiebalk { set, cijfers, .. }
+        | Graphic::Kabinetsstand { set, cijfers } => {
             cijfers.as_ref().map_or(set.clone(), |c| c.set.label.clone())
         }
         Graphic::Persoonskaart { wie, gegevens, .. } => gegevens.as_ref().map_or_else(
@@ -1519,22 +1501,64 @@ impl Stand {
         let bezet = |l: &str| self.standpunten.iter().any(|s| s.letter == l);
         let letter = (1..).map(|n| format!("E{n}")).find(|l| !bezet(l)).expect("oneindig");
         let toets = self.eerste_vrije_toets();
+        // een eigen Standpunt hoort bij de wereld van de camera van de Ether, op de Kaart met
+        // de Provincie die daar opgetild is
+        let (wereld, provincie) = self.wereld_en_provincie_van(&self.camera.standpunt.clone());
+        let overgang = match wereld {
+            Wereld::Zaal => CameraOvergang::default(),
+            Wereld::Kaart => CameraOvergang { duur_s: crate::kaart::ZOOM_S, ..CameraOvergang::default() },
+        };
         self.standpunten.push(Standpunt {
             letter,
             naam,
             vast: false,
             toets,
             stand,
-            overgang: CameraOvergang::default(),
+            overgang,
             na_aankomst: NaAankomst::Stil,
+            wereld,
+            provincie,
         });
         Ok(())
     }
 
     pub(crate) fn overschrijf_standpunt(&mut self, letter: &str, stand: Option<Camerastand>) -> Result<(), Weigering> {
         let stand = geldige_stand(stand)?;
-        self.standpunt_mut(letter)?.stand = stand;
+        let standpunt = self.standpunt_mut(letter)?;
+        // de vaste Kaart-Standpunten rekent de server uit het kaartbestand
+        if standpunt.vast && standpunt.wereld == Wereld::Kaart {
+            return Err(Weigering::VastStandpunt(letter.into()));
+        }
+        standpunt.stand = stand;
         Ok(())
+    }
+
+    /// De wereld van een Standpunt of Camerarit, en op de Kaart de opgetilde Provincie. Een
+    /// gerichte beweging of onbekende sleutel hoort bij de Zaal.
+    pub fn wereld_en_provincie_van(&self, letter: &str) -> (Wereld, Option<Onderdeel>) {
+        let letter = if letter == BLIJF { self.camera.standpunt.as_str() } else { letter };
+        if let Some(s) = self.standpunt(letter) {
+            (s.wereld, s.provincie)
+        } else if let Some(r) = self.camerarit(letter) {
+            (r.wereld, None)
+        } else {
+            (Wereld::Zaal, None)
+        }
+    }
+
+    pub fn wereld_van(&self, letter: &str) -> Wereld {
+        self.wereld_en_provincie_van(letter).0
+    }
+
+    /// Haalt de vaste Kaart-Standpunten weg en zet ze in Provinciale Staten opnieuw neer, zoals
+    /// de server ze uit het kaartbestand afleidt ([`crate::kaart::standpunten`]), na de vaste
+    /// Standpunten van de Zaal.
+    pub(crate) fn ververs_kaartstandpunten(&mut self) {
+        self.standpunten.retain(|s| !(s.vast && s.wereld == Wereld::Kaart));
+        if self.uitzendmodus == crate::Uitzendmodus::ProvincialeStaten {
+            let na = self.standpunten.iter().take_while(|s| s.vast).count();
+            self.standpunten.splice(na..na, crate::kaart::standpunten().iter().cloned());
+        }
     }
 
     /// De eerste van J, K en L die geen eigen Standpunt en geen Camerarit heeft.
@@ -1679,6 +1703,16 @@ pub struct Camerakeuze {
     #[serde(default)]
     #[ts(type = "number")]
     pub overvloei_sinds: u64,
+    /// De duur van de overvloeier die op `overvloei_sinds` begon, als die niet `overvloei_ms`
+    /// is: zoals bij een wereldwissel ([`crate::kaart::WERELDWISSEL_OVERVLOEI_MS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub overvloei_nu_ms: Option<u16>,
+    /// Het volgnummer waarop de camera voor het laatst tussen Zaal en Kaart wisselde met een
+    /// automatische Overvloeien (Fade) in plaats van Bewegen: het dashboard meldt dat kort.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub wereldwissel_sinds: u64,
 }
 
 fn standaard_overvloei_ms() -> u16 {
@@ -1722,6 +1756,8 @@ impl Default for Camerakeuze {
             overgang: None,
             overvloei_ms: OVERVLOEI_STANDAARD_MS,
             overvloei_sinds: 0,
+            overvloei_nu_ms: None,
+            wereldwissel_sinds: 0,
         }
     }
 }
@@ -1733,6 +1769,14 @@ impl Default for Camerakeuze {
 pub struct Camerapunt {
     pub stand: Camerastand,
     pub snede: u32,
+    /// In welke wereld de camera staat. Een wissel van wereld is altijd een knip.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub wereld: Wereld,
+    /// Op de Kaart: de opgetilde Provincie van het Standpunt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provincie: Option<Onderdeel>,
 }
 
 /// Wat de server 100 keer per seconde naar de Renderers stuurt.
@@ -1754,6 +1798,11 @@ pub struct Camerabeeld {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub voorbeeld_rit: Option<f32>,
+    /// De camera van de Videowand (alleen in Provinciale Staten): op de Kaart, los van de Ether
+    /// (ADR 0002).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub videowand: Option<Camerapunt>,
 }
 
 #[cfg(test)]
@@ -1912,15 +1961,15 @@ mod tests {
             .collect();
         let zaal: Vec<String> = Zaalbeweging::ALLE
             .into_iter()
-            .map(|b| regel(b.sleutel(), b.naam(), b.toelichting(), b.duur_s()))
+            .map(|b| regel(b.sleutel(), b.naam(), &b.toelichting(&STANDAARD), b.duur_s()))
             .collect();
         let coalitie: Vec<String> = Coalitiebeweging::ALLE
             .into_iter()
-            .map(|b| regel(b.sleutel(), b.naam(), b.toelichting(), b.duur_s()))
+            .map(|b| regel(b.sleutel(), &b.naam(&STANDAARD), &b.toelichting(&STANDAARD), b.duur_s()))
             .collect();
         let paneel: Vec<String> = Paneelbeweging::ALLE
             .into_iter()
-            .map(|b| regel(b.sleutel(), b.naam(), b.toelichting(), b.duur_s()))
+            .map(|b| regel(b.sleutel(), b.naam(), &b.toelichting(&STANDAARD), b.duur_s()))
             .collect();
         let mut profielen = Vec::new();
         for p in CameraProfiel::ALLE {

@@ -73,4 +73,5 @@ export const CAMERA_PROFIELEN: Readonly<Record<CameraProfiel, ProfielRegels>> = 
   "GrootPaneel": { vasteStandpunten: ["G","A"], vasteRitten: ["E","W","T"], bovenHetPaneel: false, partij: false, stoel: false, zaal: false, coalitie: false, paneel: false, eigen: true },
   "Algemeen": { vasteStandpunten: ["A","S","D","F","G","H"], vasteRitten: ["Q","W","E","T","Y","U"], bovenHetPaneel: false, partij: false, stoel: false, zaal: false, coalitie: false, paneel: false, eigen: true },
   "AlgemeenMetPartij": { vasteStandpunten: ["A","S","D","F","G","H"], vasteRitten: ["Q","W","E","T","Y","U"], bovenHetPaneel: false, partij: true, stoel: false, zaal: false, coalitie: false, paneel: false, eigen: true },
+  "Kaart": { vasteStandpunten: ["kaart-NL","kaart-NL-paneel","kaart-PV20","kaart-PV21","kaart-PV22","kaart-PV23","kaart-PV24","kaart-PV25","kaart-PV26","kaart-PV27","kaart-PV28","kaart-PV29","kaart-PV30","kaart-PV31"], vasteRitten: [], bovenHetPaneel: false, partij: false, stoel: false, zaal: false, coalitie: false, paneel: false, eigen: true },
 };

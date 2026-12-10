@@ -3,4 +3,4 @@
 /**
  * Hoe een Zetelverdeling de Stoelen verdeelt.
  */
-export type Indeling = "Uitslagindeling" | "Zaalindeling";
+export type Indeling = "Uitslagindeling" | "VasteUitslagvolgorde" | "Stoelenplan";

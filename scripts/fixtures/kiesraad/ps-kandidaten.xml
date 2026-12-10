@@ -1,0 +1,35 @@
+<?xml version='1.0' encoding='utf-8'?>
+<EML xmlns="urn:oasis:names:tc:evs:schema:eml" xmlns:kr="http://www.kiesraad.nl/extensions" Id="230b">
+  <CandidateList>
+    <Election>
+      <ElectionIdentifier Id="PS2023_NoordBrabant">
+        <ElectionName>Provinciale Staten Noord-Brabant 2023</ElectionName>
+        <ElectionCategory>PS</ElectionCategory>
+        <kr:ElectionSubcategory>PS2</kr:ElectionSubcategory>
+        <kr:ElectionDomain>Noord-Brabant</kr:ElectionDomain>
+        <kr:ElectionDate>2023-03-15</kr:ElectionDate>
+        <kr:NominationDate>2023-01-30</kr:NominationDate>
+      </ElectionIdentifier>
+      <Contest>
+        <ContestIdentifier Id="2">
+          <ContestName>Tilburg</ContestName>
+        </ContestIdentifier>
+        <Affiliation>
+          <AffiliationIdentifier Id="1">
+            <RegisteredName>VVD</RegisteredName>
+          </AffiliationIdentifier>
+        </Affiliation>
+        <Affiliation>
+          <AffiliationIdentifier Id="11">
+            <RegisteredName>Lokaal Brabant</RegisteredName>
+          </AffiliationIdentifier>
+        </Affiliation>
+        <Affiliation>
+          <AffiliationIdentifier Id="12">
+            <RegisteredName>ChristenUnie-SGP</RegisteredName>
+          </AffiliationIdentifier>
+        </Affiliation>
+      </Contest>
+    </Election>
+  </CandidateList>
+</EML>

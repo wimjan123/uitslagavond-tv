@@ -34,11 +34,13 @@ target/debug/uitslagavond-server --map data            # luistert op 0.0.0.0:740
 ZAAL_MODEL=/pad/naar/model zaal/maak.sh /pad/naar/zaal  # eenmalig, zie zaal/README.md
 target/debug/uitslagavond-renderer --rol ether --server 127.0.0.1:7400 --zaal /pad/naar/zaal
 target/debug/uitslagavond-renderer --rol voorbeeld --server 127.0.0.1:7400 --zaal /pad/naar/zaal   # op de regie-pc
+target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --volledig-scherm      # aan het aanraakscherm
 ```
 
 - Zonder `--zaal` (of `UITSLAGAVOND_ZAAL`) tekent de Renderer alleen de graphics op een effen achtergrond.
 - Open `http://<server>:7400/` en kies bij de eerste keer een naam voor de Werkplek (zonder inlog) en de sleutel. Onder Maken zet je een Titelkaart klaar; spatie of TOON zet hem in de Ether, B werkt bij, X haalt uit beeld, Enter toont nooit iets.
 - De Renderer met rol Voorbeeld draait zonder venster en stuurt kleine beelden van het Voorbeeld en de Ether naar het dashboard (de multiviewer): 640 bij 360, tot 50 per seconde, en alleen als het beeld verandert. Een bewegend beeld kost ongeveer 3 MB per seconde per beeld en per Werkplek.
+- De Renderer met rol Videowand tekent in Provinciale Staten het eigen beeld van de Videowand (Kaart of Meerderheid, los van de Ether) en stuurt elke tik als Opdracht naar de server. De Regie stuurt en vergrendelt de wand via de Videowand-pil rechts in de transportbalk; het live voorbeeld in die lade komt van de Renderer Voorbeeld.
 - Zonder sleutel start de server niet, en zonder de juiste sleutel weigert hij elke verbinding (401).
 - De server bewaart de Stand in `data/stand.json`, elke Opdracht met tijd en afzender in `data/logboek.jsonl` en de portretfoto's in `data/fotos/`.
 - Een knop of Stream Deck stuurt dezelfde Opdrachten over HTTP:
@@ -77,7 +79,7 @@ target/debug/uitslagavond-renderer --rol voorbeeld --server 127.0.0.1:7400 --zaa
 
 ## Cijfers: het invoerbestand
 
-Start de server met `--invoer <pad>` en hij leest dat JSON-bestand in zodra het verandert (binnen een halve seconde). Het dashboard meldt wat binnenkwam en welke sets zijn overgeslagen, met de reden.
+Geef een JSON-bestand of een map mee met `--invoer <pad>`. Bij het opstarten leest de server de JSON-bestanden direct in de map op alfabetische volgorde. Daarna leest hij alleen gewijzigde en nieuwe bestanden. Het dashboard meldt wat binnenkwam en welke sets zijn overgeslagen.
 
 ```json
 {
@@ -96,12 +98,23 @@ Start de server met `--invoer <pad>` en hij leest dat JSON-bestand in zodra het 
 
 (Voorbeeldgegevens.) Regels:
 
-- `soort` is `peiling`, `exitpoll`, `prognose`, `tussenstand` of `uitslag`. Een Partij die in `zetels` ontbreekt heeft nul Zetels; `overig` telt mee voor wat de set niet apart noemt.
+- `soort` is `peiling`, `exitpoll`, `prognose`, `tussenstand`, `voorlopige_uitslag` of `uitslag`. Een Partij die in `zetels` ontbreekt heeft nul Zetels. `overig` telt mee voor wat de set niet apart noemt.
 - Partijen en sets met een bekende `sleutel` of `id` worden bijgewerkt, nieuwe komen erbij. Wat niet in het bestand staat, blijft staan.
-- Een set met een Partij die niet in de partijlijst staat, of een fout veld, wordt overgeslagen. Een set die niet op 150 Zetels uitkomt komt wel binnen, met een waarschuwing.
-- Een vergrendelde set (Opdracht `VergrendelSet`) blijft gelijk tot `OntgrendelSet`, ook na een herstart.
+- Een set met een Partij die niet in de partijlijst staat, of een fout veld, wordt overgeslagen. Wijkt de som af van het zetelaantal van het onderdeel, dan leest de server de set in met een waarschuwing.
+- Zet `vergrendeld: true` in JSON of gebruik `VergrendelSet` om een set te vergrendelen. Het slot blijft na een herstart staan. De Regie kan het openen met `OntgrendelSet`.
 - Zonder geldige `kleur` (`#RRGGBB`) krijgt een Partij een tijdelijke kleur; zonder `logo` staat de korte naam op die plek.
-- Winst en verlies rekent het systeem uit tegen `vergelijk_met`, met de som van de Voorgangers. Een Voorganger hoort bij hooguit één Partij.
+- Winst en verlies rekent het systeem uit tegen `vergelijk_met`, met de som van de Voorgangers. Per onderdeel kan een Voorganger bij één deelnemende Partij horen.
+
+### Cijfers voor de Provinciale Staten en Eerste Kamer
+
+- Geef elke set een unieke `id` en een `onderdeel`. Gebruik `EersteKamer`, `TweedeKamer` of de CBS-provinciecode `PV20` tot en met `PV31`. Zonder `onderdeel` hoort een set bij de Tweede Kamer.
+- Gebruik één bestand voor de partijlijst, bijvoorbeeld `00-partijen.json`. Geef elke Partij een `doet_mee_in`-lijst van onderdelen. Zonder dit veld doet de Partij alleen in de Tweede Kamer mee. Geef gezamenlijke lijsten een eigen `sleutel`.
+- `voorgangers` geldt overal waar de Partij meedoet. Met `voorgangers_per_onderdeel` geef je voor een onderdeel een andere lijst, bijvoorbeeld `{"PV29":["pvda-gl"]}`. Voor regionale lijsten geeft `regionaal: true` de Eerste Kamer-koppeling `opnl`. Met `ek_koppeling` kan elke provinciale lijst per provincie van bestemming wisselen, bijvoorbeeld `{"PV30":"cu"}`.
+- Voeg voor een archiefset `jaar` en `historisch: true` toe. De set komt standaard vergrendeld binnen. Per onderdeel geldt de uitslag met `jaar: 2023` als standaard Vergelijkingsset, tenzij je een andere set kiest.
+- Met `onderdelen` overschrijf je instellingen per onderdeel. Bijvoorbeeld `{"PV29":{"zetelaantal":41,"vergelijk_met":"zeeland-2023","sortering":"grootte"}}`. Voor een vaste sorteervolgorde gebruik je `"vast"`.
+- Voor provinciale sets bevat `gemeenten` de stemmen per gemeentecode en Partij, bijvoorbeeld `{"GM0687":{"pro":8000}}`. Geef de provinciale Zetels apart op in `zetels`.
+
+Gebruik de [Kiesraad-EML-import](scripts/kiesraad-naar-invoer.md) voor de historische PS- en EK-uitslagen, de kandidatenlijsten en de Stemwaarden. De [repetitiemap PS 2027](cijfers/repetitie-ps-2027/README.md) bevat vier oefenscenario's met instructies voor de server.
 
 `cijfers/uitslag-tk2025.json` is de uitslag van 29 oktober 2025 (Kiesraad, open data, CC0), zonder kleuren en logo's: die levert de omroep. Opnieuw maken uit "Verkiezingsuitslag Tweede Kamer 2025 (Deel 1)" op [data.overheid.nl](https://data.overheid.nl/dataset/verkiezingsuitslag-tweede-kamer-2025):
 
@@ -141,14 +154,14 @@ Per Stemming: **Uitkomst anders**, **Verschil per Fractie**, **Wacht op officiee
 
 De vertraging van Debat Direct meten: de server schrijft de eerste keer dat Debat Direct een uitslag heeft in zijn log hoeveel minuten na de hamerslag dat was (`Debat Direct heeft de uitslag van <nummer>: <n> minuten na de hamerslag (<hamerslag>)`). Dezelfde tijden staan per Stemming in `stand.json` (`controle.debat_direct_gezien` en `controle.officieel.hamerslag`) en in de tabel.
 
-## Zaalindeling: Kamerleden op hun Stoel
+## Stoelenplan voor de Tweede Kamer
 
-Start de server met `--zaalindeling zaalindeling/tk2025.json`. Dat bestand zegt per Stoel (vak, rij, nummer) welk Kamerlid er zit, met het id uit de open data; de naam staat er alleen bij om het te kunnen lezen. De Fractie volgt uit het Kamerlid, dus na een overstap kleurt de Stoel vanzelf naar de nieuwe Fractie.
+Start de server met `--stoelenplan stoelenplan/tk2025.json`. Dat bestand zegt per Stoel (vak, rij, nummer) welk Kamerlid er zit, met het id uit de open data; de naam staat er alleen bij om het te kunnen lezen. De Fractie volgt uit het Kamerlid, dus na een overstap kleurt de Stoel vanzelf naar de nieuwe Fractie. Een bestaand startcommando met `--zaalindeling` kan het eigen bestand blijven gebruiken.
 
-- `tk2025.json` is overgezet uit de PDF [Zetelverdeling plenaire zaal, november 2025](https://www.tweedekamer.nl/sites/default/files/2025-11/202511%20Zetelverdeling%20plenaire%20zaal.pdf) met `zaalindeling/overzetten.py`, met de Kamerleden van 22 november 2026. De PDF toont alleen blokken per Fractie, geen namen: binnen een blok staat de fractievoorzitter voorop en de rest op volgorde van de FractieZetel. Een afgesplitste Fractie (Groep Markuszower, Lid Keijzer) zit achterin het blok waar ze uit kwam.
+- `tk2025.json` is overgezet uit de PDF [Zetelverdeling plenaire zaal, november 2025](https://www.tweedekamer.nl/sites/default/files/2025-11/202511%20Zetelverdeling%20plenaire%20zaal.pdf) met `stoelenplan/overzetten.py`, met de Kamerleden van 22 november 2026. De PDF toont alleen blokken per Fractie, geen namen: binnen een blok staat de fractievoorzitter voorop en de rest op volgorde van de FractieZetel. Een afgesplitste Fractie (Groep Markuszower, Lid Keijzer) zit achterin het blok waar ze uit kwam.
 - Stoelen verschuiven: pas het bestand aan. De server leest het binnen een halve seconde in. De controle (ontbrekende of dubbele Stoelen, een Kamerlid op twee Stoelen) staat in het dashboard bij Systeem, onder de Kamer.
 - Bij een wissel stelt het dashboard voor dat het nieuwe Kamerlid de Stoel van de vertrokken persoon krijgt (eerst op dezelfde FractieZetel, anders in dezelfde Fractie). **Geef Stoel** bevestigt dat, en de server schrijft het terug in het bestand. Tot dan heeft het nieuwe Kamerlid geen Stoel.
-- De Zetelverdeling in de Zaal kiest bij Maken de Uitslagindeling (een set, per Partij één blok) of de Zaalindeling (de Kamer die zit, elk Kamerlid op zijn eigen Stoel).
+- Kies bij de Zetelverdeling in de Zaal in **Regie** voor **Uitslagindeling** (een set, per Partij één blok) of **Stoelenplan** (de Kamer die zit, elk Kamerlid op zijn eigen Stoel).
 
 ## Camera: Vrije camera, eigen Standpunten en Cameraritten
 

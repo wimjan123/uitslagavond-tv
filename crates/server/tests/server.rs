@@ -7,8 +7,8 @@ use futures_util::{SinkExt, StreamExt};
 use gedeeld::cijfers::{Bewerking, Soort};
 use gedeeld::volger::{Gebeurtenis, Volger, volg, volg_als};
 use gedeeld::{
-    Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Graphic, Opdracht, RendererOpMachine,
-    Rol, Stand,
+    Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Graphic, Kaartbeeld, Kaartmodus, Opdracht,
+    RendererOpMachine, Rol, Stand, Uitzendmodus,
 };
 use server::{Instellingen, Server};
 use tokio_tungstenite::tungstenite::{self, Message};
@@ -22,7 +22,7 @@ async fn start(map: &Path) -> Server {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: None,
     })
     .await
@@ -168,6 +168,19 @@ async fn server_weigert_verbinding_zonder_of_met_verkeerde_sleutel() {
 }
 
 #[tokio::test]
+async fn de_svg_kaart_van_de_provincies_staat_achter_de_sleutel() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let a = server.adres();
+    let r = http().get(format!("http://{a}/api/kaart")).send().await.unwrap();
+    assert_eq!(r.status(), 401);
+    let kaart: gedeeld::kaart::Svgkaart =
+        http().get(format!("http://{a}/api/kaart")).bearer_auth(SLEUTEL).send().await.unwrap().json().await.unwrap();
+    assert_eq!(kaart.provincies.len(), 12);
+    assert_eq!(&kaart, gedeeld::kaart::svgkaart());
+}
+
+#[tokio::test]
 async fn server_start_niet_zonder_sleutel() {
     let map = tempfile::tempdir().unwrap();
     let r = Server::start(Instellingen {
@@ -176,7 +189,7 @@ async fn server_start_niet_zonder_sleutel() {
         sleutel: String::new(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: None,
     })
     .await;
@@ -385,6 +398,53 @@ async fn de_tablet_zet_alleen_klaar_en_toon_van_de_regie_weigert_daarna_met_gewi
     assert!(logboek.lines().any(|r| r.contains(r#""soort":"Tablet""#) && r.contains("de tablet zet alleen klaar")), "{logboek}");
 }
 
+#[tokio::test]
+async fn de_tablet_zet_in_provinciale_staten_de_kaart_klaar_maar_toont_niets() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let mut regie = dashboard(&server, "Regie").await;
+    let mut tablet = tablet(&server).await;
+    stuur(&mut regie, &BerichtAanServer::Opdracht {
+        opdracht: Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten },
+    })
+    .await;
+    assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Uitgevoerd { .. }), "Regie geweigerd");
+    let voor = huidige_stand(&server).await;
+
+    // Utrecht met de Provincies die binnen zijn: alleen het Voorbeeld verandert.
+    let binnen = Kaartbeeld { modus: Kaartmodus::Binnen, ..Default::default() };
+    let kaart = Opdracht::ZetKaartKlaar { standpunt: "kaart-PV26".into(), kaartbeeld: binnen.clone() };
+    stuur(&mut tablet, &BerichtAanServer::Opdracht { opdracht: kaart }).await;
+    assert!(matches!(antwoord(&mut tablet).await, BerichtVanServer::Uitgevoerd { .. }), "tablet kon de Kaart niet klaarzetten");
+    let nu = huidige_stand(&server).await;
+    assert_eq!(nu.camera.klaar_standpunt.as_deref(), Some("kaart-PV26"));
+    assert_eq!(nu.klaar_kaartbeeld, Some(binnen.clone()));
+    assert_eq!((nu.ether, nu.ether_kaartbeeld, nu.camera.standpunt), (voor.ether, voor.ether_kaartbeeld, voor.camera.standpunt));
+
+    // Take en de losse opdrachten van de Regie blijven geweigerd.
+    for opdracht in [
+        Opdracht::Toon { versie: None },
+        Opdracht::ZetCameraKlaar { letter: Some("kaart-NL".into()) },
+        Opdracht::ZetKaartbeeldDirect { kaartbeeld: Some(binnen.clone()) },
+    ] {
+        stuur(&mut tablet, &BerichtAanServer::Opdracht { opdracht }).await;
+        assert_eq!(
+            antwoord(&mut tablet).await,
+            BerichtVanServer::Geweigerd { reden: "de tablet zet alleen klaar: de Regie zet het in de Ether".into() }
+        );
+    }
+    // Herstel Kabinet in de Meerderheidsbouwer mag wel.
+    stuur(&mut tablet, &BerichtAanServer::Opdracht { opdracht: Opdracht::HerstelKabinet }).await;
+    assert!(matches!(antwoord(&mut tablet).await, BerichtVanServer::Uitgevoerd { .. }), "Herstel Kabinet geweigerd");
+
+    // De Regie drukt op Take: de Kaart gaat de Ether in.
+    stuur(&mut regie, &BerichtAanServer::Opdracht { opdracht: Opdracht::Toon { versie: None } }).await;
+    assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Uitgevoerd { .. }), "Take van de Regie geweigerd");
+    let na = huidige_stand(&server).await;
+    assert_eq!(na.ether_kaartbeeld, Some(binnen));
+    assert_eq!(na.camera.standpunt, "kaart-PV26");
+}
+
 /// Verbindt zoals de Renderer met rol Voorbeeld.
 async fn voorbeeld_renderer(server: &Server) -> Ws {
     let url = format!("ws://{}/ws?sleutel={SLEUTEL}", server.adres());
@@ -436,14 +496,23 @@ async fn kleine_beelden_van_het_voorbeeld_gaan_naar_elke_werkplek() {
     regie.send(Message::binary(vec![Monitor::Voorbeeld.byte(), 1, 2, 3])).await.unwrap();
     assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Geweigerd { .. }));
 
+    // Het beeld van de Videowand gaat mee voor de Videowand-lade.
+    let mut wand_beeld = vec![Monitor::Videowand.byte()];
+    wand_beeld.extend_from_slice(b"\xff\xd8 de wand");
+    voorbeeld.send(Message::binary(wand_beeld.clone())).await.unwrap();
+    assert_eq!(beeld(&mut regie).await, wand_beeld);
+
     // Valt het Voorbeeld weg, dan krijgt elke Werkplek "geen beeld" (alleen de byte).
     drop(voorbeeld);
     let mut leeg = Vec::new();
-    while leeg.len() < 2 {
-        leeg.push(beeld(&mut later).await);
+    while leeg.len() < 3 {
+        let b = beeld(&mut later).await;
+        if b.len() == 1 {
+            leeg.push(b);
+        }
     }
     leeg.sort();
-    assert_eq!(leeg, vec![vec![Monitor::Voorbeeld.byte()], vec![Monitor::Ether.byte()]]);
+    assert_eq!(leeg, vec![vec![Monitor::Voorbeeld.byte()], vec![Monitor::Ether.byte()], vec![Monitor::Videowand.byte()]]);
 }
 
 /// De volgende melding over de Renderers die aan `past` voldoet.
@@ -542,7 +611,7 @@ async fn start_op(map: &Path, adres: std::net::SocketAddr) -> Server {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: None,
     })
     .await
@@ -694,10 +763,10 @@ async fn twee_werkplekken_bewerken_dezelfde_set_per_vakje_telt_de_laatste_wijzig
 
     // Voorbeeldgegevens: drie Partijen en een lege Exitpoll.
     for (naam, kort) in [("Alfa Partij", "ALFA"), ("Beta Unie", "BETA"), ("Gamma Lijst", "GAM")] {
-        let o = Opdracht::VoegPartijToe { naam: naam.into(), kort: kort.into(), kleur: None, logo: None, fractie_zonder_lijst: false };
+        let o = Opdracht::VoegPartijToe { naam: naam.into(), kort: kort.into(), kleur: None, logo: None, fractie_zonder_lijst: false, doet_mee_in: None };
         voer_uit(&mut regie, o).await;
     }
-    voer_uit(&mut regie, Opdracht::MaakSet { setsoort: Soort::Exitpoll, label: "Exitpoll".into() }).await;
+    voer_uit(&mut regie, Opdracht::MaakSet { setsoort: Soort::Exitpoll, label: "Exitpoll".into(), onderdeel: None }).await;
 
     // Allebei openen ze de Exitpoll. Elk scherm ziet dat de ander hem open heeft; niets gaat op slot.
     stuur(&mut regie, &BerichtAanServer::Bewerk { set: Some("exitpoll".into()) }).await;
@@ -727,4 +796,189 @@ async fn twee_werkplekken_bewerken_dezelfde_set_per_vakje_telt_de_laatste_wijzig
     bewerkingen(&mut regie, |b| !b.is_empty()).await;
     drop(invoer);
     bewerkingen(&mut regie, |b| b.is_empty()).await;
+}
+
+#[tokio::test]
+async fn uitzendmodus_wordt_geblokkeerd_in_de_ether_en_herstelt_na_herstart() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let url = format!("http://{}/api/opdracht", server.adres());
+    let client = http();
+    for opdracht in [zet_klaar("Uitslagavond"), Opdracht::Toon { versie: None }] {
+        client.post(&url).bearer_auth(SLEUTEL).json(&opdracht).send().await.unwrap().error_for_status().unwrap();
+    }
+    let ps = Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten };
+    let geweigerd = client.post(&url).bearer_auth(SLEUTEL).json(&ps).send().await.unwrap();
+    assert_eq!(geweigerd.status().as_u16(), 422);
+    assert!(matches!(geweigerd.json::<BerichtVanServer>().await.unwrap(),
+        BerichtVanServer::Geweigerd { reden } if reden.contains("Ether")));
+    for opdracht in [Opdracht::UitBeeld, ps] {
+        client.post(&url).bearer_auth(SLEUTEL).json(&opdracht).send().await.unwrap().error_for_status().unwrap();
+    }
+    server.stop().await;
+
+    let server = start(map.path()).await;
+    let stand = client.get(format!("http://{}/api/stand", server.adres()))
+        .bearer_auth(SLEUTEL).send().await.unwrap().json::<GenummerdeStand>().await.unwrap().stand;
+    assert_eq!(stand.uitzendmodus, gedeeld::Uitzendmodus::ProvincialeStaten);
+    assert_eq!(stand.zaalplattegrond.unwrap().stoelen.len(), 75);
+    assert_eq!(stand.standpunten[0], gedeeld::zaalprofiel::eerste_kamer_proef().standpunten[0]);
+    server.stop().await;
+}
+
+// ======================= de Videowand (#74) =======================
+
+/// Zet de server in Provinciale Staten via een Werkplek en geeft die Werkplek terug.
+async fn regie_in_ps(server: &Server) -> Ws {
+    let mut regie = dashboard(server, "Regie").await;
+    voer_uit(&mut regie, Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }).await;
+    regie
+}
+
+fn videowand(server: &Server) -> Volger {
+    volg_als(&server.adres().to_string(), SLEUTEL, Rol::Videowand, gedeeld::VERSIE, "wand-pc")
+}
+
+fn tik(provincie: Option<gedeeld::onderdeel::Onderdeel>) -> Opdracht {
+    Opdracht::TikVideowandProvincie { provincie }
+}
+
+#[tokio::test]
+async fn de_videowand_meldt_zich_als_eigen_rol_en_stuurt_elke_tik_als_opdracht() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let mut regie = regie_in_ps(&server).await;
+    let voor = huidige_stand(&server).await;
+
+    let wand = videowand(&server);
+    let (verbonden, _) = renderers(&mut regie, |v, _| v.iter().any(|r| r.rol == Rol::Videowand)).await;
+    assert_eq!(
+        verbonden,
+        vec![RendererOpMachine { rol: Rol::Videowand, machine: "wand-pc".into(), versie: gedeeld::VERSIE.into() }]
+    );
+    wacht_op(&wand, |g| matches!(g, Gebeurtenis::Verbonden).then_some(())).await;
+
+    wand.opdrachtzender().stuur(tik(Some(gedeeld::onderdeel::Onderdeel::PV26)));
+    let volgnummer = wacht_op(&wand, |g| match g {
+        Gebeurtenis::Uitgevoerd(v) => Some(*v),
+        Gebeurtenis::Weigering(r) => panic!("geweigerd: {r}"),
+        _ => None,
+    })
+    .await;
+    let s = wacht_op_stand(&wand, |s| s.volgnummer >= volgnummer).await;
+    assert_eq!(s.stand.videowand.standpunt, "kaart-PV26");
+    assert_eq!(s.stand.videowand.sinds, volgnummer);
+    // de hoofd-Ether en het Voorbeeld blijven zoals ze waren
+    assert_eq!((&s.stand.ether, &s.stand.klaar, &s.stand.camera.standpunt), (&voor.ether, &voor.klaar, &voor.camera.standpunt));
+
+    // De wand stuurt alleen aanraking.
+    wand.opdrachtzender().stuur(Opdracht::VergrendelVideowand { aan: false });
+    let reden = wacht_op(&wand, |g| match g {
+        Gebeurtenis::Weigering(r) => Some(r.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(reden, "de Videowand stuurt alleen aanraking");
+
+    // Het logboek noemt de Videowand als afzender.
+    let logboek = std::fs::read_to_string(map.path().join("logboek.jsonl")).unwrap();
+    assert!(
+        logboek.lines().any(|r| r.contains(r#""rol":"Videowand""#) && r.contains("TikVideowandProvincie")),
+        "{logboek}"
+    );
+}
+
+#[tokio::test]
+async fn een_vergrendelde_videowand_weigert_tikken_terwijl_de_regie_doorgaat() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let mut regie = regie_in_ps(&server).await;
+    let wand = videowand(&server);
+    wacht_op(&wand, |g| matches!(g, Gebeurtenis::Verbonden).then_some(())).await;
+
+    voer_uit(&mut regie, Opdracht::VergrendelVideowand { aan: true }).await;
+    wand.opdrachtzender().stuur(tik(Some(gedeeld::onderdeel::Onderdeel::PV20)));
+    let reden = wacht_op(&wand, |g| match g {
+        Gebeurtenis::Weigering(r) => Some(r.clone()),
+        Gebeurtenis::Uitgevoerd(_) => panic!("een vergrendelde wand mag niet tikken"),
+        _ => None,
+    })
+    .await;
+    assert_eq!(reden, "de Regie heeft de aanraking van de Videowand vergrendeld");
+    assert_eq!(huidige_stand(&server).await.videowand.standpunt, "kaart-NL");
+
+    // De Regie stuurt de wand gewoon aan: een Provincie, en dan Meerderheid.
+    voer_uit(&mut regie, tik(Some(gedeeld::onderdeel::Onderdeel::PV20))).await;
+    voer_uit(&mut regie, Opdracht::ZetVideowandStand { stand: gedeeld::videowand::Wandstand::Meerderheid }).await;
+    let nu = huidige_stand(&server).await.videowand;
+    assert_eq!((nu.standpunt.as_str(), nu.stand), ("kaart-PV20", gedeeld::videowand::Wandstand::Meerderheid));
+    assert!(nu.aanraking_vergrendeld);
+
+    // Vrijgegeven tikt de wand weer.
+    voer_uit(&mut regie, Opdracht::VergrendelVideowand { aan: false }).await;
+    wand.opdrachtzender().stuur(Opdracht::TikVideowandHerstelKabinet);
+    wacht_op(&wand, |g| match g {
+        Gebeurtenis::Uitgevoerd(v) => Some(*v),
+        Gebeurtenis::Weigering(r) => panic!("geweigerd: {r}"),
+        _ => None,
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn de_videowand_herstelt_na_een_herstart_meteen_naar_de_laatste_stand() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let adres = server.adres();
+    let mut regie = regie_in_ps(&server).await;
+    voer_uit(&mut regie, tik(Some(gedeeld::onderdeel::Onderdeel::PV26))).await;
+    voer_uit(
+        &mut regie,
+        Opdracht::TikVideowandKaartmodus { modus: Kaartmodus::Binnen },
+    )
+    .await;
+    let laatste = voer_uit(&mut regie, Opdracht::VergrendelVideowand { aan: true }).await;
+    let wand = huidige_stand(&server).await.videowand;
+    drop(regie);
+
+    // De server start opnieuw en leest de Stand van schijf.
+    server.stop().await;
+    let server = start_op(map.path(), adres).await;
+    assert_eq!(huidige_stand(&server).await.videowand, wand);
+
+    // Een (her)startende Videowand-Renderer krijgt als eerste Stand meteen het beeld van de wand.
+    let renderer = videowand(&server);
+    let eerste = wacht_op(&renderer, |g| match g {
+        Gebeurtenis::Stand(s) => Some(s.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(eerste.volgnummer, laatste);
+    assert_eq!(eerste.stand.videowand, wand);
+    assert_eq!(eerste.stand.videowand.kaartbeeld.modus, Kaartmodus::Binnen);
+}
+
+#[tokio::test]
+async fn het_conceptbeeld_van_een_los_sjabloon_volgt_de_zaal_van_de_uitzendmodus() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let mut regie = dashboard(&server, "Regie").await;
+    stuur(&mut regie, &BerichtAanServer::Opdracht {
+        opdracht: Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten },
+    })
+    .await;
+    assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Uitgevoerd { .. }));
+    let sjabloon = gedeeld::sjabloon::vast_sjabloon(gedeeld::sjabloon::ZETELBALK).unwrap();
+    let antwoord: serde_json::Value = http()
+        .post(format!("http://{}/api/conceptbeeld", server.adres()))
+        .bearer_auth(SLEUTEL)
+        .json(&serde_json::json!({ "sjabloon": sjabloon }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let teksten: Vec<&str> = antwoord["blokken"].as_array().unwrap().iter().filter_map(|b| b["tekst"].as_str()).collect();
+    assert!(teksten.contains(&"75 zetels · meerderheid 38"), "{teksten:?}");
 }

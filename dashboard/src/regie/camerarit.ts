@@ -9,6 +9,8 @@ import type { Sjabloon } from "../typen/Sjabloon";
 import type { Stand } from "../typen/Stand";
 import type { Standpunt } from "../typen/Standpunt";
 import type { Stoel } from "../typen/Stoel";
+import type { Zaalplattegrond } from "../typen/Zaalplattegrond";
+import type { GerichteBeweging } from "../typen/cameraBewegingen.ts";
 import {
   CAMERA_PROFIELEN,
   COALITIEBEWEGINGEN,
@@ -20,6 +22,9 @@ import {
 import { RITSTAP, STANDAARD_RITTEN, VASTE_OPNAMES } from "../typen/vasteRitten.ts";
 import { sjabloonId, standaardStandpunt } from "../graphic.ts";
 import { benodigd, geldendSjabloon } from "../vormgeving/sjablonen.ts";
+import { provincieVanGraphic } from "./provinciebalk.ts";
+import type { Cijfers } from "../typen/Cijfers";
+import { TK_MEERDERHEID } from "../coalitie/meerderheid.ts";
 
 /** Gelijk aan TIKKEN_PER_SECONDE, HERHAAL_AFSTAND, HERHAAL_HOEK, RIT_MIN_S en DUUR_FACTOR in crates/gedeeld. */
 export const TIKKEN = 100;
@@ -89,6 +94,7 @@ export function passendeCameraKeuzes(
   standpunten: Standpunt[],
   ritten: Camerarit[],
   profiel: CameraProfiel,
+  plattegrond?: Zaalplattegrond | null,
 ): Camerakeus[] {
   const r = CAMERA_PROFIELEN[profiel];
   const keus = (
@@ -118,30 +124,32 @@ export function passendeCameraKeuzes(
     }
   }
   if (r.zaal) {
-    for (const b of ZAALBEWEGINGEN) {
+    for (const b of inZaal(ZAALBEWEGINGEN, plattegrond)) {
       const tekst = b.sleutel === "zaal-opbouw" ? `${b.naam} · synchroon` : `${b.naam} · ${duur(b.duur_s)}`;
       uit.push(keus(b.sleutel, null, b.naam, "Zaalbeweging", b.toelichting, tekst));
     }
   }
   if (r.coalitie) {
-    for (const b of COALITIEBEWEGINGEN) {
+    for (const b of inZaal(COALITIEBEWEGINGEN, plattegrond)) {
       uit.push(keus(b.sleutel, null, b.naam, "Coalitiebeweging", b.toelichting, `${b.naam} · ${duur(b.duur_s)}`));
     }
   }
   if (r.paneel) {
-    for (const b of PANEELBEWEGINGEN) {
+    for (const b of inZaal(PANEELBEWEGINGEN, plattegrond)) {
       uit.push(keus(b.sleutel, null, b.naam, "Paneelbeweging", b.toelichting, `${b.naam} · ${duur(b.duur_s)}`));
     }
   }
   if (r.bovenHetPaneel) {
     uit.push(keus(BOVEN_HET_PANEEL, null, BOVEN_HET_PANEEL_NAAM, "Standpunt"));
   }
+  // bij een Provincie alleen eigen Standpunten en Cameraritten op de Kaart
+  const wereldPast = (w: string | undefined) => profiel !== "Kaart" || w === "Kaart";
   for (const p of standpunten) {
-    const mag = p.vast ? r.vasteStandpunten.includes(p.letter) : r.eigen;
+    const mag = p.vast ? r.vasteStandpunten.includes(p.letter) : r.eigen && wereldPast(p.wereld);
     if (mag) uit.push(keus(p.letter, toetsVan(p), p.naam, "Standpunt"));
   }
   for (const rit of ritten) {
-    const mag = rit.vast ? r.vasteRitten.includes(rit.letter) : r.eigen;
+    const mag = rit.vast ? r.vasteRitten.includes(rit.letter) : r.eigen && wereldPast(rit.wereld);
     if (mag) {
       const t = toetsVan(rit);
       const basis = t ? `${t} · ${rit.naam}` : rit.naam;
@@ -161,6 +169,7 @@ export function cameraProfielVanSjabloon(s: Sjabloon): CameraProfiel {
     case "zetelverdeling":
       return "HeleZaal";
     case "coalitie":
+    case "kabinetsstand":
       return "CoalitieZaal";
     case "zetelbalk":
     case "twee-sets":
@@ -183,12 +192,15 @@ export function cameraProfielVanSjabloon(s: Sjabloon): CameraProfiel {
 }
 
 /** Het `CameraProfiel` van een Graphic (gelijk aan `Stand::camera_profiel`). Met `heeftStoel`
- * voor een Persoonskaart in het formulier voordat de server `gegevens` invult. */
+ * voor een Persoonskaart in het formulier voordat de server `gegevens` invult, en met `cijfers`
+ * voor een set van een Provincie voordat de server de cijfers invult. */
 export function cameraProfielVanGraphic(
   g: Graphic,
   sjablonen: readonly BewerktSjabloon[] = [],
   heeftStoel?: boolean,
+  cijfers: Pick<Cijfers, "sets"> = { sets: [] },
 ): CameraProfiel {
+  if (provincieVanGraphic(g, cijfers)) return "Kaart";
   switch (g.sjabloon) {
     case "PartijUitgelicht":
       return "Partij";
@@ -197,6 +209,7 @@ export function cameraProfielVanGraphic(
     case "Zetelverdeling":
       return "HeleZaal";
     case "Coalitie":
+    case "Kabinetsstand":
       return "CoalitieZaal";
     case "Zetelbalk":
     case "TweeSets":
@@ -220,7 +233,7 @@ export function cameraProfielVanGraphic(
 
 /** Leesbare naam van een gerichte partij- of stoelbeweging (zowel abstracte keuzesleutel zoals
  * `"partij-boog"` als uitgevulde doelsleutel zoals `"partij-boog-40-65"` of `"stoel-langs-2-3-1"`). */
-export function gerichteBewegingNaam(letter: string): string | null {
+export function gerichteBewegingNaam(letter: string, plattegrond?: Zaalplattegrond | null): string | null {
   for (const b of PARTIJBEWEGINGEN) {
     if (letter === b.sleutel || new RegExp(`^${b.sleutel}-\\d+-\\d+$`).test(letter)) {
       return b.naam;
@@ -233,10 +246,29 @@ export function gerichteBewegingNaam(letter: string): string | null {
     const m = new RegExp(`^${b.sleutel}-(\\d+-\\d+-\\d+)$`).exec(letter);
     if (m) return `${b.naam} · Stoel ${m[1]}`;
   }
-  for (const b of [...ZAALBEWEGINGEN, ...COALITIEBEWEGINGEN, ...PANEELBEWEGINGEN]) {
+  for (const b of zaalbewegingen(plattegrond)) {
     if (letter === b.sleutel) return b.naam;
   }
   return null;
+}
+
+/** De bewegingen die van de Zaal afhangen (Zetelverdeling, Coalitie, paneel), met de namen van
+ * de Zaal van nu: in Provinciale Staten uit de plattegrond van de server (zoals "Coalitie richting
+ * de 38-grens"), anders die van de Tweede Kamer. */
+function inZaal(lijst: readonly GerichteBeweging[], plattegrond: Zaalplattegrond | null | undefined): GerichteBeweging[] {
+  return lijst.map((b) => {
+    const eigen = plattegrond?.bewegingen?.find((n) => n.sleutel === b.sleutel);
+    return eigen ? { ...b, naam: eigen.naam, toelichting: eigen.toelichting } : b;
+  });
+}
+
+function zaalbewegingen(plattegrond: Zaalplattegrond | null | undefined): GerichteBeweging[] {
+  return inZaal([...ZAALBEWEGINGEN, ...COALITIEBEWEGINGEN, ...PANEELBEWEGINGEN], plattegrond);
+}
+
+/** De kop van de groep Coalitiebewegingen in een keuzelijst: de meerderheid van de Zaal. */
+export function coalitieGroepNaam(plattegrond: Zaalplattegrond | null | undefined): string {
+  return `Coalitie & ${plattegrond?.meerderheid ?? TK_MEERDERHEID}-grens`;
 }
 
 /** Of deze sleutel een geanimeerde gerichte beweging is (zodat "Test rit" hem kan proefdraaien). */
@@ -261,9 +293,10 @@ export function isGerichteRit(letter: string): boolean {
 /** De effectieve standaard camera-omschrijving voor een Graphic (van het bewerkte of vaste
  * Sjabloon, of de standaard van de soort Graphic). */
 export function standaardCameraTekst(s: Stand, g: Graphic, stoelOverride?: Stoel | null): string | null {
-  const sj = geldendSjabloon(s.sjablonen, sjabloonId(g));
+  // bij een Provincie geldt het Standpunt van het Sjabloon niet: dat staat in de Zaal
+  const sj = provincieVanGraphic(g, s.cijfers) ? undefined : geldendSjabloon(s.sjablonen, sjabloonId(g));
   const stoel = stoelOverride !== undefined ? stoelOverride : (g.sjabloon === "Persoonskaart" ? (g.gegevens?.stoel ?? null) : null);
-  const letter = sj?.standpunt ?? standaardStandpunt(g);
+  const letter = sj?.standpunt ?? standaardStandpunt(g, s.cijfers);
   if (g.sjabloon === "Persoonskaart") {
     if (stoel) {
       const sb = STOELBEWEGINGEN.find((b) => b.sleutel === letter);
@@ -277,7 +310,7 @@ export function standaardCameraTekst(s: Stand, g: Graphic, stoelOverride?: Stoel
   }
   const pb = PARTIJBEWEGINGEN.find((b) => b.sleutel === letter);
   if (pb) return `${pb.naam} · ${duur(pb.duur_s)}`;
-  const zb = [...ZAALBEWEGINGEN, ...COALITIEBEWEGINGEN, ...PANEELBEWEGINGEN].find((b) => b.sleutel === letter);
+  const zb = zaalbewegingen(s.zaalplattegrond).find((b) => b.sleutel === letter);
   if (zb) return zb.sleutel === "zaal-opbouw" ? `${zb.naam} · synchroon` : `${zb.naam} · ${duur(zb.duur_s)}`;
   if (letter === BOVEN_HET_PANEEL) return BOVEN_HET_PANEEL_NAAM;
   if (letter === BLIJF) return BLIJF_NAAM;

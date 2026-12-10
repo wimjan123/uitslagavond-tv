@@ -1,0 +1,839 @@
+{
+  "partijen": [
+    {
+      "sleutel": "50plus",
+      "naam": "50PLUS",
+      "kleur": "#9B2D8F",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "50plus-pvdo",
+      "naam": "50PLUS/Partij van de Ouderen",
+      "kort": "50PLUS/PvdO",
+      "ek_koppeling": {
+        "PV27": "50plus"
+      },
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "alliantie",
+      "naam": "Alliantie",
+      "doet_mee_in": [
+        "PV22",
+        "PV23",
+        "PV30"
+      ]
+    },
+    {
+      "sleutel": "awp",
+      "naam": "AWP voor Water, Klimaat en Natuur",
+      "kort": "AWP",
+      "doet_mee_in": [
+        "PV21",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ]
+    },
+    {
+      "sleutel": "bbb",
+      "naam": "BBB",
+      "kleur": "#A8C81E",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "bvnl",
+      "naam": "Belang van Nederland (BVNL)",
+      "kort": "BVNL",
+      "doet_mee_in": [
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ]
+    },
+    {
+      "sleutel": "cda",
+      "naam": "CDA",
+      "kleur": "#0A8A74",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "code-oranje",
+      "naam": "Code Oranje",
+      "doet_mee_in": [
+        "PV27"
+      ]
+    },
+    {
+      "sleutel": "cu",
+      "naam": "ChristenUnie",
+      "kort": "CU",
+      "kleur": "#1E9BE6",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "cu-sgp",
+      "naam": "ChristenUnie-SGP",
+      "kort": "CU-SGP",
+      "ek_koppeling": {
+        "PV30": "cu"
+      },
+      "doet_mee_in": [
+        "PV30"
+      ]
+    },
+    {
+      "sleutel": "d66",
+      "naam": "Democraten 66 (D66)",
+      "kort": "D66",
+      "kleur": "#2DBE4F",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "denk",
+      "naam": "DENK",
+      "kleur": "#22B5C2",
+      "doet_mee_in": [
+        "PV26",
+        "PV27",
+        "PV28",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "ek2019-lijst-15",
+      "naam": "Lijst 15",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "fnp",
+      "naam": "FNP",
+      "kort": "FNP",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV21"
+      ]
+    },
+    {
+      "sleutel": "fvd",
+      "naam": "Forum voor Democratie",
+      "kort": "FvD",
+      "kleur": "#A3243A",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "gl-pvda",
+      "naam": "GROENLINKS / Partij van de Arbeid (PvdA)",
+      "kort": "GL-PvdA",
+      "kleur": "#D0213A",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "groenlinks",
+      "naam": "GroenLinks",
+      "kort": "GL",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "groninger-belang",
+      "naam": "Groninger Belang",
+      "kort": "GB",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV20"
+      ]
+    },
+    {
+      "sleutel": "ja21",
+      "naam": "JA21",
+      "kleur": "#3A4FB8",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "jezus-leeft",
+      "naam": "JEZUS LEEFT",
+      "doet_mee_in": [
+        "PV20",
+        "PV22",
+        "PV23",
+        "PV27",
+        "PV28",
+        "PV30",
+        "PV31"
+      ]
+    },
+    {
+      "sleutel": "krachtig-flevoland",
+      "naam": "Krachtig Flevoland",
+      "kort": "KF",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV24"
+      ]
+    },
+    {
+      "sleutel": "limburgse-senioren-partij",
+      "naam": "Limburgse Senioren Partij (LSP)",
+      "kort": "LSP",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV31"
+      ]
+    },
+    {
+      "sleutel": "lokaal-brabant",
+      "naam": "Lokaal Brabant",
+      "kort": "LB",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV30"
+      ]
+    },
+    {
+      "sleutel": "lokaal-limburg",
+      "naam": "Lokaal-Limburg",
+      "kort": "LL",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV31"
+      ]
+    },
+    {
+      "sleutel": "lokale-partijen-gelderland",
+      "naam": "Lokale Partijen Gelderland",
+      "kort": "LPG",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV25"
+      ]
+    },
+    {
+      "sleutel": "lp",
+      "naam": "Libertarische Partij (LP)",
+      "kort": "LP",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "mens",
+      "naam": "Partij voor Mens en Spirit (MenS)",
+      "kort": "MenS",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "namens-noord-hollanders",
+      "naam": "Namens Noord-Hollanders",
+      "kort": "NNH",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV27"
+      ]
+    },
+    {
+      "sleutel": "nida",
+      "naam": "NIDA",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "ons-gelderland",
+      "naam": "ONS Gelderland",
+      "kort": "ONS",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV25"
+      ]
+    },
+    {
+      "sleutel": "opnh",
+      "naam": "Onafhankelijke Politiek Noord-Holland",
+      "kort": "OPNH",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV27"
+      ]
+    },
+    {
+      "sleutel": "opnl",
+      "naam": "Onafhankelijke Politiek Nederland (OPNL)",
+      "kort": "OPNL",
+      "doet_mee_in": [
+        "EersteKamer"
+      ]
+    },
+    {
+      "sleutel": "ouderen-appel-hart-voor-brabant",
+      "naam": "Ouderen Appèl - Hart voor Brabant",
+      "kort": "OAHvB",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV30"
+      ]
+    },
+    {
+      "sleutel": "partij-voor-het-noorden",
+      "naam": "Partij voor het Noorden",
+      "kort": "PvhN",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV20"
+      ]
+    },
+    {
+      "sleutel": "partij-voor-zeeland",
+      "naam": "Partij voor Zeeland (PVZ)",
+      "kort": "PVZ",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV29"
+      ]
+    },
+    {
+      "sleutel": "piratenpartij",
+      "naam": "Piratenpartij",
+      "kort": "Piraten",
+      "doet_mee_in": [
+        "PV27"
+      ]
+    },
+    {
+      "sleutel": "pro",
+      "naam": "Progressief Nederland (PRO)",
+      "kort": "PRO",
+      "voorgangers": [
+        "gl-pvda",
+        "groenlinks",
+        "pvda",
+        "pvda-gl"
+      ],
+      "kleur": "#D0213A",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "provinciaal-belang-fryslan",
+      "naam": "Provinciaal Belang Fryslân",
+      "kort": "PBF",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV21"
+      ]
+    },
+    {
+      "sleutel": "pv20-groningencentraal",
+      "naam": "Groningen Centraal!",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv20-grunnegersveurstadenommelaand",
+      "naam": "Grunnegers veur Stad en Ommelaand",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv20-redhetnoorden",
+      "naam": "Red het Noorden",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv20-seniorenpartijgroningen",
+      "naam": "Seniorenpartij Groningen",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv20-verenigdecommunistischepartij",
+      "naam": "Verenigde Communistische Partij",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv20-vrijmandaat",
+      "naam": "Vrij Mandaat",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv21-friesekoers",
+      "naam": "Friese Koers",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv21-natuurlijkfryslan",
+      "naam": "Natuurlijk Fryslân",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv21-verenigdlinksferienelofts",
+      "naam": "Verenigd Links-Feriene Lofts",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv22-onafhankelijkepartijdrenthe",
+      "naam": "Onafhankelijke Partij Drenthe",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv22-seniorenbelang",
+      "naam": "Senioren Belang",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv22-seniorenbelangnoord",
+      "naam": "Senioren Belang Noord",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv23-lokaaloverijssel",
+      "naam": "LOKAAL OVERIJSSEL",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv24-opa",
+      "naam": "OPA",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv24-respect",
+      "naam": "Respect!",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv25-geldersecentrumdemocratengeldersecd",
+      "naam": "Gelderse Centrumdemocraten (Gelderse C.D.)",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv25-lokaalbelanggelderland1achterhoek",
+      "naam": "Lokaal Belang Gelderland / 1 Achterhoek",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv25-lokalepartijengelderlandcodeoranje",
+      "naam": "Lokale Partijen Gelderland-Code Oranje",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv25-psp92gelderland",
+      "naam": "PSP'92 Gelderland",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv25-vredeenrecht",
+      "naam": "Vrede en Recht",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv26-provincieinwonersbelangen",
+      "naam": "Provincie@Inwonersbelangen",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv26-zwartepietiszwart",
+      "naam": "ZWARTE PIET IS ZWART",
+      "doet_mee_in": [
+        "PV26"
+      ]
+    },
+    {
+      "sleutel": "pv27-hartvoorholland",
+      "naam": "Hart voor Holland",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv27-multicultureelpluspartijm",
+      "naam": "Multicultureel Plus Partij (M+)",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv27-nederlandmeteenplansvp",
+      "naam": "Nederland met een PLAN (S.V.P.)",
+      "doet_mee_in": [
+        "PV27"
+      ]
+    },
+    {
+      "sleutel": "pv27-ouderenpartijnoordholland",
+      "naam": "Ouderenpartij Noord-Holland",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv27-vrouwenpartijvp",
+      "naam": "Vrouwen Partij (VP)",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv28-goud",
+      "naam": "GOUD",
+      "doet_mee_in": [
+        "PV28"
+      ]
+    },
+    {
+      "sleutel": "pv28-lokalepartijenzuidhollandlpzh",
+      "naam": "Lokale Partijen Zuid Holland (LPZH)",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv28-nederlandlokaal",
+      "naam": "Nederland Lokaal",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv28-verenigdelokalepartijenzuidholland",
+      "naam": "Verenigde Lokale Partijen Zuid-Holland",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv29-provinciaalbelangzeeland",
+      "naam": "Provinciaal Belang Zeeland",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv29-zeelandlokaal",
+      "naam": "Zeeland Lokaal",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv30-platformvrijepolitiek",
+      "naam": "PLATFORM VRIJE POLITIEK",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv30-seniorenbrabant",
+      "naam": "Senioren Brabant",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv30-stemnl",
+      "naam": "StemNL",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv31-hartvoorvrijheid",
+      "naam": "Hart voor Vrijheid",
+      "doet_mee_in": [
+        "PV31"
+      ]
+    },
+    {
+      "sleutel": "pv31-omzien",
+      "naam": "Omzien!",
+      "doet_mee_in": [
+        "PV31"
+      ]
+    },
+    {
+      "sleutel": "pv31-partijvoorleefbaarheidendemocratie",
+      "naam": "Partij voor Leefbaarheid en Democratie",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pv31-volkspartijlimburg",
+      "naam": "Volkspartij Limburg",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pvda",
+      "naam": "Partij van de Arbeid",
+      "kort": "PvdA",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pvda-gl",
+      "naam": "PvdA/GroenLinks Zeeland",
+      "kort": "PvdA/GL",
+      "ek_koppeling": {
+        "PV29": "pvda"
+      },
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "pvdd",
+      "naam": "Partij voor de Dieren",
+      "kort": "PvdD",
+      "kleur": "#5E8F23",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "pvv",
+      "naam": "PVV (Partij voor de Vrijheid)",
+      "kort": "PVV",
+      "kleur": "#2B63D9",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "samen-lokaal-twente",
+      "naam": "Samen Lokaal Twente",
+      "kort": "SLT",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV23"
+      ]
+    },
+    {
+      "sleutel": "sgp",
+      "naam": "Staatkundig Gereformeerde Partij (SGP)",
+      "kort": "SGP",
+      "kleur": "#E6A11B",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV28",
+        "PV29",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "sp",
+      "naam": "SP (Socialistische Partij)",
+      "kort": "SP",
+      "kleur": "#F0412A",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "sterk-lokaal-drenthe",
+      "naam": "Sterk Lokaal Drenthe",
+      "kort": "SLD",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV22"
+      ]
+    },
+    {
+      "sleutel": "sterk-lokaal-flevoland",
+      "naam": "Sterk Lokaal Flevoland",
+      "kort": "SLF",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV24"
+      ]
+    },
+    {
+      "sleutel": "u26-gemeenten",
+      "naam": "U26 Gemeenten",
+      "kort": "U26",
+      "regionaal": true,
+      "doet_mee_in": [
+        "PV26"
+      ]
+    },
+    {
+      "sleutel": "volt",
+      "naam": "Volt",
+      "kleur": "#5A2D91",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV22",
+        "PV23",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV30",
+        "TweedeKamer"
+      ]
+    },
+    {
+      "sleutel": "vrijzinnige-partij",
+      "naam": "Vrijzinnige Partij",
+      "kort": "VP",
+      "doet_mee_in": []
+    },
+    {
+      "sleutel": "vvd",
+      "naam": "VVD",
+      "kleur": "#FF7A1A",
+      "doet_mee_in": [
+        "EersteKamer",
+        "PV20",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31",
+        "TweedeKamer"
+      ]
+    }
+  ]
+}

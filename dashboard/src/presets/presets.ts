@@ -23,6 +23,7 @@ export function groepVan(g: Graphic): Groep {
       return "Uitslagavond";
     case "Coalitie":
     case "Coalitiebalk":
+    case "Kabinetsstand":
       return "Coalitiebouwer";
     case "UitslagStemming":
     case "HoofdelijkeStemming":
@@ -87,4 +88,17 @@ export function filterPresets(lijst: Preset[], groep: Groep | null, opTablet: bo
 export function bewaardAls(lijst: Preset[], graphic: Graphic, standpunt: string | undefined): number | null {
   const g = JSON.stringify(graphic);
   return lijst.find((p) => !p.zonder_graphic && JSON.stringify(p.graphic) === g && (p.standpunt ?? null) === (standpunt ?? null))?.nummer ?? null;
+}
+
+/** Wat een Preset klaarzet, voor een Opdracht die hem opnieuw bewaart (hernoemen, dupliceren,
+ *  terugzetten na wissen). Laat je een veld weg, dan wist de server het in de Preset. */
+export function presetInhoud(p: Preset): Pick<Preset, "standpunt" | "stoelbeeld" | "kaartbeeld" | "overgang" | "overvloei_ms"> & { graphic: Graphic | undefined } {
+  return {
+    graphic: p.zonder_graphic ? undefined : p.graphic,
+    standpunt: p.standpunt,
+    stoelbeeld: p.stoelbeeld,
+    kaartbeeld: p.kaartbeeld,
+    overgang: p.overgang,
+    overvloei_ms: p.overvloei_ms,
+  };
 }

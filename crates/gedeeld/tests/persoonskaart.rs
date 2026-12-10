@@ -6,7 +6,7 @@ use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::{Foto, Fractie, Kamerlid};
 use gedeeld::persoonskaart::{EigenPersoon, Extra, Persoonsgegevens, Wie};
 use gedeeld::sjabloon::{Inhoud, Stijl, vast_sjabloon};
-use gedeeld::zaalindeling::{Bezetting, Zaalindeling};
+use gedeeld::stoelenplan::{Bezetting, Stoelenplan};
 use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Stand, Stoel, Weigering};
 
 /// 22 november 2026, 12.00 uur UTC.
@@ -66,8 +66,8 @@ impl Proef {
         })
         .unwrap();
         let stoelen = vec![Bezetting { vak: 2, rij: 3, nummer: 1, kamerlid: Some("sanne".into()), naam: "Sanne de Vries".into() }];
-        let zaalindeling = Zaalindeling { kamerperiode: "2025".into(), bron: String::new(), stoelen };
-        p.doe(Opdracht::LeesZaalindeling { bestand: "proef.json".into(), zaalindeling }).unwrap();
+        let stoelenplan = Stoelenplan { kamerperiode: "2025".into(), bron: String::new(), stoelen };
+        p.doe(Opdracht::LeesStoelenplan { bestand: "proef.json".into(), stoelenplan }).unwrap();
         p
     }
 
@@ -134,7 +134,7 @@ fn bij_toon_licht_de_stoel_op_en_gaat_de_camera_naar_het_shot_van_die_stoel() {
     assert_eq!(p.stand.camerastand_van(&p.stand.camera.standpunt), shot_op_stoel(stoel));
     assert_eq!(p.stand.ether.as_ref().unwrap().graphic.uitgelichte_stoel(), Some(stoel));
     // alle Stoelen grijs (in de Zaal donker neutraal): alleen de uitgelichte Stoel valt op
-    assert_eq!(p.stand.stoelkleuren, vec![gedeeld::sjabloon::GRIJS; gedeeld::AANTAL_STOELEN]);
+    assert_eq!(p.stand.stoelkleuren, vec![gedeeld::sjabloon::GRIJS; gedeeld::zaalprofiel::STANDAARD.stoelaantal]);
 }
 
 #[test]

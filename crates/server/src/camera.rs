@@ -10,7 +10,7 @@
 //! [`Ritbaan`] rijdt. Tijdens Oefenen stuurt de gamepad alleen het [`Spoor`] van het Voorbeeld,
 //! en neemt de regie desgevraagd de standen ervan op. Alles blijft binnen de [`Ruimte`].
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use gedeeld::Stand;
 use gedeeld::camera::{
@@ -19,67 +19,32 @@ use gedeeld::camera::{
     Stoelbeweging, TIKKEN_PER_SECONDE, Zaalbeweging, aanschuif_overgang,
 };
 use gedeeld::camerarit::{Camerarit, OPNAME_MAX_S, RitBegin, Ritbaan, als_opnamepunt};
-use serde::Deserialize;
+use gedeeld::kaart::{self, Wereld};
+use gedeeld::onderdeel::Onderdeel;
+use gedeeld::zaalprofiel::{Achterwand, Vliegruimte, Zaalprofiel};
+#[cfg(test)]
+use gedeeld::zaalprofiel::STANDAARD;
 
-/// De onzichtbare ruimte waarin de camera mag vliegen: vloer net boven de banken, wanden binnen
-/// de muren, plafond onder de lampen. Getekend in Blender naast het model door `zaal/ruimte.py`
-/// (zie `zaal/README.md`); de server leest de maten uit `crates/gedeeld/src/ruimte.json`.
-///
-/// - Wanden: een halve cirkel om het midden van de Zaal (aan de kant van -z), en voor de
-///   Voorzitter een rechthoek tot de voorwand.
-/// - Vloer: achter per afstand tot het midden de hoogte boven de banken, voor de Voorzitter één
-///   hoogte boven balie en tafels. Over de eerste meter aan weerskanten van z = 0 loopt de ene
-///   zacht over in de andere, zodat de vloer nergens een sprong maakt.
-/// - Plafond: onder de hanglampen.
-///
-/// Losse voorwerpen (microfoons, schermen, de katheder) zitten er niet in: daar botst de camera
-/// niet mee.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Ruimte {
-    /// Straal van de halve cirkel om (0, 0) aan de kant van -z.
-    pub straal: f32,
-    /// Halve breedte (x) van het deel voor de Voorzitter, aan de kant van +z.
-    pub voor_halve_breedte: f32,
-    /// Hoe ver het deel voor de Voorzitter loopt (z).
-    pub voor_diepte: f32,
-    /// De vloer achter: `[afstand tot het midden, hoogte]`, op volgorde van afstand. Tussen twee
-    /// punten loopt hij recht.
-    pub vloer_rond: Vec<[f32; 2]>,
-    /// De vloer voor de Voorzitter.
-    pub vloer_voor: f32,
-    pub plafond: f32,
+/// De onzichtbare ruimte uit het zaalprofiel waarin de camera mag vliegen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ruimte(Vliegruimte);
+
+impl std::ops::Deref for Ruimte {
+    type Target = Vliegruimte;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
-static ZAAL: LazyLock<Ruimte> = LazyLock::new(|| {
-    serde_json::from_str(gedeeld::camera::RUIMTE_JSON).expect("ruimte.json uit zaal/ruimte.py")
-});
-
-/// Over zoveel meter rond z = 0 gaan de vloer achter en voor in elkaar over.
-const VLOER_OVERGANG: f32 = 1.0;
-
-/// De studio boven en achter de Voorzitter: daar staat Totaal vanaf voorzitter (Standpunt A),
-/// hoog boven het plafond en achter de voorwand. De Renderer laat het plafond en wat erboven
-/// hangt weg zolang de camera daar is (`crates/renderer/src/schil.rs`), zoals in een virtuele
-/// studio.
-///
-/// - Voor de Voorzitter (vanaf [`STUDIO_HELLING_VAN`]) loopt het plafond van de ruimte zacht op
-///   tot [`STUDIO_HOOGTE`] bij de voorwand van de ruimte. Zo glijdt de camera van de studio de
-///   Zaal in zonder sprong. Boven de halve cirkel, waar de hanglampen hangen, blijft het plafond
-///   zoals het was.
-/// - Achter de voorwand van de ruimte (tot [`STUDIO_DIEPTE`]) mag de camera alleen boven
-///   [`STUDIO_VLOER`]. Daar ziet hij de voorwand en de nis niet (die horen bij de schil), dus
-///   de vloer ligt zo laag dat een route van Standpunt A naar een Stoel vooraan er niet langs
-///   schampt (ronde 4: met A op 12,5 m achter het midden zakt die route bij de voorwand tot
-///   ongeveer 4,5 m).
-const STUDIO_HELLING_VAN: f32 = 0.0;
-const STUDIO_HOOGTE: f32 = 14.0;
-const STUDIO_DIEPTE: f32 = 14.0;
-const STUDIO_VLOER: f32 = 4.0;
-
 impl Ruimte {
-    /// De ruimte in de Zaal, zoals getekend in Blender.
-    pub fn zaal() -> Ruimte {
-        ZAAL.clone()
+    pub fn van_profiel(profiel: &Zaalprofiel) -> Self {
+        Self(profiel.vliegruimte.clone())
+    }
+
+    #[cfg(test)]
+    pub fn zaal() -> Self {
+        Self::van_profiel(&STANDAARD)
     }
 
     fn vloer_rond_op(&self, r: f32) -> f32 {
@@ -100,12 +65,14 @@ impl Ruimte {
             let t = t.clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
-        let (laag, t) = if z > 0.0 {
-            (self.vloer_rond_op(x.abs()), z)
-        } else {
-            (self.vloer_rond_op((x * x + z * z).sqrt()), -z)
+        let afstand = match self.achterwand {
+            Achterwand::Rond if z > 0.0 => x.abs(),
+            Achterwand::Rond => (x * x + z * z).sqrt(),
+            Achterwand::Recht => -z.min(0.0),
         };
-        let gemengd = laag + (self.vloer_voor - laag) * (1.0 - glad(t / VLOER_OVERGANG));
+        let laag = self.vloer_rond_op(afstand);
+        let t = z.abs();
+        let gemengd = laag + (self.vloer_voor - laag) * (1.0 - glad(t / self.vloer_overgang));
         if z > 0.0 {
             gemengd.max(self.vloer_voor)
         } else {
@@ -116,27 +83,30 @@ impl Ruimte {
     /// Hoe hoog de camera op deze z mag: het plafond van de ruimte, voor de Voorzitter zacht
     /// oplopend naar de studio.
     pub fn plafond_op(&self, z: f32) -> f32 {
-        let t = ((z - STUDIO_HELLING_VAN) / (self.voor_diepte - STUDIO_HELLING_VAN)).clamp(0.0, 1.0);
+        let t = ((z - self.studio.helling_van) / (self.voor_diepte - self.studio.helling_van)).clamp(0.0, 1.0);
         // zacht begin en eind: wie langs het plafond glijdt, voelt geen knik
-        self.plafond + (STUDIO_HOOGTE - self.plafond) * t * t * (3.0 - 2.0 * t)
+        self.plafond + (self.studio.hoogte - self.plafond) * t * t * (3.0 - 2.0 * t)
     }
 
     /// Of een punt in de studio achter de voorwand van de ruimte ligt.
     fn in_studio_achter(&self, p: [f32; 3], marge: f32) -> bool {
         let [x, y, z] = p;
         z > self.voor_diepte - marge
-            && z <= STUDIO_DIEPTE - marge
+            && z <= self.studio.diepte - marge
             && x.abs() <= self.voor_halve_breedte - marge
-            && y >= STUDIO_VLOER + marge
-            && y <= STUDIO_HOOGTE - marge
+            && y >= self.studio.vloer + marge
+            && y <= self.studio.hoogte - marge
     }
 
     fn binnen_wanden(&self, x: f32, z: f32, marge: f32) -> bool {
-        let in_cirkel = z <= 0.0 && x * x + z * z <= (self.straal - marge).powi(2);
+        let achter = z <= 0.0 && match self.achterwand {
+            Achterwand::Rond => x * x + z * z <= (self.straal - marge).max(0.0).powi(2),
+            Achterwand::Recht => x.abs() <= self.voor_halve_breedte - marge && -z <= self.straal - marge,
+        };
         let voor = z >= -marge
             && z <= self.voor_diepte - marge
             && x.abs() <= self.voor_halve_breedte - marge;
-        in_cirkel || voor
+        achter || voor
     }
 
     /// Of een punt in de ruimte ligt, met `marge` meter afstand tot elke rand.
@@ -157,18 +127,18 @@ impl Ruimte {
         if !self.binnen_wanden(x, z, marge) {
             // naar de rechthoek voor de Voorzitter, of naar de halve cirkel; de dichtstbijzijnde
             let (w, d, straal) = (
-                self.voor_halve_breedte - marge,
-                self.voor_diepte - marge,
-                self.straal - marge,
+                (self.voor_halve_breedte - marge).max(0.0),
+                (self.voor_diepte - marge).max(0.0),
+                (self.straal - marge).max(0.0),
             );
             let rx = x.clamp(-w, w);
             let rz = z.clamp(0.0, d);
             let cz = z.min(0.0);
             let r = (x * x + cz * cz).sqrt();
-            let (kx, kz) = if r > straal {
-                (x * straal / r, cz * straal / r)
-            } else {
-                (x, cz)
+            let (kx, kz) = match self.achterwand {
+                Achterwand::Rond if r > straal => (x * straal / r, cz * straal / r),
+                Achterwand::Rond => (x, cz),
+                Achterwand::Recht => (rx, cz.max(-straal)),
             };
             let afstand = |a: f32, b: f32| (a - x).powi(2) + (b - z).powi(2);
             (x, z) = if afstand(rx, rz) <= afstand(kx, kz) {
@@ -265,6 +235,8 @@ pub const UITGLIJDEN_S: f32 = 0.5;
 const RIJDEN: [f32; 2] = [0.6, 2.0]; // meter per seconde
 const DRAAIEN: [f32; 2] = [25.0, 70.0]; // graden per seconde
 const ZOOMEN: [f32; 2] = [10.0, 30.0]; // graden beeldhoek per seconde
+/// Zoveel keer sneller rijdt de Vrije camera op de Kaart (in km) dan in de Zaal (in meter).
+const KAART_TEMPO: f32 = 12.0;
 /// Verder omhoog of omlaag kijken kan niet: zo slaat de camera nooit over de kop.
 const MAX_HELLING: f32 = 85.0;
 const BEELDHOEK: [f32; 2] = [10.0, 100.0];
@@ -290,8 +262,9 @@ impl VrijeCamera {
         }
     }
 
-    /// Eén tik verder.
-    fn stap(&mut self, stuur: &Stuur, ruimte: &Ruimte) {
+    /// Eén tik verder, in de Zaal binnen de `ruimte`, op de Kaart (`None`) boven het land en
+    /// [`KAART_TEMPO`] keer zo snel.
+    fn stap(&mut self, stuur: &Stuur, ruimte: Option<&Ruimte>) {
         let dt = 1.0 / TIKKEN_PER_SECONDE as f32;
         let mut wens = if self.stuurbaar {
             stuur.wens()
@@ -307,6 +280,7 @@ impl VrijeCamera {
         }
         let [vooruit, opzij, omhoog, draai, kijk, zoom, snel] = self.glad;
         let tempo = |[langzaam, vlug]: [f32; 2]| langzaam + (vlug - langzaam) * snel;
+        let schaal = if ruimte.is_some() { 1.0 } else { KAART_TEMPO };
         let s = &mut self.stand;
 
         s.draai -= draai * tempo(DRAAIEN).to_radians() * dt;
@@ -327,8 +301,12 @@ impl VrijeCamera {
                 ),
                 [0.0, omhoog, 0.0],
             ),
-            tempo(RIJDEN),
+            tempo(RIJDEN) * schaal,
         );
+        let Some(ruimte) = ruimte else {
+            s.positie = kaart::klem(add(s.positie, scale(v, dt)));
+            return;
+        };
         // Bij de rand remt de camera af in de richting van de rand, en houdt hij zijn snelheid
         // langs de rand: zo glijdt hij er zacht langs.
         let binnen = ruimte.klem_binnen(s.positie, ZACHTE_RAND);
@@ -352,8 +330,6 @@ pub struct Route {
     punten: [[f32; 3]; 4],
 }
 
-/// Midden van de open ruimte boven de vloer van de Zaal: de boog buigt die kant op.
-const MIDDEN: [f32; 3] = [0.0, 3.4, -3.5];
 /// Hoe ver de boog uitbuigt, als deel van de afstand.
 const BOOG: f32 = 0.25;
 /// Punten waarop een route gecontroleerd wordt.
@@ -368,7 +344,7 @@ impl Route {
         let midden = lerp3(van, naar, 0.5);
         // horizontaal naar het midden van de Zaal, loodrecht op de koorde
         let koorde = norm([d[0], 0.0, d[2]]);
-        let mut opzij = [MIDDEN[0] - midden[0], 0.0, MIDDEN[2] - midden[2]];
+        let mut opzij = [ruimte.route_midden[0] - midden[0], 0.0, ruimte.route_midden[2] - midden[2]];
         let langs = dot(opzij, koorde);
         opzij = sub(opzij, scale(koorde, langs));
         if len(opzij) < 0.2 {
@@ -376,7 +352,7 @@ impl Route {
         }
         let opzij = norm(opzij);
         // en in de hoogte naar het midden: hoog onder de lampen door duikt hij omlaag
-        let hoogte = (MIDDEN[1] - midden[1]).clamp(-0.5 * BOOG * lengte, 0.5 * BOOG * lengte);
+        let hoogte = (ruimte.route_midden[1] - midden[1]).clamp(-0.5 * BOOG * lengte, 0.5 * BOOG * lengte);
         let bocht = add(scale(opzij, BOOG * lengte), [0.0, hoogte, 0.0]);
         // De grootste boog die in de ruimte blijft. Blijft geen enkele erin (van of naar de
         // studio boven het plafond), dan de boog die er het minst buiten komt: de camera glijdt
@@ -433,6 +409,9 @@ pub struct Beweging {
     na_aankomst: NaAankomst,
     /// Na de overgang rijdt de camera deze Camerarit, zonder pauze.
     rit: Option<Arc<Ritbaan>>,
+    /// Op de Kaart zoomt de overgang met een lichte uitzoom-boog ([`kaart::tussen`]) en geldt de
+    /// ruimte van de Zaal niet.
+    kaart: bool,
 }
 
 
@@ -451,6 +430,7 @@ impl Beweging {
             overgang: CameraOvergang::default(),
             na_aankomst,
             rit: None,
+            kaart: false,
         }
     }
 
@@ -466,7 +446,12 @@ impl Beweging {
             overgang,
             na_aankomst: NaAankomst::Stil,
             rit: None,
+            kaart: false,
         }
+    }
+
+    fn klem(&self, p: [f32; 3], ruimte: &Ruimte) -> [f32; 3] {
+        if self.kaart { kaart::klem(p) } else { ruimte.klem(p) }
     }
 
     /// De stand op deze tik.
@@ -475,6 +460,11 @@ impl Beweging {
         if verstreken < self.tikken {
             let t = verstreken as f32 / self.tikken as f32;
             let s = self.overgang.voortgang(t);
+            if self.kaart {
+                let mut stand = kaart::tussen(&self.van, &self.naar, s);
+                stand.positie = kaart::klem(stand.positie);
+                return stand;
+            }
             let hoek = |a: f32, b: f32| a + kortste_hoek(b - a) * s;
             return Camerastand {
                 positie: ruimte.klem(self.route.punt(s)),
@@ -499,14 +489,14 @@ impl Beweging {
                     beeldhoek: self.van.beeldhoek + (s.beeldhoek - self.van.beeldhoek) * f,
                 };
             }
-            s.positie = ruimte.klem(s.positie);
+            s.positie = self.klem(s.positie, ruimte);
             return s;
         }
         let mut stand = self.naar;
         if let NaAankomst::Schuiven { richting, cm_per_s } = self.na_aankomst {
             let sec = (verstreken - self.tikken) as f32 / TIKKEN_PER_SECONDE as f32;
             let afstand = cm_per_s / 100.0 * geschoven(sec);
-            stand.positie = ruimte.klem(add(stand.positie, scale(norm(richting), afstand)));
+            stand.positie = self.klem(add(stand.positie, scale(norm(richting), afstand)), ruimte);
         }
         stand
     }
@@ -574,9 +564,14 @@ fn coalitie_zetels(stand: &Stand, voorbeeld: bool) -> u16 {
         stand.ether.as_ref().map(|e| &e.graphic).or_else(|| stand.klaar.as_ref().map(|k| &k.graphic))
     };
     if let Some(gedeeld::Graphic::Coalitie { partijen, cijfers: Some(c), .. }) = g {
-        return gedeeld::coalitie::Telling::van(&c.set, partijen).zetels as u16;
+        let drempel = stand.zaalprofiel.meerderheid;
+        let telling = match &c.coalitiecontext {
+            Some(context) => context.telling(&c.set, partijen, drempel),
+            None => gedeeld::coalitie::Telling::van_voor(&c.set, partijen, drempel),
+        };
+        return telling.zetels as u16;
     }
-    76
+    stand.zaalprofiel.meerderheid as u16
 }
 
 /// De stoelkleuren en de duur per Opbouw-stap in seconden voor `Zaalbeweging::Opbouw`.
@@ -585,7 +580,7 @@ fn opbouw_gegevens(stand: &Stand, voorbeeld: bool) -> (Vec<gedeeld::Kleur>, f32,
         let k = stand
             .klaar
             .as_ref()
-            .and_then(|k| k.graphic.stoelkleuren())
+            .and_then(|k| k.graphic.stoelkleuren_voor(&stand.zaalprofiel))
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| stand.stoelkleuren.clone());
         let ov = stand
@@ -602,7 +597,7 @@ fn opbouw_gegevens(stand: &Stand, voorbeeld: bool) -> (Vec<gedeeld::Kleur>, f32,
             stand
                 .ether
                 .as_ref()
-                .and_then(|e| e.graphic.stoelkleuren())
+                .and_then(|e| e.stoelkleuren_in(&stand.zaalprofiel))
                 .unwrap_or_default()
         };
         let ov = if stand.kleurovergang.vorm == gedeeld::sjabloon::Overgangsvorm::Opbouw {
@@ -623,27 +618,29 @@ impl Doel {
         stand
             .standpunt(letter)
             .map(|s| Doel::Standpunt(s.clone()))
-            .or_else(|| stand.camerarit(letter).map(|r| Doel::Rit(r.clone())))
+            .or_else(|| stand.camerarit_met_opname(letter).map(Doel::Rit))
             .or_else(|| {
                 let (beweging, stoel) = Stoelbeweging::uit_doelsleutel(letter)?;
                 if beweging.is_rit() {
-                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan(stoel)?, direct: false })
+                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(stoel, &stand.zaalprofiel)?, direct: false })
                 } else {
                     Some(Doel::Standpunt(Standpunt {
                         letter: letter.into(),
                         naam: format!("Stoel {}-{}-{}", stoel.vak, stoel.rij, stoel.nummer),
                         vast: true,
                         toets: None,
-                        stand: beweging.stand_op(stoel, 1.0)?,
+                        stand: beweging.stand_op_in(stoel, 1.0, &stand.zaalprofiel)?,
                         overgang: CameraOvergang::default(),
                         na_aankomst: NaAankomst::Stil,
+                        wereld: Wereld::Zaal,
+                        provincie: None,
                     }))
                 }
             })
             .or_else(|| {
                 let (beweging, van, tot) = Partijbeweging::uit_doelsleutel(letter)?;
                 if beweging.is_rit() {
-                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan(van, tot)?, direct: false })
+                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(van, tot, &stand.zaalprofiel)?, direct: false })
                 } else {
                     let overgang = match beweging {
                         Partijbeweging::Aanschuiven => aanschuif_overgang(),
@@ -654,9 +651,11 @@ impl Doel {
                         naam: beweging.naam().into(),
                         vast: true,
                         toets: None,
-                        stand: beweging.stand_op(van, tot, 1.0)?,
+                        stand: beweging.stand_op_in(van, tot, 1.0, &stand.zaalprofiel)?,
                         overgang,
                         na_aankomst: NaAankomst::Stil,
+                        wereld: Wereld::Zaal,
+                        provincie: None,
                     }))
                 }
             })
@@ -665,33 +664,23 @@ impl Doel {
                 let (baan, direct) = match beweging {
                     Zaalbeweging::Opbouw => {
                         let (kleuren, per_stap, wijze) = opbouw_gegevens(stand, voorbeeld);
-                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap, wijze), true)
+                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap, wijze, &stand.zaalprofiel, stand.uitzendmodus), true)
                     }
-                    _ => (beweging.baan(), false),
+                    _ => (beweging.baan_in(&stand.zaalprofiel), false),
                 };
                 Some(Doel::Baan { sleutel: letter.into(), baan, direct })
             })
             .or_else(|| {
                 let beweging = Coalitiebeweging::uit_sleutel(letter)?;
                 let zetels = coalitie_zetels(stand, voorbeeld);
-                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan(zetels), direct: false })
+                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(zetels, &stand.zaalprofiel), direct: false })
             })
             .or_else(|| {
                 let beweging = Paneelbeweging::uit_sleutel(letter)?;
-                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan(), direct: false })
+                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(&stand.zaalprofiel), direct: false })
             })
             .or_else(|| {
-                (letter == gedeeld::camera::BOVEN_HET_PANEEL).then(|| {
-                    Doel::Standpunt(Standpunt {
-                        letter: letter.into(),
-                        naam: "Totaal boven het paneel".into(),
-                        vast: true,
-                        toets: None,
-                        stand: gedeeld::camera::boven_het_paneel(),
-                        overgang: CameraOvergang::default(),
-                        na_aankomst: NaAankomst::Stil,
-                    })
-                })
+                stand.zaalprofiel.standpunt(letter).cloned().map(Doel::Standpunt)
             })
     }
 
@@ -699,9 +688,30 @@ impl Doel {
         Doel::van_voor(stand, letter, false)
     }
 
-    /// Het Doel met deze sleutel, of anders Standpunt A (dat is er altijd, tenzij de Stand stuk is).
+    /// Het Doel voor het beeld van de Ether, of met `voorbeeld` het Voorbeeld: een vast
+    /// Kaart-Standpunt van een Provincie staat daar vrij van de Graphic en de legenda in dat
+    /// beeld ([`Stand::vrij_kaartstandpunt`]). De Videowand heeft geen Graphic en gebruikt
+    /// [`Doel::van`].
+    fn in_beeld(stand: &Stand, letter: &str, voorbeeld: bool) -> Option<Doel> {
+        Doel::van_voor(stand, letter, voorbeeld).map(|d| match d {
+            Doel::Standpunt(s) => Doel::Standpunt(stand.vrij_kaartstandpunt(s, voorbeeld)),
+            d => d,
+        })
+    }
+
+    /// De wereld van het doel en op de Kaart de opgetilde Provincie.
+    fn wereld(&self) -> (Wereld, Option<Onderdeel>) {
+        match self {
+            Doel::Standpunt(s) => (s.wereld, s.provincie),
+            Doel::Rit(r) => (r.wereld, None),
+            Doel::Baan { .. } => (Wereld::Zaal, None),
+        }
+    }
+
+    /// Het Doel met deze sleutel voor het beeld van de Ether of het Voorbeeld ([`Doel::in_beeld`]),
+    /// of anders Standpunt A (dat is er altijd, tenzij de Stand stuk is).
     fn of_a_voor(stand: &Stand, letter: &str, voorbeeld: bool) -> Doel {
-        Doel::van_voor(stand, letter, voorbeeld)
+        Doel::in_beeld(stand, letter, voorbeeld)
             .unwrap_or_else(|| Doel::Standpunt(standpunt_of_a(stand, "A")))
     }
 
@@ -711,6 +721,12 @@ impl Doel {
 
     /// De beweging erheen vanaf `van`, en of dat een knip is.
     fn beweging(&self, tik: u64, van: Camerastand, knip: bool, ruimte: &Ruimte) -> (Beweging, bool) {
+        let (mut b, knipt) = self.beweging_in_de_zaal(tik, van, knip, ruimte);
+        b.kaart = self.wereld().0 == Wereld::Kaart;
+        (b, knipt)
+    }
+
+    fn beweging_in_de_zaal(&self, tik: u64, van: Camerastand, knip: bool, ruimte: &Ruimte) -> (Beweging, bool) {
         match self {
             Doel::Standpunt(s) => {
                 if knip || matches!(s.overgang.soort, OvergangSoort::Knippen | OvergangSoort::Overvloeien) {
@@ -754,6 +770,12 @@ impl Doel {
     /// Het beginbeeld van dit Doel voor het Voorbeeld: een Standpunt of het startpunt van een
     /// klaargezette Camerarit (stilstaand, zodat de rit pas bij Take op Live begint; ADR 0005).
     fn beginbeeld(&self, tik: u64) -> Beweging {
+        let mut b = self.beginbeeld_in_de_zaal(tik);
+        b.kaart = self.wereld().0 == Wereld::Kaart;
+        b
+    }
+
+    fn beginbeeld_in_de_zaal(&self, tik: u64) -> Beweging {
         match self {
             Doel::Standpunt(s) => Beweging::knip(tik, s.stand, NaAankomst::Stil),
             Doel::Rit(r) => {
@@ -772,6 +794,9 @@ pub struct Spoor {
     /// Met de Vrije camera gaat de beweging niet op: dan staat de camera waar deze hem zet.
     pub vrij: Option<VrijeCamera>,
     pub snede: u32,
+    /// De wereld waarin de camera staat, en op de Kaart de opgetilde Provincie.
+    pub wereld: Wereld,
+    pub provincie: Option<Onderdeel>,
 }
 
 impl Spoor {
@@ -786,16 +811,39 @@ impl Spoor {
         Camerapunt {
             stand: self.stand(tik, ruimte),
             snede: self.snede,
+            wereld: self.wereld,
+            provincie: self.provincie,
         }
     }
 
-    /// Naar een Standpunt of Camerarit, vanaf `van`.
+    /// Naar een Standpunt of Camerarit, vanaf `van`. Naar een andere wereld knipt de camera
+    /// altijd; het overvloeien doet de Renderer (ADR 0005).
     fn ga_naar(&mut self, tik: u64, van: Camerastand, doel: &Doel, knip: bool, ruimte: &Ruimte) {
+        let (wereld, provincie) = doel.wereld();
+        let knip = knip || wereld != self.wereld;
         let (beweging, knipt) = doel.beweging(tik, van, knip, ruimte);
         self.beweging = beweging;
         self.vrij = None;
+        self.wereld = wereld;
+        self.provincie = provincie;
         if knipt {
             self.snede = self.snede.wrapping_add(1);
+        }
+    }
+
+    /// Meteen op het beginbeeld van een Doel, zoals het Voorbeeld van een klaargezette Graphic.
+    fn knip_naar_begin(&mut self, tik: u64, doel: &Doel) {
+        (self.wereld, self.provincie) = doel.wereld();
+        self.beweging = doel.beginbeeld(tik);
+        self.vrij = None;
+        self.snede = self.snede.wrapping_add(1);
+    }
+
+    /// Een stap van de Vrije camera, in de wereld waar hij staat.
+    fn stap_vrij(&mut self, stuur: &Stuur, ruimte: &Ruimte) {
+        let ruimte = (self.wereld == Wereld::Zaal).then_some(ruimte);
+        if let Some(v) = &mut self.vrij {
+            v.stap(stuur, ruimte);
         }
     }
 
@@ -827,6 +875,7 @@ const OPNAME_MAX: usize = (OPNAME_MAX_S * TIKKEN_PER_SECONDE as f32) as usize;
 /// Rekent de camera's van de Ether en het Voorbeeld uit, tik na tik.
 #[derive(Clone, Debug)]
 pub struct Cameraregie {
+    uitzendmodus: gedeeld::Uitzendmodus,
     ruimte: Ruimte,
     ether: Spoor,
     voorbeeld: Spoor,
@@ -837,6 +886,9 @@ pub struct Cameraregie {
     laatste_proef: Option<u64>,
     /// De opname die loopt: wanneer hij begon, en de standen van het Voorbeeld tot nu.
     opname: Option<(u64, Vec<[f32; 6]>)>,
+    /// De camera van de Videowand in Provinciale Staten, met het Kaart-Standpunt waar hij heen
+    /// gaat. Hij zoomt zoals de Kaart-Standpunten van de Ether.
+    videowand: Option<(String, Spoor)>,
 }
 
 impl Cameraregie {
@@ -846,6 +898,8 @@ impl Cameraregie {
             beweging: Beweging::knip(tik, standpunt_of_a(stand, "A").stand, NaAankomst::Stil),
             vrij: None,
             snede: 0,
+            wereld: Wereld::Zaal,
+            provincie: None,
         };
         let doel = Doel::of_a(stand, &stand.camera.standpunt);
         let van = ether.stand(tik, &ruimte);
@@ -855,6 +909,7 @@ impl Cameraregie {
             ether.maak_vrij(tik, &ruimte);
         }
         let mut regie = Cameraregie {
+            uitzendmodus: stand.uitzendmodus,
             ruimte,
             voorbeeld: ether.clone(),
             ether,
@@ -863,19 +918,58 @@ impl Cameraregie {
             // wat de Regie voor de herstart liet afspelen, speelt niet opnieuw
             laatste_proef: stand.camera.proef.as_ref().map(|p| p.sinds),
             opname: None,
+            videowand: None,
         };
         regie.volg_voorbeeld(stand, tik);
+        regie.volg_videowand(stand, tik);
         regie
+    }
+
+    /// De Videowand volgt zijn eigen Kaart-Standpunt (in stand Meerderheid heel Nederland). De
+    /// eerste keer staat hij er meteen (ADR 0001); daarna zoomt hij erheen.
+    fn volg_videowand(&mut self, stand: &Stand, tik: u64) {
+        if stand.uitzendmodus != gedeeld::Uitzendmodus::ProvincialeStaten {
+            self.videowand = None;
+            return;
+        }
+        let w = &stand.videowand;
+        let letter = if w.stand == gedeeld::videowand::Wandstand::Meerderheid { kaart::NEDERLAND } else { w.standpunt.as_str() };
+        let doel = Doel::van(stand, letter)
+            .filter(|d| d.wereld().0 == Wereld::Kaart)
+            .or_else(|| Doel::van(stand, kaart::NEDERLAND));
+        let Some(doel) = doel else { return };
+        match &mut self.videowand {
+            Some((huidig, _)) if huidig == letter => {}
+            Some((huidig, spoor)) => {
+                let van = spoor.stand(tik, &self.ruimte);
+                spoor.ga_naar(tik, van, &doel, false, &self.ruimte);
+                *huidig = letter.into();
+            }
+            None => {
+                let mut spoor = self.ether.clone();
+                spoor.knip_naar_begin(tik, &doel);
+                self.videowand = Some((letter.into(), spoor));
+            }
+        }
     }
 
     /// Neemt een nieuwe Stand over vanaf deze tik.
     pub fn volg(&mut self, stand: &Stand, tik: u64) {
+        if self.uitzendmodus != stand.uitzendmodus {
+            let snede_ether = self.ether.snede;
+            let snede_voorbeeld = self.voorbeeld.snede;
+            *self = Self::nieuw(stand, tik, Ruimte::van_profiel(&stand.zaalprofiel));
+            self.ether.snede = snede_ether + 1;
+            self.voorbeeld.snede = snede_voorbeeld + 1;
+            return;
+        }
+        self.volg_videowand(stand, tik);
         let (oud, nieuw) = (&self.keuze, &stand.camera);
         let ander_standpunt =
             (&oud.standpunt, oud.knip, oud.sinds) != (&nieuw.standpunt, nieuw.knip, nieuw.sinds);
         let vrij_anders = oud.vrij != nieuw.vrij;
         self.keuze = nieuw.clone();
-        if ander_standpunt && let Some(doel) = Doel::van(stand, &stand.camera.standpunt) {
+        if ander_standpunt && let Some(doel) = Doel::in_beeld(stand, &stand.camera.standpunt, false) {
             let van = self.ether.stand(tik, &self.ruimte);
             self.ether.ga_naar(tik, van, &doel, stand.camera.knip, &self.ruimte);
         }
@@ -915,13 +1009,16 @@ impl Cameraregie {
             // vanaf hier rekent het Voorbeeld zelf, vanaf waar de Ether nu is
             self.voorbeeld.beweging = self.ether.beweging.clone();
             self.voorbeeld.vrij = self.ether.vrij.clone();
+            self.voorbeeld.wereld = self.ether.wereld;
+            self.voorbeeld.provincie = self.ether.provincie;
         }
         if let Some(p) = c.proef.as_ref().filter(|p| self.laatste_proef != Some(p.sinds)) {
             self.laatste_proef = Some(p.sinds);
-            if let Some(doel) = Doel::van_voor(stand, &p.letter, true) {
+            if let Some(doel) = Doel::in_beeld(stand, &p.letter, true) {
                 let van = self.ether.stand(tik, &self.ruimte);
                 // het Voorbeeld springt naar waar de Ether staat
                 self.voorbeeld.snede = self.voorbeeld.snede.wrapping_add(1);
+                self.voorbeeld.wereld = self.ether.wereld;
                 self.voorbeeld.ga_naar(tik, van, &doel, false, &self.ruimte);
                 self.bron = Voorbeeldbron::Proef;
             }
@@ -955,9 +1052,7 @@ impl Cameraregie {
         }
         let doel = Doel::of_a_voor(stand, &letter, true);
         if self.bron != Voorbeeldbron::Doel(doel.clone()) {
-            self.voorbeeld.beweging = doel.beginbeeld(tik);
-            self.voorbeeld.vrij = None;
-            self.voorbeeld.snede = self.voorbeeld.snede.wrapping_add(1);
+            self.voorbeeld.knip_naar_begin(tik, &doel);
             self.bron = Voorbeeldbron::Doel(doel);
         }
     }
@@ -966,18 +1061,14 @@ impl Cameraregie {
     /// met wat de gamepad nu doet, en neemt op. Roep dit elke tik aan, vóór
     /// [`Cameraregie::beeld`] van dezelfde tik.
     pub fn stap(&mut self, tik: u64, stuur: &Stuur) {
-        if let Some(v) = &mut self.ether.vrij {
-            v.stap(stuur, &self.ruimte);
-        }
+        self.ether.stap_vrij(stuur, &self.ruimte);
         if self.keuze.oefenen {
             // speelt het Voorbeeld iets af, dan neemt de stick het over vanaf waar het is
             if self.bron == Voorbeeldbron::Proef && stuur.stuurt() {
                 self.voorbeeld.maak_vrij(tik, &self.ruimte);
                 self.bron = Voorbeeldbron::Oefenen;
             }
-            if let Some(v) = &mut self.voorbeeld.vrij {
-                v.stap(stuur, &self.ruimte);
-            }
+            self.voorbeeld.stap_vrij(stuur, &self.ruimte);
         }
         if let Some((_, punten)) = &mut self.opname
             && punten.len() < OPNAME_MAX
@@ -992,8 +1083,8 @@ impl Cameraregie {
         let (voorbeeld, voorbeeld_rit) = match self.bron {
             Voorbeeldbron::Ether => (
                 Camerapunt {
-                    stand: ether.stand,
                     snede: self.voorbeeld.snede,
+                    ..ether
                 },
                 None,
             ),
@@ -1008,6 +1099,7 @@ impl Cameraregie {
             voorbeeld,
             opname: self.opname.as_ref().map(|(_, p)| p.len() as u32),
             voorbeeld_rit,
+            videowand: self.videowand.as_ref().map(|(_, s)| s.punt(tik, &self.ruimte)),
         }
     }
 
@@ -1076,6 +1168,25 @@ mod tests {
     use gedeeld::{Graphic, Herkomst, Opdracht};
 
     const T: u64 = TIKKEN_PER_SECONDE as u64;
+
+    #[test]
+    fn de_camera_volgt_een_rechthoekig_zaalprofiel() {
+        let profiel = Arc::new(Zaalprofiel::uit_json(include_str!("../../../zaal/tests/afwijkend.json")).unwrap());
+        let ruimte = Ruimte::van_profiel(&profiel);
+        assert_eq!(ruimte.klem([5.0, 3.5, -6.0]), [4.0, 2.8, -5.0]);
+        assert!(ruimte.bevat([3.9, 1.3, -4.9], 0.0));
+        assert!(ruimte.bevat([1.0, 5.0, 8.0], 0.0));
+        let mut stand = Stand::default();
+        stand.gebruik_zaalprofiel(profiel);
+        assert_eq!(stand.camerastand_van("A").unwrap().positie, [1.0, 5.0, 8.0]);
+        let mut regie = Cameraregie::nieuw(&stand, 0, ruimte);
+        assert_eq!(regie.beeld(0).ether.stand.positie, [1.0, 5.0, 8.0]);
+        stand.camera.standpunt = "Q".into();
+        stand.camera.knip = true;
+        regie.volg(&stand, 1);
+        assert_eq!(regie.beeld(1).ether.stand.positie, [1.0, 1.4, 1.0]);
+        assert_eq!(regie.beeld(101).ether.stand.positie, [3.0, 1.4, 1.0]);
+    }
 
     fn ruimte() -> Ruimte {
         Ruimte::zaal()
@@ -1217,7 +1328,7 @@ mod tests {
         use gedeeld::camera::shot_op_stoel;
         use gedeeld::kamer::{Foto, Fractie, Kamerlid};
         use gedeeld::persoonskaart::{Extra, Wie};
-        use gedeeld::zaalindeling::{Bezetting, Zaalindeling};
+        use gedeeld::stoelenplan::{Bezetting, Stoelenplan};
         let mut stand = Stand::default();
         let mut v = 0;
         // VOORBEELDGEGEVENS: een verzonnen Kamerlid op Stoel 4-5-2
@@ -1246,12 +1357,12 @@ mod tests {
             fracties: vec![fractie],
         });
         let stoel = Stoel { vak: 4, rij: 5, nummer: 2 };
-        let zaalindeling = Zaalindeling {
+        let stoelenplan = Stoelenplan {
             kamerperiode: "2025".into(),
             bron: String::new(),
             stoelen: vec![Bezetting { vak: 4, rij: 5, nummer: 2, kamerlid: Some("proef".into()), naam: String::new() }],
         };
-        doe(&mut stand, &mut v, Opdracht::LeesZaalindeling { bestand: "proef".into(), zaalindeling });
+        doe(&mut stand, &mut v, Opdracht::LeesStoelenplan { bestand: "proef".into(), stoelenplan });
         let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
         let graphic = Graphic::Persoonskaart {
             wie: Wie::Kamerlid { id: "proef".into() },
@@ -2151,11 +2262,11 @@ mod tests {
                     let blauw = gedeeld::Kleur { r: 30, g: 90, b: 220 };
                     let groen = gedeeld::Kleur { r: 20, g: 180, b: 90 };
                     let volgorde = gedeeld::uitslagindeling::stoelen_van_links_naar_rechts();
-                    let mut kl = vec![groen; gedeeld::AANTAL_STOELEN];
+                    let mut kl = vec![groen; STANDAARD.stoelaantal];
                     for (idx, &s) in volgorde.iter().enumerate() {
                         kl[s] = if idx < 50 { rood } else if idx < 110 { blauw } else { groen };
                     }
-                    Zaalbeweging::baan_voor_opbouw(&kl, 1.5, Default::default())
+                    Zaalbeweging::baan_voor_opbouw(&kl, 1.5, Default::default(), &STANDAARD, gedeeld::Uitzendmodus::TweedeKamer)
                 }
                 _ => b.baan(),
             };
@@ -2218,6 +2329,7 @@ mod tests {
             namen: true,
             zetels: true,
             indeling: gedeeld::Indeling::Uitslagindeling,
+            restzetel_voetnoot: false, kabinetsteller: false,
             cijfers: None,
         };
         let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
@@ -2379,5 +2491,187 @@ mod tests {
         regie.volg(&stand, 3 * T);
         assert!((regie.beeld(3 * T).ether.stand.positie[0] + 2.0).abs() < 1e-3);
         assert!((regie.beeld(4 * T).ether.stand.positie[0] + 1.0).abs() < 1e-3, "rit rijdt nu live");
+    }
+
+    /// Een Stand in Provinciale Staten met de regie op Standpunt A in de Zaal.
+    fn ps() -> (Stand, u64, Cameraregie) {
+        let mut stand = Stand::default();
+        let mut v = 0;
+        doe(&mut stand, &mut v, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+        let regie = Cameraregie::nieuw(&stand, 0, Ruimte::van_profiel(&stand.zaalprofiel));
+        (stand, v, regie)
+    }
+
+    fn kaartstandpunten(stand: &Stand) -> Vec<Standpunt> {
+        stand.standpunten.iter().filter(|s| s.wereld == Wereld::Kaart).cloned().collect()
+    }
+
+    #[test]
+    fn de_camera_gaat_naar_elk_van_de_veertien_kaart_standpunten_zoals_het_kaartbestand_zegt() {
+        let (mut stand, mut v, mut regie) = ps();
+        let kaart = kaartstandpunten(&stand);
+        assert_eq!(kaart.len(), 14);
+        assert_eq!(kaart, kaart::vaste_standpunten(&kaart::Kaartindeling::uit_json(kaart::KAARTBESTAND).unwrap()));
+        let mut tik = 0;
+        for s in &kaart {
+            doe(&mut stand, &mut v, kies(&s.letter, false));
+            regie.volg(&stand, tik);
+            tik += 2 * T;
+            let b = regie.beeld(tik);
+            assert_eq!(b.ether.wereld, Wereld::Kaart, "{}", s.letter);
+            assert_eq!(b.ether.provincie, s.provincie, "{}", s.letter);
+            assert!(ongeveer(b.ether.stand, s.stand), "{}: {:?} tegen {:?}", s.letter, b.ether.stand, s.stand);
+        }
+    }
+
+    #[test]
+    fn van_de_zaal_naar_de_kaart_knipt_de_camera_en_wisselt_hij_van_wereld() {
+        let (mut stand, mut v, mut regie) = ps();
+        let voor = regie.beeld(0).ether;
+        assert_eq!(voor.wereld, Wereld::Zaal);
+        doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some(kaart::NEDERLAND.into()) });
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 10);
+        let na = regie.beeld(10).ether;
+        assert_eq!(na.wereld, Wereld::Kaart);
+        assert_ne!(na.snede, voor.snede, "een knip: de Renderer vult niets in");
+        let nl = standpunt(&stand, kaart::NEDERLAND);
+        assert!(ongeveer(na.stand, nl), "meteen op Nederland totaal, buiten de ruimte van de Zaal");
+        assert!(na.stand.positie[1] > 100.0, "honderden km boven de Kaart: {:?}", na.stand.positie);
+
+        // en terug knipt hij naar A in de Zaal
+        doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some("A".into()) });
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 20);
+        let terug = regie.beeld(20).ether;
+        assert_eq!(terug.wereld, Wereld::Zaal);
+        assert_eq!(terug.provincie, None);
+        assert_ne!(terug.snede, na.snede);
+        assert!(ongeveer(terug.stand, standpunt(&stand, "A")));
+    }
+
+    #[test]
+    fn binnen_de_kaart_zoomt_de_camera_in_een_komma_acht_seconden_met_een_lichte_uitzoomboog() {
+        let (mut stand, mut v, mut regie) = ps();
+        doe(&mut stand, &mut v, kies("kaart-PV20", true));
+        regie.volg(&stand, 0);
+        let snede = regie.beeld(0).ether.snede;
+        doe(&mut stand, &mut v, kies("kaart-PV29", false));
+        regie.volg(&stand, T);
+        let (a, b) = (standpunt(&stand, "kaart-PV20"), standpunt(&stand, "kaart-PV29"));
+        let halverwege = regie.beeld(T + 90).ether;
+        assert_eq!(halverwege.snede, snede, "geen knip binnen de Kaart");
+        assert_eq!(halverwege.provincie, Some(Onderdeel::PV29));
+        assert!(ongeveer(halverwege.stand, kaart::tussen(&a, &b, 0.5)));
+        assert!(halverwege.stand.positie[1] > (a.positie[1] * b.positie[1]).sqrt() * 1.2, "uitzoom-boog");
+        assert!(!ongeveer(regie.beeld(T + 179).ether.stand, b));
+        assert!(ongeveer(regie.beeld(T + 180).ether.stand, b), "na 1,8 s aangekomen");
+    }
+
+    #[test]
+    fn de_server_rekent_ook_de_camera_van_de_videowand_uit() {
+        let (mut stand, mut v, mut regie) = ps();
+        // de wand begint meteen op heel Nederland (ADR 0001), los van de Ether in de Zaal
+        let b = regie.beeld(0);
+        let wand = b.videowand.expect("in Provinciale Staten een wandcamera");
+        assert_eq!((b.ether.wereld, wand.wereld, wand.provincie), (Wereld::Zaal, Wereld::Kaart, None));
+        assert!(ongeveer(wand.stand, standpunt(&stand, kaart::NEDERLAND)));
+
+        // een tik op Utrecht: de wand zoomt in 1,8 s, zonder knip, en de Ether blijft staan
+        doe(&mut stand, &mut v, Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV26) });
+        regie.volg(&stand, T);
+        let halverwege = regie.beeld(T + 90).videowand.unwrap();
+        assert_eq!(halverwege.snede, wand.snede, "geen knip binnen de Kaart");
+        assert_eq!(halverwege.provincie, Some(Onderdeel::PV26));
+        let (nl, ut) = (standpunt(&stand, kaart::NEDERLAND), standpunt(&stand, "kaart-PV26"));
+        assert!(ongeveer(halverwege.stand, kaart::tussen(&nl, &ut, 0.5)));
+        assert!(ongeveer(regie.beeld(T + 180).videowand.unwrap().stand, ut));
+        assert_eq!(regie.beeld(T + 180).ether.wereld, Wereld::Zaal);
+
+        // in Meerderheid ligt heel Nederland achter de tegels
+        doe(&mut stand, &mut v, Opdracht::ZetVideowandStand { stand: gedeeld::videowand::Wandstand::Meerderheid });
+        regie.volg(&stand, 3 * T);
+        assert!(ongeveer(regie.beeld(5 * T).videowand.unwrap().stand, nl));
+
+        // in de Tweede Kamer is er geen Videowand
+        doe(&mut stand, &mut v, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::TweedeKamer });
+        regie.volg(&stand, 6 * T);
+        assert_eq!(regie.beeld(6 * T).videowand, None);
+    }
+
+    #[test]
+    fn het_voorbeeld_toont_een_klaargezet_kaart_standpunt_terwijl_de_ether_in_de_zaal_blijft() {
+        let (mut stand, mut v, mut regie) = ps();
+        doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some("kaart-PV26".into()) });
+        regie.volg(&stand, 5);
+        let b = regie.beeld(5);
+        assert_eq!(b.ether.wereld, Wereld::Zaal);
+        assert_eq!(b.voorbeeld.wereld, Wereld::Kaart);
+        assert_eq!(b.voorbeeld.provincie, Some(Onderdeel::PV26));
+        assert!(ongeveer(b.voorbeeld.stand, standpunt(&stand, "kaart-PV26")));
+    }
+
+    /// VOORBEELDGEGEVENS: een verzonnen prognose voor Utrecht.
+    const UTRECHT: &str = r##"{
+      "partijen": [
+        {"sleutel":"glpvda","naam":"GroenLinks-PvdA","kort":"GL-PvdA","kleur":"#d0302b","doet_mee_in":["PV26"]},
+        {"sleutel":"vvd","naam":"VVD","kort":"VVD","kleur":"#1f3c88","doet_mee_in":["PV26"]}
+      ],
+      "sets": [
+        {"id":"ps2027-PV26","onderdeel":"PV26","jaar":2027,"soort":"prognose","label":"Utrecht prognose","zetels":{"glpvda":14,"vvd":8}}
+      ]
+    }"##;
+
+    #[test]
+    fn bij_partij_uitgelicht_staat_de_provincie_vrij_van_de_naam_bovenin() {
+        let (mut stand, mut v, mut regie) = ps();
+        let invoer = gedeeld::cijfers::Invoer::uit_json(UTRECHT);
+        doe(&mut stand, &mut v, Opdracht::LeesInvoer { bestand: "proef.json".into(), ontvangen: "21.00".into(), invoer });
+        let graphic = Graphic::PartijUitgelicht {
+            set: "ps2027-PV26".into(),
+            partij: "glpvda".into(),
+            cijfers: None,
+            zonder_verloopgrafiek: false,
+        };
+        doe(&mut stand, &mut v, Opdracht::ZetKlaar { graphic, standpunt: None });
+        regie.volg(&stand, 10);
+        let vast = stand.standpunt("kaart-PV26").unwrap().clone();
+        let voorbeeld = stand.vrij_kaartstandpunt(vast.clone(), true).stand;
+        assert!(!ongeveer(voorbeeld, vast.stand), "de naam bovenin telt mee");
+        assert!(ongeveer(regie.beeld(10).voorbeeld.stand, voorbeeld));
+
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 20);
+        let ether = stand.vrij_kaartstandpunt(vast.clone(), false).stand;
+        assert!(ongeveer(ether, voorbeeld), "de Ether toont wat het Voorbeeld liet zien");
+        let b = regie.beeld(20 + 2 * T);
+        assert_eq!(b.ether.provincie, Some(Onderdeel::PV26));
+        assert!(ongeveer(b.ether.stand, ether));
+
+        // de Videowand heeft geen naam bovenin: die blijft op het vaste Standpunt
+        doe(&mut stand, &mut v, Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV26) });
+        regie.volg(&stand, 3 * T);
+        assert!(ongeveer(regie.beeld(5 * T).videowand.unwrap().stand, vast.stand));
+    }
+
+    #[test]
+    fn de_vrije_camera_op_de_kaart_blijft_boven_het_land_en_niet_in_de_zaal() {
+        let (mut stand, mut v, mut regie) = ps();
+        doe(&mut stand, &mut v, kies(kaart::NEDERLAND, true));
+        regie.volg(&stand, 0);
+        doe(&mut stand, &mut v, Opdracht::ZetVrijeCamera { aan: true });
+        regie.volg(&stand, 0);
+        let mut tik = 0;
+        let start = regie.beeld(0).ether.stand;
+        let vooruit = Stuur { links: [0.0, 1.0], snel: true, ..Stuur::LOS };
+        let standen = stuur(&mut regie, &mut tik, 2 * T, vooruit);
+        let eind = standen.last().unwrap();
+        assert_eq!(regie.beeld(tik).ether.wereld, Wereld::Kaart);
+        let afstand = ((eind.positie[0] - start.positie[0]).powi(2) + (eind.positie[2] - start.positie[2]).powi(2)).sqrt();
+        assert!(afstand > 20.0, "rijdt in km, niet in meter: {afstand}");
+        assert!((eind.positie[1] - start.positie[1]).abs() < 1e-3, "de ruimte van de Zaal klemt niet");
+        let omlaag = Stuur { omlaag: 1.0, snel: true, ..Stuur::LOS };
+        let standen = stuur(&mut regie, &mut tik, 60 * T, omlaag);
+        assert!(standen.iter().all(|s| s.positie[1] >= 2.0), "nooit door de Kaart");
     }
 }

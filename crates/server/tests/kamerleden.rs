@@ -245,15 +245,23 @@ fn een_fractie_die_niet_in_de_partijlijst_staat_krijgt_een_tijdelijke_kleur_de_k
 
 /// Een nep-API met de vastgelegde antwoorden. Foto's geeft hij voor iedereen behalve Al Biyati.
 async fn nep_api(antwoord: &'static str) -> (String, Arc<Mutex<u32>>, Arc<Mutex<u32>>) {
+    nep_api_met(move |_| antwoord.to_owned()).await
+}
+
+async fn nep_api_met(antwoord: impl Fn(u32) -> String + Clone + Send + Sync + 'static) -> (String, Arc<Mutex<u32>>, Arc<Mutex<u32>>) {
     let vragen = Arc::new(Mutex::new(0u32));
     let fotos = Arc::new(Mutex::new(0u32));
     let geteld = fotos.clone();
     let app = Router::new()
         .route(
             "/Persoon",
-            get(move |State(n): State<Arc<Mutex<u32>>>| async move {
-                *n.lock().unwrap() += 1;
-                ([(header::CONTENT_TYPE, "application/json")], antwoord)
+            get(move |State(n): State<Arc<Mutex<u32>>>| {
+                let antwoord = antwoord.clone();
+                async move {
+                    let mut n = n.lock().unwrap();
+                    *n += 1;
+                    ([(header::CONTENT_TYPE, "application/json")], antwoord(*n))
+                }
             }),
         )
         .route(
@@ -285,7 +293,7 @@ async fn start_elke(map: &Path, basis: String, elke: Duration) -> Server {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: Some(OpenData {
             basis,
             elke,
@@ -479,4 +487,36 @@ fn elk_kamerlid_krijgt_zijn_plek_op_de_lijst_van_de_fractie_uit_de_open_data() {
     assert!(k.kamerleden.iter().all(|l| l.kieslijst.is_some()));
     let el_abassi = k.kamerleden.iter().find(|l| l.id == EL_ABASSI).unwrap();
     assert_eq!(el_abassi.kieslijst, Some(3), "DENK: Van Baarle 1, Ergin 2, El Abassi 3");
+}
+
+#[tokio::test]
+async fn regie_ververst_de_huidige_tweede_kamer_in_ps_modus() {
+    let map = tempfile::tempdir().unwrap();
+    // Dezelfde peildatum, met één zetel verschil tussen de twee antwoorden.
+    let voor_zetelwissel = OP_22_NOV.replace("\"AantalZetels\":26", "\"AantalZetels\":25");
+    let (basis, vragen, _) = nep_api_met(move |n| {
+        if n == 1 { voor_zetelwissel.clone() } else { OP_22_NOV.to_owned() }
+    }).await;
+    let server = start(map.path(), basis).await;
+    let adres = http(&server, "/api/opdracht");
+    let stuur = async |data: serde_json::Value| {
+        let antwoord = reqwest::Client::new()
+            .post(&adres)
+            .bearer_auth(SLEUTEL)
+            .json(&data)
+            .send().await.unwrap();
+        assert_eq!(antwoord.status(), StatusCode::OK, "{}", antwoord.text().await.unwrap());
+    };
+    wacht_op(&server, |s| s.stand.kamer.peildatum.is_some()).await;
+    stuur(serde_json::json!({"soort":"ZetUitzendmodus","modus":"ProvincialeStaten"})).await;
+    let voor = stand(&server).await;
+    assert_eq!(voor.stand.coalitiecontext.as_ref().unwrap().tweede_kamer.as_ref().unwrap().set.totaal(), 149);
+    stuur(serde_json::json!({"soort":"VerversOpenData"})).await;
+    let na = wacht_op(&server, |s| s.volgnummer > voor.volgnummer).await;
+    assert_eq!(*vragen.lock().unwrap(), 2);
+    assert_eq!(na.stand.uitzendmodus, gedeeld::Uitzendmodus::ProvincialeStaten);
+    let tk = na.stand.coalitiecontext.unwrap().tweede_kamer.unwrap();
+    assert_eq!(tk.set.id, "huidige-kamer");
+    assert_eq!(tk.set.totaal(), 150);
+    server.stop().await;
 }

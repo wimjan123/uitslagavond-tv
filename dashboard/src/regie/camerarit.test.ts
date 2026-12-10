@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  coalitieGroepNaam,
   cameraKeuzes,
   cameraProfielVanGraphic,
   duur,
@@ -190,6 +191,19 @@ test("passendeCameraKeuzes geeft per profiel alleen bijpassende bewegingen en St
 
   assert.equal(gerichteBewegingNaam("zaal-opbouw"), "Push-in met de Opbouw");
   assert.equal(gerichteBewegingNaam("coalitie-grens"), "Coalitie richting de 76-grens");
+  // in Provinciale Staten komen de namen uit de plattegrond van de Eerste Kamerzaal
+  const ek = {
+    stoelen: [],
+    stoelvolgorde: [],
+    meerderheid: 38,
+    bewegingen: [{ sleutel: "coalitie-grens", naam: "Coalitie richting de 38-grens", toelichting: "naar de 38-meerderheidslijn" }],
+  };
+  assert.equal(gerichteBewegingNaam("coalitie-grens", ek), "Coalitie richting de 38-grens");
+  const inEk = passendeCameraKeuzes(standpunten, ritten, "CoalitieZaal", ek).find((k) => k.letter === "coalitie-grens");
+  assert.equal(inEk?.naam, "Coalitie richting de 38-grens");
+  assert.equal(inEk?.toelichting, "naar de 38-meerderheidslijn");
+  assert.equal(coalitieGroepNaam(ek), "Coalitie & 38-grens");
+  assert.equal(coalitieGroepNaam(null), "Coalitie & 76-grens");
   assert.equal(gerichteBewegingNaam("paneel-zweef"), "Rustig zweven boven het paneel");
 
   assert.equal(

@@ -13,176 +13,33 @@ use bevy::image::{ImageFilterMode, ImageSampler};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
-/// Wat de Renderer per soort materiaal bijstelt.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Afwerking {
-    /// Hoeveel van de verzadiging van de kleur overblijft (1 is zoals het model).
-    pub verzadiging: f32,
-    /// Factor op de kleur per kanaal (lineair): donkerder of koeler.
-    pub kleur: [f32; 3],
-    /// Vaste ruwheid in plaats van de ruwheidstextuur; `None` laat het model staan.
-    pub ruwheid: Option<f32>,
-    /// Hoe sterk het oppervlak spiegelt (Bevy: 0,5 is 4 procent, het standaardgeval).
-    pub glans: Option<f32>,
-    /// Contrast van de kleurtextuur rond haar gemiddelde (1 is zoals het model).
-    pub contrast: f32,
-    /// Hoe vaak de texturen herhalen (1 is zoals het model): hoger is een fijner patroon.
-    pub fijner: f32,
-    /// Hoe sterk de normal map het oppervlak laat golven (1 is zoals het model).
-    pub relief: f32,
-    /// Metaal (0 tot 1) in plaats van de textuur, samen met [`Afwerking::ruwheid`]; `None` is
-    /// geen metaal.
-    pub metaal: Option<f32>,
+use gedeeld::zaalprofiel::Afwerking;
+
+/// De nieuwe kleur (lineair, alfa blijft).
+fn afgewerkte_kleur(afwerking: &Afwerking, k: LinearRgba) -> LinearRgba {
+    let grijs = 0.2126 * k.red + 0.7152 * k.green + 0.0722 * k.blue;
+    let v = afwerking.verzadiging;
+    let [r, g, b] = afwerking.kleur;
+    LinearRgba::new(
+        (grijs + (k.red - grijs) * v) * r,
+        (grijs + (k.green - grijs) * v) * g,
+        (grijs + (k.blue - grijs) * v) * b,
+        k.alpha,
+    )
 }
 
-const GEWOON: Afwerking = Afwerking {
-    verzadiging: 1.0,
-    kleur: [1.0, 1.0, 1.0],
-    ruwheid: None,
-    glans: None,
-    contrast: 1.0,
-    fijner: 1.0,
-    relief: 1.0,
-    metaal: None,
-};
-
-/// Fineer en perenhout: iets donkerder, zijdeglans gelakt (een smalle glans op de randen van de
-/// bladen, geen plastic) en met een fijnere nerf. Met de grove nerf en mat lak lazen de bureaus in
-/// een close-up als egale vlakken (council-ronde 4). De tint komt daarna uit `zaal.rs`: één
-/// honingkleurig perenhout voor al het hout.
-pub const HOUT: Afwerking = Afwerking {
-    verzadiging: 1.0,
-    kleur: [0.95, 0.95, 0.95],
-    ruwheid: Some(0.4),
-    glans: Some(0.45),
-    fijner: 1.8,
-    ..GEWOON
-};
-
-/// Het blad van de bureaus: donkerder dan het hout eromheen, met een zachte glans, zodat blad en
-/// rand van elkaar verschillen (council-ronde 4: hout en bekleding waren één egale kleur). De
-/// tint komt uit `zaal.rs`: hetzelfde perenhout als de rest, want op de foto's is het blad hout.
-/// Als grijsbruin leer las het van dichtbij als een doffe, zalmkleurige plaat.
-pub const BLADLEER: Afwerking = Afwerking {
-    verzadiging: 1.0,
-    kleur: [0.7, 0.7, 0.7],
-    ruwheid: Some(0.55),
-    glans: Some(0.35),
-    ..GEWOON
-};
-
-/// De stof van de balies: mat, zonder witte glimlichten in een close-up.
-pub const STOF: Afwerking = Afwerking {
-    ruwheid: Some(0.82),
-    glans: Some(0.22),
-    ..GEWOON
-};
-
-/// Het leer van de Stoelen: mat zoals [`STOF`], maar met meer nerf en meer verschil in kleur. De
-/// textuur uit het model is bijna vlak (de normal map wijkt gemiddeld minder dan 1 procent af),
-/// dus in een close-up waren alle rugleuningen even glad en glansden ze gelijk, als in een
-/// game-render (council-ronde 5). Iets minder ruw dan de stof, zodat het sleutellicht van een
-/// close-up een zachte glans geeft die met de vorm van de rugleuning en de nerf verloopt, in plaats
-/// van een egale matte kleur (ronde 6).
-pub const STOELLEER: Afwerking = Afwerking {
-    contrast: 2.6,
-    relief: 4.0,
-    ruwheid: Some(0.7),
-    ..STOF
-};
-
-/// Het tapijt: grijsgroen en donkerder dan het model, met de lichte vegen in de pool bijna zo
-/// sterk als in het model, zoals op foto zaal-3. Met minder dan de helft van het contrast las het
-/// als een vlakke game-vloer (council-ronde 4).
-pub const TAPIJT: Afwerking = Afwerking {
-    kleur: [0.62, 0.63, 0.55],
-    contrast: 0.9,
-    ..GEWOON
-};
-
-/// Het plafond: iets donkerder dan het model, een rustige achtergrond achter de Graphics bovenin,
-/// maar warm beige zoals op de foto's (koeler en op 60 procent las het als grijs beton). Vanuit de
-/// studio (Standpunt A) is het plafond niet in beeld.
-pub const PLAFOND: Afwerking = Afwerking {
-    verzadiging: 0.9,
-    kleur: [0.8, 0.79, 0.77],
-    ..GEWOON
-};
-
-/// De publiekstribune met het witte balkonfront: donkerder, zodat in het totaalbeeld de boog
-/// van de Kamerbanken het lichtste deel is en niet het balkon erboven (council-ronde 3). Daar
-/// staat geen informatie, en bovenin komen de Graphics.
-pub const TRIBUNE: Afwerking = Afwerking {
-    verzadiging: 0.75,
-    kleur: [0.55, 0.55, 0.56],
-    ..GEWOON
-};
-
-/// Het geborsteld aluminium van de hanglampen en hun buizen en kastjes: glanzend metaal dat het
-/// daklicht spiegelt, zoals op de foto's. Uit het model kwam het als volledig ruw metaal (glTF zonder
-/// ruwheid), dat in de Renderer las als matgrijze kokers.
-pub const LAMPMETAAL: Afwerking = Afwerking {
-    kleur: [1.45, 1.45, 1.45],
-    ruwheid: Some(0.28),
-    metaal: Some(1.0),
-    ..GEWOON
-};
-
-/// De wand achter de banken: iets rustiger.
-pub const WAND: Afwerking = Afwerking {
-    kleur: [0.8, 0.8, 0.82],
-    ..GEWOON
-};
-
-/// De afwerking bij een materiaal uit het model.
-pub fn afwerking(materiaal: &str) -> Option<Afwerking> {
-    Some(match materiaal {
-        "perenhout" | "perenhout_blad" | "middenvak_blad" | "middenvak_paneel"
-        | "middenvak_katheder" | "balies_kastje" | "balies_kader" | "balies_kap"
-        | "balies_bladrand" => HOUT,
-        "desk_leer" => BLADLEER,
-        m if m.starts_with("balies_fineer_") => HOUT,
-        "stoel_leer" | "stoel_bies" | "stoel_naad" => STOELLEER,
-        "balies_leer" => STOF,
-        "tapijt" => TAPIJT,
-        "plafond" | "daklicht_plafond" => PLAFOND,
-        "tribune_band" | "tribune_stof" | "tribune_stof_zij" | "tribune_achter" | "tribune_kop"
-        | "tribune_trede" | "tribune_tapijt" | "tribune_frame" | "tribune_lamel" | "tribune_rooster" => TRIBUNE,
-        "wand" => WAND,
-        "daklicht_alu" | "daklicht_kastje" | "daklicht_buis" => LAMPMETAAL,
-        _ => return None,
-    })
-}
-
-impl Afwerking {
-    /// De nieuwe kleur (lineair, alfa blijft).
-    pub fn kleur(&self, k: LinearRgba) -> LinearRgba {
-        let grijs = 0.2126 * k.red + 0.7152 * k.green + 0.0722 * k.blue;
-        let v = self.verzadiging;
-        let [r, g, b] = self.kleur;
-        LinearRgba::new(
-            (grijs + (k.red - grijs) * v) * r,
-            (grijs + (k.green - grijs) * v) * g,
-            (grijs + (k.blue - grijs) * v) * b,
-            k.alpha,
-        )
+fn stel_bij(afwerking: &Afwerking, m: &mut StandardMaterial) {
+    m.base_color = afgewerkte_kleur(afwerking, LinearRgba::from(m.base_color)).into();
+    if let Some(r) = afwerking.ruwheid {
+        m.metallic_roughness_texture = None;
+        m.perceptual_roughness = r;
+        m.metallic = afwerking.metaal.unwrap_or(0.0);
     }
-
-    fn stel_bij(&self, m: &mut StandardMaterial) {
-        m.base_color = self.kleur(LinearRgba::from(m.base_color)).into();
-        if let Some(r) = self.ruwheid {
-            // de textuur draagt ook metaal; zonder `metaal` zijn deze materialen geen metaal
-            m.metallic_roughness_texture = None;
-            m.perceptual_roughness = r;
-            m.metallic = self.metaal.unwrap_or(0.0);
-        }
-        if let Some(g) = self.glans {
-            m.reflectance = g;
-        }
-        if self.fijner != 1.0 {
-            // na een textuurtransform uit het model, zodat zijn herhaling blijft
-            m.uv_transform = bevy::math::Affine2::from_scale(Vec2::splat(self.fijner)) * m.uv_transform;
-        }
+    if let Some(g) = afwerking.glans {
+        m.reflectance = g;
+    }
+    if afwerking.fijner != 1.0 {
+        m.uv_transform = bevy::math::Affine2::from_scale(Vec2::splat(afwerking.fijner)) * m.uv_transform;
     }
 }
 
@@ -201,6 +58,7 @@ pub struct Afgewerkt;
 /// Werkt elk materiaal één keer af zodra het in de wereld komt, en geeft elke textuur van de Zaal
 /// mipmaps.
 fn werk_af(
+    profiel: Res<crate::zaal::Profiel>,
     nieuw: Query<(&GltfMaterialName, &MeshMaterial3d<StandardMaterial>), Added<GltfMaterialName>>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
     mut beelden: ResMut<Assets<Image>>,
@@ -215,8 +73,8 @@ fn werk_af(
             klaar.remove(&materiaal.0.id());
             continue;
         };
-        let a = afwerking(&naam.0).unwrap_or(GEWOON);
-        a.stel_bij(&mut m);
+        let a = profiel.0.materialen.afwerking(&naam.0).copied().unwrap_or_default();
+        stel_bij(&a, &mut m);
         let texturen = [
             (m.base_color_texture.clone(), a.contrast),
             (m.metallic_roughness_texture.clone(), 1.0),
@@ -403,7 +261,8 @@ mod tests {
     fn hout_wordt_iets_donkerder_en_houdt_zijn_tint() {
         // het perenhout uit het model, lineair
         let hout = LinearRgba::rgb(1.0, 0.503, 0.06);
-        let na = HOUT.kleur(hout);
+        let a = gedeeld::zaalprofiel::STANDAARD.materialen.afwerking("perenhout").unwrap();
+        let na = afgewerkte_kleur(a, hout);
         assert!(na.red < hout.red && na.green < hout.green, "donkerder: {na:?}");
         assert!(
             (na.green / na.red - hout.green / hout.red).abs() < 1e-4,

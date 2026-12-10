@@ -8,9 +8,10 @@
 opnieuw te bakken. `--beelden` rendert daarna Cycles-beelden vanuit die Standpunten, om naast de Renderer te leggen.
 
 Schrijft in <map>:
-    zaal.glb                 het model zonder Draco; de 150 Stoelen zijn kopieën van één mesh
+    zaal.glb                 het model zonder Draco
+    zaal.json                het zaalprofiel (ADR 0006)
     lichtkaart.bin           het gebakken licht (RGB9E5, zie `schrijf_lichtkaart`)
-    stoelkaart.bin           het gebakken licht van de 150 Stoelen, elk in een eigen vak (zelfde formaat)
+    stoelkaart.bin           het gebakken licht van de Stoelen, elk in een eigen vak (zelfde formaat)
     stoelkaart.json          per Stoel het vak in `stoelkaart.bin`, in UV van glTF
     standpunten.json         de camera's uit het model, in de assen van Bevy
     licht.json               de lampen, met hun sterkte in Bevy-eenheden
@@ -27,6 +28,7 @@ kunnen nog steeds van kleur wisselen. Hun leer is tijdens het bakken grijs, zoda
 Voor de reflecties van metaal en glas neemt Cycles de zaal op vanuit het midden, met alle lampen en het daglicht
 (#65); de Renderer filtert dat beeld zelf voor ruwe en gladde vlakken.
 """
+import importlib.util
 import hashlib
 import json
 import math
@@ -40,9 +42,13 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-TK = os.path.dirname(os.path.dirname(bpy.data.filepath))
-sys.path.insert(0, TK)
-import webexport  # noqa: E402  (uit de modelmap: gescande materialen in een vorm die glTF kent)
+MODEL = os.path.dirname(os.path.dirname(bpy.data.filepath))
+HIER = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HIER, MODEL]
+from profiel import controleer_model, lees_profiel, schrijf_profiel  # noqa: E402
+
+# Modelprojecten met gescande materialen kunnen die zelf voorbereiden voor glTF.
+webexport = __import__("webexport") if importlib.util.find_spec("webexport") else None
 
 
 def optie(naam, standaard=None):
@@ -54,6 +60,8 @@ def optie(naam, standaard=None):
 
 
 UIT = os.path.abspath(optie("--uit", "uit"))
+PROFIEL = lees_profiel(optie("--profiel", os.path.join(HIER, "tweede-kamer.json")))
+EXPORT = PROFIEL.get("export", {})
 BAK_PX = int(optie("--bak", 8192))
 SAMPLES = int(optie("--samples", 512))
 STOEL_PX = int(optie("--stoelbak", 4096))
@@ -61,7 +69,7 @@ STOEL_PX = int(optie("--stoelbak", 4096))
 # delen van de zaal lieten met AABB het grootste deel van de kaart leeg), zodat elk vlak meer pixels krijgt.
 PAK = optie("--pak", "CONCAVE")
 # Grijs voor het leer van de Stoelen tijdens het bakken: ongeveer even licht als het leer en de partijkleuren.
-LEER_GRIJS = 0.08
+LEER_GRIJS = EXPORT.get("bekleding_bakgrijs", 0.08)
 OMGEVING_PX = int(optie("--omgeving", 1024))
 OMGEVING_SAMPLES = int(optie("--omgeving-samples", 256))
 CYCLES_SAMPLES = int(optie("--beelden-samples", 64))
@@ -75,7 +83,8 @@ NABIJ_M = 0.003
 # Zoveel vlakken per los onderdeel doen mee (de grootste); genoeg voor een stem, snel genoeg voor 116.000 vlakken.
 STEMMEN = 24
 # Waar de ray cast niets beslist: kijk naar het midden van de zaal (zoals de proef), in Blender-coördinaten.
-MIDDEN = Vector((0.0, 2.0, 2.5))
+_x, _y, _z = EXPORT.get("normaal_midden", PROFIEL["vliegruimte"]["route_midden"])
+MIDDEN = Vector((_x, -_z, _y))
 
 
 def log(*a):
@@ -91,7 +100,7 @@ def een_uv_laag():
     for m in bpy.data.materials:
         if m.use_nodes:
             for n in m.node_tree.nodes:
-                if n.type == "UVMAP" and n.uv_map == webexport.UVSET:
+                if n.type == "UVMAP" and webexport is not None and n.uv_map == webexport.UVSET:
                     n.uv_map = "UVMap"
                     scan_mats.add(m.name)
     for me in bpy.data.meshes:
@@ -103,7 +112,7 @@ def een_uv_laag():
                 lagen[0].name = "UVMap"
             else:
                 lagen.new(name="UVMap")
-        scan = lagen.get(webexport.UVSET)
+        scan = lagen.get(webexport.UVSET) if webexport is not None else None
         if scan is not None:
             P, L = len(me.polygons), len(me.loops)
             mi = np.empty(P, np.int32)
@@ -314,38 +323,33 @@ def onderkant(o):
 
 def licht_voor_bak():
     """Dezelfde lichtbronnen en sterktes als de Cycles-foto's, zodat de bak lijkt op die foto's."""
-    schaal = {"LichtVul": 0.0, "LichtPlafond": 0.6, "LichtVoor": 1.0, "LichtDak": 1.0, "LichtTribune": 0.5,
-              "LichtSpotTribune": 1.0}
+    schaal = EXPORT.get("lichtschalen", {})
+    aanpassingen = EXPORT.get("lichtinstellingen", {})
     for o in list(bpy.data.objects):
         if o.type != "LIGHT":
             continue
         for naam, f in schaal.items():
             if o.name.startswith(naam):
                 o.data.energy *= f
-        if o.name.startswith("LichtSpotTribune"):
-            # hooguit 86 graden, anders lichten ze de ruggen van de Stoelen aan. Het model van na november 2026 heeft
-            # smalle spots vlak voor de wand, die een lichtboog op de wand achter de banken tekenen (foto zaal-1).
-            o.data.spot_size = min(o.data.spot_size, 1.5)
-        if o.name == "LichtDak":
-            o.data.spread = 1.0
-        if o.name == "LichtVoor":
-            o.data.spread = 1.2
+        for naam, instellingen in aanpassingen.items():
+            if o.name == naam or (naam.endswith("*") and o.name.startswith(naam[:-1])):
+                if "max_kegel" in instellingen:
+                    o.data.spot_size = min(o.data.spot_size, instellingen["max_kegel"])
+                if "spreiding" in instellingen:
+                    o.data.spread = instellingen["spreiding"]
     n = 0
     for o in list(bpy.data.objects):
-        if re.fullmatch(r"Spot\d+", o.name):
-            x, y, z = onderkant(o)
-            lamp("Bak" + o.name, (x, y, z - 0.04), 260.0, 1.15, 0.05, 0.5)
-            n += 1
-        elif re.fullmatch(r"Hanglamp_\d+", o.name):
-            x, y, z = onderkant(o)
-            lamp("Bak" + o.name, (x, y, z - 0.05), 100.0, 1.5, 0.12, 0.6)
-            n += 1
-    hemel = bpy.data.materials.get("daklicht_hemel")
-    if hemel:
-        b = hemel.node_tree.nodes["Principled BSDF"]
-        b.inputs["Emission Color"].default_value = (0.92, 0.95, 1.0, 1.0)
-        b.inputs["Emission Strength"].default_value = 7.0
-    # Het daglicht door het glas zit in de bak: het licht de lichtschacht en valt zacht over de zaal.
+        for regel in EXPORT.get("baklampen", []):
+            if re.fullmatch(regel["patroon"], o.name):
+                x, y, z = onderkant(o)
+                lamp("Bak" + o.name, (x, y, z - regel["afstand"]), regel["watt"],
+                     regel["kegel"], regel["zacht"], regel["blend"])
+                n += 1
+    hemel = EXPORT.get("emissie")
+    if hemel and (materiaal := bpy.data.materials.get(hemel["materiaal"])):
+        b = materiaal.node_tree.nodes["Principled BSDF"]
+        b.inputs["Emission Color"].default_value = hemel["kleur"]
+        b.inputs["Emission Strength"].default_value = hemel["sterkte"]
     log("lampen voor de bak", n)
 
 
@@ -397,28 +401,26 @@ def stoelen():
 
 
 def stoel_uv(stoel_objecten):
-    """Een lichtkaart-UV voor de mesh die alle Stoelen delen, in het hele vlak van 0 tot 1. Elke Stoel krijgt bij het
-    bakken een eigen vak in `stoelkaart.bin`; de Renderer zet dat vak per Stoel (`uv_rect` van Bevy)."""
-    me = stoel_objecten[0].data
-    assert all(o.data == me for o in stoel_objecten), "de Stoelen delen niet één mesh"
-    vl = bpy.context.view_layer
-    for o in bpy.context.scene.objects:
-        o.select_set(False)
-    o = stoel_objecten[0]
-    o.select_set(True)
-    vl.objects.active = o
-    lm = me.uv_layers.new(name="Lichtkaart")
-    me.uv_layers.active = lm
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0, area_weight=0.0,
-                             correct_aspect=True, scale_to_bounds=False)
+    """Pak een lichtkaart-UV per unieke mesh. Elke Stoel krijgt later zijn eigen atlasvak."""
+    per_mesh = {}
+    for stoel in stoel_objecten:
+        per_mesh.setdefault(stoel.data, stoel)
     vak = STOEL_PX / math.ceil(math.sqrt(len(stoel_objecten)))
-    bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION",
-                            margin=4.0 / vak, shape_method=PAK)
-    bpy.ops.object.mode_set(mode="OBJECT")
-    me.uv_layers["UVMap"].active_render = True
-    return me
+    vl = bpy.context.view_layer
+    for me, stoel in per_mesh.items():
+        for o in bpy.context.selected_objects:
+            o.select_set(False)
+        stoel.select_set(True)
+        vl.objects.active = stoel
+        me.uv_layers.active = me.uv_layers.new(name="Lichtkaart")
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0, area_weight=0.0,
+                                 correct_aspect=True, scale_to_bounds=False)
+        bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION",
+                                margin=4.0 / vak, shape_method=PAK)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        me.uv_layers["UVMap"].active_render = True
 
 
 def stoel_vakken(namen):
@@ -521,7 +523,7 @@ def bak(z):
     sc.render.bake.margin = 6
     sc.render.bake.margin_type = "EXTEND"
     stoel_objecten = stoelen()
-    gedeeld = stoel_uv(stoel_objecten)
+    stoel_uv(stoel_objecten)
     materialen = {m for o in [z, *stoel_objecten] for m in o.data.materials if m is not None and m.use_nodes}
     # Metaal heeft geen diffuse kleur, dus de bak gaf daar nul: tijdens het bakken mat maken. Glas wordt tijdens het
     # bakken helemaal doorzichtig, zodat het daglicht de lichtschacht in valt (mat glas hield het tegen); het glas zelf
@@ -544,15 +546,18 @@ def bak(z):
                 terug.append((sok, sok.default_value))
                 sok.default_value = 0.0
     log("mat gemaakt voor de bak:", len(terug), "instellingen")
-    # Het leer grijs, zodat het blauw niet op de banken en de Stoelen ernaast valt (de kleur wisselt in de uitzending).
-    leer = bpy.data.materials.get("stoel_leer")
-    leer_terug = None
-    if leer and leer.use_nodes and leer.node_tree.nodes.get("Principled BSDF"):
-        kleur = leer.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
-        leer_terug = (kleur, [l.from_socket for l in kleur.links], tuple(kleur.default_value))
-        for l in list(kleur.links):
-            leer.node_tree.links.remove(l)
-        kleur.default_value = (LEER_GRIJS, LEER_GRIJS, LEER_GRIJS, 1.0)
+    # Neutrale bekleding voorkomt dat de oorspronkelijke kleur op andere delen afstraalt.
+    leer_terug = []
+    for leer in materialen:
+        if leer.name not in PROFIEL["materialen"]["bekleding"]:
+            continue
+        if b := leer.node_tree.nodes.get("Principled BSDF"):
+            kleur = b.inputs["Base Color"]
+            links = leer.node_tree.links
+            leer_terug.append((kleur, links, [l.from_socket for l in kleur.links], tuple(kleur.default_value)))
+            for link in list(kleur.links):
+                links.remove(link)
+            kleur.default_value = (LEER_GRIJS, LEER_GRIJS, LEER_GRIJS, 1.0)
 
     # 1. de vaste delen, met de Stoelen als schaduw
     zaal_mats = [m for m in z.data.materials if m is not None and m.use_nodes]
@@ -565,7 +570,7 @@ def bak(z):
     vakken, vakken_gltf = stoel_vakken([o.name for o in stoel_objecten])
     kopieen = []
     for o in stoel_objecten:
-        me = gedeeld.copy()
+        me = o.data.copy()
         uv = np.empty(len(me.loops) * 2, np.float32)
         me.uv_layers["Lichtkaart"].data.foreach_get("uv", uv)
         u0, v0, u1, v1 = vakken[o.name]
@@ -585,7 +590,7 @@ def bak(z):
     bpy.ops.object.join()
     samen = vl.objects.active
     samen.data.uv_layers.active = samen.data.uv_layers["Lichtkaart"]
-    stoel_mats = [m for m in gedeeld.materials if m is not None and m.use_nodes]
+    stoel_mats = [m for m in samen.data.materials if m is not None and m.use_nodes]
     stoel_rgb, stoel_duur = bak_naar([samen], STOEL_PX, stoel_mats)
     log("Stoelen gebakken in", round(stoel_duur, 1), "s")
     stoel_rgb = ontruis(stoel_rgb)
@@ -597,11 +602,10 @@ def bak(z):
 
     for sok, w in terug:
         sok.default_value = w
-    if leer_terug:
-        kleur, van, waarde = leer_terug
+    for kleur, links, van, waarde in leer_terug:
         kleur.default_value = waarde
         for v in van:
-            leer.node_tree.links.new(v, kleur)
+            links.new(v, kleur)
 
     rgb = rgb[::-1]     # Blender begint onderaan, de GPU bovenaan
     schrijf_lichtkaart(os.path.join(UIT, "lichtkaart.bin"), rgb)
@@ -849,7 +853,7 @@ def sha256(pad):
     return h.hexdigest()
 
 
-BESTANDEN = ("zaal.glb", "lichtkaart.bin", "stoelkaart.bin", "stoelkaart.json", "standpunten.json", "licht.json",
+BESTANDEN = ("zaal.glb", "zaal.json", "lichtkaart.bin", "stoelkaart.bin", "stoelkaart.json", "standpunten.json", "licht.json",
              "omgeving.bin", "omgeving.json")
 
 
@@ -866,9 +870,10 @@ def werk_manifest_bij(omgeving_info):
 
 def main():
     os.makedirs(UIT, exist_ok=True)
-    klaar = webexport.maak_materialen()
-    log("gescande materialen", sorted(klaar))
-    webexport.maak_uvs(klaar)
+    if webexport is not None:
+        klaar = webexport.maak_materialen()
+        log("gescande materialen", sorted(klaar))
+        webexport.maak_uvs(klaar)
     een_uv_laag()
     if optie("--alleen-omgeving"):
         licht_voor_bak()
@@ -876,6 +881,7 @@ def main():
         if optie("--beelden"):
             cycles_beelden(optie("--beelden").split(","), os.path.abspath(optie("--beelden-map", os.path.join(UIT, "cycles"))))
         return
+    controleer_model(PROFIEL, (stoel.name for stoel in stoelen()))
     vast = vaste_objecten()
     log("vaste objecten", len(vast))
     t = time.time()
@@ -905,13 +911,14 @@ def main():
                               export_cameras=False, export_lights=False, export_tangents=True,
                               export_image_format="JPEG", export_jpeg_quality=88,
                               export_draco_mesh_compression_enable=False)
-    stoelen = sorted(o.name for o in bpy.data.objects if STOEL.match(o.name))
+    schrijf_profiel(PROFIEL, UIT)
+    stoelnamen = [o.name for o in stoelen()]
     driehoeken = 0
     for o in bpy.data.objects:
         o.data.calc_loop_triangles()
         driehoeken += len(o.data.loop_triangles)
-    info.update(glb_mb=round(os.path.getsize(glb) / 1e6, 2), driehoeken=driehoeken, stoelen=len(stoelen),
-                stoel_meshes=len({bpy.data.objects[s].data.name for s in stoelen}), objecten=len(bpy.data.objects),
+    info.update(glb_mb=round(os.path.getsize(glb) / 1e6, 2), driehoeken=driehoeken, stoelen=len(stoelnamen),
+                stoel_meshes=len({bpy.data.objects[s].data.name for s in stoelnamen}), objecten=len(bpy.data.objects),
                 blender=bpy.app.version_string,
                 bestanden={n: sha256(os.path.join(UIT, n)) for n in sorted(os.listdir(UIT))
                            if n in BESTANDEN})

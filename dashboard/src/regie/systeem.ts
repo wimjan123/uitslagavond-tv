@@ -1,5 +1,5 @@
-// De status van Server, Ether, Reserve en Voorbeeld, voor het onderdeel Systeem en de statusstippen
-// bovenin. Geen stip voor de Videowand: die valt buiten het bouwplan.
+// De status van Server, Ether, Reserve, Voorbeeld en Videowand, voor het onderdeel Systeem en de
+// statusstippen bovenin.
 import type { RendererOpMachine } from "../typen/RendererOpMachine";
 import type { Rol } from "../typen/Rol";
 import type { Staat } from "../verbinding";
@@ -31,6 +31,7 @@ const ROLLEN: { rol: Rol; label: string; wat: string }[] = [
   { rol: "Ether", label: "Live-renderer", wat: "Het beeld dat de uitzending in gaat" },
   { rol: "Reserve", label: "Reserve-renderer", wat: "Volgt Live; bij een storing schakel je op de mixer over" },
   { rol: "Voorbeeld", label: "Preview-renderer", wat: "Tekent de kleine beelden in de multiviewer" },
+  { rol: "Videowand", label: "Videowand-renderer", wat: "Het eigen aanraakbeeld in de studio (Provinciale Staten)" },
 ];
 
 export function statusVan(staat: Staat, r: Renderermelding): Statusregel[] {

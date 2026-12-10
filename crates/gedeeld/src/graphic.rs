@@ -20,6 +20,8 @@ pub const MAX_KOP: usize = 80;
 /// Langste regel onder de kop van een Titelkaart, in tekens.
 pub const MAX_REGEL: usize = 120;
 
+fn is_onwaar(waarde: &bool) -> bool { !waarde }
+
 /// Een Sjabloon met zijn gegevens ingevuld.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "sjabloon")]
@@ -37,10 +39,17 @@ pub enum Graphic {
     /// Dezelfde gegevens als de Fractielijst: twee kolommen partijlogo's, voor en tegen.
     FractiesVoorEnTegen { uitslag: Stemmingsuitslag },
     /// De Zetels van één set in de Zaal, in de Uitslagindeling, met labels voor naam en Zetels
-    /// aan of uit. In de Zaalindeling toont hij de Kamer die zit: elke Stoel in de kleur van de
+    /// aan of uit. In het Stoelenplan toont hij de Kamer die zit: elke Stoel in de kleur van de
     /// Fractie van wie er zit, en `set` telt niet. `cijfers` vult de server bij klaarzetten in;
     /// daarna houdt de Graphic die vast.
     Zetelverdeling {
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        restzetel_voetnoot: bool,
+        /// De kleine Kabinetsteller rechtsboven (alleen bij een Eerste Kamer-set).
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        kabinetsteller: bool,
         set: String,
         namen: bool,
         zetels: bool,
@@ -68,6 +77,13 @@ pub enum Graphic {
     /// de Uitslagindeling. Kleurt de Stoelen zoals de Zetelverdeling. `cijfers` vult de server
     /// bij klaarzetten in.
     Zetelbalk {
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        restzetel_voetnoot: bool,
+        /// De kleine Kabinetsteller rechtsboven (alleen bij een Eerste Kamer-set).
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        kabinetsteller: bool,
         set: String,
         #[serde(default)]
         #[ts(optional)]
@@ -93,6 +109,9 @@ pub enum Graphic {
     /// Uitslag per Partij: een set als liggende balken van groot naar klein, alle Partijen of de
     /// grootste N plus "overig". Kleurt de Stoelen zoals de Zetelverdeling.
     UitslagPerPartij {
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        restzetel_voetnoot: bool,
         set: String,
         #[serde(default)]
         #[ts(optional)]
@@ -122,6 +141,9 @@ pub enum Graphic {
     /// zijn. `cijfers` vult de server bij klaarzetten in.
     Coalitie {
         set: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<_>", optional)]
+        zonder_tk_context: bool,
         /// Sleutels van de gekozen Partijen.
         partijen: Vec<String>,
         #[serde(default)]
@@ -129,13 +151,18 @@ pub enum Graphic {
         cijfers: Option<Zetelstand>,
     },
     /// Partij uitgelicht: een set en een Partij. Haar Stoelen staan in haar kleur, de andere
-    /// Stoelen worden grijs. `cijfers` vult de server bij klaarzetten in.
+    /// Stoelen worden grijs; bij een Provincie kleurt de Kaart op haar sterkte
+    /// ([`Graphic::kaartbeeld_in`]). De Verloopgrafiek staat erbij tenzij
+    /// `zonder_verloopgrafiek`. `cijfers` vult de server bij klaarzetten in.
     PartijUitgelicht {
         set: String,
         partij: String,
         #[serde(default)]
         #[ts(optional)]
         cijfers: Option<Zetelstand>,
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        zonder_verloopgrafiek: bool,
     },
     /// Een Graphic van een eigen Sjabloon (`id`, zie [`crate::sjabloon::EIGEN`]): de invulvelden
     /// die het Sjabloon vraagt, en een set en een Partij als zijn Blokken die nodig hebben.
@@ -159,7 +186,21 @@ pub enum Graphic {
     /// teller en het tekort. De Stoelen kleuren zoals bij Coalitie in de Zaal.
     Coalitiebalk {
         set: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<_>", optional)]
+        zonder_tk_context: bool,
         partijen: Vec<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        cijfers: Option<Zetelstand>,
+    },
+    /// De Kabinetsstand (alleen de Eerste Kamer): de Partijen van het Kabinet lichten op in de
+    /// Zaal als één blok links, met de lijn bij de Meerderheid op de vloer, en onderin de grote
+    /// Kabinetsteller met de Eerste Kamer (en het verschil met de vergelijkingsset) en de
+    /// zittende Tweede Kamer. `cijfers` vult de server bij klaarzetten in, met het Kabinet, de
+    /// Tweede Kamer en de vergelijkingsset als `vorige`; daarna houdt de Graphic die vast.
+    Kabinetsstand {
+        set: String,
         #[serde(default)]
         #[ts(optional)]
         cijfers: Option<Zetelstand>,
@@ -173,8 +214,11 @@ pub enum Indeling {
     /// De Zetels van een set, per Partij één blok van voor tot achter.
     #[default]
     Uitslagindeling,
+    /// De Uitslagindeling in de vaste partijvolgorde, ook in de Zetelverdeling.
+    VasteUitslagvolgorde,
     /// De Kamer die zit: elk Kamerlid op zijn eigen Stoel.
-    Zaalindeling,
+    #[serde(alias = "Zaalindeling")]
+    Stoelenplan,
 }
 
 /// Velden van de Zetelverdeling in de [`crate::sjabloon::Invulling`]: "ja" of leeg.
@@ -189,6 +233,15 @@ pub const VELD_VRIJE_REGEL: &str = "regel";
 impl Graphic {
     /// Het vaste Sjabloon van deze Graphic en wat de Graphic erin invult.
     pub fn invulling(&self) -> crate::sjabloon::Invulling {
+        let mut i = self.invulling_zonder_verloop();
+        if let Some(z) = self.zetelstand() {
+            i.historie = z.historie.clone();
+        }
+        i.zonder_verloopgrafiek = matches!(self, Graphic::PartijUitgelicht { zonder_verloopgrafiek: true, .. });
+        i
+    }
+
+    fn invulling_zonder_verloop(&self) -> crate::sjabloon::Invulling {
         let (kop, regel) = match self {
             Graphic::Titelkaart { kop, regel } => (kop.clone(), regel.clone()),
             Graphic::UitslagStemming { uitslag }
@@ -206,17 +259,22 @@ impl Graphic {
                     ..Default::default()
                 };
             }
-            Graphic::Zetelverdeling { set, namen, zetels, indeling, .. } => {
+            Graphic::Zetelverdeling { set, namen, zetels, indeling, cijfers, restzetel_voetnoot, kabinetsteller } => {
                 let set = match indeling {
-                    Indeling::Uitslagindeling => set.clone(),
-                    Indeling::Zaalindeling => crate::uitslagindeling::ZAALINDELING.into(),
+                    Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => set.clone(),
+                    Indeling::Stoelenplan => cijfers.as_ref().map_or_else(
+                        || crate::uitslagindeling::STOELENPLAN.into(),
+                        |c| c.set.id.clone(),
+                    ),
                 };
                 let ja = |aan: bool| if aan { "ja" } else { "" }.to_string();
                 return crate::sjabloon::Invulling {
+                    restzetel_voetnoot: *restzetel_voetnoot,
                     sjabloon: crate::sjabloon::ZETELVERDELING.into(),
                     velden: [(VELD_NAMEN.into(), ja(*namen)), (VELD_ZETELS.into(), ja(*zetels))]
                         .into(),
                     set: Some(set),
+                    kabinet: kabinet_van(cijfers.as_ref().filter(|_| *kabinetsteller)),
                     ..Default::default()
                 };
             }
@@ -239,7 +297,11 @@ impl Graphic {
                     ..Default::default()
                 };
             }
-            Graphic::Zetelbalk { set, grootste, .. } | Graphic::UitslagPerPartij { set, grootste, .. } => {
+            Graphic::Zetelbalk { set, grootste, restzetel_voetnoot, .. } | Graphic::UitslagPerPartij { set, grootste, restzetel_voetnoot, .. } => {
+                let kabinet = match self {
+                    Graphic::Zetelbalk { kabinetsteller: true, cijfers, .. } => kabinet_van(cijfers.as_ref()),
+                    _ => None,
+                };
                 let (sjabloon, vorige) = match self {
                     Graphic::Zetelbalk { .. } => (crate::sjabloon::ZETELBALK, None),
                     Graphic::UitslagPerPartij { cijfers, .. } => (
@@ -250,9 +312,11 @@ impl Graphic {
                 };
                 return crate::sjabloon::Invulling {
                     sjabloon: sjabloon.into(),
+                    restzetel_voetnoot: *restzetel_voetnoot,
                     set: Some(set.clone()),
                     vorige_set: vorige,
                     grootste: *grootste,
+                    kabinet,
                     ..Default::default()
                 };
             }
@@ -297,20 +361,64 @@ impl Graphic {
                     set: cijfers.as_ref().map(|c| c.set.id.clone()).or_else(|| set.clone()),
                     vorige_set: cijfers.as_ref().and_then(|c| c.vorige.as_ref()).map(|v| v.id.clone()),
                     partij: partij.clone(),
+                    kabinet: kabinet_van(cijfers.as_ref()),
                     ..Default::default()
                 };
             }
-            Graphic::Coalitie { set, partijen, cijfers } | Graphic::Coalitiebalk { set, partijen, cijfers } => {
+            Graphic::Kabinetsstand { set, cijfers } => {
+                let kabinet = kabinet_van(cijfers.as_ref());
+                return crate::sjabloon::Invulling {
+                    sjabloon: crate::sjabloon::KABINETSSTAND.into(),
+                    set: Some(cijfers.as_ref().map_or_else(|| set.clone(), |c| c.set.id.clone())),
+                    vorige_set: cijfers.as_ref().and_then(|c| c.vorige.as_ref()).map(|v| v.id.clone()),
+                    coalitie: kabinet.as_ref().map(|k| {
+                        let set = &cijfers.as_ref().expect("met kabinet").set;
+                        k.context.partijen_in(set, &k.partijen)
+                    }).unwrap_or_default(),
+                    coalitie_namen: kabinet.as_ref().map(|k| kabinetsnamen(cijfers.as_ref().expect("met kabinet"), k)),
+                    kabinet,
+                    ..Default::default()
+                };
+            }
+            Graphic::Coalitie { set, partijen, cijfers, zonder_tk_context }
+            | Graphic::Coalitiebalk { set, partijen, cijfers, zonder_tk_context } => {
                 let sjabloon = match self {
                     Graphic::Coalitie { .. } => crate::sjabloon::COALITIE,
                     _ => crate::sjabloon::COALITIEBALK,
                 };
-                return crate::sjabloon::Invulling {
+                let mut invulling = crate::sjabloon::Invulling {
                     sjabloon: sjabloon.into(),
-                    set: Some(cijfers.as_ref().map_or_else(|| set.clone(), |c| c.set.id.clone())),
+                    set: Some(set.clone()),
                     coalitie: partijen.clone(),
                     ..Default::default()
                 };
+                if let Some(cijfers) = cijfers {
+                    invulling.set = Some(cijfers.set.id.clone());
+                    if let Some(context) = &cijfers.coalitiecontext {
+                        invulling.meerderheidsbouwer = true;
+                        invulling.coalitie = context.partijen_in(&cijfers.set, partijen);
+                        let tk = context.tweede_kamer.as_ref();
+                        let namen = cijfers.partijen.iter().chain(
+                            tk.filter(|_| !zonder_tk_context).into_iter().flat_map(|k| &k.partijen)
+                        );
+                        let mut korte_namen = Vec::new();
+                        let mut getoond = std::collections::BTreeSet::new();
+                        for partij in namen {
+                            let sleutel = context.sleutel(&partij.sleutel);
+                            if partijen.iter().any(|p| context.sleutel(p) == sleutel) && getoond.insert(sleutel) {
+                                korte_namen.push(partij.kort.as_str());
+                            }
+                        }
+                        invulling.coalitie_namen = Some(crate::coalitie::namen(&korte_namen));
+                        if !zonder_tk_context && let Some(tk) = tk {
+                            invulling.tk_coalitie = Some(crate::sjabloon::TkCoalitie {
+                                partijen: context.partijen_in(&tk.set, partijen),
+                                kamer: tk.clone(),
+                            });
+                        }
+                    }
+                }
+                return invulling;
             }
         };
         crate::sjabloon::Invulling {
@@ -318,6 +426,24 @@ impl Graphic {
             velden: [("kop".into(), kop), ("regel".into(), regel)].into(),
             ..Default::default()
         }
+    }
+
+    pub(crate) fn gebruikt_doorrekening(&self) -> bool {
+        use crate::doorrekening::DOORREKENING;
+        let is_doorrekening = |set: &str| set == DOORREKENING;
+        (match self {
+            Self::Zetelverdeling { set, indeling, .. } => *indeling != Indeling::Stoelenplan && is_doorrekening(set),
+            Self::Zetelbalk { set, .. } | Self::UitslagPerPartij { set, .. }
+            | Self::PartijUitgelicht { set, .. } | Self::Coalitie { set, .. }
+            | Self::Coalitiebalk { set, .. } | Self::Kabinetsstand { set, .. } => is_doorrekening(set),
+            Self::TweeSets { set, tweede, .. } => is_doorrekening(set) || is_doorrekening(tweede),
+            Self::WinstEnVerlies { set, vergelijk_met, .. } => is_doorrekening(set) || vergelijk_met.as_deref().is_some_and(is_doorrekening),
+            Self::Eigen { set, .. } => set.as_deref().is_some_and(is_doorrekening),
+            _ => false,
+        }) || self.zetelstand().is_some_and(|cijfers| {
+            is_doorrekening(&cijfers.set.id)
+                || cijfers.vorige.as_ref().is_some_and(|set| is_doorrekening(&set.id))
+        })
     }
 
     /// De cijfers die deze Graphic vasthoudt, als ze die heeft. De Renderer zoekt er de bronnen
@@ -337,6 +463,7 @@ impl Graphic {
             | Graphic::PartijUitgelicht { cijfers, .. }
             | Graphic::Coalitie { cijfers, .. }
             | Graphic::Coalitiebalk { cijfers, .. }
+            | Graphic::Kabinetsstand { cijfers, .. }
             | Graphic::Eigen { cijfers, .. } => cijfers.as_ref(),
             Graphic::Titelkaart { .. }
             | Graphic::UitslagStemming { .. }
@@ -363,15 +490,27 @@ impl Graphic {
     /// De kleuren van de Stoelen bij deze Graphic. `None`: de Zaal houdt de kleuren van de
     /// vorige Graphic.
     pub fn stoelkleuren(&self) -> Option<Vec<crate::Kleur>> {
+        self.stoelkleuren_voor(&crate::zaalprofiel::STANDAARD)
+    }
+
+    pub fn stoelkleuren_voor(&self, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
+        // de Zetels van een Provincie horen niet op de Stoelen van de Zaal
+        if self.provincie().is_some() {
+            return None;
+        }
         match self {
             Graphic::UitslagStemming { uitslag }
             | Graphic::HoofdelijkeStemming { uitslag }
             | Graphic::FractiesVoorEnTegen { uitslag } => uitslag.stoelkleuren(),
-            Graphic::PartijUitgelicht { partij, cijfers, .. } => cijfers.as_ref().map(|c| c.stoelkleuren_van(partij)),
+            Graphic::PartijUitgelicht { partij, cijfers, .. } => cijfers.as_ref().map(|c| c.stoelkleuren_van_in(partij, profiel)),
             Graphic::Coalitie { partijen, cijfers, .. } | Graphic::Coalitiebalk { partijen, cijfers, .. } => {
-                cijfers.as_ref().map(|c| c.coalitiekleuren(partijen))
+                cijfers.as_ref().map(|c| c.coalitiekleuren_in(partijen, profiel))
             }
-            _ => self.zetelstand().map(Zetelstand::stoelkleuren),
+            // het Kabinet als één blok links, de rest grijs, zoals bij Coalitie in de Zaal
+            Graphic::Kabinetsstand { cijfers, .. } => {
+                cijfers.as_ref().map(|c| c.coalitiekleuren_in(c.kabinet.as_deref().unwrap_or_default(), profiel))
+            }
+            _ => self.zetelstand().map(|z| z.stoelkleuren_in(profiel)),
         }
     }
 
@@ -396,6 +535,7 @@ impl Graphic {
             | Graphic::PartijUitgelicht { .. }
             | Graphic::Coalitie { .. }
             | Graphic::Coalitiebalk { .. }
+            | Graphic::Kabinetsstand { .. }
             | Graphic::Eigen { .. } => None,
             Graphic::UitslagStemming { uitslag }
             | Graphic::HoofdelijkeStemming { uitslag }
@@ -420,7 +560,42 @@ impl Graphic {
             Graphic::PartijUitgelicht { .. } => s::PARTIJ_UITGELICHT,
             Graphic::Coalitie { .. } => s::COALITIE,
             Graphic::Coalitiebalk { .. } => s::COALITIEBALK,
+            Graphic::Kabinetsstand { .. } => s::KABINETSSTAND,
             Graphic::Eigen { id, .. } => return Cow::Borrowed(id),
+        })
+    }
+
+    /// Het onderdeel van de set waarmee deze Graphic is ingevuld.
+    pub fn onderdeel(&self) -> Option<crate::onderdeel::Onderdeel> {
+        self.zetelstand().map(|z| z.set.onderdeel)
+    }
+
+    /// De Provincie van een uitslag-Sjabloon (de vijf, en een eigen Sjabloon) met een set van een
+    /// Provincie: die Graphic staat over de Kaart, ingezoomd op haar Provincie, en kleurt de
+    /// Stoelen van de Zaal niet. De Zetelverdeling en de Coalitiebouwer horen bij de Zaal.
+    pub fn provincie(&self) -> Option<crate::onderdeel::Onderdeel> {
+        match self {
+            Graphic::Zetelbalk { .. }
+            | Graphic::TweeSets { .. }
+            | Graphic::UitslagPerPartij { .. }
+            | Graphic::WinstEnVerlies { .. }
+            | Graphic::PartijUitgelicht { .. }
+            | Graphic::Eigen { .. } => self.onderdeel().filter(|o| o.is_provincie()),
+            _ => None,
+        }
+    }
+
+    /// Het Kaartbeeld bij deze Graphic: bij een uitgelichte Partij op een Provincie haar
+    /// sterkte (per Provincie en per gemeente zodra die cijfers er zijn). `None`: de Kaart houdt
+    /// het Kaartbeeld dat er was, zoals de Stoelen bij [`crate::sjabloon::Stoelen::Houden`].
+    pub fn kaartbeeld_in(&self, stoelen: crate::sjabloon::Stoelen) -> Option<crate::Kaartbeeld> {
+        self.provincie()?;
+        let uitgelicht = matches!(self, Graphic::PartijUitgelicht { .. }) || stoelen == crate::sjabloon::Stoelen::PartijUitgelicht;
+        let partij = self.partij().filter(|_| uitgelicht)?;
+        Some(crate::Kaartbeeld {
+            modus: crate::Kaartmodus::Partijsterkte,
+            partij: Some(partij.into()),
+            ..Default::default()
         })
     }
 
@@ -435,17 +610,20 @@ impl Graphic {
 
     /// De kleuren van de Stoelen bij deze Graphic in een Sjabloon dat zegt wat de Stoelen doen.
     /// `None`: de Zaal houdt de kleuren van de vorige Graphic.
-    pub fn stoelkleuren_in(&self, stoelen: crate::sjabloon::Stoelen) -> Option<Vec<crate::Kleur>> {
+    pub fn stoelkleuren_in(&self, stoelen: crate::sjabloon::Stoelen, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
         use crate::sjabloon::Stoelen;
+        if self.provincie().is_some() {
+            return None;
+        }
         match stoelen {
-            Stoelen::Gegevens => self.stoelkleuren(),
+            Stoelen::Gegevens => self.stoelkleuren_voor(profiel),
             Stoelen::Houden => None,
             Stoelen::Uit => Some(Vec::new()),
             Stoelen::PartijUitgelicht => {
                 let (partij, cijfers) = (self.partij()?, self.zetelstand()?);
-                Some(cijfers.stoelkleuren_van(partij))
+                Some(cijfers.stoelkleuren_van_in(partij, profiel))
             }
-            Stoelen::StoelUitgelicht => Some(vec![crate::sjabloon::GRIJS; crate::AANTAL_STOELEN]),
+            Stoelen::StoelUitgelicht => Some(vec![crate::sjabloon::GRIJS; profiel.stoelaantal]),
         }
     }
 
@@ -484,6 +662,9 @@ impl Graphic {
     /// (zie [`KlaargezetteGraphic::standpunt`]). Een Persoonskaart van een Kamerlid met een Stoel
     /// kiest het shot van die Stoel ([`crate::camera::stoelsleutel`]).
     pub fn standaard_standpunt(&self) -> Cow<'static, str> {
+        if let Some(p) = self.provincie() {
+            return Cow::Owned(crate::kaart::provinciesleutel(p));
+        }
         match self {
             Graphic::Titelkaart { .. }
             | Graphic::UitslagStemming { .. }
@@ -494,6 +675,7 @@ impl Graphic {
             | Graphic::WinstEnVerlies { .. }
             | Graphic::Coalitie { .. }
             | Graphic::Coalitiebalk { .. }
+            | Graphic::Kabinetsstand { .. }
             | Graphic::Eigen { .. } => Cow::Borrowed("A"),
             // Bovenaf: alle Stoelen met hun eigen kleur, en het paneel dekt het beeld bijna.
             Graphic::HoofdelijkeStemming { .. } | Graphic::FractiesVoorEnTegen { .. } => Cow::Borrowed("G"),
@@ -538,7 +720,8 @@ impl Graphic {
             | Graphic::WinstEnVerlies { vergelijk_met: None, .. }
             | Graphic::PartijUitgelicht { .. }
             | Graphic::Coalitie { .. }
-            | Graphic::Coalitiebalk { .. } => {}
+            | Graphic::Coalitiebalk { .. }
+            | Graphic::Kabinetsstand { .. } => {}
             // de persoon controleert de Stand bij het invullen van de gegevens
             Graphic::Persoonskaart { regel, .. } => {
                 if regel.chars().count() > MAX_VRIJE_REGEL {
@@ -561,6 +744,28 @@ impl Graphic {
         }
         Ok(())
     }
+}
+
+/// Het Kabinet dat een Graphic bij klaarzetten vasthield, met de koppelingen en de Tweede Kamer.
+fn kabinet_van(cijfers: Option<&Zetelstand>) -> Option<crate::sjabloon::Kabinetsinvulling> {
+    let c = cijfers?;
+    Some(crate::sjabloon::Kabinetsinvulling {
+        partijen: c.kabinet.clone()?,
+        context: c.coalitiecontext.as_deref().cloned().unwrap_or_default(),
+    })
+}
+
+/// De korte namen van het Kabinet in zijn eigen volgorde: "PRO en VVD". Een Partij zonder Zetels
+/// in de Eerste Kamer heet zoals in de Tweede Kamer, en anders zoals haar Voorganger.
+fn kabinetsnamen(cijfers: &Zetelstand, k: &crate::sjabloon::Kabinetsinvulling) -> String {
+    let alle: Vec<&crate::cijfers::Partij> =
+        cijfers.partijen.iter().chain(k.context.tweede_kamer.iter().flat_map(|t| &t.partijen)).collect();
+    let namen: Vec<&str> = k.partijen.iter().map(|p| {
+        alle.iter().find(|q| q.sleutel == *p)
+            .or_else(|| alle.iter().find(|q| k.context.sleutel(&q.sleutel) == k.context.sleutel(p)))
+            .map_or(p.as_str(), |q| q.kort.as_str())
+    }).collect();
+    crate::coalitie::namen(&namen)
 }
 
 /// De Graphic die klaarstaat en in het Voorbeeld te zien is.
@@ -624,22 +829,30 @@ pub struct GraphicInBeeld {
 
 impl KlaargezetteGraphic {
     /// De letter van het Standpunt: de keuze voor deze Graphic, anders die van het Sjabloon.
+    /// Bij een Provincie geldt het Standpunt van het Sjabloon niet: dat staat in de Zaal.
     pub fn standpunt(&self) -> Cow<'_, str> {
-        self.graphic.standpunt_bij(self.standpunt.as_deref().or(self.standpunt_van_sjabloon.as_deref()))
+        let van_sjabloon = self.standpunt_van_sjabloon.as_deref().filter(|_| self.graphic.provincie().is_none());
+        self.graphic.standpunt_bij(self.standpunt.as_deref().or(van_sjabloon))
     }
 }
 
 impl GraphicInBeeld {
     /// De letter van het Standpunt: de keuze voor deze Graphic, anders die van het Sjabloon.
     pub fn standpunt(&self) -> Cow<'_, str> {
-        let van_sjabloon = self.sjabloon.as_ref().and_then(|s| s.standpunt.as_deref());
+        let van_sjabloon = self.sjabloon.as_ref().and_then(|s| s.standpunt.as_deref())
+            .filter(|_| self.graphic.provincie().is_none());
         self.graphic.standpunt_bij(self.standpunt.as_deref().or(van_sjabloon))
+    }
+
+    /// Het Kaartbeeld bij deze Graphic, zoals het Sjabloon zegt ([`Graphic::kaartbeeld_in`]).
+    pub fn kaartbeeld(&self) -> Option<crate::Kaartbeeld> {
+        self.graphic.kaartbeeld_in(self.sjabloon.as_ref().map(|s| s.stoelen).unwrap_or_default())
     }
 
     /// De kleuren van de Stoelen zoals het Sjabloon van deze Graphic zegt. `None`: de Zaal houdt
     /// de kleuren van de vorige Graphic.
-    pub fn stoelkleuren(&self) -> Option<Vec<crate::Kleur>> {
-        self.graphic.stoelkleuren_in(self.sjabloon.as_ref().map(|s| s.stoelen).unwrap_or_default())
+    pub fn stoelkleuren_in(&self, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
+        self.graphic.stoelkleuren_in(self.sjabloon.as_ref().map(|s| s.stoelen).unwrap_or_default(), profiel)
     }
 
     /// De Kleurovergang van het Sjabloon van deze Graphic, of anders die van haar Stijl.

@@ -294,7 +294,7 @@ fn de_zetelbalk_toont_de_partijen_op_volgorde_en_een_rest_voor_wat_ontbreekt_aan
         Kleurkeuze::Stijl(Stijlkleur::Tekst),
     )]);
     let Inhoud::Zetelbalk {
-        delen, lijn_bij_76, ..
+        delen, meerderheidslijn, ..
     } = s
         .vul_in(&met_partij("a"), &stand.cijfers, &stand.stijl)
         .remove(0)
@@ -302,7 +302,7 @@ fn de_zetelbalk_toont_de_partijen_op_volgorde_en_een_rest_voor_wat_ontbreekt_aan
     else {
         panic!("geen zetelbalk")
     };
-    assert!(lijn_bij_76);
+    assert_eq!(meerderheidslijn, Some(76));
     let kort: Vec<_> = delen.iter().map(|d| (d.kort.as_str(), d.zetels)).collect();
     assert_eq!(kort, [("A", 45), ("PvB", 25), ("C", 60), ("", 20)]);
     assert_eq!(

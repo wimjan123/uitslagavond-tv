@@ -8,7 +8,10 @@ use bevy::post_process::effect_stack::Vignette;
 use bevy::prelude::*;
 use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 
+use gedeeld::kaart::Wereld;
+
 use crate::Rolinfo;
+use crate::camera::Cameraplekken;
 use crate::occlusie::Occlusie;
 use bevy::render::render_resource::TextureUsages;
 use crate::graphic::Bron;
@@ -20,6 +23,7 @@ impl Plugin for BeeldPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(Color::srgb_u8(0x0d, 0x12, 0x20)))
             .init_resource::<OvervloeiStand>()
+            .init_resource::<Cameraplekken>()
             .add_systems(Startup, bouw)
             .add_systems(Update, (toon_info, maak_overvloei_laag, animeer_overvloei));
     }
@@ -27,12 +31,28 @@ impl Plugin for BeeldPlugin {
 
 /// Volgt `stand.camera.overvloei_sinds` zodat elke Ether-camera bij een Take met Overvloeien
 /// (Fade, ADR 0005) vloeiend overvloeit in `overvloei_ms` milliseconden.
+///
+/// Binnen één wereld komt het nieuwe beeld op uit een donkere doek. Bij een wissel tussen Zaal en
+/// Kaart vloeit het oude beeld echt over in het nieuwe: beide werelden tekenen altijd mee, dus de
+/// Kaart ([`crate::kaart`]) schuift met zijn dekking over de Zaal en de doek blijft weg.
 #[derive(Resource, Default)]
-struct OvervloeiStand {
+pub struct OvervloeiStand {
     begonnen: bool,
     laatste_sinds: u64,
     resterend: f32,
     duur: f32,
+    /// Bij een wereldwissel: de wereld waar de Ether heen gaat.
+    naar: Option<Wereld>,
+}
+
+impl OvervloeiStand {
+    /// Tijdens een overvloeier tussen Zaal en Kaart: de wereld waar hij heen gaat en hoe ver hij
+    /// is (0 tot 1, zacht begin en eind).
+    pub fn wereldwissel(&self) -> Option<(Wereld, f32)> {
+        let naar = self.naar.filter(|_| self.resterend > 0.0)?;
+        let f = 1.0 - (self.resterend / self.duur.max(0.01)).clamp(0.0, 1.0);
+        Some((naar, f * f * (3.0 - 2.0 * f)))
+    }
 }
 
 #[derive(Component)]
@@ -61,6 +81,7 @@ fn maak_overvloei_laag(mut commands: Commands, cameras: Query<(Entity, &Bron), A
 fn animeer_overvloei(
     standen: Res<Standen>,
     tijd: Res<Time>,
+    plekken: Res<Cameraplekken>,
     mut staat: ResMut<OvervloeiStand>,
     mut doeken: Query<&mut BackgroundColor, With<OvervloeiDoek>>,
 ) {
@@ -73,11 +94,25 @@ fn animeer_overvloei(
             staat.laatste_sinds = sinds;
         } else if sinds > staat.laatste_sinds {
             staat.laatste_sinds = sinds;
-            staat.duur = (f32::from(huidig.stand.camera.overvloei_ms) / 1000.0).max(0.15);
+            let ms = huidig.stand.camera.overvloei_nu_ms.unwrap_or(huidig.stand.camera.overvloei_ms);
+            staat.duur = (f32::from(ms) / 1000.0).max(0.15);
             staat.resterend = staat.duur;
+            // de camera van de Ether staat nog in de oude wereld: die volgt de server iets later
+            let s = &huidig.stand;
+            let (naar, _) = s.wereld_en_provincie_van(&s.camera.standpunt);
+            let van = plekken.ether.map_or(Wereld::Zaal, |p| p.wereld);
+            staat.naar = (naar != van).then_some(naar);
         }
     }
-    if staat.resterend > 0.0 {
+    if staat.resterend > 0.0 && staat.naar.is_some() {
+        // een echte overvloeier tussen Zaal en Kaart, zonder doek
+        staat.resterend = (staat.resterend - tijd.delta_secs()).max(0.0);
+        for mut bg in &mut doeken {
+            if bg.0.alpha() > 0.0 {
+                bg.0 = Color::srgba(0.05, 0.06, 0.08, 0.0);
+            }
+        }
+    } else if staat.resterend > 0.0 {
         staat.resterend = (staat.resterend - tijd.delta_secs()).max(0.0);
         let f = (staat.resterend / staat.duur.max(0.01)).clamp(0.0, 1.0);
         // smoothstep fade-in op de nieuwe camera
@@ -259,8 +294,13 @@ pub fn bouw(
     let gewoon = fonts.add(Font::from_bytes(
         include_bytes!("../assets/fonts/DejaVuSans.ttf").to_vec(),
     ));
-    // Het Voorbeeld toont de klaargezette Graphic, de andere rollen de Ether.
-    let bron = if rolinfo.rol == gedeeld::Rol::Voorbeeld { Bron::Klaar } else { Bron::Ether };
+    // Het Voorbeeld toont de klaargezette Graphic, de Videowand haar eigen beeld, de andere rollen
+    // de Ether.
+    let bron = match rolinfo.rol {
+        gedeeld::Rol::Voorbeeld => Bron::Klaar,
+        gedeeld::Rol::Videowand => Bron::Videowand,
+        gedeeld::Rol::Ether | gedeeld::Rol::Reserve => Bron::Ether,
+    };
     // tot de eerste stand van de server: Totaal vanaf voorzitter
     let a = gedeeld::camera::Standpunt::vaste()[0].stand;
     let mut camera = commands.spawn((

@@ -12,6 +12,9 @@
 //! zoals een camera-overgang (zie `scripts/camera-reeks.sh`). Met `--meet` meet hij de tijd per beeld.
 //! De map van `--zaal` maakt `zaal/maak.sh`; zonder `--zaal` is er geen Zaal in beeld.
 //! De rol Voorbeeld draait altijd zonder venster en stuurt kleine beelden naar het dashboard.
+//! De rol Videowand tekent het eigen beeld van de Videowand en stuurt elke tik als Opdracht:
+//!
+//!     uitslagavond-renderer --rol videowand --volledig-scherm --monitor HDMI-A-2
 
 mod afwerking;
 mod animatie;
@@ -20,6 +23,8 @@ mod bestanden;
 mod blokken;
 mod camera;
 mod graphic;
+mod kabinetsteller;
+mod kaart;
 mod kleurgolf;
 mod lens;
 mod lichtkaart;
@@ -31,6 +36,7 @@ mod schil;
 mod scherm;
 mod stemmingsblokken;
 mod studio;
+mod videowand;
 mod volging;
 mod voorbeeld;
 mod vrijstaand;
@@ -40,6 +46,12 @@ mod zaal;
 mod proef_beeld;
 #[cfg(test)]
 mod proef_gpu;
+#[cfg(test)]
+mod proef_kaart;
+#[cfg(test)]
+mod proef_provincie;
+#[cfg(test)]
+mod proef_videowand;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -139,6 +151,8 @@ pub fn maak_app(i: &Instelling) -> App {
     let zaal = i.zaal.as_ref().map(|m| {
         std::fs::canonicalize(m).unwrap_or_else(|e| panic!("--zaal {}: {e}", m.display()))
     });
+    let profiel = zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad).transpose()
+        .unwrap_or_else(|fout| panic!("{fout}")).unwrap_or_else(gedeeld::zaalprofiel::standaard);
     let assets = AssetPlugin {
         file_path: zaal
             .as_ref()
@@ -176,6 +190,8 @@ pub fn maak_app(i: &Instelling) -> App {
             ..default()
         }));
     }
+    app.insert_resource(zaal::Profiel(profiel))
+        .insert_resource(volging::VastZaalpakket(zaal.is_some()));
     app.insert_resource(Rolinfo {
         rol: i.rol,
         info: i.info,
@@ -187,6 +203,8 @@ pub fn maak_app(i: &Instelling) -> App {
         beeld::BeeldPlugin,
         graphic::GraphicPlugin,
         zaal::ZaalPlugin { map: zaal },
+        kaart::KaartPlugin,
+        videowand::VideowandPlugin { aanraking: i.rol == Rol::Videowand },
     ));
     app
 }
@@ -204,10 +222,7 @@ fn main() -> AppExit {
         RolKeuze::Ether => Rol::Ether,
         RolKeuze::Reserve => Rol::Reserve,
         RolKeuze::Voorbeeld => Rol::Voorbeeld,
-        RolKeuze::Videowand => {
-            eprintln!("De rol Videowand bestaat, maar wordt nog niet gebouwd.");
-            return AppExit::from_code(2);
-        }
+        RolKeuze::Videowand => Rol::Videowand,
     };
 
     let zonder_venster = o.zonder_venster || rol == Rol::Voorbeeld;
@@ -242,7 +257,9 @@ fn main() -> AppExit {
         app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 50.0)));
     }
     if rol == Rol::Voorbeeld {
-        app.add_plugins(voorbeeld::VoorbeeldPlugin);
+        // met --beeld of --reeks vangt de opname het beeld, niet het Voorbeeld zelf
+        let stuur_beelden = o.beeld.is_none() && o.reeks.is_none();
+        app.add_plugins(voorbeeld::VoorbeeldPlugin { stuur_beelden });
     }
     if let Some(map) = o.reeks {
         app.add_plugins(opname::ReeksPlugin {

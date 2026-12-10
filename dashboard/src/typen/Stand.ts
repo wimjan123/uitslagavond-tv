@@ -3,9 +3,11 @@ import type { BewerktSjabloon } from "./BewerktSjabloon";
 import type { Camerakeuze } from "./Camerakeuze";
 import type { Camerarit } from "./Camerarit";
 import type { Cijfers } from "./Cijfers";
+import type { Coalitiecontext } from "./Coalitiecontext";
 import type { EigenPersoon } from "./EigenPersoon";
 import type { Extra } from "./Extra";
 import type { GraphicInBeeld } from "./GraphicInBeeld";
+import type { Kaartbeeld } from "./Kaartbeeld";
 import type { Kamer } from "./Kamer";
 import type { KlaargezetteGraphic } from "./KlaargezetteGraphic";
 import type { Kleurovergang } from "./Kleurovergang";
@@ -14,15 +16,22 @@ import type { Standpunt } from "./Standpunt";
 import type { Stemmingen } from "./Stemmingen";
 import type { Stijl } from "./Stijl";
 import type { Stoelbeeld } from "./Stoelbeeld";
+import type { Stoelenplan } from "./Stoelenplan";
 import type { Uitslagvolgorde } from "./Uitslagvolgorde";
+import type { Uitzendmodus } from "./Uitzendmodus";
+import type { Videowand } from "./Videowand";
 import type { Volgorde } from "./Volgorde";
-import type { Zaalindeling } from "./Zaalindeling";
 import type { Zaalmelding } from "./Zaalmelding";
+import type { Zaalplattegrond } from "./Zaalplattegrond";
 
 /**
  * Alles wat op een moment vastligt over de uitzending.
  */
-export type Stand = { 
+export type Stand = { uitzendmodus: Uitzendmodus, 
+/**
+ * Geometrie en stoelvolgorde van de Eerste Kamer voor het dashboard.
+ */
+zaalplattegrond?: Zaalplattegrond, zaalprofiel_naam?: string, 
 /**
  * De Graphic die klaarstaat, te zien in het Voorbeeld.
  */
@@ -50,6 +59,18 @@ cijfers: Cijfers,
  * De Kamer die zit: Kamerleden en Fracties uit de open data.
  */
 kamer: Kamer, 
+/**
+ * De Partijen van het zittende Kabinet.
+ */
+kabinet?: Array<string>, 
+/**
+ * De laatste PS-selectie; zonder eigen keuze begint de bouwer met het Kabinet.
+ */
+coalitie_keuze?: Array<string>, 
+/**
+ * Actuele koppelingen en TK-Zetels voor de Meerderheidsbouwer.
+ */
+coalitiecontext?: Coalitiecontext, 
 /**
  * De Stijl van het programma. Zonder Stijl geldt de standaardstijl.
  */
@@ -87,9 +108,9 @@ uitslagindeling: Volgorde,
 /**
  * Welk Kamerlid op welke Stoel zit, uit het bestand van de Kamerperiode.
  */
-zaalindeling: Zaalindeling, 
+stoelenplan: Stoelenplan, 
 /**
- * Wat er niet klopt aan de Zaalindeling en de voorstellen bij een wissel: uitgerekend na
+ * Wat er niet klopt aan het Stoelenplan en de voorstellen bij een wissel: uitgerekend na
  * elke Opdracht.
  */
 zaalmelding: Zaalmelding, 
@@ -121,4 +142,17 @@ ether_stoelbeeld?: Stoelbeeld,
 /**
  * Eventuele eigen Kleurkracht van het actieve Stoelbeeld in de Ether (0..=100).
  */
-ether_kleurkracht?: number, };
+ether_kleurkracht?: number, 
+/**
+ * Een los klaargezet Kaartbeeld in het Voorbeeld (ADR 0005).
+ */
+klaar_kaartbeeld?: Kaartbeeld, 
+/**
+ * Het Kaartbeeld in de Ether. Zonder Kaartbeeld is de Kaart neutraal. Blijft staan bij een
+ * wissel tussen Zaal en Kaart en bij Kleur uit.
+ */
+ether_kaartbeeld?: Kaartbeeld, 
+/**
+ * Het eigen beeld van de Videowand, los van Ether en Voorbeeld (ADR 0001, #74).
+ */
+videowand?: Videowand, };

@@ -1,15 +1,18 @@
 // Horizontale OBS/DaVinci Transportbalk onder de monitoren:
-// [ Beweeg | Fade (duur) | Knip ] · [ TAKE Spatie ] · [ Take out X ] · [ Kleur uit Z ] · [ ▾ Meer ] · [ Undo ] · [ Status ]
+// [ Beweeg | Fade (duur) | Knip ] · [ TAKE Spatie ] · [ Take out X ] · [ Kleur uit Z ] · [ ▾ Meer ] · [ Undo ] · [ Videowand ] · [ Status ]
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Eraser, Play, RefreshCw, RotateCcw, SkipForward, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ChevronDown, Eraser, Lock, LockOpen, Play, RefreshCw, RotateCcw, SkipForward, Sparkles, Square, Trash2, X } from "lucide-react";
 import { allesUit, kan, klaarStaatInBeeld, TAKE, voerUit, wisKlaar, zetOvergang } from "../regie/take";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
 import { useRegie } from "../regie/regie";
+import { FADE_MELDING_MS, nieuweWereldwissel, takeWordtFade } from "../regie/kaart";
 import type { OvergangSoort } from "../typen/OvergangSoort";
+import { videowandStatus } from "../regie/videowand";
+import { takeStandpunt } from "../graphic";
 
 const FADE_DUREN = [300, 600, 1000, 1500, 2000];
 
-export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) {
+export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSysteem: () => void; opOpenVideowand: () => void }) {
   const regie = useRegie();
   const stand = regie.stand?.stand;
   const ongedaan = geldigHerstel(useHerstel(), stand);
@@ -21,6 +24,19 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
     const id = window.setInterval(() => setKlok(tijdNu()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Na een wissel tussen Zaal en Kaart op Beweeg meldt de Take-knop kort de automatische Fade
+  const [fadeMelding, setFadeMelding] = useState(false);
+  const vorigeWissel = useRef<number | undefined>(undefined);
+  const wissel = stand?.camera.wereldwissel_sinds;
+  useEffect(() => {
+    const nieuw = nieuweWereldwissel(vorigeWissel.current, wissel);
+    vorigeWissel.current = wissel;
+    if (!nieuw) return;
+    setFadeMelding(true);
+    const id = window.setTimeout(() => setFadeMelding(false), FADE_MELDING_MS);
+    return () => window.clearTimeout(id);
+  }, [wissel]);
 
   useEffect(() => {
     if (!meerOpen) return;
@@ -39,14 +55,18 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
   const kanKleurUit = kan("KleurUit", stand);
   const kanOpbouwOver = kan("SlaOpbouwOver", stand);
   const kanVervers = kan("Ververs", stand);
-  const heeftKlaarIets = !!(stand?.klaar || stand?.klaar_stoelbeeld || stand?.camera.klaar_standpunt);
+  const heeftKlaarIets = !!(stand?.klaar || stand?.klaar_stoelbeeld || stand?.klaar_kaartbeeld || stand?.camera.klaar_standpunt);
 
   // Korte samenvatting op de Take-knop zodat de Regie direct ziet welke lagen veranderen
   const lagen: string[] = [];
   if (stand?.klaar && !klaarStaatInBeeld(stand)) lagen.push("Graphic");
   if (stand?.klaar_stoelbeeld) lagen.push("Stoelen");
+  if (stand?.klaar_kaartbeeld) lagen.push("Kaartbeeld");
   if (stand?.camera.klaar_standpunt && stand.camera.klaar_standpunt !== "blijf") lagen.push("Camera");
   const takeSub = lagen.length > 0 ? lagen.join(" + ") : null;
+  // vooraf: Take gaat straks van wereld wisselen terwijl de overgang op Beweeg staat
+  const wordtFade = !!stand && takeWordtFade(stand, takeStandpunt(stand));
+  const toonFade = fadeMelding || (wordtFade && kanTake);
 
   // Status pill indicators
   const verbonden = regie.staat === "verbonden";
@@ -59,6 +79,7 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
     (stand?.zaalmelding.zonder_stoel.length ?? 0) > 0
   );
   const pillKlas = !verbonden || geweigerd ? "err" : !heeftEther || dataWaarschuwing ? "warn" : "";
+  const wand = videowandStatus(stand, regie.rendererstatus);
 
   return (
     <div className="transport-bar" role="toolbar" aria-label="Uitzendbesturing">
@@ -128,6 +149,14 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
         >
           <Play size={14} fill="currentColor" />
           <span>TAKE{takeSub ? ` · ${takeSub}` : ""}</span>
+          {toonFade && (
+            <span
+              className={`take-fade${fadeMelding ? " flits" : ""}`}
+              title="Wissel tussen Zaal en Kaart: Take vloeit automatisch over (Fade) in plaats van te bewegen"
+            >
+              Fade
+            </span>
+          )}
           <kbd className="key">Spatie</kbd>
         </button>
 
@@ -245,14 +274,14 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
               <button
                 type="button"
                 className="popover-item danger"
-                disabled={!kanUit && !kanKleurUit}
+                disabled={!kanUit && !kanKleurUit && !stand?.ether_kaartbeeld}
                 onClick={() => {
                   void allesUit(regie);
                   setMeerOpen(false);
                 }}
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                  <Trash2 size={13} /> Alles uit (Graphic + Stoelen)
+                  <Trash2 size={13} /> {stand?.uitzendmodus === "ProvincialeStaten" ? "Alles uit (Graphic, Stoelen, Kaartbeeld)" : "Alles uit (Graphic + Stoelen)"}
                 </span>
               </button>
             </div>
@@ -273,6 +302,21 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
             <RotateCcw size={13} />
             <span>{ongedaan.knop}</span>
             <kbd className="key">Ctrl+Z</kbd>
+          </button>
+        )}
+
+        {wand.zichtbaar && (
+          <button
+            type="button"
+            className={`status-pill wand-pil${wand.vergrendeld ? " is-vergrendeld" : ""}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={opOpenVideowand}
+            title={`Videowand: ${wand.samenvatting}${wand.vergrendeld ? " · aanraking vergrendeld" : ""}`}
+            aria-label={`Videowand openen, ${wand.verbonden ? "verbonden" : "niet verbonden"}${wand.vergrendeld ? ", aanraking vergrendeld" : ""}`}
+          >
+            <span className={`dot ${wand.stip}`} />
+            <span>Videowand</span>
+            {wand.vergrendeld ? <Lock size={12} aria-hidden /> : <LockOpen size={12} aria-hidden />}
           </button>
         )}
 

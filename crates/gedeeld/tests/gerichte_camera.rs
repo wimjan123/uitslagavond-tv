@@ -6,7 +6,7 @@ use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::{Foto, Fractie, Kamerlid};
 use gedeeld::persoonskaart::{Extra, Wie};
 use gedeeld::sjabloon::vast_sjabloon;
-use gedeeld::zaalindeling::{Bezetting, Zaalindeling};
+use gedeeld::stoelenplan::{Bezetting, Stoelenplan};
 use gedeeld::{Graphic, Herkomst, Opdracht, Stand, Stoel, Weigering};
 
 struct Proef {
@@ -54,12 +54,12 @@ impl Proef {
             fracties: vec![Fractie { id: "rood-f".into(), afkorting: "ROOD".into(), naam: "Rode Partij".into(), zetels: 2 }],
         })
         .unwrap();
-        let zaalindeling = Zaalindeling {
+        let stoelenplan = Stoelenplan {
             kamerperiode: "2025".into(),
             bron: String::new(),
             stoelen: vec![Bezetting { vak: 2, rij: 3, nummer: 1, kamerlid: Some("sanne".into()), naam: "Sanne Vries".into() }],
         };
-        p.doe(Opdracht::LeesZaalindeling { bestand: "proef.json".into(), zaalindeling }).unwrap();
+        p.doe(Opdracht::LeesStoelenplan { bestand: "proef.json".into(), stoelenplan }).unwrap();
         p
     }
 
@@ -71,7 +71,7 @@ impl Proef {
 }
 
 fn partij_uitgelicht(partij: &str) -> Graphic {
-    Graphic::PartijUitgelicht { set: "exitpoll".into(), partij: partij.into(), cijfers: None }
+    Graphic::PartijUitgelicht { set: "exitpoll".into(), partij: partij.into(), cijfers: None, zonder_verloopgrafiek: false }
 }
 
 fn persoonskaart(id: &str) -> Graphic {
@@ -154,7 +154,7 @@ fn persoonskaart_zonder_stoel_staat_alleen_rustige_zaalshots_toe() {
 #[test]
 fn zetelbalk_zetelverdeling_en_winst_en_verlies_weigeren_niet_passende_standpunten() {
     let mut p = Proef::new();
-    let balk = Graphic::Zetelbalk { set: "exitpoll".into(), grootste: None, cijfers: None };
+    let balk = Graphic::Zetelbalk { set: "exitpoll".into(), grootste: None, restzetel_voetnoot: false, kabinetsteller: false, cijfers: None };
     assert!(p.doe(Opdracht::ZetKlaar { graphic: balk.clone(), standpunt: Some(camera::BOVEN_HET_PANEEL.into()) }).is_ok());
     assert!(p.doe(Opdracht::ZetKlaar { graphic: balk.clone(), standpunt: Some("G".into()) }).is_ok());
     assert!(matches!(
@@ -171,6 +171,7 @@ fn zetelbalk_zetelverdeling_en_winst_en_verlies_weigeren_niet_passende_standpunt
         namen: true,
         zetels: true,
         indeling: gedeeld::Indeling::Uitslagindeling,
+        restzetel_voetnoot: false, kabinetsteller: false,
         cijfers: None,
     };
     for b in camera::Zaalbeweging::ALLE {
@@ -190,7 +191,7 @@ fn zetelbalk_zetelverdeling_en_winst_en_verlies_weigeren_niet_passende_standpunt
     ));
 
     // Paneelbewegingen passen bij Zetelbalk, maar niet bij Zetelverdeling of Coalitie
-    let balk2 = Graphic::Zetelbalk { set: "exitpoll".into(), grootste: None, cijfers: None };
+    let balk2 = Graphic::Zetelbalk { set: "exitpoll".into(), grootste: None, restzetel_voetnoot: false, kabinetsteller: false, cijfers: None };
     for b in camera::Paneelbeweging::ALLE {
         assert!(p.doe(Opdracht::ZetKlaar { graphic: balk2.clone(), standpunt: Some(b.sleutel().into()) }).is_ok());
     }
@@ -200,7 +201,7 @@ fn zetelbalk_zetelverdeling_en_winst_en_verlies_weigeren_niet_passende_standpunt
     ));
 
     // Coalitiebewegingen passen bij Coalitie in de Zaal
-    let coal = Graphic::Coalitie { set: "exitpoll".into(), partijen: vec!["rood".into()], cijfers: None };
+    let coal = Graphic::Coalitie { zonder_tk_context: false, set: "exitpoll".into(), partijen: vec!["rood".into()], cijfers: None };
     for b in camera::Coalitiebeweging::ALLE {
         assert!(p.doe(Opdracht::ZetKlaar { graphic: coal.clone(), standpunt: Some(b.sleutel().into()) }).is_ok());
     }

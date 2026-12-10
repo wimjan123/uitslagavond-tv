@@ -13,7 +13,7 @@
 //!   JPEG) of lettertype (TrueType of OpenType) in de map `bestanden`. De server geeft het een
 //!   eigen naam bij de inhoud en antwoordt `{"naam": ...}`; die naam gaat in de Stijl.
 //! - Het invoerbestand (partijlijst en sets): de server leest het bij elke wijziging in.
-//! - Het bestand met de Zaalindeling: de server leest het bij elke wijziging in en schrijft het
+//! - Het bestand met het Stoelenplan: de server leest het bij elke wijziging in en schrijft het
 //!   terug als de Regie een Stoel geeft ([`Opdracht::GeefStoel`]).
 //! - De Kamer en de Stemmingslijst van de dag uit de open data van de Tweede Kamer: de server
 //!   haalt ze steeds opnieuw op. Na de Stemmingen haalt hij de officiële uitslag op, uit Debat
@@ -89,10 +89,10 @@ pub struct Instellingen {
     pub sleutel: String,
     /// Map met het gebouwde dashboard (`dashboard/dist`).
     pub dashboard: Option<PathBuf>,
-    /// Het JSON-invoerbestand met partijlijst en sets. De server leest het bij elke wijziging in.
+    /// Een JSON-invoerbestand of map. De server leest gewijzigde bestanden opnieuw.
     pub invoer: Option<PathBuf>,
-    /// Het bestand met de Zaalindeling, zoals `zaalindeling/tk2025.json`.
-    pub zaalindeling: Option<PathBuf>,
+    /// Het bestand met het Stoelenplan, zoals `stoelenplan/tk2025.json`.
+    pub stoelenplan: Option<PathBuf>,
     /// Kamerleden en Fracties uit de open data. Zonder deze instelling haalt de server niets op.
     pub open_data: Option<OpenData>,
 }
@@ -122,17 +122,55 @@ pub struct Server {
 
 impl Server {
     pub async fn start(inst: Instellingen) -> anyhow::Result<Server> {
+        Self::start_met_zaalprofiel(inst, gedeeld::zaalprofiel::standaard()).await
+    }
+
+    pub async fn start_met_zaalprofiel(
+        inst: Instellingen,
+        profiel: Arc<gedeeld::zaalprofiel::Zaalprofiel>,
+    ) -> anyhow::Result<Server> {
+        Self::start_met_zaalprofielen(inst, gedeeld::uitzendmodus::Zaalprofielen {
+            tweede_kamer: profiel,
+            ..Default::default()
+        }).await
+    }
+
+    pub async fn start_met_zaalprofielen(
+        inst: Instellingen,
+        profielen: gedeeld::uitzendmodus::Zaalprofielen,
+    ) -> anyhow::Result<Server> {
+        anyhow::ensure!(
+            profielen.eerste_kamer.stoelaantal == 75 && profielen.eerste_kamer.meerderheid == 38,
+            "het zaalprofiel voor Provinciale Staten moet 75 Stoelen en Meerderheid 38 hebben"
+        );
+        anyhow::ensure!(
+            profielen.eerste_kamer.naam != profielen.tweede_kamer.naam,
+            "de Eerste en Tweede Kamer moeten verschillende profielnamen hebben"
+        );
         anyhow::ensure!(
             !inst.sleutel.trim().is_empty(),
             "geen sleutel: start de server met een gedeelde sleutel"
         );
         let opslag = Opslag::open(&inst.map)?;
-        let begin = opslag.lees_stand()?;
+        let mut begin = opslag.lees_stand()?;
+        let profiel = profielen.voor(begin.stand.uitzendmodus);
+        anyhow::ensure!(
+            begin.stand.uitzendmodus != gedeeld::Uitzendmodus::ProvincialeStaten
+                || begin.stand.ether_is_leeg()
+                || begin.stand.zaalprofiel_naam.as_deref() == Some(&profiel.naam),
+            "de Ether is niet leeg: gebruik het opgeslagen Eerste Kamer-profiel {}",
+            begin.stand.zaalprofiel_naam.as_deref().unwrap_or("(onbekend)")
+        );
+        begin.stand.zaalprofielen = profielen;
+        begin.stand.gebruik_zaalprofiel(profiel);
+        begin.stand.herbereken_doorrekening(begin.volgnummer);
+        begin.stand.herbereken_coalitiecontext();
         let (uitzending, _) = watch::channel(begin.clone());
         // de camera staat er al voor de eerste tik, zodat "Bewaar als Standpunt" meteen kan
-        let regie = Cameraregie::nieuw(&begin.stand, 0, Ruimte::zaal());
+        let regie = Cameraregie::nieuw(&begin.stand, 0, Ruimte::van_profiel(&begin.stand.zaalprofiel));
         let camera_begin = regie.beeld(0).ether.stand;
         let (stoppen, gestopt) = watch::channel(false);
+        let (ververs_open_data, verversing) = watch::channel(());
         let gedeeld = Arc::new(Gedeeld {
             kern: Mutex::new(Kern {
                 huidig: begin,
@@ -140,9 +178,10 @@ impl Server {
             }),
             uitzending,
             gestopt,
+            ververs_open_data: inst.open_data.as_ref().map(|_| ververs_open_data),
             sleutel: inst.sleutel,
             bestanden: inst.map.join("bestanden"),
-            zaalindeling: inst.zaalindeling.clone(),
+            stoelenplan: inst.stoelenplan.clone(),
             map: inst.map.clone(),
             beelden: Monitor::ALLE.map(|m| watch::channel(leeg_beeld(m)).0),
             renderers: watch::channel(Renderers::default()).0,
@@ -163,6 +202,7 @@ impl Server {
         let beveiligd = Router::new()
             .route("/ws", get(websocket))
             .route("/api/stand", get(stand))
+            .route("/api/kaart", get(svgkaart))
             .route("/api/opdracht", post(opdracht))
             .route("/api/zaalbeeld", get(zaalbeeld))
             .route("/api/conceptbeeld", post(conceptbeeld))
@@ -193,13 +233,13 @@ impl Server {
         if let Some(pad) = inst.invoer {
             invoerbestand::volg(gedeeld.clone(), pad);
         }
-        if let Some(pad) = inst.zaalindeling {
-            invoerbestand::volg_zaalindeling(gedeeld.clone(), pad);
+        if let Some(pad) = inst.stoelenplan {
+            invoerbestand::volg_stoelenplan(gedeeld.clone(), pad);
         }
         if let Some(od) = inst.open_data {
             stemmingslijst::volg(gedeeld.clone(), od.clone());
             controle::volg(gedeeld.clone(), od.clone());
-            kamerleden::volg(gedeeld.clone(), od, inst.map.clone());
+            kamerleden::volg(gedeeld.clone(), od, inst.map.clone(), verversing);
         }
         let (stop, signaal) = oneshot::channel::<()>();
         let taak = tokio::spawn(async move {
@@ -227,19 +267,20 @@ impl Server {
 
 struct Gedeeld {
     kern: Mutex<Kern>,
-    /// Het bestand met de Zaalindeling; een gegeven Stoel komt erin terug.
-    zaalindeling: Option<PathBuf>,
+    /// Het bestand met het Stoelenplan; een gegeven Stoel komt erin terug.
+    stoelenplan: Option<PathBuf>,
     /// De laatste Stand, voor iedereen die meekijkt.
     uitzending: watch::Sender<GenummerdeStand>,
     /// Wordt `true` als de server stopt.
     gestopt: watch::Receiver<bool>,
+    ververs_open_data: Option<watch::Sender<()>>,
     sleutel: String,
     /// Map met lettertypes, logo's en foto's voor de Renderers.
     bestanden: PathBuf,
     /// De map van de server, met de foto's.
     map: PathBuf,
     /// Het laatste kleine beeld per [`Monitor`], in de volgorde van [`Monitor::ALLE`].
-    beelden: [watch::Sender<Bytes>; 2],
+    beelden: [watch::Sender<Bytes>; 3],
     /// De verbonden en de net geweigerde Renderers, voor de Werkplekken.
     renderers: watch::Sender<Renderers>,
     /// De verbonden Renderers, per verbinding.
@@ -425,6 +466,14 @@ impl Gedeeld {
 
     /// Voert één Opdracht uit. Het slot zorgt dat Opdrachten één voor één gaan.
     async fn voer_uit(&self, afzender: &Afzender, opdracht: &Opdracht) -> Result<u64, String> {
+        if matches!(opdracht, Opdracht::VerversOpenData) {
+            let stand = self.uitzending.borrow();
+            stand.stand.controleer_afzender(afzender, opdracht).map_err(|w| w.to_string())?;
+            self.ververs_open_data.as_ref()
+                .filter(|s| s.send(()).is_ok())
+                .ok_or_else(|| gedeeld::Weigering::GeenOpenData.to_string())?;
+            return Ok(stand.volgnummer);
+        }
         // Bewaren zonder plek: waar de camera van de Ether nu staat. Zo komt de plek in het logboek.
         let opname = matches!(opdracht, Opdracht::ZetOpnemen { aan: false, opname: None, .. })
             .then(|| self.regie.lock().expect("regie").opname().map(<[_]>::to_vec))
@@ -446,8 +495,8 @@ impl Gedeeld {
                 let nieuw = GenummerdeStand { volgnummer, stand };
                 match kern.opslag.schrijf_stand(&nieuw) {
                     Ok(()) => {
-                        if let (Opdracht::GeefStoel { .. }, Some(pad)) = (opdracht, &self.zaalindeling) {
-                            schrijf_zaalindeling(pad, &nieuw.stand.zaalindeling);
+                        if let (Opdracht::GeefStoel { .. }, Some(pad)) = (opdracht, &self.stoelenplan) {
+                            schrijf_stoelenplan(pad, &nieuw.stand.stoelenplan);
                         }
                         let volgnummer = nieuw.volgnummer;
                         kern.huidig = nieuw.clone();
@@ -471,12 +520,12 @@ impl Gedeeld {
     }
 }
 
-/// Schrijft de Zaalindeling terug naar haar bestand, via een tijdelijk bestand ernaast.
-fn schrijf_zaalindeling(pad: &std::path::Path, z: &gedeeld::zaalindeling::Zaalindeling) {
+/// Schrijft het Stoelenplan terug via een tijdelijk bestand ernaast.
+fn schrijf_stoelenplan(pad: &std::path::Path, z: &gedeeld::stoelenplan::Stoelenplan) {
     let tijdelijk = pad.with_extension("json.nieuw");
     let gelukt = std::fs::write(&tijdelijk, z.als_json()).and_then(|()| std::fs::rename(&tijdelijk, pad));
     if let Err(e) = gelukt {
-        tracing::error!("Zaalindeling niet teruggeschreven naar {}: {e}", pad.display());
+        tracing::error!("Stoelenplan niet teruggeschreven naar {}: {e}", pad.display());
     }
 }
 
@@ -530,6 +579,15 @@ fn gelijk(a: &[u8], b: &[u8]) -> bool {
 
 async fn stand(State(g): State<Arc<Gedeeld>>) -> Json<GenummerdeStand> {
     Json(g.uitzending.borrow().clone())
+}
+
+/// De lichte SVG-kaart van de 12 Provincies voor dashboard en tablet. Hij verandert niet zolang
+/// de server draait.
+async fn svgkaart() -> impl axum::response::IntoResponse {
+    (
+        [(axum::http::header::CACHE_CONTROL, "private, max-age=86400")],
+        Json(gedeeld::kaart::svgkaart()),
+    )
 }
 
 #[derive(Deserialize)]
@@ -593,7 +651,7 @@ async fn conceptbeeld(
         }
     }
     let blokken = if let Some(graphic) = &vraag.graphic {
-        if let Err(e) = graphic.controleer() {
+        if let Err(e) = graphic.controleer().and_then(|()| stand.controleer_doorrekening_graphic(graphic)) {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(serde_json::json!({ "fout": e.to_string() })),
@@ -607,14 +665,14 @@ async fn conceptbeeld(
         match sjabloon {
             Some(s) => {
                 let cijfers = graphic.cijfers().unwrap_or_else(|| stand.cijfers.clone());
-                s.met_achtergrond().vul_in(&invulling, &cijfers, &stijl)
+                s.met_achtergrond().vul_in_voor(&invulling, &cijfers, &stijl, &stand.zaalprofiel)
             }
             None => Vec::new(),
         }
     } else if let Some(s) = &vraag.sjabloon {
         let g = gedeeld::Graphic::Titelkaart { kop: s.naam.clone(), regel: "Voorbeeldtekst".into() };
         let invulling = g.invulling();
-        s.met_achtergrond().vul_in(&invulling, &stand.cijfers, &stijl)
+        s.met_achtergrond().vul_in_voor(&invulling, &stand.cijfers, &stijl, &stand.zaalprofiel)
     } else {
         Vec::new()
     };
@@ -641,6 +699,14 @@ async fn conceptbeeld(
                 gedeeld::sjabloon::Inhoud::Namenlijst { .. } => ("Namenlijst", String::new()),
                 gedeeld::sjabloon::Inhoud::Zetelstrook { .. } => ("Zetelstrook", String::new()),
                 gedeeld::sjabloon::Inhoud::Kolommengrafiek { .. } => ("Kolommengrafiek", String::new()),
+                gedeeld::sjabloon::Inhoud::Verloopgrafiek { kolommen, .. } => (
+                    "Verloopgrafiek",
+                    kolommen.iter().map(|k| format!("{} {}", k.jaar, k.zetels)).collect::<Vec<_>>().join(" · "),
+                ),
+                gedeeld::sjabloon::Inhoud::Kabinetsteller { kamers, .. } => (
+                    "Kabinetsteller",
+                    kamers.iter().map(|k| format!("{} {} / {}", k.naam, k.zetels, k.drempel)).collect::<Vec<_>>().join(" · "),
+                ),
             };
             serde_json::json!({
                 "plek": b.plek,
@@ -954,7 +1020,7 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
 
     let mut standen = g.uitzending.subscribe();
     let mut renderers = g.renderers.subscribe();
-    let [mut voorbeeld, mut ether] = g.beelden.each_ref().map(|b| b.subscribe());
+    let [mut voorbeeld, mut ether, mut wand] = g.beelden.each_ref().map(|b| b.subscribe());
     let mut camera = g.camera.subscribe();
     let mut gestopt = g.gestopt.clone();
     let eerste = standen.borrow_and_update().clone();
@@ -962,7 +1028,7 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
     if werkplek {
         let r = renderers.borrow_and_update().clone();
         stuur(&mut ws, &r.bericht()).await?;
-        for b in [&mut voorbeeld, &mut ether] {
+        for b in [&mut voorbeeld, &mut ether, &mut wand] {
             let beeld = b.borrow_and_update().clone();
             if beeld.len() > 1 {
                 ws.send(Message::Binary(beeld)).await?;
@@ -1014,6 +1080,10 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
             }
             Ok(()) = ether.changed(), if werkplek => {
                 let beeld = ether.borrow_and_update().clone();
+                ws.send(Message::Binary(beeld)).await?;
+            }
+            Ok(()) = wand.changed(), if werkplek => {
+                let beeld = wand.borrow_and_update().clone();
                 ws.send(Message::Binary(beeld)).await?;
             }
             bericht = lees(&mut ws) => {

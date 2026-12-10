@@ -272,7 +272,7 @@ async fn de_server_haalt_de_officiele_uitslag_op_en_zet_hem_naast_de_invoer() {
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: None,
+        stoelenplan: None,
         open_data: Some(OpenData {
             basis: basis.clone(),
             elke: Duration::from_secs(3600),

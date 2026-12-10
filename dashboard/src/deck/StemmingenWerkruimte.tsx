@@ -116,13 +116,13 @@ export function StemmingenWerkruimte() {
           </button>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div className="seg" title="Zaalindeling voor stemmingsgraphics">
+          <div className="seg" title="Indeling voor stemmingsgraphics">
             <button
               type="button"
-              className={stand.stemmingen.indeling === "Zaalindeling" ? "active amber" : ""}
-              onClick={() => void regie.stuur({ soort: "ZetStemmingIndeling", indeling: "Zaalindeling" }, BIJ)}
+              className={stand.stemmingen.indeling === "Stoelenplan" ? "active amber" : ""}
+              onClick={() => void regie.stuur({ soort: "ZetStemmingIndeling", indeling: "Stoelenplan" }, BIJ)}
             >
-              Echte stoelen
+              Stoelenplan
             </button>
             <button
               type="button"

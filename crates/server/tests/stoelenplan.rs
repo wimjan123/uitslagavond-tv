@@ -1,24 +1,24 @@
-//! Het bestand met de Zaalindeling: de server leest het bij elke wijziging in, en schrijft het
+//! Het bestand met het Stoelenplan: de server leest het bij elke wijziging in, en schrijft het
 //! terug als de Regie een Stoel geeft. Alle Kamerleden zijn voorbeeldgegevens.
 
 use std::path::Path;
 use std::time::Duration;
 
 use gedeeld::kamer::{Foto, Fractie, Kamerlid};
-use gedeeld::zaalindeling::Zaalindeling;
+use gedeeld::stoelenplan::Stoelenplan;
 use gedeeld::{BerichtVanServer, GenummerdeStand, Opdracht, Stoel};
 use server::{Instellingen, Server};
 
 const SLEUTEL: &str = "proefsleutel";
 
-async fn start(map: &Path, zaalindeling: &Path) -> Server {
+async fn start(map: &Path, stoelenplan: Option<&Path>) -> Server {
     Server::start(Instellingen {
         adres: "127.0.0.1:0".parse().unwrap(),
         map: map.to_owned(),
         sleutel: SLEUTEL.into(),
         dashboard: None,
         invoer: None,
-        zaalindeling: Some(zaalindeling.to_owned()),
+        stoelenplan: stoelenplan.map(Path::to_owned),
         open_data: None,
     })
     .await
@@ -90,15 +90,15 @@ fn bestand(wie: &str) -> String {
 }
 
 fn op_1_1_1(s: &GenummerdeStand) -> Option<&str> {
-    s.stand.zaalindeling.op(Stoel { vak: 1, rij: 1, nummer: 1 })
+    s.stand.stoelenplan.op(Stoel { vak: 1, rij: 1, nummer: 1 })
 }
 
 #[tokio::test]
-async fn de_server_leest_de_zaalindeling_in_en_schrijft_een_gegeven_stoel_terug() {
+async fn de_server_leest_het_stoelenplan_in_en_schrijft_een_gegeven_stoel_terug() {
     let map = tempfile::tempdir().unwrap();
-    let pad = map.path().join("zaalindeling.json");
+    let pad = map.path().join("stoelenplan.json");
     std::fs::write(&pad, bestand("a")).unwrap();
-    let server = start(map.path(), &pad).await;
+    let server = start(map.path(), Some(&pad)).await;
     wacht_op(&server, |s| op_1_1_1(s) == Some("a")).await;
 
     // de Regie past het bestand aan: de Stand volgt
@@ -116,8 +116,63 @@ async fn de_server_leest_de_zaalindeling_in_en_schrijft_een_gegeven_stoel_terug(
     let geef = Opdracht::GeefStoel { kamerlid: "a".into(), stoel: Stoel { vak: 2, rij: 1, nummer: 1 } };
     let antwoord = opdracht(&server, &geef).await;
     assert!(matches!(antwoord, BerichtVanServer::Uitgevoerd { .. }), "{antwoord:?}");
-    let terug = Zaalindeling::uit_json(&std::fs::read_to_string(&pad).unwrap()).unwrap();
+    let terug = Stoelenplan::uit_json(&std::fs::read_to_string(&pad).unwrap()).unwrap();
     assert_eq!(terug.stoel_van("a"), Some(Stoel { vak: 2, rij: 1, nummer: 1 }));
     assert_eq!(terug.stoel_van("b"), Some(Stoel { vak: 1, rij: 1, nummer: 1 }));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn een_oude_stand_behoudt_het_stoelenplan_en_slaat_het_op_onder_de_nieuwe_naam() {
+    let map = tempfile::tempdir().unwrap();
+    let pad = map.path().join("stand.json");
+    let oud_plan: serde_json::Value = serde_json::from_str(&bestand("a")).unwrap();
+    let oud = serde_json::json!({
+        "volgnummer": 42,
+        "stand": {
+            "zaalindeling": oud_plan,
+            "stemmingen": { "indeling": "Zaalindeling", "lijst": [] },
+            "klaar": {
+                "id": 42,
+                "versie": 42,
+                "klaargezet_door": "Regie",
+                "gewijzigd_door": "Regie",
+                "graphic": {
+                    "sjabloon": "Zetelverdeling",
+                    "set": "",
+                    "namen": true,
+                    "zetels": true,
+                    "indeling": "Zaalindeling",
+                    "cijfers": {
+                        "partijen": [],
+                        "set": {
+                            "id": "zaalindeling",
+                            "soort": "uitslag",
+                            "label": "Huidige Kamer",
+                            "zetels": { "rood": 1 },
+                            "vergrendeld": false,
+                            "versie": 0
+                        }
+                    }
+                }
+            }
+        }
+    });
+    std::fs::write(&pad, oud.to_string()).unwrap();
+
+    let server = start(map.path(), None).await;
+    let geladen = stand(&server).await;
+    assert_eq!(op_1_1_1(&geladen), Some("a"));
+    let graphic = geladen.stand.klaar.unwrap().graphic;
+    let set = graphic.invulling().set.unwrap();
+    assert_eq!(graphic.cijfers().unwrap().set(&set).unwrap().zetels_van("rood"), 1);
+
+    let antwoord = opdracht(&server, &Opdracht::VoegStemmingToe { titel: "Proef".into() }).await;
+    assert!(matches!(antwoord, BerichtVanServer::Uitgevoerd { .. }), "{antwoord:?}");
+
+    let nieuw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(pad).unwrap()).unwrap();
+    assert_eq!(nieuw["stand"]["stoelenplan"], oud_plan);
+    assert!(nieuw["stand"].get("zaalindeling").is_none());
+    assert_eq!(nieuw["stand"]["stemmingen"]["indeling"], "Stoelenplan");
     server.stop().await;
 }

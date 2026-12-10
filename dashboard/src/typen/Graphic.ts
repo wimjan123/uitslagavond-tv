@@ -9,8 +9,16 @@ import type { Zetelstand } from "./Zetelstand";
 /**
  * Een Sjabloon met zijn gegevens ingevuld.
  */
-export type Graphic = { "sjabloon": "Titelkaart", kop: string, regel: string, } | { "sjabloon": "UitslagStemming", uitslag: Stemmingsuitslag, } | { "sjabloon": "HoofdelijkeStemming", uitslag: Stemmingsuitslag, } | { "sjabloon": "FractiesVoorEnTegen", uitslag: Stemmingsuitslag, } | { "sjabloon": "Zetelverdeling", set: string, namen: boolean, zetels: boolean, indeling: Indeling, cijfers?: Zetelstand, } | { "sjabloon": "Persoonskaart", wie: Wie, regel: string, extra: Extra, gegevens?: Persoonsgegevens, } | { "sjabloon": "Zetelbalk", set: string, grootste?: number, cijfers?: Zetelstand, } | { "sjabloon": "TweeSets", set: string, tweede: string, grootste?: number, cijfers?: Zetelstand, } | { "sjabloon": "UitslagPerPartij", set: string, grootste?: number, cijfers?: Zetelstand, } | { "sjabloon": "WinstEnVerlies", set: string, vergelijk_met?: string, cijfers?: Zetelstand, } | { "sjabloon": "Coalitie", set: string, 
+export type Graphic = { "sjabloon": "Titelkaart", kop: string, regel: string, } | { "sjabloon": "UitslagStemming", uitslag: Stemmingsuitslag, } | { "sjabloon": "HoofdelijkeStemming", uitslag: Stemmingsuitslag, } | { "sjabloon": "FractiesVoorEnTegen", uitslag: Stemmingsuitslag, } | { "sjabloon": "Zetelverdeling", restzetel_voetnoot?: boolean, 
+/**
+ * De kleine Kabinetsteller rechtsboven (alleen bij een Eerste Kamer-set).
+ */
+kabinetsteller?: boolean, set: string, namen: boolean, zetels: boolean, indeling: Indeling, cijfers?: Zetelstand, } | { "sjabloon": "Persoonskaart", wie: Wie, regel: string, extra: Extra, gegevens?: Persoonsgegevens, } | { "sjabloon": "Zetelbalk", restzetel_voetnoot?: boolean, 
+/**
+ * De kleine Kabinetsteller rechtsboven (alleen bij een Eerste Kamer-set).
+ */
+kabinetsteller?: boolean, set: string, grootste?: number, cijfers?: Zetelstand, } | { "sjabloon": "TweeSets", set: string, tweede: string, grootste?: number, cijfers?: Zetelstand, } | { "sjabloon": "UitslagPerPartij", restzetel_voetnoot?: boolean, set: string, grootste?: number, cijfers?: Zetelstand, } | { "sjabloon": "WinstEnVerlies", set: string, vergelijk_met?: string, cijfers?: Zetelstand, } | { "sjabloon": "Coalitie", set: string, zonder_tk_context?: boolean, 
 /**
  * Sleutels van de gekozen Partijen.
  */
-partijen: Array<string>, cijfers?: Zetelstand, } | { "sjabloon": "PartijUitgelicht", set: string, partij: string, cijfers?: Zetelstand, } | { "sjabloon": "Eigen", id: string, velden: { [key in string]: string }, set?: string, partij?: string, cijfers?: Zetelstand, } | { "sjabloon": "Coalitiebalk", set: string, partijen: Array<string>, cijfers?: Zetelstand, };
+partijen: Array<string>, cijfers?: Zetelstand, } | { "sjabloon": "PartijUitgelicht", set: string, partij: string, cijfers?: Zetelstand, zonder_verloopgrafiek?: boolean, } | { "sjabloon": "Eigen", id: string, velden: { [key in string]: string }, set?: string, partij?: string, cijfers?: Zetelstand, } | { "sjabloon": "Coalitiebalk", set: string, zonder_tk_context?: boolean, partijen: Array<string>, cijfers?: Zetelstand, } | { "sjabloon": "Kabinetsstand", set: string, cijfers?: Zetelstand, };

@@ -50,6 +50,10 @@ pub struct Occlusie {
     omhoog: Vec4,
     /// Het midden van de Zaal op de vloer (de oorsprong), in de ruimte van de camera.
     oorsprong: Vec4,
+    // Diepte van de eerste trede, tredebreedte, optrede en aantal.
+    treden: Vec4,
+    // Achterwaarts in camera-assen, met w=1 voor rechte treden.
+    achter: Vec4,
     /// De twee lichtkringen: het midden in de ruimte van de camera en de straal (w), en het extra
     /// licht per kanaal (0: uit).
     kring_a: Vec4,
@@ -85,6 +89,8 @@ impl Occlusie {
             _c: 0.0,
             omhoog: Vec4::Y,
             oorsprong: Vec4::ZERO,
+            treden: Vec4::Y,
+            achter: Vec4::ZERO,
             kring_a: Vec4::ZERO,
             kring_a_licht: Vec4::ZERO,
             kring_b: Vec4::ZERO,
@@ -183,7 +189,15 @@ impl Plugin for OcclusiePlugin {
 
 /// Near en beeldhoek van de camera naar de stap, en het licht op de vloer in de ruimte van de
 /// camera.
-fn volg_de_camera(mut q: Query<(&Projection, &GlobalTransform, &mut Occlusie)>, vloerlicht: Res<Vloerlicht>) {
+fn volg_de_camera(
+    mut q: Query<(&Projection, &GlobalTransform, &mut Occlusie)>,
+    vloerlicht: Res<Vloerlicht>,
+    profiel: Res<crate::zaal::Profiel>,
+) {
+    let treden = profiel.0.vloertreden.as_ref().map_or(Vec4::Y, |t| {
+        Vec4::new(t.vanaf, t.diepte, t.hoogte, f32::from(t.aantal))
+    });
+    let recht = profiel.0.vliegruimte.achterwand == gedeeld::zaalprofiel::Achterwand::Recht;
     for (projectie, plek, mut o) in &mut q {
         let Projection::Perspective(p) = projectie else {
             continue;
@@ -193,12 +207,17 @@ fn volg_de_camera(mut q: Query<(&Projection, &GlobalTransform, &mut Occlusie)>, 
         if o.near != near || o.tan_y != tan_y || o.tan_x != tan_x {
             (o.near, o.tan_x, o.tan_y) = (near, tan_x, tan_y);
         }
-        let nieuw = in_de_camera(&vloerlicht, &plek.to_matrix().inverse());
+        let naar_camera = plek.to_matrix().inverse();
+        let achter = naar_camera.transform_vector3(Vec3::NEG_Z).extend(if recht { 1.0 } else { 0.0 });
+        if (o.treden, o.achter) != (treden, achter) {
+            (o.treden, o.achter) = (treden, achter);
+        }
+        let nieuw = in_de_camera(&vloerlicht, &naar_camera);
         let oud = (o.omhoog, o.oorsprong, o.kring_a, o.kring_a_licht, o.kring_b, o.kring_b_licht, o.strook_van, o.strook_naar, o.strook_licht);
         if oud != nieuw {
             (o.omhoog, o.oorsprong, o.kring_a, o.kring_a_licht, o.kring_b, o.kring_b_licht, o.strook_van, o.strook_naar, o.strook_licht) = nieuw;
         }
-        let (licht, straal, voeten) = blok_in_de_camera(vloerlicht.blok.as_ref(), &plek.to_matrix().inverse());
+        let (licht, straal, voeten) = blok_in_de_camera(vloerlicht.blok.as_ref(), &naar_camera);
         if (o.blok_licht, o.blok_straal, o.blok) != (licht, straal, voeten) {
             (o.blok_licht, o.blok_straal, o.blok) = (licht, straal, voeten);
         }

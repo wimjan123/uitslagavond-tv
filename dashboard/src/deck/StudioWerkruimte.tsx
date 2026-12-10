@@ -27,7 +27,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { graphicTekst, sjabloonNaam } from "../graphic";
-import { cameraProfielVanSjabloon, passendeCameraKeuzes } from "../regie/camerarit";
+import { cameraProfielVanSjabloon, coalitieGroepNaam, passendeCameraKeuzes } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
 import { useRegie } from "../regie/regie";
 import { CAMERA, kan, voerUit } from "../regie/take";
@@ -39,7 +39,9 @@ import {
   ERUIT,
   fout as foutSjabloon,
   GEWONE_BLOKKEN,
+  GROTE_TELLER,
   gewijzigdSjabloon,
+  KLEINE_TELLER,
   lijst as sjablonenLijst,
   nieuwBlok,
   nieuwSjabloon,
@@ -134,7 +136,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
 function SjabloonEditor() {
   const regie = useRegie();
   const stand = regie.stand!.stand;
-  const rijen = useMemo(() => sjablonenLijst(stand.sjablonen), [stand.sjablonen]);
+  const rijen = useMemo(() => sjablonenLijst(stand.sjablonen, stand.uitzendmodus), [stand.sjablonen, stand.uitzendmodus]);
 
   const [gekozenId, setGekozenId] = useState<string>(rijen[0]?.sjabloon.id ?? "titelkaart");
   const opgeslagen = useMemo(() => rijen.find((r) => r.sjabloon.id === gekozenId) ?? rijen[0], [rijen, gekozenId]);
@@ -647,7 +649,7 @@ function SjabloonEditor() {
                             : { soort: v },
                     };
                     if (nieuw.standpunt) {
-                      const opties = passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfielVanSjabloon(nieuw));
+                      const opties = passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfielVanSjabloon(nieuw), stand.zaalplattegrond);
                       if (!opties.some((o) => o.letter === nieuw.standpunt)) nieuw.standpunt = undefined;
                     }
                     return nieuw;
@@ -670,7 +672,7 @@ function SjabloonEditor() {
                   pasAan((s) => {
                     const nieuw: Sjabloon = { ...s, stoelen: e.target.value as Stoelen };
                     if (nieuw.standpunt) {
-                      const opties = passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfielVanSjabloon(nieuw));
+                      const opties = passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfielVanSjabloon(nieuw), stand.zaalplattegrond);
                       if (!opties.some((o) => o.letter === nieuw.standpunt)) nieuw.standpunt = undefined;
                     }
                     return nieuw;
@@ -699,7 +701,7 @@ function SjabloonEditor() {
                   { soort: "Partijbeweging", label: "Bewegingen naar de Partij" },
                   { soort: "Stoelbeweging", label: "Bewegingen naar de Stoel" },
                   { soort: "Zaalbeweging", label: "Zetelverdeling-bewegingen" },
-                  { soort: "Coalitiebeweging", label: "Coalitie & 76-grens" },
+                  { soort: "Coalitiebeweging", label: coalitieGroepNaam(stand.zaalplattegrond) },
                   { soort: "Paneelbeweging", label: "Bewegingen boven het paneel" },
                   { soort: "Standpunt", label: "Standpunten" },
                   { soort: "Camerarit", label: "Cameraritten" },
@@ -709,6 +711,7 @@ function SjabloonEditor() {
                   stand.standpunten,
                   stand.cameraritten,
                   cameraProfielVanSjabloon(concept),
+                  stand.zaalplattegrond,
                 ).filter((k) => k.soort === g.soort);
                 if (keuzes.length === 0) return null;
                 return (
@@ -833,7 +836,58 @@ function SjabloonEditor() {
                       )}
                     </>
                   )}
-                  {actiefBlok.soort.blok !== "Tekst" && (
+                  {actiefBlok.soort.blok === "Kabinetsteller" && (
+                    <>
+                      <div className="field">
+                        <label>Formaat</label>
+                        <div className="seg">
+                          {(["Klein", "Groot"] as const).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              aria-pressed={actiefBlok.soort.blok === "Kabinetsteller" && actiefBlok.soort.formaat === f}
+                              className={actiefBlok.soort.blok === "Kabinetsteller" && actiefBlok.soort.formaat === f ? "active amber" : ""}
+                              onClick={() =>
+                                wijzigBlok(gekozenBlok, (b) => {
+                                  if (b.soort.blok !== "Kabinetsteller") return;
+                                  b.soort.formaat = f;
+                                  b.plek = { ...(f === "Klein" ? KLEINE_TELLER : GROTE_TELLER) };
+                                })
+                              }
+                            >
+                              {f === "Klein" ? "Klein, rechtsboven" : "Groot, onderin"}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <label className="cijfers-restzetelkeuze">
+                        <input
+                          type="checkbox"
+                          checked={actiefBlok.soort.tweede_kamer}
+                          onChange={(e) =>
+                            wijzigBlok(gekozenBlok, (b) => {
+                              if (b.soort.blok === "Kabinetsteller") b.soort.tweede_kamer = e.target.checked;
+                            })
+                          }
+                        />
+                        Tweede Kamer richting 76
+                      </label>
+                      <label className="cijfers-restzetelkeuze">
+                        <input
+                          type="checkbox"
+                          checked={actiefBlok.soort.verschil}
+                          onChange={(e) =>
+                            wijzigBlok(gekozenBlok, (b) => {
+                              if (b.soort.blok === "Kabinetsteller") b.soort.verschil = e.target.checked;
+                            })
+                          }
+                        />
+                        Verschil tegen de vergelijkingsset (2023)
+                      </label>
+                      <small className="muted">Telt het Kabinet in de Eerste Kamer-set van de Graphic. Kleuren en letters komen uit de Stijl.</small>
+                    </>
+                  )}
+                  {actiefBlok.soort.blok !== "Tekst" && actiefBlok.soort.blok !== "Kabinetsteller" && (
                     <div style={{ fontSize: 12, color: "var(--text-2)" }}>
                       Bloktype: <strong>{BLOKNAMEN[actiefBlok.soort.blok]}</strong>
                     </div>
@@ -881,20 +935,20 @@ function SjabloonEditor() {
                       style={{ width: 42, height: 26, border: 0, background: "transparent" }}
                     />
                   )}
-                  {actiefBlok.soort.blok === "Vlak" && (
+                  {(actiefBlok.soort.blok === "Vlak" || actiefBlok.soort.blok === "Verloopgrafiek") && (
                     <div className="field">
                       <label>
-                        <span>Dekking</span>
+                        <span>{actiefBlok.soort.blok === "Verloopgrafiek" ? "Dekking van het vlak" : "Dekking"}</span>
                         <span className="mono">{actiefBlok.soort.dekking}%</span>
                       </label>
                       <input
                         type="range"
-                        min={10}
+                        min={actiefBlok.soort.blok === "Verloopgrafiek" ? 0 : 10}
                         max={100}
                         value={actiefBlok.soort.dekking}
                         onChange={(e) =>
                           wijzigBlok(gekozenBlok, (b) => {
-                            if (b.soort.blok === "Vlak") b.soort.dekking = Number(e.target.value);
+                            if (b.soort.blok === "Vlak" || b.soort.blok === "Verloopgrafiek") b.soort.dekking = Number(e.target.value);
                           })
                         }
                       />
@@ -1060,7 +1114,7 @@ function StijlEditor() {
         </div>
 
         <div className="deck-card">
-          <div style={{ fontWeight: 600 }}>Animatie & Stoelen</div>
+          <div style={{ fontWeight: 600 }}>Animatie, Stoelen & letters</div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field">
               <label>
@@ -1088,6 +1142,20 @@ function StijlEditor() {
                 step={5}
                 value={stijl.kleurkracht}
                 onChange={(e) => setStijl((s) => ({ ...s, kleurkracht: Number(e.target.value) }))}
+              />
+            </div>
+            <div className="field">
+              <label title="Kleine tekst in de Kabinetsteller en de Verloopgrafiek groeit naar verhouding mee">
+                <span>Kleinste letter</span>
+                <span className="mono">{stijl.kleinste_letter ?? 22} px</span>
+              </label>
+              <input
+                type="range"
+                min={22}
+                max={40}
+                step={1}
+                value={stijl.kleinste_letter ?? 22}
+                onChange={(e) => setStijl((s) => ({ ...s, kleinste_letter: Number(e.target.value) }))}
               />
             </div>
           </div>

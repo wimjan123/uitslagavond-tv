@@ -1,9 +1,9 @@
-//! De Zaalindeling: welk Kamerlid op welke Stoel zit, uit een bestand per Kamerperiode.
+//! Het Stoelenplan: welk Kamerlid op welke Stoel zit, uit een bestand per Kamerperiode.
 
 use gedeeld::Stoel;
-use gedeeld::zaalindeling::{Controle, Zaalindeling};
+use gedeeld::stoelenplan::{Controle, Stoelenplan};
 
-const TK2025: &str = include_str!("../../../zaalindeling/tk2025.json");
+const TK2025: &str = include_str!("../../../stoelenplan/tk2025.json");
 
 fn stoel(vak: u8, rij: u8, nummer: u8) -> Stoel {
     Stoel { vak, rij, nummer }
@@ -11,7 +11,7 @@ fn stoel(vak: u8, rij: u8, nummer: u8) -> Stoel {
 
 #[test]
 fn het_overgezette_bestand_heeft_150_stoelen_en_niemand_dubbel() {
-    let z = Zaalindeling::uit_json(TK2025).expect("leesbaar");
+    let z = Stoelenplan::uit_json(TK2025).expect("leesbaar");
     assert_eq!(z.kamerperiode, "2025");
     let c = z.controleer();
     assert_eq!(c, Controle::default(), "geen ontbrekende, dubbele of onbekende Stoelen");
@@ -21,7 +21,7 @@ fn het_overgezette_bestand_heeft_150_stoelen_en_niemand_dubbel() {
 
 #[test]
 fn de_controle_meldt_ontbrekende_dubbele_en_onbekende_stoelen() {
-    let mut z = Zaalindeling::uit_json(TK2025).unwrap();
+    let mut z = Stoelenplan::uit_json(TK2025).unwrap();
     // Stoel 1-1-2 weg, Stoel 1-1-1 twee keer, een Stoel die niet bestaat, en het Kamerlid van
     // 1-2-1 ook op 1-2-2
     z.stoelen.retain(|s| s.stoel() != stoel(1, 1, 2));
@@ -42,10 +42,10 @@ fn de_controle_meldt_ontbrekende_dubbele_en_onbekende_stoelen() {
     assert!(!c.in_orde());
 }
 
-// --- De Zaalindeling in de Stand: voorstel bij een wissel ---
+// --- Het Stoelenplan in de Stand: voorstel bij een wissel ---
 
 use gedeeld::kamer::{Foto, Fractie, Kamerlid};
-use gedeeld::zaalindeling::{Bezetting, Stoelvoorstel};
+use gedeeld::stoelenplan::{Bezetting, Stoelvoorstel};
 use gedeeld::cijfers::Invoer;
 use gedeeld::sjabloon::GRIJS;
 use gedeeld::{Graphic, Herkomst, Indeling, Kleur, Opdracht, Stand, Weigering};
@@ -109,8 +109,8 @@ impl Proef {
                 naam: k.into(),
             })
             .into();
-        let zaalindeling = Zaalindeling { kamerperiode: "2025".into(), bron: String::new(), stoelen };
-        p.doe(Opdracht::LeesZaalindeling { bestand: "proef.json".into(), zaalindeling }).unwrap();
+        let stoelenplan = Stoelenplan { kamerperiode: "2025".into(), bron: String::new(), stoelen };
+        p.doe(Opdracht::LeesStoelenplan { bestand: "proef.json".into(), stoelenplan }).unwrap();
         p
     }
 
@@ -148,7 +148,7 @@ fn bij_een_wissel_stelt_het_systeem_de_stoel_van_de_vertrokken_persoon_voor() {
         lid("d", "Dop", "blauw", "z4"),
     ]);
     // tot de Regie bevestigt heeft Eik geen Stoel, en de Stoel van Aal is leeg
-    assert_eq!(p.stand.zaalindeling.stoel_van("e"), None);
+    assert_eq!(p.stand.stoelenplan.stoel_van("e"), None);
     assert_eq!(p.stand.zaalmelding.zonder_stoel, ["Proef Eik"]);
     assert_eq!(
         p.stand.zaalmelding.voorstellen,
@@ -162,7 +162,7 @@ fn bij_een_wissel_stelt_het_systeem_de_stoel_van_de_vertrokken_persoon_voor() {
 
     // één klik: de Regie bevestigt
     p.doe(Opdracht::GeefStoel { kamerlid: "e".into(), stoel: stoel(1, 1, 1) }).unwrap();
-    assert_eq!(p.stand.zaalindeling.stoel_van("e"), Some(stoel(1, 1, 1)));
+    assert_eq!(p.stand.stoelenplan.stoel_van("e"), Some(stoel(1, 1, 1)));
     assert!(p.stand.zaalmelding.voorstellen.is_empty());
     assert!(p.stand.zaalmelding.zonder_stoel.is_empty());
 }
@@ -192,14 +192,14 @@ fn een_stoel_van_een_ander_kamerlid_geeft_de_server_niet_weg() {
     assert!(matches!(fout, Err(Weigering::Zaal(_))), "{fout:?}");
     // naar een lege Stoel mag wel: de oude Stoel is daarna leeg
     p.doe(Opdracht::GeefStoel { kamerlid: "a".into(), stoel: stoel(1, 3, 1) }).unwrap();
-    assert_eq!(p.stand.zaalindeling.stoel_van("a"), Some(stoel(1, 3, 1)));
-    assert_eq!(p.stand.zaalindeling.op(stoel(1, 1, 1)), None);
+    assert_eq!(p.stand.stoelenplan.stoel_van("a"), Some(stoel(1, 3, 1)));
+    assert_eq!(p.stand.stoelenplan.op(stoel(1, 1, 1)), None);
 }
 
-// --- Zetelverdeling in de Zaal, in de Zaalindeling ---
+// --- Zetelverdeling in de Zaal, in het Stoelenplan ---
 
 #[test]
-fn zetelverdeling_in_de_zaalindeling_kleurt_elke_stoel_naar_de_fractie_van_wie_er_zit() {
+fn zetelverdeling_in_het_stoelenplan_kleurt_elke_stoel_naar_de_fractie_van_wie_er_zit() {
     let mut p = Proef::new();
     // Aal vertrekt: Eik heeft nog geen Stoel, dus de Stoel van Aal is grijs
     p.lees_kamer(vec![
@@ -212,7 +212,8 @@ fn zetelverdeling_in_de_zaalindeling_kleurt_elke_stoel_naar_de_fractie_van_wie_e
         set: String::new(),
         namen: true,
         zetels: true,
-        indeling: Indeling::Zaalindeling,
+        indeling: Indeling::Stoelenplan,
+        restzetel_voetnoot: false, kabinetsteller: false,
         cijfers: None,
     };
     p.doe(Opdracht::ZetKlaar { graphic, standpunt: None }).unwrap();

@@ -6,7 +6,7 @@
 //! eerste dag in de Kamer. Bij klaarzetten vult de server de gegevens van de persoon in
 //! ([`Persoonsgegevens`]); daarna houdt de Graphic die vast, zoals elke Graphic.
 //!
-//! Heeft een Kamerlid een Stoel in de Zaalindeling, dan licht die Stoel op en gaat de camera naar
+//! Heeft een Kamerlid een Stoel in het Stoelenplan, dan licht die Stoel op en gaat de camera naar
 //! het shot van die Stoel ([`crate::camera::shot_op_stoel`]). Zonder Stoel licht niets op en gaat
 //! de camera naar het Standpunt van het Sjabloon.
 
@@ -72,7 +72,7 @@ pub struct Persoonsgegevens {
     #[serde(default)]
     #[ts(optional)]
     pub functie: Option<String>,
-    /// De Stoel in de Zaalindeling; een eigen persoon heeft er nooit een.
+    /// De Stoel in het Stoelenplan; een eigen persoon heeft er nooit een.
     #[serde(default)]
     #[ts(optional)]
     pub stoel: Option<Stoel>,
@@ -217,7 +217,7 @@ impl Stand {
                     foto: foto_van_kamerlid(k),
                     partij: self.kamer.partij_van(k).map(str::to_owned),
                     functie: k.fractievoorzitter.then(|| "Fractievoorzitter".to_owned()),
-                    stoel: self.zaalindeling.stoel_van(id),
+                    stoel: self.stoelenplan.stoel_van(id),
                     leeftijd: k.geboortedatum.as_deref().and_then(|g| leeftijd(g, vandaag)),
                     woonplaats: tekst(&k.woonplaats),
                     geboorteplaats: tekst(&k.geboorteplaats),

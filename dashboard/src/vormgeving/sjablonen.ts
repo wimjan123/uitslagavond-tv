@@ -1,3 +1,4 @@
+import type { Uitzendmodus } from "../typen/Uitzendmodus";
 // Sjablonen in de vormgevingstab: de lijst (vast, aangepast, eigen), de melding bij een nieuwe
 // standaard, een nieuw eigen Sjabloon en wat de server niet opslaat. De vaste Sjablonen en hun
 // vingerafdruk komen uit crates/gedeeld (typen/standaardSjablonen.ts).
@@ -33,7 +34,7 @@ export function geldendSjabloon(bewerkt: readonly BewerktSjabloon[], id: string)
 }
 
 /** Alle Sjablonen zoals ze nu gelden: eerst de vaste (aangepast of niet), dan de eigen. */
-export function lijst(bewerkt: readonly BewerktSjabloon[]): Rij[] {
+export function lijst(bewerkt: readonly BewerktSjabloon[], modus?: Uitzendmodus): Rij[] {
   const vast: Rij[] = STANDAARD_SJABLONEN.map((s) => {
     const b = bewerkt.find((x) => x.sjabloon.id === s.id);
     if (!b) return { sjabloon: s, soort: "vast", nieuweStandaard: false };
@@ -43,7 +44,11 @@ export function lijst(bewerkt: readonly BewerktSjabloon[]): Rij[] {
   const eigen: Rij[] = bewerkt
     .filter((b) => !standaardVan(b.sjabloon.id))
     .map((b) => ({ sjabloon: b.sjabloon, soort: "eigen", nieuweStandaard: false }));
-  return [...vast, ...eigen];
+  const rijen = [...vast, ...eigen];
+  // de Kabinetsstand is er alleen voor de Eerste Kamer, de Stemmingen alleen voor de Tweede Kamer
+  if (modus !== "ProvincialeStaten") return rijen.filter(({ sjabloon }) => sjabloon.id !== "kabinetsstand");
+  const stemmingen = ["uitslag-stemming", "hoofdelijke-stemming", "fracties-voor-en-tegen"];
+  return rijen.filter(({ sjabloon }) => !stemmingen.includes(sjabloon.id));
 }
 
 /** Een nieuw eigen Sjabloon met een `id` dat nog niet bestaat: een Vlak met een kop uit het invulveld "kop". */
@@ -66,7 +71,7 @@ export function nieuwSjabloon(bestaand: readonly string[]): Sjabloon {
   };
 }
 
-/** De acht gewone Blokken waaruit de omroep een Sjabloon samenstelt (#11), met hun naam. */
+/** De gewone Blokken waaruit de omroep een Sjabloon samenstelt (#11), met hun naam; de Kabinetsteller (#71) staat er los bij. */
 export const GEWONE_BLOKKEN: { soort: Bloksoort["blok"]; naam: string }[] = [
   { soort: "Vlak", naam: "Vlak" },
   { soort: "Tekst", naam: "Tekst" },
@@ -76,6 +81,8 @@ export const GEWONE_BLOKKEN: { soort: Bloksoort["blok"]; naam: string }[] = [
   { soort: "FotoKamerlid", naam: "Foto Kamerlid" },
   { soort: "Lijn", naam: "Lijn" },
   { soort: "Programmalogo", naam: "Programmalogo" },
+  { soort: "Verloopgrafiek", naam: "Verloopgrafiek" },
+  { soort: "Kabinetsteller", naam: "Kabinetsteller" },
 ];
 
 /** De naam van elke soort Blok, ook de grote kant-en-klare. */
@@ -100,7 +107,13 @@ export const BLOKNAMEN: Record<Bloksoort["blok"], string> = {
   WinstEnVerliesgrafiek: "Winst-en-verliesgrafiek",
   Zetelstrook: "Zetelstrook",
   Kolommengrafiek: "Kolommengrafiek",
+  Verloopgrafiek: "Verloopgrafiek",
+  Kabinetsteller: "Kabinetsteller",
 };
+
+/** De plekken van de Kabinetsteller in de vaste Sjablonen: klein rechtsboven, groot onderin. */
+export const KLEINE_TELLER = { x: 1404, y: 54, breedte: 420, hoogte: 132 } as const;
+export const GROTE_TELLER = { x: 96, y: 800, breedte: 1728, hoogte: 226 } as const;
 
 const vervagen = (start_na_ms = 0) => ({ erin: "Vervagen" as Erin, eruit: "Vervagen" as Eruit, start_na_ms });
 
@@ -126,6 +139,12 @@ export function nieuwBlok(soort: Bloksoort["blok"]): Blok {
       return { plek: { x: 140, y: 880, breedte: 1000, hoogte: 3 }, soort: { blok: "Lijn", dekking: 100 }, kleur: { Stijl: "Tekst" }, animatie: { erin: "Opbouwen", eruit: "Vervagen", start_na_ms: 200 } };
     case "Programmalogo":
       return { plek: { x: 1424, y: 46, breedte: 400, hoogte: 131 }, soort: { blok: "Programmalogo", letter: kop, dekking: 90 }, kleur: { Stijl: "Tekst" }, animatie: vervagen() };
+    case "Verloopgrafiek":
+      // gelijk aan `verloopgrafiek_blok(VERLOOPGRAFIEK_PLEK)` in Partij uitgelicht
+      return { plek: { x: 96, y: 724, breedte: 520, hoogte: 292 }, soort: { blok: "Verloopgrafiek", letter: cijfers, naamletter: tekst, dekking: 82 }, kleur: { Stijl: "Tekst" }, animatie: vervagen(300) };
+    case "Kabinetsteller":
+      // klein rechtsboven, zoals op de Zetelbalk (KABINETSTELLER_KLEIN in crates/gedeeld)
+      return { plek: { ...KLEINE_TELLER }, soort: { blok: "Kabinetsteller", formaat: "Klein", letter: cijfers, naamletter: tekst, tweede_kamer: true, verschil: false }, kleur: { Stijl: "Hoofd" }, animatie: { erin: "Optellen", eruit: "Vervagen", start_na_ms: 300 } };
     default:
       // de grote Blokken komen met hun vaste Sjabloon; een kopie van zo'n Blok kan wel
       throw new Error(`${soort} is geen gewoon Blok`);
@@ -184,7 +203,8 @@ export const TEKSTBRONNEN: { bron: Exclude<Tekstbron, object>; naam: string }[] 
   { bron: "VorigeSetnaam", naam: "Naam van de vorige set" },
   { bron: "ZetelsTegenover", naam: "Zetels tegenover de vergelijkingsset" },
   { bron: "Coalitiepartijen", naam: "Partijen van de coalitie" },
-  { bron: "Coalitieregel", naam: "Tekort voor 76" },
+  { bron: "Coalitieregel", naam: "Tekort voor de meerderheid" },
+  { bron: "Zaalzetels", naam: "Aantal zetels en meerderheid" },
   { bron: "Persoonsnaam", naam: "Naam van de persoon" },
   { bron: "PartijVanPersoon", naam: "Partij van de persoon" },
 ];
@@ -199,6 +219,10 @@ export function blokTekst(b: Blok): string {
       return typeof s.bron === "object" ? `invulveld "${s.bron.Veld}"` : s.bron === "Zetels" ? "Zetels van de Partij" : s.bron === "Winst" ? "Winst of verlies" : "Teller van de coalitie";
     case "Vlak":
       return `${s.dekking}%${s.om_tekst ? ", om de tekst" : ""}${s.draaiing ? `, ${s.draaiing}°` : ""}`;
+    case "Verloopgrafiek":
+      return "3 verkiezingen en nu";
+    case "Kabinetsteller":
+      return [s.formaat === "Groot" ? "Groot" : "Klein", s.tweede_kamer ? "beide Kamers" : "alleen Eerste Kamer", s.verschil ? "met verschil" : ""].filter(Boolean).join(", ");
     default:
       return "";
   }
@@ -257,8 +281,9 @@ export function benodigd(s: Sjabloon): { velden: string[]; set: boolean; partij:
   for (const { soort: b } of s.blokken) {
     const tekstbron = b.blok === "Tekst" ? b.bron : b.blok === "Partijregel" ? b.tekst : null;
     if (b.blok === "Partijlogo" || b.blok === "Partijregel" || tekstbron === "Partijnaam") partij = true;
+    if (b.blok === "Verloopgrafiek") set = partij = true;
     if (b.blok === "Getal" && (b.bron === "Zetels" || b.bron === "Winst")) set = partij = true;
-    if (b.blok === "Zetelbalk" || b.blok === "Uitslaggrafiek" || b.blok === "WinstEnVerliesgrafiek" || b.blok === "Partijlabels" || b.blok === "Opbouwlabel" || b.blok === "Zetelstrook" || b.blok === "Kolommengrafiek") set = true;
+    if (b.blok === "Zetelbalk" || b.blok === "Uitslaggrafiek" || b.blok === "WinstEnVerliesgrafiek" || b.blok === "Partijlabels" || b.blok === "Opbouwlabel" || b.blok === "Zetelstrook" || b.blok === "Kolommengrafiek" || b.blok === "Kabinetsteller") set = true;
     if (tekstbron === "Setnaam" || tekstbron === "VorigeSetnaam" || tekstbron === "ZetelsTegenover") set = true;
   }
   return { velden, set, partij };

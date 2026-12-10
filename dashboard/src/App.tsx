@@ -14,13 +14,24 @@ import { Monitoren } from "./deck/Monitoren";
 import { TransportBalk } from "./deck/TransportBalk";
 import { RegieWerkruimte } from "./deck/RegieWerkruimte";
 import { ZaalCameraWerkruimte } from "./deck/ZaalCameraWerkruimte";
+import { ZaalKaartWerkruimte } from "./deck/ZaalKaartWerkruimte";
 import { StemmingenWerkruimte } from "./deck/StemmingenWerkruimte";
 import { CoalitieWerkruimte } from "./deck/CoalitieWerkruimte";
+import { MeerderheidWerkruimte } from "./deck/MeerderheidWerkruimte";
 import { CijfersWerkruimte } from "./deck/CijfersWerkruimte";
 import { StudioWerkruimte } from "./deck/StudioWerkruimte";
 import { SysteemDrawer } from "./deck/SysteemDrawer";
+import { VideowandLade } from "./deck/VideowandLade";
+import { zichtbareWerkruimtes, type Pagina } from "./regie/uitzendmodus";
 
-type Pagina = "regie" | "zaal" | "stemmingen" | "coalitie" | "cijfers" | "studio";
+const PAGINA_ICONEN = {
+  regie: Layers,
+  zaal: Camera,
+  stemmingen: Vote,
+  coalitie: PieChart,
+  cijfers: BarChart3,
+  studio: Palette,
+};
 
 const OPSLAG = "uitslagavond.toegang";
 const HOOGTE_KEY = "uitslagavond.monitorHoogte";
@@ -74,8 +85,12 @@ function PopoutMonitoren() {
 function DeckShell() {
   const regie = useRegie();
   const stand = regie.stand?.stand;
-  const [pagina, setPagina] = useState<Pagina>("regie");
+  const [gekozenPagina, setPagina] = useState<Pagina>("regie");
+  const paginaTabs = zichtbareWerkruimtes(stand?.uitzendmodus);
+  const pagina = paginaTabs.some((tab) => tab.id === gekozenPagina) ? gekozenPagina : "regie";
+  const ps = stand?.uitzendmodus === "ProvincialeStaten";
   const [systeemOpen, setSysteemOpen] = useState(false);
+  const [videowandOpen, setVideowandOpen] = useState(false);
   const [monitorHoogte, setMonitorHoogte] = useState<number>(() => {
     const opgeslagen = Number(localStorage.getItem(HOOGTE_KEY));
     if (Number.isFinite(opgeslagen) && opgeslagen >= 190 && opgeslagen <= 700) return opgeslagen;
@@ -123,79 +138,46 @@ function DeckShell() {
       {!inStudio && (
         <>
           <Monitoren hoogte={monitorHoogte} opHoogte={wijzigHoogte} />
-          <TransportBalk opOpenSysteem={() => setSysteemOpen(true)} />
+          <TransportBalk opOpenSysteem={() => setSysteemOpen(true)} opOpenVideowand={() => setVideowandOpen(true)} />
         </>
       )}
 
-      <main className="deck-main">
+      <main className="deck-main" key={stand?.uitzendmodus}>
         {pagina === "regie" && <RegieWerkruimte opGaNaarZaal={() => setPagina("zaal")} />}
-        {pagina === "zaal" && <ZaalCameraWerkruimte />}
+        {pagina === "zaal" && (ps ? <ZaalKaartWerkruimte /> : <ZaalCameraWerkruimte />)}
         {pagina === "stemmingen" && <StemmingenWerkruimte />}
-        {pagina === "coalitie" && <CoalitieWerkruimte />}
+        {pagina === "coalitie" && (ps
+          ? <MeerderheidWerkruimte />
+          : <CoalitieWerkruimte />)}
         {pagina === "cijfers" && <CijfersWerkruimte />}
         {pagina === "studio" && <StudioWerkruimte opTerug={() => setPagina("regie")} />}
       </main>
 
       {/* DaVinci onderste paginabalk */}
       <nav className="page-bar" aria-label="Werkruimtes">
-        <button
-          type="button"
-          className={`page-tab${pagina === "regie" ? " active" : ""}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setPagina("regie")}
-        >
-          <Layers size={14} />
-          <span>Regie</span>
-          {stand && stand.presets.length > 0 && <span className="page-tab-badge">{stand.presets.length}</span>}
-        </button>
-        <button
-          type="button"
-          className={`page-tab${pagina === "zaal" ? " active" : ""}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setPagina("zaal")}
-        >
-          <Camera size={14} />
-          <span>Zaal & Camera</span>
-        </button>
-        <button
-          type="button"
-          className={`page-tab${pagina === "stemmingen" ? " active" : ""}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setPagina("stemmingen")}
-        >
-          <Vote size={14} />
-          <span>Stemmingen</span>
-        </button>
-        <button
-          type="button"
-          className={`page-tab${pagina === "coalitie" ? " active" : ""}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setPagina("coalitie")}
-        >
-          <PieChart size={14} />
-          <span>Coalitie</span>
-        </button>
-        <button
-          type="button"
-          className={`page-tab${pagina === "cijfers" ? " active" : ""}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setPagina("cijfers")}
-        >
-          <BarChart3 size={14} />
-          <span>Cijfers</span>
-        </button>
-        <button
-          type="button"
-          className={`page-tab${pagina === "studio" ? " active" : ""}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setPagina("studio")}
-        >
-          <Palette size={14} />
-          <span>Studio</span>
-        </button>
+        {paginaTabs.map(({ id, naam }) => {
+          const Icoon = PAGINA_ICONEN[id];
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`page-tab${pagina === id ? " active" : ""}`}
+              aria-current={pagina === id ? "page" : undefined}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setPagina(id)}
+            >
+              <Icoon size={14} />
+              <span>{naam}</span>
+              {id === "regie" && stand && stand.presets.length > 0 && (
+                <span className="page-tab-badge">{stand.presets.length}</span>
+              )}
+            </button>
+          );
+        })}
       </nav>
 
       {systeemOpen && <SysteemDrawer opSluit={() => setSysteemOpen(false)} />}
+      {videowandOpen && <VideowandLade opSluit={() => setVideowandOpen(false)} />}
     </div>
   );
 }

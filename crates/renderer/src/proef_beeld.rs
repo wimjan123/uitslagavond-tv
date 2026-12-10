@@ -917,3 +917,398 @@ fn de_naambalk_van_de_titelkaart_past_om_de_tekst() {
     assert!(tl < 1782, "de kop steekt uit: {tl}");
     assert!((rl - tl).abs_diff(48) <= 6, "marge achter een lange kop: {}", rl - tl);
 }
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_zetelstrook_eerste_kamer_toont_75_vakjes_en_bouwt_in_20_seconden_op() {
+    use gedeeld::Indeling;
+    use gedeeld::sjabloon::{Opbouwwijze, ZETELVERDELING, vast_sjabloon};
+
+    let mut app = app(kopie("zetelstrook-ek"));
+    app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(Duration::from_secs(30));
+    let mut stand = stand_met_cijfers(r#"{"a":1,"b":38,"c":36}"#);
+    let mut volgnummer = 1;
+    let mut opdracht = |stand: &mut Stand, o| {
+        volgnummer += 1;
+        stand.voer_uit(&o, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        GenummerdeStand { volgnummer, stand: stand.clone() }
+    };
+    opdracht(&mut stand, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+    app.world_mut().resource_mut::<crate::zaal::Profiel>().0 = stand.zaalprofiel.clone();
+    let verdeel = Opdracht::ZetKlaar {
+        graphic: Graphic::Zetelverdeling {
+            set: "nu".into(), indeling: Indeling::VasteUitslagvolgorde,
+            namen: false, zetels: false, restzetel_voetnoot: false, kabinetsteller: false, cijfers: None,
+        },
+        standpunt: None,
+    };
+    let toon = Opdracht::Toon { versie: None };
+
+    // Meet in de onderste helft van de strook, weg van labels, de drie verzadigde partijkleuren.
+    let aantal_vakjes = |beeld: &Rgb| {
+        let heeft_kleur = |x| {
+            let [r, g, b] = beeld.get_pixel(x, 870).0.map(i16::from);
+            r > g.max(b) + 35 || g > r.max(b) + 35 || b > r.max(g) + 35
+        };
+        (97..1824).filter(|&x| heeft_kleur(x) && !heeft_kleur(x - 1)).count()
+            + usize::from(heeft_kleur(96))
+    };
+    for wijze in [Opbouwwijze::Samen, Opbouwwijze::Vullen, Opbouwwijze::Vloeiend] {
+        let mut sjabloon = vast_sjabloon(ZETELVERDELING).unwrap();
+        sjabloon.kleurovergang.as_mut().unwrap().opbouw = wijze;
+        opdracht(&mut stand, Opdracht::ZetSjabloon { sjabloon });
+        let klaar = opdracht(&mut stand, verdeel.clone());
+        app.world_mut().resource_mut::<Standen>().huidig = Some(klaar);
+        for _ in 0..15 {
+            stap(&mut app);
+        }
+        let live = opdracht(&mut stand, toon.clone());
+        app.world_mut().resource_mut::<Standen>().huidig = Some(live);
+        stap(&mut app);
+
+        let ga_verder = |app: &mut App, seconden| {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(seconden)));
+            stap(app);
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
+        };
+        ga_verder(&mut app, 8);
+        let half = opname(&mut app);
+        let aantal = aantal_vakjes(&half);
+        assert!((1..74).contains(&aantal), "{wijze:?}: {aantal} vakjes na acht seconden");
+        assert!(app.world().resource::<crate::zaal::Opbouwstand>().bezig);
+
+        ga_verder(&mut app, 11);
+        assert!(app.world().resource::<crate::zaal::Opbouwstand>().bezig, "{wijze:?}: na 19 s nog bezig");
+        ga_verder(&mut app, 2);
+        let eind = opname(&mut app);
+        if let Some(map) = bewijs() {
+            std::fs::create_dir_all(&map).unwrap();
+            eind.save(map.join(format!("zetelstrook-ek-{wijze:?}.png"))).unwrap();
+        }
+        assert!(!app.world().resource::<crate::zaal::Opbouwstand>().bezig, "{wijze:?}: na 21 s klaar");
+        assert_eq!(aantal_vakjes(&eind), 75, "{wijze:?}");
+        let grens = eind.get_pixel(971, 852).0;
+        assert!(grens.iter().all(|&kanaal| kanaal > 160), "streep na vak 38: {grens:?}");
+        let uit = opdracht(&mut stand, Opdracht::AllesUit);
+        app.world_mut().resource_mut::<Standen>().huidig = Some(uit);
+        ga_verder(&mut app, 2);
+    }
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_doorrekening_toont_een_neutrale_zetel_en_een_restzetelvoetnoot() {
+    use gedeeld::cijfers::Onderdeel;
+    use gedeeld::doorrekening::{DOORREKENING, KcniUitslag};
+
+    let mut app = app(kopie("doorrekening"));
+    app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(Duration::from_secs(30));
+    let mut stand = Stand::default();
+    let mut volgnummer = 0;
+    let mut voer_uit = |stand: &mut Stand, opdracht| {
+        volgnummer += 1;
+        stand.voer_uit(&opdracht, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        GenummerdeStand { volgnummer, stand: stand.clone() }
+    };
+    voer_uit(&mut stand, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+    app.world_mut().resource_mut::<crate::zaal::Profiel>().0 = stand.zaalprofiel.clone();
+    let provincies = Onderdeel::PROVINCIES;
+    let onderdelen: std::collections::BTreeMap<_, _> = provincies.iter()
+        .map(|&p| (p, serde_json::json!({ "zetelaantal": 2 }))).collect();
+    let sets: Vec<_> = provincies.iter().map(|p| serde_json::json!({
+        "id": format!("{p:?}"), "onderdeel": p, "label": "Voorbeeldcijfers",
+        "soort": "uitslag", "zetels": {"a": 1, "b": 1}
+    })).collect();
+    let invoer = Invoer::uit_json(&serde_json::json!({
+        "partijen": [
+            {"sleutel": "a", "naam": "Alfa", "kleur": "#d4202c", "doet_mee_in": provincies},
+            {"sleutel": "b", "naam": "Beta", "kleur": "#00ae41", "doet_mee_in": provincies}
+        ],
+        "sets": sets, "onderdelen": onderdelen,
+    }).to_string());
+    voer_uit(&mut stand, Opdracht::LeesInvoer { bestand: "voorbeeld.json".into(), ontvangen: "nu".into(), invoer });
+    let balk = |restzetel_voetnoot| Opdracht::ZetKlaar {
+        graphic: Graphic::Zetelbalk {
+            set: DOORREKENING.into(), grootste: None, restzetel_voetnoot, kabinetsteller: false, cijfers: None,
+        },
+        standpunt: None,
+    };
+    let mut beeld = |stand: &mut Stand, graphic| {
+        let opbouw = matches!(&graphic, Opdracht::ZetKlaar { graphic: Graphic::Zetelverdeling { .. }, .. });
+        voer_uit(stand, graphic);
+        let live = voer_uit(stand, Opdracht::Toon { versie: None });
+        app.world_mut().resource_mut::<Standen>().huidig = Some(live);
+        for _ in 0..130 {
+            stap(&mut app);
+        }
+        if opbouw {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(22)));
+            stap(&mut app);
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
+            stap(&mut app);
+        }
+        opname(&mut app)
+    };
+    let gelijk = beeld(&mut stand, balk(false));
+    let gekleurd = |beeld: &Rgb, x, y| {
+        let p = beeld.get_pixel(x, y).0;
+        p.iter().max().unwrap() - p.iter().min().unwrap() > 35
+    };
+    assert!(gekleurd(&gelijk, 1786, 864), "het voorlaatste segment heeft een partijkleur");
+    assert!(!gekleurd(&gelijk, 1812, 864), "de 75e zetel van de Zetelbalk is neutraal");
+    let zichtbare_tekst = |beeld: &Rgb, y0| {
+        (y0..y0 + 38).map(|y| (1000..1824).filter(|&x| beeld.get_pixel(x, y).0.iter().all(|&c| c > 170)).count()).sum::<usize>()
+    };
+    assert!(zichtbare_tekst(&gelijk, 52) > 40, "de melding over de onbesliste zetel staat in beeld");
+
+    let zaal = beeld(&mut stand, Opdracht::ZetKlaar {
+        graphic: Graphic::Zetelverdeling {
+            set: DOORREKENING.into(), indeling: gedeeld::Indeling::VasteUitslagvolgorde,
+            namen: false, zetels: false, restzetel_voetnoot: false, kabinetsteller: false, cijfers: None,
+        },
+        standpunt: None,
+    });
+    let laatste = *stand.zaalprofiel.stoelvolgorde.last().unwrap();
+    assert_eq!(stand.stoelkleuren[laatste], gedeeld::sjabloon::GRIJS);
+    assert!(gekleurd(&zaal, 1786, 870), "het voorlaatste vak van de Zetelstrook heeft een partijkleur");
+    assert!(!gekleurd(&zaal, 1812, 870), "het laatste vak van de Zetelstrook is neutraal");
+
+    stand.voer_uit(&Opdracht::ZetKcniUitslag { uitslag: Some(KcniUitslag {
+        stemwaarde: 20, zetels: [("a".into(), 1)].into(),
+    }) }, &Herkomst { door: "Proef", volgnummer: 100, tijd_ms: 0 }).unwrap();
+    assert_eq!(stand.cijfers.set(DOORREKENING).unwrap().totaal(), 75);
+    let zonder = beeld(&mut stand, balk(false));
+    let met = beeld(&mut stand, balk(true));
+    if let Some(map) = bewijs() {
+        std::fs::create_dir_all(&map).unwrap();
+        gelijk.save(map.join("doorrekening-onbeslist.png")).unwrap();
+        zaal.save(map.join("doorrekening-zetelstrook.png")).unwrap();
+        met.save(map.join("doorrekening-restzetel.png")).unwrap();
+    }
+    assert!(gekleurd(&met, 1812, 864), "een toegewezen 75e zetel heeft wel een partijkleur");
+    assert_eq!(zichtbare_tekst(&zonder, 52), 0);
+    assert!(zichtbare_tekst(&met, 52) > 40, "de aangevinkte restzetelvoetnoot staat in beeld");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_meerderheidsbalk_toont_de_tk_context_als_aparte_balk() {
+    use gedeeld::kamer::Fractie;
+
+    let mut app = app(kopie("meerderheidsbalk"));
+    let mut stand = Stand::default();
+    let mut volgnummer = 0;
+    let mut doe = |stand: &mut Stand, opdracht| {
+        volgnummer += 1;
+        stand.voer_uit(&opdracht, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        GenummerdeStand { volgnummer, stand: stand.clone() }
+    };
+    doe(&mut stand, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+    app.world_mut().resource_mut::<crate::zaal::Profiel>().0 = stand.zaalprofiel.clone();
+    let invoer = Invoer::uit_json(r##"{
+        "partijen": [
+            {"sleutel":"a","naam":"Alfa","kort":"Alfa","kleur":"#d4202c","doet_mee_in":["EersteKamer","TweedeKamer"]},
+            {"sleutel":"b","naam":"Beta","kort":"Beta","kleur":"#00ae41","doet_mee_in":["EersteKamer","TweedeKamer"]}
+        ],
+        "sets":[{"id":"ek","onderdeel":"EersteKamer","soort":"uitslag","label":"Proef","zetels":{"a":40,"b":35}}]
+    }"##);
+    doe(&mut stand, Opdracht::LeesInvoer { bestand: "voorbeeld.json".into(), ontvangen: "nu".into(), invoer });
+    doe(&mut stand, Opdracht::LeesKamer {
+        opgehaald: "nu".into(),
+        peildatum: "2027-03-17".into(),
+        kamerleden: vec![],
+        fracties: [("a", "Alfa", 60), ("b", "Beta", 90)].into_iter().map(|(id, naam, zetels)| Fractie {
+            id: id.into(), afkorting: naam.into(), naam: naam.into(), zetels,
+        }).collect(),
+    });
+    let klaar = doe(&mut stand, Opdracht::ZetKlaar {
+        graphic: Graphic::Coalitiebalk { set: "ek".into(), partijen: vec!["a".into()], zonder_tk_context: false, cijfers: None },
+        standpunt: None,
+    });
+    let id = klaar.stand.klaar.unwrap().id;
+    let mut beeld = |stand| {
+        app.world_mut().resource_mut::<Standen>().huidig = Some(stand);
+        for _ in 0..95 {
+            stap(&mut app);
+        }
+        opname(&mut app)
+    };
+    let met = beeld(doe(&mut stand, Opdracht::Toon { versie: None }));
+    let zonder = beeld(doe(&mut stand, Opdracht::ZetCoalitieTkContext { id, aan: false }));
+    let hersteld = beeld(doe(&mut stand, Opdracht::ZetCoalitieTkContext { id, aan: true }));
+    let gekleurd = |beeld: &Rgb, x, y| {
+        let [rood, groen, blauw] = beeld.get_pixel(x, y).0;
+        rood > groen.saturating_add(35) && rood > blauw.saturating_add(35)
+    };
+    for plaat in [&met, &zonder, &hersteld] {
+        assert!(gekleurd(plaat, 120, 898), "de bovenste EK-balk hoort zichtbaar te blijven");
+    }
+    assert!(gekleurd(&met, 120, 1000), "de smallere TK-balk hoort onder de EK-balk");
+    assert!(!gekleurd(&zonder, 120, 1000), "de TK-balk hoort uit beeld te gaan");
+    assert!(gekleurd(&hersteld, 120, 1000), "de TK-balk hoort terug te komen");
+    if let Some(map) = bewijs() {
+        std::fs::create_dir_all(&map).unwrap();
+        met.save(map.join("meerderheidsbalk-met-tk.png")).unwrap();
+        zonder.save(map.join("meerderheidsbalk-zonder-tk.png")).unwrap();
+    }
+}
+
+/// Uitzendmodus Provinciale Staten met een EK-prognose, de EK-uitslag van 2023, een Kabinet van
+/// Alfa en Beta en de Tweede Kamer uit Open Data (VOORBEELDGEGEVENS).
+fn stand_met_kabinet(app: &mut App) -> (Stand, impl FnMut(&mut Stand, Opdracht) -> GenummerdeStand + use<>) {
+    use gedeeld::kamer::Fractie;
+
+    let mut stand = Stand::default();
+    let mut volgnummer = 0;
+    let mut doe = move |stand: &mut Stand, opdracht| {
+        volgnummer += 1;
+        stand.voer_uit(&opdracht, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        GenummerdeStand { volgnummer, stand: stand.clone() }
+    };
+    doe(&mut stand, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+    app.world_mut().resource_mut::<crate::zaal::Profiel>().0 = stand.zaalprofiel.clone();
+    let invoer = Invoer::uit_json(r##"{
+        "partijen": [
+            {"sleutel":"a","naam":"Alfa","kort":"Alfa","kleur":"#d4202c","doet_mee_in":["EersteKamer","TweedeKamer"]},
+            {"sleutel":"b","naam":"Beta","kort":"Beta","kleur":"#00ae41","doet_mee_in":["EersteKamer","TweedeKamer"]},
+            {"sleutel":"c","naam":"Gamma","kort":"Gamma","kleur":"#1e73be","doet_mee_in":["EersteKamer","TweedeKamer"]}
+        ],
+        "sets":[
+            {"id":"ek2023","onderdeel":"EersteKamer","soort":"uitslag","label":"Eerste Kamer 2023","jaar":2023,"vergrendeld":true,"zetels":{"a":20,"b":15,"c":40}},
+            {"id":"ek","onderdeel":"EersteKamer","soort":"prognose","label":"Prognose","zetels":{"a":22,"b":19,"c":34}}
+        ],
+        "kabinet":["a","b"]
+    }"##);
+    doe(&mut stand, Opdracht::LeesInvoer { bestand: "voorbeeld.json".into(), ontvangen: "nu".into(), invoer });
+    doe(&mut stand, Opdracht::LeesKamer {
+        opgehaald: "nu".into(),
+        peildatum: "2027-03-17".into(),
+        kamerleden: vec![],
+        fracties: [("a", "Alfa", 40), ("b", "Beta", 28), ("c", "Gamma", 82)].into_iter().map(|(id, naam, zetels)| Fractie {
+            id: id.into(), afkorting: naam.into(), naam: naam.into(), zetels,
+        }).collect(),
+    });
+    (stand, doe)
+}
+
+/// Hoeveel pixels in het vak (`x`, `y`, `b`, `h`) licht zijn (tekst in Hoofd of de gevulde balk).
+fn licht_in(beeld: &Rgb, x: u32, y: u32, b: u32, h: u32) -> usize {
+    (y..y + h).flat_map(|y| (x..x + b).map(move |x| (x, y)))
+        .filter(|&(x, y)| beeld.get_pixel(x, y).0.iter().all(|&c| c > 170))
+        .count()
+}
+
+/// Hoeveel pixels in het vak de kleur Accent van Inkt hebben (amber: veel rood, weinig blauw).
+fn amber_in(beeld: &Rgb, x: u32, y: u32, b: u32, h: u32) -> usize {
+    (y..y + h).flat_map(|y| (x..x + b).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let [r, g, bl] = beeld.get_pixel(x, y).0;
+            r > 200 && g > 140 && bl < 120
+        })
+        .count()
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_kleine_kabinetsteller_staat_rechtsboven_op_zetelbalk_en_zetelverdeling() {
+    let mut app = app(kopie("kabinetsteller-klein"));
+    app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(Duration::from_secs(30));
+    let (mut stand, mut doe) = stand_met_kabinet(&mut app);
+    let beeld = |app: &mut App, stand: GenummerdeStand, opbouw: bool| {
+        app.world_mut().resource_mut::<Standen>().huidig = Some(stand);
+        for _ in 0..130 {
+            stap(app);
+        }
+        if opbouw {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(22)));
+            stap(app);
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
+            for _ in 0..20 {
+                stap(app);
+            }
+        }
+        opname(app)
+    };
+    let toon = |stand: &mut Stand, doe: &mut dyn FnMut(&mut Stand, Opdracht) -> GenummerdeStand, graphic: Graphic| {
+        doe(stand, Opdracht::ZetKlaar { graphic, standpunt: None });
+        doe(stand, Opdracht::Toon { versie: None })
+    };
+    let balk = |kabinetsteller| Graphic::Zetelbalk { set: "ek".into(), grootste: None, restzetel_voetnoot: false, kabinetsteller, cijfers: None };
+    let zonder = beeld(&mut app, toon(&mut stand, &mut doe, balk(false)), false);
+    let met = beeld(&mut app, toon(&mut stand, &mut doe, balk(true)), false);
+    let verdeling = beeld(&mut app, toon(&mut stand, &mut doe, Graphic::Zetelverdeling {
+        set: "ek".into(), namen: true, zetels: true, indeling: gedeeld::Indeling::Uitslagindeling,
+        restzetel_voetnoot: false, kabinetsteller: true, cijfers: None,
+    }), true);
+    if let Some(map) = bewijs() {
+        std::fs::create_dir_all(&map).unwrap();
+        met.save(map.join("kabinetsteller-klein-zetelbalk.png")).unwrap();
+        zonder.save(map.join("kabinetsteller-klein-zetelbalk-uit.png")).unwrap();
+        verdeling.save(map.join("kabinetsteller-klein-zetelverdeling.png")).unwrap();
+    }
+    // het vak van de kleine teller rechtsboven (KABINETSTELLER_KLEIN: x 1404, y 54, 420 bij 132)
+    for (naam, plaat) in [("Zetelbalk", &met), ("Zetelverdeling", &verdeling)] {
+        assert!(licht_in(plaat, 1404, 54, 420, 132) > 400, "{naam}: de getallen en de balken van de teller staan in beeld");
+        assert!(amber_in(plaat, 1404, 120, 420, 120) > 10, "{naam}: de strepen bij de Meerderheid in Accent");
+        // de gevulde balk van de Eerste Kamer (41 van 75) loopt tot ruim over de helft
+        assert!(licht_in(plaat, 1404 + 160, 54 + 74, 40, 4) > 100, "{naam}: de balk van de Eerste Kamer is gevuld");
+        assert_eq!(licht_in(plaat, 1404 + 300, 54 + 74, 100, 4), 0, "{naam}: na 41 van 75 is de balk leeg");
+    }
+    assert_eq!(licht_in(&zonder, 1404, 54, 420, 132), 0, "zonder schakelaar staat er rechtsboven niets");
+    assert!(licht_in(&zonder, 96, 838, 1728, 52) > 1000, "de Zetelbalk zelf staat er nog");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_kabinetsstand_toont_de_grote_kabinetsteller_onderin() {
+    let mut app = app(kopie("kabinetsstand"));
+    let (mut stand, mut doe) = stand_met_kabinet(&mut app);
+    doe(&mut stand, Opdracht::ZetKlaar { graphic: Graphic::Kabinetsstand { set: "ek".into(), cijfers: None }, standpunt: None });
+    let live = doe(&mut stand, Opdracht::Toon { versie: None });
+    app.world_mut().resource_mut::<Standen>().huidig = Some(live);
+    for _ in 0..150 {
+        stap(&mut app);
+    }
+    let plaat = opname(&mut app);
+    if let Some(map) = bewijs() {
+        std::fs::create_dir_all(&map).unwrap();
+        plaat.save(map.join("kabinetsstand.png")).unwrap();
+    }
+    // de grote teller (KABINETSTELLER_GROOT: x 96, y 800, 1728 bij 226), twee kolommen van 816 px
+    let (x, y, kolom) = (96u32, 800u32, 816u32);
+    assert!(licht_in(&plaat, x, y + 34, 200, 124) > 1500, "het grote getal van de Eerste Kamer");
+    assert!(licht_in(&plaat, x + kolom + 96, y + 34, 200, 124) > 1500, "het grote getal van de Tweede Kamer");
+    // Eerste Kamer 41 van 75: gevuld tot 446 px, de streep bij 38 op 413 px
+    assert!(licht_in(&plaat, x + 20, y + 200, 380, 10) > 3000, "de balk van de Eerste Kamer is gevuld tot 41");
+    assert_eq!(licht_in(&plaat, x + 470, y + 200, 300, 10), 0, "na 41 is de balk leeg");
+    assert!(amber_in(&plaat, x + 405, y + 190, 16, 30) > 40, "de streep bij 38 in Accent");
+    // Tweede Kamer 68 van 150, streep bij 76: niet gevuld voorbij de streep
+    assert!(amber_in(&plaat, x + kolom + 96 + 405, y + 190, 16, 30) > 40, "de streep bij 76 in Accent");
+    // de titel met de Partijen van het Kabinet op de waas
+    assert!(licht_in(&plaat, 96, 640, 400, 80) > 800, "de kop Kabinet");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn met_een_grotere_kleinste_letter_groeit_de_kleine_kabinetsteller_mee() {
+    let mut app = app(kopie("kabinetsteller-letter-30"));
+    let (mut stand, mut doe) = stand_met_kabinet(&mut app);
+    let mut stijl = stand.stijl.clone();
+    stijl.kleinste_letter = 30;
+    doe(&mut stand, Opdracht::ZetStijl { stijl });
+    let balk = Graphic::Zetelbalk { set: "ek".into(), grootste: None, restzetel_voetnoot: false, kabinetsteller: true, cijfers: None };
+    doe(&mut stand, Opdracht::ZetKlaar { graphic: balk, standpunt: None });
+    let live = doe(&mut stand, Opdracht::Toon { versie: None });
+    app.world_mut().resource_mut::<Standen>().huidig = Some(live);
+    for _ in 0..130 {
+        stap(&mut app);
+    }
+    let plaat = opname(&mut app);
+    if let Some(map) = bewijs() {
+        std::fs::create_dir_all(&map).unwrap();
+        plaat.save(map.join("kabinetsteller-klein-kleinste-letter-30.png")).unwrap();
+    }
+    // 30 / 22 groter: de tweede balk ligt niet meer op y 54 + 126, maar op 54 + 126 * 30 / 22
+    assert!(licht_in(&plaat, 1404 + 20, 54 + 168, 120, 8) > 100, "de balk van de Tweede Kamer schoof mee omlaag");
+    assert!(licht_in(&plaat, 1404, 54, 420, 180) > 600, "de teller staat er groter");
+}

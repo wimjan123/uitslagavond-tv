@@ -596,7 +596,8 @@ pub fn bouw_inhoud(
         Inhoud::Zetelbalk {
             delen,
             letter,
-            lijn_bij_76,
+            meerderheidslijn,
+            totaal_zetels,
             naamletter,
             labels,
             twee_labelrijen,
@@ -608,7 +609,7 @@ pub fn bouw_inhoud(
                 align_items: AlignItems::Stretch,
                 ..vol
             });
-            let breed = |d: &Zeteldeel| f32::from(d.zetels) / gedeeld::cijfers::ZETELS as f32;
+            let breed = |d: &Zeteldeel| f32::from(d.zetels) / *totaal_zetels as f32;
             let letters = Labelletters {
                 cijfers: letter,
                 naam: naamletter,
@@ -729,8 +730,8 @@ pub fn bouw_inhoud(
                     zetellabel(commands, bestanden, label, d, was, vorig.as_ref().map(|v| v.duur), &letters, 30.0, dekking);
                 }
             }
-            if *lijn_bij_76 {
-                let x = b * 76.0 / gedeeld::cijfers::ZETELS as f32;
+            if let Some(meerderheid) = meerderheidslijn {
+                let x = b * *meerderheid as f32 / *totaal_zetels as f32;
                 commands.spawn((
                     ChildOf(binnen),
                     Node {
@@ -755,7 +756,7 @@ pub fn bouw_inhoud(
                         },
                     ))
                     .id();
-                let t = tekst_deel(commands, bestanden, label, "76", letter, 30.0, k, Uitlijning::Links, dekking);
+                let t = tekst_deel(commands, bestanden, label, &meerderheid.to_string(), letter, 30.0, k, Uitlijning::Links, dekking);
                 commands.entity(t).insert(TextLayout::no_wrap());
             }
         }
@@ -1382,6 +1383,8 @@ pub fn bouw_inhoud(
             }
         }
         Inhoud::Zetelstrook {
+            meerderheid,
+            totaal_zetels,
             delen,
             labels,
             letter,
@@ -1396,6 +1399,8 @@ pub fn bouw_inhoud(
             Strookletters { cijfers: letter, naam: naamletter, tekst: kleur(*tekstkleur), naam_kleur: kleur(*naamkleur), vlak: kleur(*vlakkleur) },
             delen,
             labels,
+            *meerderheid,
+            *totaal_zetels,
             k,
             b,
             dekking,
@@ -1417,6 +1422,53 @@ pub fn bouw_inhoud(
             b,
             h,
             dekking,
+        ),
+        Inhoud::Verloopgrafiek {
+            kolommen,
+            partijkleur,
+            letter,
+            naamletter,
+            tekstkleur,
+            naamkleur,
+            vlakkleur,
+            dekking: vlakdekking,
+            kleinste_letter,
+        } => {
+            if kolommen.is_empty() {
+                return;
+            }
+            let vk = kleur(*vlakkleur).with_alpha(f32::from(*vlakdekking) / 100.0);
+            commands.entity(binnen).insert((
+                BackgroundColor(vk.with_alpha(vk.alpha() * dekking)),
+                Deel { kleur: vk },
+                vol.clone(),
+            ));
+            let vorm = Verloopvorm {
+                letters: Strookletters { cijfers: letter, naam: naamletter, tekst: kleur(*tekstkleur), naam_kleur: kleur(*naamkleur), vlak: k },
+                partijkleur: kleur(*partijkleur),
+                b,
+                h,
+                dekking,
+                schaal: crate::kabinetsteller::schaal(f32::from(*kleinste_letter)),
+            };
+            bouw_verloop(commands, bestanden, binnen, kolommen, &vorm);
+        }
+        Inhoud::Kabinetsteller { formaat, kamers, letter, naamletter, tekstkleur, accentkleur, kleinste_letter } => crate::kabinetsteller::bouw(
+            commands,
+            bestanden,
+            binnen,
+            *formaat,
+            kamers,
+            &crate::kabinetsteller::Tellerletters {
+                cijfers: letter,
+                naam: naamletter,
+                hoofd: k,
+                tekst: kleur(*tekstkleur),
+                accent: kleur(*accentkleur),
+                kleinste: f32::from(*kleinste_letter),
+                dekking,
+            },
+            b,
         ),
         Inhoud::Stemmingsbalk { .. }
         | Inhoud::Uitkomst { .. }
@@ -1480,7 +1532,120 @@ pub fn bouw_inhoud(
     }
 }
 
+/// Maten van de Verloopgrafiek binnen haar Plek, in pixels van het 1080p-beeld (zonder ronding,
+/// `docs/vormgeving.md`). De letters groeien mee met de kleinste letter van de Stijl
+/// ([`crate::kabinetsteller::schaal`]); de kolommen passen zich aan.
+const VERLOOP_RAND: f32 = 24.0;
+const VERLOOP_KOP: f32 = 22.0;
+const VERLOOP_GETAL: f32 = 34.0;
+const VERLOOP_JAAR: f32 = 24.0;
+/// Hoe zichtbaar een historische kolom is tegen de gekozen set (1).
+pub(crate) const VERLOOP_GEDIMD: f32 = 0.5;
+
+/// Hoe de Verloopgrafiek eruitziet: letters en kleuren, partijkleur, maat van het Blok, dekking
+/// van de animatie en de schaal van de letters.
+struct Verloopvorm<'a> {
+    letters: Strookletters<'a>,
+    partijkleur: Color,
+    b: f32,
+    h: f32,
+    dekking: f32,
+    schaal: f32,
+}
+
+/// De Verloopgrafiek: een kop, per verkiezing een compacte kolom in de partijkleur die vanaf de
+/// basislijn groeit met de Zetels erboven en het jaartal eronder; de historische kolommen gedimd,
+/// de gekozen set rechts vol. De kleur van het Blok is die van de basislijn.
+fn bouw_verloop(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    binnen: Entity,
+    kolommen: &[gedeeld::sjabloon::Verloopkolom],
+    v: &Verloopvorm,
+) {
+    let Verloopvorm { letters: l, partijkleur, b, h, dekking, schaal: s } = *v;
+    let (kop_letter, getal_letter, jaar_letter) = (VERLOOP_KOP * s, VERLOOP_GETAL * s, VERLOOP_JAAR * s);
+    let kop = tekst_deel(commands, bestanden, binnen, "Zetels per verkiezing", l.naam, kop_letter, l.naam_kleur, Uitlijning::Links, dekking);
+    commands.entity(kop).insert((
+        TextLayout::no_wrap(),
+        Node { position_type: PositionType::Absolute, left: Val::Px(VERLOOP_RAND), top: Val::Px(18.0), ..default() },
+    ));
+    let breedte = b - 2.0 * VERLOOP_RAND;
+    let basis = h - VERLOOP_RAND - jaar_letter - 10.0;
+    let boven = 18.0 + kop_letter + 14.0;
+    let hoogste = kolommen.iter().map(|k| f32::from(k.zetels)).fold(1.0, f32::max);
+    let schaal = ((basis - boven - getal_letter - 8.0) / hoogste).max(0.0);
+    let cw = breedte / kolommen.len() as f32;
+    let bw = (cw * 0.56).min(64.0).round();
+    let lijn = l.vlak.with_alpha(0.35);
+    commands.spawn((
+        ChildOf(binnen),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(VERLOOP_RAND),
+            top: Val::Px(basis),
+            width: Val::Px(breedte),
+            height: Val::Px(2.0),
+            ..default()
+        },
+        BackgroundColor(lijn.with_alpha(lijn.alpha() * dekking)),
+        Deel { kleur: lijn },
+    ));
+    for (i, k) in kolommen.iter().enumerate() {
+        let links = (VERLOOP_RAND + i as f32 * cw).round();
+        let pk = if k.nu { partijkleur } else { partijkleur.with_alpha(partijkleur.alpha() * VERLOOP_GEDIMD) };
+        let getalkleur = if k.nu { l.tekst } else { l.naam_kleur };
+        let stapel = commands
+            .spawn((
+                ChildOf(binnen),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(links),
+                    width: Val::Px(cw.round()),
+                    bottom: Val::Px(h - basis),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::FlexEnd,
+                    ..default()
+                },
+            ))
+            .id();
+        let getal = tekst_deel(commands, bestanden, stapel, "0", l.cijfers, getal_letter, getalkleur, Uitlijning::Midden, dekking);
+        commands.entity(getal).insert((TextLayout::no_wrap(), Node { margin: UiRect::bottom(Val::Px(4.0)), ..default() }));
+        commands.spawn((
+            ChildOf(stapel),
+            Node {
+                width: Val::Px(bw),
+                height: Val::Px(0.0),
+                ..default()
+            },
+            BackgroundColor(pk.with_alpha(pk.alpha() * dekking)),
+            Deel { kleur: pk },
+            Groei {
+                doel: (f32::from(k.zetels) * schaal).round(),
+                start: 0.45 + i as f32 * 0.08,
+                duur: 0.9,
+                zetels: k.zetels,
+                getal: Some(getal),
+            },
+        ));
+        let jaarkleur = if k.nu { l.tekst } else { l.naam_kleur };
+        let jaar = tekst_deel(commands, bestanden, binnen, &k.jaar, l.naam, jaar_letter, jaarkleur, Uitlijning::Midden, dekking);
+        commands.entity(jaar).insert((
+            TextLayout::no_wrap().with_justify(Justify::Center),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(links),
+                top: Val::Px(basis + 8.0),
+                width: Val::Px(cw.round()),
+                ..default()
+            },
+        ));
+    }
+}
+
 /// De lettertypes en kleuren van de Zetelstrook en de Kolommengrafiek.
+#[derive(Clone, Copy)]
 struct Strookletters<'a> {
     cijfers: &'a str,
     naam: &'a str,
@@ -1497,6 +1662,7 @@ struct Strookletters<'a> {
 /// links, 1 rechts).
 #[derive(Component)]
 pub struct Strookvak {
+    pub rang: usize,
     pub kleur: Kleur,
     pub plek: f32,
 }
@@ -1562,11 +1728,13 @@ fn bouw_zetelstrook(
     l: Strookletters,
     delen: &[Zeteldeel],
     labels: &[gedeeld::sjabloon::Partijlabel],
+    meerderheid: u32,
+    totaal_zetels: u32,
     k: Color,
     b: f32,
     dekking: f32,
 ) {
-    let totaal = delen.iter().map(|d| u32::from(d.zetels)).sum::<u32>().max(gedeeld::cijfers::ZETELS);
+    let totaal = delen.iter().map(|d| u32::from(d.zetels)).sum::<u32>().max(totaal_zetels);
     let cw = b / totaal as f32;
     let gat = if cw >= 8.0 { 2.0 } else { 1.0 };
     let leeg = k.with_alpha(0.16);
@@ -1617,7 +1785,7 @@ fn bouw_zetelstrook(
                     },
                     BackgroundColor(pk.with_alpha(pk.alpha() * dekking)),
                     Deel { kleur: pk },
-                    Strookvak { kleur: d.kleur, plek: f32::from(j) / n },
+                    Strookvak { rang: (plaats + u32::from(j)) as usize, kleur: d.kleur, plek: f32::from(j) / n },
                 ));
             }
         }
@@ -1625,12 +1793,12 @@ fn bouw_zetelstrook(
     }
     // de streep bij 76, met het getal erboven
     // in het gat na de 76e Zetel, zoals bij de Zetelbalk
-    let x76 = (76.0 * cw - gat / 2.0 - 1.0).round();
+    let grens_x = (meerderheid as f32 * cw - gat / 2.0 - 1.0).round();
     commands.spawn((
         ChildOf(binnen),
         Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(x76),
+            left: Val::Px(grens_x),
             top: Val::Px(STROOK_Y - 12.0),
             width: Val::Px(2.0),
             height: Val::Px(STROOK_HOOG + 24.0),
@@ -1639,12 +1807,12 @@ fn bouw_zetelstrook(
         BackgroundColor(k.with_alpha(dekking)),
         Deel { kleur: k },
     ));
-    let zesenzeventig = commands
+    let meerderheidslabel = commands
         .spawn((
             ChildOf(binnen),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(x76 - 40.0),
+                left: Val::Px(grens_x - 40.0),
                 top: Val::Px(STROOK_Y - 46.0),
                 width: Val::Px(82.0),
                 justify_content: JustifyContent::Center,
@@ -1652,7 +1820,7 @@ fn bouw_zetelstrook(
             },
         ))
         .id();
-    let t = tekst_deel(commands, bestanden, zesenzeventig, "76", l.cijfers, 26.0, k, Uitlijning::Midden, dekking);
+    let t = tekst_deel(commands, bestanden, meerderheidslabel, &meerderheid.to_string(), l.cijfers, 26.0, k, Uitlijning::Midden, dekking);
     commands.entity(t).insert(TextLayout::no_wrap());
 
     // het scorebord: per Partij haar kleur, Zetels en korte naam, op gelijke afstand

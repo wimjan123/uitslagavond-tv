@@ -21,9 +21,9 @@ p=$werk/$naam
 mkdir -p "$p/bin" "$p/linux"
 cp "$doel/release/uitslagavond-server" "$doel/release/uitslagavond-renderer" "$p/bin/"
 cp -r "$repo/dashboard/dist" "$p/dashboard"
-# Startbestanden voor de server: de uitslag van 2025 en de Zaalindeling (kopieer ze naar ~/uitslagavond).
+# Startbestanden voor de server: de uitslag van 2025 en het Stoelenplan (kopieer ze naar ~/uitslagavond).
 mkdir -p "$p/start"
-cp "$repo"/cijfers/*.json "$repo"/zaalindeling/*.json "$p/start/"
+cp "$repo"/cijfers/*.json "$repo"/stoelenplan/*.json "$p/start/"
 cp "$repo"/uitrol/linux/* "$p/linux/"
 cp "$repo/uitrol/installeer.sh" "$repo/uitrol/controleer-zaal.sh" "$repo/uitrol/INSTALLEREN.md" "$p/"
 echo "$versie" > "$p/VERSIE"

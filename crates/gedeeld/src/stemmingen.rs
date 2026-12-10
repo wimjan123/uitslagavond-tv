@@ -18,9 +18,9 @@ use ts_rs::TS;
 
 use crate::cijfers::Cijfers;
 use crate::kamer::{Kamer, Kamerlid};
-use crate::uitslagindeling::{Volgorde, stoelen_van_links_naar_rechts};
-use crate::zaalindeling::Zaalindeling;
-use crate::{AANTAL_STOELEN, Graphic, Indeling};
+use crate::uitslagindeling::Volgorde;
+use crate::stoelenplan::Stoelenplan;
+use crate::{Graphic, Indeling};
 
 mod controle;
 pub use controle::{
@@ -41,27 +41,29 @@ pub struct Stemmingen {
     pub ingelezen: Option<String>,
     /// In de volgorde van de Stemmingslijst; moties die de Regie intypte staan achteraan.
     pub lijst: Vec<Stemming>,
-    /// Waar een Stemming de Stoelen kleurt. Standaard de Zaalindeling; tussen de beëdiging en
-    /// een nieuwe Zaalindeling kiest de Regie de Uitslagindeling (besluit #25).
-    #[serde(default = "zaalindeling")]
+    /// Waar een Stemming de Stoelen kleurt. Standaard het Stoelenplan; tussen de beëdiging en
+    /// een nieuw Stoelenplan kiest de Regie de Uitslagindeling (besluit #25).
+    #[serde(default = "stoelenplan")]
     pub indeling: Indeling,
 }
 
 impl Default for Stemmingen {
     fn default() -> Self {
-        Stemmingen { dag: None, ingelezen: None, lijst: Vec::new(), indeling: Indeling::Zaalindeling }
+        Stemmingen { dag: None, ingelezen: None, lijst: Vec::new(), indeling: Indeling::Stoelenplan }
     }
 }
 
-fn zaalindeling() -> Indeling {
-    Indeling::Zaalindeling
+fn stoelenplan() -> Indeling {
+    Indeling::Stoelenplan
 }
 
 /// Waar Vastleggen de Stoelen van een Stemming vandaan haalt.
 pub struct Stoelbron<'a> {
-    pub zaal: &'a Zaalindeling,
+    pub zaal: &'a Stoelenplan,
     /// De Uitslagindeling van nu.
     pub volgorde: &'a Volgorde,
+    /// De Zaal waarin de stemming kleurt (ADR 0006).
+    pub profiel: &'a crate::zaalprofiel::Zaalprofiel,
 }
 
 /// Eén punt op de Stemmingslijst zoals de open data het geeft (een `Zaak`).
@@ -233,13 +235,13 @@ impl Stemgedrag {
     /// van links naar rechts in de volgorde van de Uitslagindeling. Bij een hoofdelijke stemming
     /// krijgen de Kamerleden binnen hun blok op volgorde van de kieslijst een Stoel, met hun eigen
     /// stem; anders heeft niemand een Stoel en kleurt een afwijkende stem niets.
-    fn stoelen_in_uitslagindeling(&self, kamer: &Kamer, volgorde: &Volgorde) -> Vec<Option<Stem>> {
-        let mut uit = vec![None; AANTAL_STOELEN];
+    fn stoelen_in_uitslagindeling(&self, kamer: &Kamer, volgorde: &Volgorde, profiel: &crate::zaalprofiel::Zaalprofiel) -> Vec<Option<Stem>> {
+        let mut uit = vec![None; profiel.stoelaantal];
         let mut fracties: Vec<_> = kamer.fracties.iter().collect();
         fracties.sort_by_key(|f| {
             kamer.partij_van.get(&f.id).map_or(usize::MAX, |p| volgorde.plaats(p))
         });
-        let mut stoelen = stoelen_van_links_naar_rechts().into_iter();
+        let mut stoelen = profiel.stoelvolgorde.iter().copied();
         for f in fracties {
             let leden = if self.hoofdelijk { op_kieslijst(kamer, &f.id) } else { Vec::new() };
             let fractie = self.stem_van(&f.id);
@@ -496,7 +498,7 @@ pub struct Stemmingsuitslag {
     pub fracties: Vec<FractieInUitslag>,
     pub afwijkend: Vec<AfwijkendInUitslag>,
     /// Waar de Stoelen gekleurd zijn.
-    #[serde(default = "zaalindeling")]
+    #[serde(default = "stoelenplan")]
     pub indeling: Indeling,
     /// Kamerleden staan op een Stoel die het systeem koos: een hoofdelijke stemming in de
     /// Uitslagindeling, met de Kamerleden binnen het blok van hun Fractie op volgorde van de
@@ -599,15 +601,15 @@ impl Stemmingsuitslag {
             })
             .collect();
         let sg = &s.stemgedrag;
-        let voorlopig = indeling == Indeling::Uitslagindeling && sg.hoofdelijk;
+        let voorlopig = indeling != Indeling::Stoelenplan && sg.hoofdelijk;
         let stoelen = match indeling {
-            Indeling::Zaalindeling => bron
+            Indeling::Stoelenplan => bron
                 .zaal
                 .kamerleden(kamer)
                 .into_iter()
                 .map(|k| k.and_then(|k| sg.stem_van_kamerlid(k)))
                 .collect(),
-            Indeling::Uitslagindeling => sg.stoelen_in_uitslagindeling(kamer, bron.volgorde),
+            Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => sg.stoelen_in_uitslagindeling(kamer, bron.volgorde, bron.profiel),
         };
         let kamerleden = kamer
             .fracties
@@ -672,7 +674,7 @@ impl Stemmingsuitslag {
     /// zonder stem. `None` voor een uitslag zonder Stoelen (van vóór #56).
     pub fn stoelkleuren(&self) -> Option<Vec<crate::Kleur>> {
         use crate::sjabloon::{GRIJS, STEM_TEGEN, STEM_VOOR};
-        (self.stoelen.len() == AANTAL_STOELEN).then(|| {
+        (self.stoelen.len() == crate::zaalprofiel::STANDAARD.stoelaantal).then(|| {
             self.stoelen
                 .iter()
                 .map(|s| match s {

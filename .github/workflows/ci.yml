@@ -55,6 +55,15 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  kaartbestand:
+    name: RD-kaartbestand 2027
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run --script scripts/test-kaartbestand.py
+      - run: uv run --script scripts/test-kiesraad-naar-invoer.py
+
   renderer-beeld:
     name: Renderer-beeld
     runs-on: ubuntu-24.04
@@ -75,13 +84,13 @@ jobs:
           export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
           echo "Vulkan-driver: $VK_ICD_FILENAMES"
           scripts/renderer-beeld.sh renderer-beeld
-      - name: Beeldproeven zonder Zaal (Stijl, scherpe tekst tijdens beweging, verloop, naambalk)
+      - name: Beeldproeven zonder Zaal (Stijl, scherpe tekst tijdens beweging, verloop, naambalk, Sjablonen over de Kaart)
         env:
           WGPU_BACKEND: vulkan
           UITSLAGAVOND_BEWIJS: ${{ github.workspace }}/renderer-beeld/proef
         run: |
           export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
-          cargo test --locked -p renderer -- --ignored --test-threads 1 proef_beeld::de_titelkaart proef_beeld::tekst proef_beeld::een_kleurverloop proef_beeld::de_naambalk
+          cargo test --locked -p renderer -- --ignored --test-threads 1 proef_beeld::de_titelkaart proef_beeld::tekst proef_beeld::een_kleurverloop proef_beeld::de_naambalk proef_beeld::de_zetelstrook_eerste_kamer proef_beeld::de_doorrekening proef_beeld::de_meerderheidsbalk proef_beeld::de_kleine_kabinetsteller proef_beeld::de_kabinetsstand proef_provincie::proef_provincie_de_zetelbalk_staat proef_provincie::proef_provincie_zaal_donker proef_provincie::proef_provincie_partij_uitgelicht
       - uses: actions/upload-artifact@v5
         with:
           name: renderer-beeld

@@ -185,7 +185,7 @@ fn eigen_graphic(kop: &str) -> Graphic {
 #[test]
 fn een_eigen_sjabloon_komt_in_de_ether_met_zijn_standpunt_en_stoelen() {
     let mut p = Proef::new();
-    p.stand.stoelkleuren = vec!["#123456".parse().unwrap(); gedeeld::AANTAL_STOELEN];
+    p.stand.stoelkleuren = vec!["#123456".parse().unwrap(); gedeeld::zaalprofiel::STANDAARD.stoelaantal];
     p.door("Vormgeving", Opdracht::ZetSjabloon { sjabloon: eigen_sjabloon() }).unwrap();
     assert!(p.stand.bewerkt("eigen-opkomst").unwrap().standaard.is_none());
 
@@ -262,7 +262,7 @@ fn een_eigen_sjabloon_in_een_preset_mag_niet_weg() {
 #[test]
 fn stoelen_uit_in_een_sjabloon_geeft_de_stoelen_hun_eigen_leer_met_de_overgang_van_het_sjabloon() {
     let mut p = Proef::new();
-    p.stand.stoelkleuren = vec!["#123456".parse().unwrap(); gedeeld::AANTAL_STOELEN];
+    p.stand.stoelkleuren = vec!["#123456".parse().unwrap(); gedeeld::zaalprofiel::STANDAARD.stoelaantal];
     let vervagen = Kleurovergang { vorm: Overgangsvorm::Vervagen, duur_ms: 2_500, ..Default::default() };
     let sjabloon = Sjabloon { stoelen: Stoelen::Uit, kleurovergang: Some(vervagen), ..eigen_sjabloon() };
     p.door("Vormgeving", Opdracht::ZetSjabloon { sjabloon }).unwrap();
@@ -281,7 +281,7 @@ fn kleur_uit_neemt_de_overgang_van_de_stijl_ook_als_het_sjabloon_een_eigen_heeft
     p.door("Vormgeving", Opdracht::ZetSjabloon { sjabloon }).unwrap();
     p.door("Regie", Opdracht::ZetKlaar { graphic: eigen_graphic("Graphic blijft"), standpunt: None }).unwrap();
     p.door("Regie", Opdracht::Toon { versie: None }).unwrap();
-    p.door("Regie", Opdracht::ZetStoelkleuren { kleuren: vec!["#d4202c".parse().unwrap(); gedeeld::AANTAL_STOELEN] })
+    p.door("Regie", Opdracht::ZetStoelkleuren { kleuren: vec!["#d4202c".parse().unwrap(); gedeeld::zaalprofiel::STANDAARD.stoelaantal] })
         .unwrap();
 
     p.door("Regie", Opdracht::KleurUit).unwrap();

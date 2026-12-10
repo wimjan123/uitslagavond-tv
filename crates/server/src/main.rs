@@ -22,14 +22,20 @@ struct Opties {
     /// Map met het gebouwde dashboard.
     #[arg(long, default_value = "dashboard/dist")]
     dashboard: PathBuf,
-    /// Het JSON-invoerbestand met partijlijst en sets, bijvoorbeeld `cijfers/uitslag-tk2025.json`.
+    /// Map met het zaalprofiel van de Tweede Kamer uit zaal/maak.sh.
+    #[arg(long, env = "UITSLAGAVOND_ZAAL")]
+    zaal: Option<PathBuf>,
+    /// Map met het zaalprofiel van de Eerste Kamer. Zonder map geldt het synthetische proefprofiel.
+    #[arg(long, env = "UITSLAGAVOND_EERSTE_KAMER_ZAAL")]
+    eerste_kamer_zaal: Option<PathBuf>,
+    /// Een JSON-invoerbestand of een map met JSON-bestanden voor partijlijst en sets.
     /// De server leest het bij elke wijziging opnieuw in.
     #[arg(long)]
     invoer: Option<PathBuf>,
-    /// Het bestand met de Zaalindeling, bijvoorbeeld `zaalindeling/tk2025.json`. De server leest
+    /// Het bestand met het Stoelenplan, bijvoorbeeld `stoelenplan/tk2025.json`. De server leest
     /// het bij elke wijziging opnieuw in, en schrijft er een Stoel in die de Regie geeft.
-    #[arg(long)]
-    zaalindeling: Option<PathBuf>,
+    #[arg(long, alias = "zaalindeling")]
+    stoelenplan: Option<PathBuf>,
     /// Adres van de OData API van de Tweede Kamer, voor Kamerleden, Fracties en foto's.
     #[arg(long, default_value = server::opendata::BASIS)]
     open_data: String,
@@ -60,20 +66,24 @@ async fn main() -> anyhow::Result<()> {
     if !o.dashboard.join("index.html").exists() {
         tracing::warn!("geen dashboard in {}: bouw het met `npm run build` in dashboard/", o.dashboard.display());
     }
-    let server = Server::start(Instellingen {
+    let profiel = o.zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad)
+        .transpose()?.unwrap_or_else(gedeeld::zaalprofiel::standaard);
+    let eerste_kamer = o.eerste_kamer_zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad)
+        .transpose()?.unwrap_or_else(gedeeld::zaalprofiel::eerste_kamer_proef);
+    let server = Server::start_met_zaalprofielen(Instellingen {
         adres: o.adres,
         map: o.map,
         sleutel: o.sleutel,
         dashboard: Some(o.dashboard),
         invoer: o.invoer,
-        zaalindeling: o.zaalindeling,
+        stoelenplan: o.stoelenplan,
         open_data: (!o.zonder_open_data).then(|| OpenData {
             basis: o.open_data,
             elke: Duration::from_secs(o.open_data_elke.max(1) * 60),
             peildatum: o.peildatum,
             debat_direct: Some(o.debat_direct),
         }),
-    })
+    }, gedeeld::uitzendmodus::Zaalprofielen { tweede_kamer: profiel, eerste_kamer })
     .await?;
     wacht_op_stop().await?;
     tracing::info!("stoppen");

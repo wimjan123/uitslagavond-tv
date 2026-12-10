@@ -16,11 +16,16 @@ zaal=${ZAAL_MODEL:?zet ZAAL_MODEL op de map met het model van de Zaal, zie zaal/
 hier=$(cd "$(dirname "$0")" && pwd)
 
 # gescande materialen (CC0, 44 MB, niet in het model zelf)
-[ -d "$zaal/tex/polyhaven" ] || python3 "$zaal/tools/fetch_polyhaven.py"
+if [ -f "$zaal/tools/fetch_polyhaven.py" ] && [ ! -d "$zaal/tex/polyhaven" ]; then
+  python3 "$zaal/tools/fetch_polyhaven.py"
+fi
 # de Zaal bouwen
 [ -f "$zaal/blend/zaal.blend" ] || (cd "$zaal" && blender -b --python build.py)
 
+profiel="$zaal/zaal.json"
+[ -f "$profiel" ] || profiel="$hier/tweede-kamer.json"
+
 mkdir -p "$uit"
 blender -b --factory-startup "$zaal/blend/zaal.blend" --python-exit-code 1 \
-  --python "$hier/export.py" -- --uit "$(cd "$uit" && pwd)" "$@"
+  --python "$hier/export.py" -- --uit "$(cd "$uit" && pwd)" "$@" --profiel "$profiel"
 echo "Zaal klaar in $uit"

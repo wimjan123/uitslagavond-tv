@@ -21,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Kleur;
-use crate::cijfers::{Cijfers, OVERIG, ZETELS};
+use crate::cijfers::{Cijfers, OVERIG};
+use crate::zaalprofiel::{STANDAARD, Zaalprofiel};
 use crate::stemmingen::{Besluit, Stem};
 use crate::coalitie;
 use crate::zetelbalk::{self, Balkdeel, Pijl};
@@ -74,6 +75,90 @@ pub struct Stijl {
     /// krijgt de standaard.
     #[serde(default = "standaard_kleurkracht")]
     pub kleurkracht: u8,
+    /// De kleuren van de Kaart in Provinciale Staten. Een Stand van vóór de Kaart krijgt de
+    /// standaard.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub kaart: Kaartstijl,
+    /// De kleinste letter in pixels van het 1080p-beeld voor de kleine tekst van de
+    /// Kabinetsteller en de Verloopgrafiek (namen, jaartallen, "/ 38"). Is hij groter dan in
+    /// Inkt (22), dan groeien hun letters en hun opbouw naar verhouding mee; maak de Plek van
+    /// het Blok dan ook groter. Een Stijl van vóór dit veld krijgt de standaard.
+    #[serde(default = "standaard_kleinste_letter")]
+    #[ts(as = "Option<u16>", optional)]
+    pub kleinste_letter: u16,
+}
+
+/// De kleinste letter van Inkt, in pixels van het 1080p-beeld.
+pub const KLEINSTE_LETTER: u16 = 22;
+
+fn standaard_kleinste_letter() -> u16 {
+    KLEINSTE_LETTER
+}
+
+/// De kleuren van de Kaart (variant B van het kaartprototype): de zee eromheen, de
+/// provinciegrenzen, een gebied zonder cijfers, en de schalen van het Kaartbeeld. Een Stijl van
+/// vóór de schaalkleuren krijgt de standaard.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+#[ts(export)]
+pub struct Kaartstijl {
+    #[ts(type = "string")]
+    pub zee: Kleur,
+    #[ts(type = "string")]
+    pub grens: Kleur,
+    #[ts(type = "string")]
+    pub neutraal: Kleur,
+    /// Een gebied waar de uitslag binnen is, en het lichte begin van de schalen van
+    /// Partijsterkte en Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_binnen")]
+    #[ts(as = "Option<String>", optional)]
+    pub binnen: Kleur,
+    /// Volle winst bij Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_winst")]
+    #[ts(as = "Option<String>", optional)]
+    pub winst: Kleur,
+    /// Vol verlies bij Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_verlies")]
+    #[ts(as = "Option<String>", optional)]
+    pub verlies: Kleur,
+    /// Bij Partijsterkte: hoeveel procent partijkleur een aandeel van nul al krijgt.
+    #[serde(default = "Kaartstijl::standaard_sterkte_vanaf")]
+    #[ts(as = "Option<u8>", optional)]
+    pub sterkte_vanaf: u8,
+}
+
+impl Kaartstijl {
+    pub const STANDAARD: Kaartstijl = Kaartstijl {
+        zee: Kleur { r: 0x0f, g: 0x27, b: 0x40 },
+        grens: Kleur { r: 0xff, g: 0xff, b: 0xff },
+        neutraal: Kleur { r: 0x3d, g: 0x46, b: 0x54 },
+        binnen: Kleur { r: 0xd9, g: 0xdc, b: 0xe3 },
+        winst: Kleur { r: 0x2f, g: 0xa8, b: 0x4f },
+        verlies: Kleur { r: 0xd8, g: 0x34, b: 0x3a },
+        sterkte_vanaf: 12,
+    };
+
+    fn standaard_binnen() -> Kleur {
+        Self::STANDAARD.binnen
+    }
+
+    fn standaard_winst() -> Kleur {
+        Self::STANDAARD.winst
+    }
+
+    fn standaard_verlies() -> Kleur {
+        Self::STANDAARD.verlies
+    }
+
+    fn standaard_sterkte_vanaf() -> u8 {
+        Self::STANDAARD.sterkte_vanaf
+    }
+}
+
+impl Default for Kaartstijl {
+    fn default() -> Self {
+        Self::STANDAARD
+    }
 }
 
 /// De Kleurkracht van de standaardstijl, in procent.
@@ -280,6 +365,8 @@ impl Default for Stijl {
             beweging: Beweging::default(),
             kleurovergang: Kleurovergang::default(),
             kleurkracht: KLEURKRACHT,
+            kaart: Kaartstijl::default(),
+            kleinste_letter: KLEINSTE_LETTER,
         }
     }
 }
@@ -330,6 +417,8 @@ fn oude_standaard() -> Stijl {
         beweging: Beweging::default(),
         kleurovergang: Kleurovergang::default(),
         kleurkracht: KLEURKRACHT,
+        kaart: Kaartstijl::default(),
+        kleinste_letter: KLEINSTE_LETTER,
     }
 }
 
@@ -498,6 +587,21 @@ pub struct Plek {
     pub y: i32,
     pub breedte: u32,
     pub hoogte: u32,
+}
+
+impl Plek {
+    /// Of deze Plek `ander` raakt, met `marge` pixels ruimte ertussen.
+    pub fn raakt(&self, ander: &Plek, marge: i32) -> bool {
+        self.x < ander.x + ander.breedte as i32 + marge
+            && ander.x < self.x + self.breedte as i32 + marge
+            && self.y < ander.y + ander.hoogte as i32 + marge
+            && ander.y < self.y + self.hoogte as i32 + marge
+    }
+
+    /// De onderkant: `y` plus de hoogte.
+    pub fn onder(&self) -> i32 {
+        self.y + self.hoogte as i32
+    }
 }
 
 /// Een onderdeel van een Sjabloon met een eigen plek, grootte, bron en animatie.
@@ -726,6 +830,99 @@ pub enum Bloksoort {
         letter: Letterkeuze,
         naamletter: Letterkeuze,
     },
+    /// De Kabinetsteller: de Zetels van het Kabinet in de Eerste Kamer richting de Meerderheid
+    /// (38), en met `tweede_kamer` ook in de zittende Tweede Kamer richting 76. Per Kamer het
+    /// getal in `letter` en de kleur van het Blok, de naam van de Kamer en het tekort in
+    /// `naamletter` en Tekst, en een smalle balk met een streep in Accent bij de Meerderheid.
+    /// `Klein` staat in twee regels rechtsboven, `Groot` in twee kolommen onderin; met `verschil`
+    /// staat bij de Eerste Kamer het verschil met de vergelijkingsset (standaard 2023). Zonder
+    /// Kabinet of zonder Eerste Kamer-set is hij leeg.
+    Kabinetsteller {
+        formaat: Tellerformaat,
+        letter: Letterkeuze,
+        naamletter: Letterkeuze,
+        #[serde(default = "waar")]
+        tweede_kamer: bool,
+        #[serde(default)]
+        verschil: bool,
+    },
+    /// Groot Blok met het verloop van de gekozen Partij: compacte kolommen voor de laatste drie
+    /// historische verkiezingen van het onderdeel van de set (met de Zetels van haar
+    /// Voorgangers erbij, iets gedimd) en rechts de gekozen set vol in de partijkleur, met de
+    /// Zetels erboven (in `letter` en Hoofd) en het jaartal eronder (in `naamletter` en Tekst),
+    /// op een vlak in Vlak met `dekking` procent. Zonder historische sets of zonder Partij is
+    /// het Blok niet te zien. De kleur van het Blok is die van de basislijn.
+    Verloopgrafiek {
+        letter: Letterkeuze,
+        naamletter: Letterkeuze,
+        #[serde(default = "verloopdekking")]
+        dekking: u8,
+    },
+}
+
+fn verloopdekking() -> u8 {
+    VERLOOPDEKKING
+}
+
+/// De standaard dekking van het vlak achter de Verloopgrafiek, in procent: leesbaar op een
+/// lichte Kaart en op een drukke Zaal.
+pub const VERLOOPDEKKING: u8 = 82;
+
+/// Een kolom van de Verloopgrafiek.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verloopkolom {
+    /// "2019", of het jaar van de gekozen set.
+    pub jaar: String,
+    pub zetels: u16,
+    /// De gekozen set (vol), anders een historische verkiezing (gedimd).
+    pub nu: bool,
+}
+
+
+fn waar() -> bool {
+    true
+}
+
+/// De twee formaten van de Kabinetsteller.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[ts(export)]
+pub enum Tellerformaat {
+    /// Twee regels onder elkaar, rechtsboven op een waas (bij de Zetelverdeling en Zetelbalk).
+    #[default]
+    Klein,
+    /// Twee kolommen naast elkaar met grote getallen, onderin (de Kabinetsstand).
+    Groot,
+}
+
+/// Een Kamer in de Kabinetsteller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kamerteller {
+    /// "Eerste Kamer" of "Tweede Kamer".
+    pub naam: String,
+    /// De toegewezen Zetels van het Kabinet (zonder een onbesliste Zetel).
+    pub zetels: u32,
+    /// Alle Zetels van de Kamer.
+    pub totaal: u32,
+    /// De Meerderheid.
+    pub drempel: u32,
+    /// Het verschil met de vergelijkingsset en haar korte naam ("2023").
+    pub verschil: Option<(i32, String)>,
+}
+
+impl Kamerteller {
+    /// "meerderheid" of "3 tekort voor 38".
+    pub fn regel(&self) -> String {
+        coalitie::Telling { zetels: self.zetels, drempel: self.drempel }.regel()
+    }
+
+    /// Het verschil als tekst: "+3 tegenover 2023", "−2 tegenover 2023" (echt minteken) of
+    /// "0 tegenover 2023".
+    pub fn verschilregel(&self) -> Option<String> {
+        self.verschil.as_ref().map(|(v, naam)| {
+            let getal = Getalwaarde::Getal { waarde: i64::from(*v), plus: true, achter: String::new() };
+            format!("{} tegenover {naam}", getal.tekst())
+        })
+    }
 }
 
 /// Een kleurverloop op een Vlak: van de kleur van het Blok (met de dekking van het Vlak) naar
@@ -807,7 +1004,9 @@ impl Bloksoort {
             | Bloksoort::Partijregel { letter, .. }
             | Bloksoort::WinstEnVerliesgrafiek { letter, .. }
             | Bloksoort::Zetelstrook { letter, .. }
-            | Bloksoort::Kolommengrafiek { letter, .. } => Some(letter),
+            | Bloksoort::Kolommengrafiek { letter, .. }
+            | Bloksoort::Verloopgrafiek { letter, .. }
+            | Bloksoort::Kabinetsteller { letter, .. } => Some(letter),
             Bloksoort::Vlak { .. }
             | Bloksoort::Partijlogo { .. }
             | Bloksoort::Lijn { .. }
@@ -832,6 +1031,8 @@ pub enum Tekstbron {
     Coalitiepartijen,
     /// "1 tekort voor 76" of "meerderheid".
     Coalitieregel,
+    /// Aantal Zetels en Meerderheid uit het zaalprofiel.
+    Zaalzetels,
     Persoonsnaam,
     PartijVanPersoon,
 }
@@ -1019,11 +1220,35 @@ pub struct Invulling {
     /// Een Zetelbalk of Uitslaggrafiek toont de grootste zoveel Partijen van de gekozen set plus
     /// "overig"; `None`: alle.
     pub grootste: Option<u16>,
+    pub restzetel_voetnoot: bool,
     pub persoon: Option<Persoon>,
     /// De uitslag van een Stemming, voor de Blokken van de Sjablonen voor Stemmingen.
     pub stemming: Option<crate::stemmingen::Stemmingsuitslag>,
     /// De sleutels van de Partijen in de Coalitiebouwer.
     pub coalitie: Vec<String>,
+    pub meerderheidsbouwer: bool,
+    pub coalitie_namen: Option<String>,
+    pub tk_coalitie: Option<TkCoalitie>,
+    /// De historische uitslagen voor de Verloopgrafiek, van oud naar nieuw.
+    pub historie: Vec<crate::cijfers::Cijferset>,
+    /// De Regie zette de Verloopgrafiek uit voor deze Graphic.
+    pub zonder_verloopgrafiek: bool,
+    /// Het Kabinet voor een Kabinetsteller, met de koppelingen en de Tweede Kamer van de
+    /// Meerderheidsbouwer. `None`: de Kabinetsteller is leeg.
+    pub kabinet: Option<Kabinetsinvulling>,
+}
+
+/// Het Kabinet zoals een Graphic het vasthoudt.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kabinetsinvulling {
+    pub partijen: Vec<String>,
+    pub context: coalitie::Coalitiecontext,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TkCoalitie {
+    pub kamer: coalitie::TweedeKamerContext,
+    pub partijen: Vec<String>,
 }
 
 /// De persoon op een Persoonskaart: een Kamerlid of iemand die de Regie toevoegt.
@@ -1045,6 +1270,33 @@ pub struct IngevuldBlok {
     pub kleur: Kleur,
     pub animatie: Animatie,
     pub inhoud: Inhoud,
+}
+
+/// Waar de regels van de Doorrekening rechtsboven beginnen als daar niets staat.
+const MELDING_BOVEN: i32 = 52;
+
+impl IngevuldBlok {
+    /// Een waas: een Vlak met een verloop, waar tekst gewoon op mag staan.
+    pub fn is_waas(&self) -> bool {
+        matches!(&self.inhoud, Inhoud::Vlak { verloop: Some(_), .. })
+    }
+
+    /// Of het Blok iets in beeld zet: een lege tekst, een lege Kabinetsteller en een Vlak zonder
+    /// dekking, verloop en rand (zoals de waas bij een Kabinetsteller die uit staat) niet.
+    pub fn is_zichtbaar(&self) -> bool {
+        match &self.inhoud {
+            Inhoud::Tekst { tekst, .. } => !tekst.trim().is_empty(),
+            Inhoud::Kabinetsteller { kamers, .. } => !kamers.is_empty(),
+            Inhoud::Vlak { dekking, verloop, rand, .. } => *dekking > 0 || verloop.is_some() || rand.is_some(),
+            _ => true,
+        }
+    }
+}
+
+/// De plekken van de Blokken die iets in beeld zetten: daar wijkt bijvoorbeeld de legenda van
+/// de Kaart voor uit.
+pub fn zichtbare_plekken(blokken: &[IngevuldBlok]) -> Vec<Plek> {
+    blokken.iter().filter(|b| b.is_zichtbaar()).map(|b| b.plek).collect()
 }
 
 /// Wat een Blok toont. Lettertypes, logo's en foto's zijn bestandsnamen.
@@ -1078,7 +1330,8 @@ pub enum Inhoud {
     Zetelbalk {
         delen: Vec<Zeteldeel>,
         letter: String,
-        lijn_bij_76: bool,
+        meerderheidslijn: Option<u32>,
+        totaal_zetels: u32,
         naamletter: String,
         labels: bool,
         /// Een losse Zetelbalk: een label staat in zijn deel als het past, anders eronder op een
@@ -1199,6 +1452,8 @@ pub enum Inhoud {
     /// Leeg: niets te tonen. `delen` vult de strook van links naar rechts, met de Zetels zonder
     /// Partij achteraan; `labels` staan onder de strook.
     Zetelstrook {
+        meerderheid: u32,
+        totaal_zetels: u32,
         delen: Vec<Zeteldeel>,
         labels: Vec<Partijlabel>,
         letter: String,
@@ -1219,6 +1474,35 @@ pub enum Inhoud {
         naamletter: String,
         tekstkleur: Kleur,
         naamkleur: Kleur,
+    },
+    /// Leeg: niets te tonen, ook geen vlak. De laatste kolom is de gekozen set.
+    Verloopgrafiek {
+        kolommen: Vec<Verloopkolom>,
+        partijkleur: Kleur,
+        letter: String,
+        naamletter: String,
+        /// De Zetels (Hoofd uit de Stijl).
+        tekstkleur: Kleur,
+        /// De jaartallen (Tekst uit de Stijl).
+        naamkleur: Kleur,
+        /// Het vlak erachter (Vlak uit de Stijl) met zijn dekking in procent.
+        vlakkleur: Kleur,
+        dekking: u8,
+        /// [`Stijl::kleinste_letter`].
+        kleinste_letter: u16,
+    },
+    /// Leeg: niets te tonen (geen Kabinet of geen Eerste Kamer-set).
+    Kabinetsteller {
+        formaat: Tellerformaat,
+        kamers: Vec<Kamerteller>,
+        letter: String,
+        naamletter: String,
+        /// De kleur van de namen en de regels (Tekst uit de Stijl).
+        tekstkleur: Kleur,
+        /// De kleur van de streep bij de Meerderheid en van "meerderheid" (Accent uit de Stijl).
+        accentkleur: Kleur,
+        /// [`Stijl::kleinste_letter`].
+        kleinste_letter: u16,
     },
     /// Leeg zonder Stemming.
     Namenlijst {
@@ -1419,6 +1703,10 @@ pub const STEM_VOOR: Kleur = Kleur { r: 0x29, g: 0xb8, b: 0x94 };
 pub const STEM_TEGEN: Kleur = Kleur { r: 0xc0, g: 0x28, b: 0x3a };
 
 /// De `id` van de vaste Sjablonen voor Stemmingen.
+pub fn is_stemmingssjabloon(id: &str) -> bool {
+    matches!(id, UITSLAG_STEMMING | HOOFDELIJKE_STEMMING | FRACTIES_VOOR_EN_TEGEN)
+}
+
 pub const UITSLAG_STEMMING: &str = "uitslag-stemming";
 pub const FRACTIES_VOOR_EN_TEGEN: &str = "fracties-voor-en-tegen";
 pub const HOOFDELIJKE_STEMMING: &str = "hoofdelijke-stemming";
@@ -1428,6 +1716,10 @@ pub const VELD_TITEL: &str = "titel";
 impl Sjabloon {
     /// Zoekt elke bron op en kiest kleuren en lettertypes uit de Stijl.
     pub fn vul_in(&self, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl) -> Vec<IngevuldBlok> {
+        self.vul_in_voor(i, cijfers, stijl, &STANDAARD)
+    }
+
+    pub fn vul_in_voor(&self, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, profiel: &Zaalprofiel) -> Vec<IngevuldBlok> {
         let in_naambalk: Vec<usize> = self
             .blokken
             .iter()
@@ -1447,13 +1739,17 @@ impl Sjabloon {
                 plek: b.plek,
                 kleur: b.kleur.in_stijl(stijl),
                 animatie: b.animatie,
-                inhoud: inhoud(b, i, cijfers, stijl, in_naambalk.contains(&n)),
+                inhoud: inhoud(b, i, cijfers, stijl, in_naambalk.contains(&n), profiel),
             })
             .collect();
-        // een Vlak bij een lege tekst is niet te zien
+        // een Vlak bij een lege tekst (of een lege Kabinetsteller) is niet te zien
         let leeg: Vec<bool> = blokken
             .iter()
-            .map(|b| matches!(&b.inhoud, Inhoud::Tekst { tekst, .. } if tekst.trim().is_empty()))
+            .map(|b| match &b.inhoud {
+                Inhoud::Tekst { tekst, .. } => tekst.trim().is_empty(),
+                Inhoud::Kabinetsteller { kamers, .. } => kamers.is_empty(),
+                _ => false,
+            })
             .collect();
         for (b, ingevuld) in self.blokken.iter().zip(&mut blokken) {
             if let Bloksoort::Vlak { bij_tekst: Some(n), .. } = &b.soort
@@ -1465,6 +1761,57 @@ impl Sjabloon {
                 *rand = None;
             }
         }
+        if let Some(set) = i.set.as_deref().and_then(|id| cijfers.set(id))
+            && let Some(details) = &set.doorrekening
+        {
+            let regels = (i.sjabloon == ZETELVERDELING).then(|| set.label.clone()).into_iter()
+                .chain(details.melding_onbeslist())
+                .chain(i.restzetel_voetnoot.then(|| details.restzetelregel()).flatten());
+            let regels: Vec<_> = regels.collect();
+            if !regels.is_empty() {
+                // rechtsboven staat misschien al iets (de kleine Kabinetsteller, het logo van de
+                // omroep, een naambalk): de regels komen eronder, net als de legenda op de Kaart
+                let hoogte = 39 * regels.len() as u32;
+                let mut boven = MELDING_BOVEN;
+                while let Some(onder) = blokken
+                    .iter()
+                    .filter(|b| b.is_zichtbaar() && !b.is_waas())
+                    .filter(|b| plek(1000, boven, 824, hoogte).raakt(&b.plek, 0))
+                    .map(|b| b.plek.onder() + 10)
+                    .max()
+                    .filter(|&onder| onder > boven && onder < 540)
+                {
+                    boven = onder;
+                }
+                let mut toevoegingen = Vec::new();
+                if self.achtergrond == Achtergrond::Zaal && !i.meerderheidsbouwer {
+                    toevoegingen.push(if boven > MELDING_BOVEN {
+                        // wat erboven staat heeft meestal al een waas: deze reikt verder omlaag
+                        waas_boven(boven as u32 + 160, 50)
+                    } else {
+                        waas_boven(210, 78)
+                    });
+                }
+                for (n, tekst) in regels.into_iter().enumerate() {
+                    let (plek, uitlijning) = if i.meerderheidsbouwer {
+                        let y = if i.sjabloon == COALITIEBALK { 640 } else { 185 };
+                        (plek(96, y, 1500, 38), Uitlijning::Links)
+                    } else {
+                        (plek(1000, boven + 39 * n as i32, 824, 38), Uitlijning::Rechts)
+                    };
+                    toevoegingen.push(regel(plek, Tekstbron::Vast(tekst), 29, Stijlkleur::Tekst, uitlijning));
+                }
+                blokken.extend(toevoegingen.into_iter().map(|b| IngevuldBlok {
+                    plek: b.plek,
+                    kleur: b.kleur.in_stijl(stijl),
+                    animatie: b.animatie,
+                    inhoud: inhoud(&b, i, cijfers, stijl, true, profiel),
+                }));
+            }
+        }
+        if i.meerderheidsbouwer {
+            blokken.extend(tk_coalitieblokken(i.tk_coalitie.as_ref(), i.sjabloon == COALITIEBALK, stijl));
+        }
         blokken
     }
 
@@ -1475,6 +1822,91 @@ impl Sjabloon {
             b.soort.letter().into_iter().chain(tweede_letter(&b.soort)).map(|l| l.in_stijl(stijl))
         })
     }
+}
+
+fn tk_coalitieblokken(tk: Option<&TkCoalitie>, met_balk: bool, stijl: &Stijl) -> Vec<IngevuldBlok> {
+    let (p, uitlijning) = if met_balk {
+        (plek(96, 950, 1728, 32), Uitlijning::Links)
+    } else {
+        (plek(884, 69, 432, 36), Uitlijning::Rechts)
+    };
+    let balkplek = plek(96, 988, 1400, 26);
+    let Some(tk) = tk else {
+        // Behoud de plekken zodat de Renderer alleen de TK-elementen bijwerkt.
+        return [p].into_iter().chain(met_balk.then_some(balkplek)).map(|plek| IngevuldBlok {
+            plek,
+            kleur: stijl.kleur(Stijlkleur::Vlak),
+            animatie: vervaag(0),
+            inhoud: Inhoud::Vlak { hoek: 0, dekking: 0, verloop: None, draaiing: 0, rand: None, om_tekst: None },
+        }).collect();
+    };
+
+    let telling = coalitie::Telling::van(&tk.kamer.set, &tk.partijen);
+    let tekst = format!("Tweede Kamer · {} / {}", telling.zetels, telling.drempel);
+    let mut blokken = vec![regel(p, Tekstbron::Vast(tekst), 26, Stijlkleur::Tekst, uitlijning)];
+    if met_balk {
+        let mut balk = zetelbalk_blok(balkplek, false, false);
+        if let Bloksoort::Zetelbalk { coalitie, labels, .. } = &mut balk.soort {
+            *coalitie = true;
+            *labels = false;
+        }
+        blokken.push(balk);
+    }
+    let i = Invulling {
+        set: Some(tk.kamer.set.id.clone()),
+        coalitie: tk.partijen.clone(),
+        ..Default::default()
+    };
+    let cijfers = Cijfers {
+        partijen: tk.kamer.partijen.clone(),
+        sets: vec![tk.kamer.set.clone()],
+        ..Default::default()
+    };
+    blokken.into_iter().map(|b| IngevuldBlok {
+        plek: b.plek,
+        kleur: b.kleur.in_stijl(stijl),
+        animatie: b.animatie,
+        inhoud: inhoud(&b, &i, &cijfers, stijl, true, &STANDAARD),
+    }).collect()
+}
+
+/// De Kamers van de Kabinetsteller: de Eerste Kamer uit de gekozen set (alleen een Eerste
+/// Kamer-set of de Doorrekening), met het verschil tegen `vorige`, en de zittende Tweede Kamer uit
+/// de context. Een Partij telt via haar Voorganger ook bij een andere naam in de andere Kamer; een
+/// onbesliste Zetel telt niet mee. Leeg zonder Kabinet.
+fn kabinetstelling(
+    i: &Invulling,
+    set: Option<&crate::cijfers::Cijferset>,
+    vorige: Option<&crate::cijfers::Cijferset>,
+    totaal: u32,
+    drempel: u32,
+    tweede_kamer: bool,
+) -> Vec<Kamerteller> {
+    let (Some(k), Some(set)) = (&i.kabinet, set) else {
+        return Vec::new();
+    };
+    if set.onderdeel != crate::cijfers::Onderdeel::EersteKamer {
+        return Vec::new();
+    }
+    let zetels = k.context.telling(set, &k.partijen, drempel).zetels;
+    let verschil = vorige.filter(|v| v.id != set.id).map(|v| {
+        let toen = k.context.telling(v, &k.partijen, drempel).zetels;
+        let naam = v.jaar.map_or_else(|| v.label.clone(), |j| j.to_string());
+        (zetels as i32 - toen as i32, naam)
+    });
+    let mut kamers = vec![Kamerteller { naam: "Eerste Kamer".into(), zetels, totaal, drempel, verschil }];
+    if tweede_kamer && let Some(tk) = &k.context.tweede_kamer {
+        let tk_totaal = STANDAARD.stoelaantal as u32;
+        let tk_drempel = STANDAARD.meerderheid;
+        kamers.push(Kamerteller {
+            naam: "Tweede Kamer".into(),
+            zetels: k.context.telling(&tk.set, &k.partijen, tk_drempel).zetels,
+            totaal: tk_totaal,
+            drempel: tk_drempel,
+            verschil: None,
+        });
+    }
+    kamers
 }
 
 /// De labels van de Zetelverdeling: per Partij met Zetels in de set, in de volgorde van de
@@ -1501,7 +1933,38 @@ fn partijlabels(i: &Invulling, set: Option<&crate::cijfers::Cijferset>, cijfers:
         .collect()
 }
 
-fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_regel: bool) -> Inhoud {
+/// De kolommen van de Verloopgrafiek: de historische uitslagen van het onderdeel van `set` van
+/// vóór die set (de laatste [`crate::cijfers::VERLOOP_JAREN`]) met de Zetels van `partij` en haar
+/// Voorgangers samen, en dan `set` zelf. Zonder historische uitslagen: geen kolommen.
+pub fn verloopkolommen(set: &crate::cijfers::Cijferset, partij: &crate::cijfers::Partij, historie: &[crate::cijfers::Cijferset]) -> Vec<Verloopkolom> {
+    let mut eerder: Vec<&crate::cijfers::Cijferset> = historie
+        .iter()
+        .filter(|h| h.onderdeel == set.onderdeel && h.id != set.id && h.jaar.is_some())
+        .filter(|h| set.jaar.is_none_or(|nu| h.jaar.is_some_and(|j| j < nu)))
+        .collect();
+    eerder.sort_by_key(|h| h.jaar);
+    let n = eerder.len().saturating_sub(crate::cijfers::VERLOOP_JAREN);
+    if eerder.is_empty() {
+        return Vec::new();
+    }
+    let voorgangers = partij.voorgangers_in(set.onderdeel);
+    let zetels = |s: &crate::cijfers::Cijferset| {
+        let samen = s.zetels_van(&partij.sleutel) + voorgangers.iter().map(|v| s.zetels_van(v)).sum::<u32>();
+        samen.min(u32::from(u16::MAX)) as u16
+    };
+    let jaar_nu = set
+        .jaar
+        .map(|j| j.to_string())
+        .or_else(|| set.tijd.as_deref().and_then(|t| t.get(..4)).filter(|j| j.chars().all(|c| c.is_ascii_digit())).map(str::to_owned))
+        .unwrap_or_else(|| "nu".into());
+    eerder[n..]
+        .iter()
+        .map(|h| Verloopkolom { jaar: h.jaar.map(|j| j.to_string()).unwrap_or_default(), zetels: zetels(h), nu: false })
+        .chain([Verloopkolom { jaar: jaar_nu, zetels: set.zetels_van(&partij.sleutel).min(u32::from(u16::MAX)) as u16, nu: true }])
+        .collect()
+}
+
+fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_regel: bool, profiel: &Zaalprofiel) -> Inhoud {
     let (soort, kleur) = (&blok.soort, &blok.kleur);
     let partij_van = |bron: Partijbron| {
         let sleutel = match bron {
@@ -1511,13 +1974,16 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
         sleutel.and_then(|s| cijfers.partij(s))
     };
     let set = || i.set.as_deref().and_then(|s| cijfers.set(s));
+    let (totaal_zetels, meerderheid) = set()
+        .and_then(|s| cijfers.zetelaantal_van_set(s))
+        .map_or((profiel.stoelaantal as u32, profiel.meerderheid), |n| (u32::from(n), u32::from(n / 2 + 1)));
     let vorige_set = || i.vorige_set.as_deref().and_then(|s| cijfers.set(s));
     let volgorde: Vec<String> = cijfers.partijen.iter().map(|p| p.sleutel.clone()).collect();
     // De Partijen met een eigen deel: uit de gekozen (nieuwste) set, ook voor de vorige set.
     let gekozen = || set().map(|s| zetelbalk::grootste(s, &volgorde, i.grootste)).unwrap_or_default();
-    let telling = || set().map_or(coalitie::Telling { zetels: 0 }, |s| coalitie::Telling::van(s, &i.coalitie));
+    let telling = || set().map_or(coalitie::Telling { zetels: 0, drempel: meerderheid }, |s| coalitie::Telling::van_voor(s, &i.coalitie, meerderheid));
     let deel = |d: &Balkdeel, pijl: Option<Pijl>| {
-        let zetels = d.zetels.min(ZETELS) as u16;
+        let zetels = d.zetels.min(totaal_zetels) as u16;
         match d.partij.as_deref().and_then(|p| cijfers.partij(p)) {
             Some(p) => Zeteldeel {
                 partij: Some(p.sleutel.clone()),
@@ -1540,6 +2006,8 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
         }
     };
     let tekst_van = |bron: &Tekstbron| match bron {
+        Tekstbron::Vast(t) if i.meerderheidsbouwer && t == "Coalitie" => "Meerderheid".into(),
+        Tekstbron::Vast(t) if i.meerderheidsbouwer && t == "zetels samen" => "Eerste Kamer".into(),
         Tekstbron::Vast(t) => t.clone(),
         Tekstbron::Veld(v) => i.velden.get(v).cloned().unwrap_or_default(),
         Tekstbron::Partijnaam => partij_van(Partijbron::Partij)
@@ -1551,6 +2019,9 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             .map(|s| format!("zetels tegenover {}", s.label))
             .unwrap_or_default(),
         Tekstbron::Coalitiepartijen => {
+            if let Some(namen) = &i.coalitie_namen {
+                return namen.clone();
+            }
             let korte: Vec<&str> = coalitie::op_volgorde(&volgorde, &i.coalitie)
                 .iter()
                 .filter_map(|p| cijfers.partij(p))
@@ -1559,6 +2030,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             coalitie::namen(&korte)
         }
         Tekstbron::Coalitieregel => telling().regel(),
+        Tekstbron::Zaalzetels => format!("{totaal_zetels} zetels · meerderheid {meerderheid}"),
         Tekstbron::Persoonsnaam => i
             .persoon
             .as_ref()
@@ -1703,13 +2175,13 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 }
             }
             let totaal: u32 = delen.iter().map(|d| u32::from(d.zetels)).sum();
-            if totaal < ZETELS {
+            if totaal < totaal_zetels {
                 delen.push(Zeteldeel {
                     partij: None,
                     kort: String::new(),
                     kleur: stijl.kleur(Stijlkleur::Tekst),
                     dekking: RESTDEKKING,
-                    zetels: (ZETELS - totaal) as u16,
+                    zetels: (totaal_zetels - totaal) as u16,
                     pijl: None,
                     winst: None,
                 });
@@ -1717,7 +2189,8 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             Inhoud::Zetelbalk {
                 delen,
                 letter: letter.in_stijl(stijl),
-                lijn_bij_76: *lijn_bij_76,
+                meerderheidslijn: lijn_bij_76.then_some(meerderheid),
+                totaal_zetels,
                 naamletter: naamletter.in_stijl(stijl),
                 labels: *labels,
                 twee_labelrijen: *labels && !*vorige && !*pijlen && !*met_coalitie,
@@ -1790,18 +2263,20 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 .map(|d| deel(d, None))
                 .collect();
             let totaal: u32 = delen.iter().map(|d| u32::from(d.zetels)).sum();
-            if totaal < ZETELS {
+            if totaal < totaal_zetels {
                 delen.push(Zeteldeel {
                     partij: None,
                     kort: String::new(),
                     kleur: stijl.kleur(Stijlkleur::Tekst),
                     dekking: RESTDEKKING,
-                    zetels: (ZETELS - totaal) as u16,
+                    zetels: (totaal_zetels - totaal) as u16,
                     pijl: None,
                     winst: None,
                 });
             }
             Inhoud::Zetelstrook {
+                meerderheid,
+                totaal_zetels,
                 delen,
                 labels: partijlabels(i, set(), cijfers),
                 letter: letter.in_stijl(stijl),
@@ -1840,6 +2315,33 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 naamkleur: stijl.kleur(Stijlkleur::Tekst),
             }
         }
+        Bloksoort::Verloopgrafiek { letter, naamletter, dekking } => {
+            let partij = partij_van(Partijbron::Partij);
+            let kolommen = match (set(), partij) {
+                (Some(s), Some(p)) if !i.zonder_verloopgrafiek => verloopkolommen(s, p, &i.historie),
+                _ => Vec::new(),
+            };
+            Inhoud::Verloopgrafiek {
+                kolommen,
+                partijkleur: partij.and_then(|p| p.kleur.parse().ok()).unwrap_or(GRIJS),
+                letter: letter.in_stijl(stijl),
+                naamletter: naamletter.in_stijl(stijl),
+                tekstkleur: stijl.kleur(Stijlkleur::Hoofd),
+                naamkleur: stijl.kleur(Stijlkleur::Tekst),
+                vlakkleur: stijl.kleur(Stijlkleur::Vlak),
+                dekking: *dekking,
+                kleinste_letter: stijl.kleinste_letter,
+            }
+        }
+        Bloksoort::Kabinetsteller { formaat, letter, naamletter, tweede_kamer, verschil } => Inhoud::Kabinetsteller {
+            formaat: *formaat,
+            kamers: kabinetstelling(i, set(), vorige_set().filter(|_| *verschil), totaal_zetels, meerderheid, *tweede_kamer),
+            letter: letter.in_stijl(stijl),
+            naamletter: naamletter.in_stijl(stijl),
+            tekstkleur: stijl.kleur(Stijlkleur::Tekst),
+            accentkleur: stijl.kleur(Stijlkleur::Accent),
+            kleinste_letter: stijl.kleinste_letter,
+        },
         Bloksoort::Partijlogo { bron, hoek } => match partij_van(*bron) {
             Some(p) => Inhoud::Partijlogo {
                 logo: p.logo.clone(),
@@ -2057,6 +2559,7 @@ pub fn vaste_sjablonen() -> Vec<Sjabloon> {
         partij_uitgelicht(),
         coalitie_in_de_zaal(),
         coalitiebalk(),
+        kabinetsstand(),
         uitslag_stemming(),
         fracties_voor_en_tegen(),
         hoofdelijke_stemming(),
@@ -2074,6 +2577,8 @@ pub const PARTIJ_UITGELICHT: &str = "partij-uitgelicht";
 /// De `id`'s van de Sjablonen van de Coalitiebouwer.
 pub const COALITIE: &str = "coalitie";
 pub const COALITIEBALK: &str = "coalitiebalk";
+/// De `id` van de Kabinetsstand (alleen de Eerste Kamer).
+pub const KABINETSSTAND: &str = "kabinetsstand";
 /// Voor de sleutel van een Partij buiten de coalitie in de Coalitiebalk: een eigen deel, apart
 /// van haar deel in de coalitie.
 pub const RESTDEEL: &str = "rest:";
@@ -2316,6 +2821,9 @@ fn zetelverdeling() -> Sjabloon {
                 kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
                 animatie: vervaag(120),
             },
+            // aan per Graphic (alleen de Eerste Kamer): de kleine Kabinetsteller rechtsboven
+            kabinetswaas(3),
+            kabinetsteller_klein(),
         ],
         kleurovergang: Some(Kleurovergang::standaard(Overgangsvorm::Opbouw)),
     }
@@ -2552,7 +3060,7 @@ fn hoofdelijke_stemming() -> Sjabloon {
 
 /// De regel rechts naast de titel van een Sjabloon met cijfers: "150 zetels · meerderheid 76".
 fn meerderheid(p: Plek) -> Blok {
-    regel(p, Tekstbron::Vast("150 zetels · meerderheid 76".into()), 30, Stijlkleur::Tekst, Uitlijning::Rechts)
+    regel(p, Tekstbron::Zaalzetels, 30, Stijlkleur::Tekst, Uitlijning::Rechts)
 }
 
 /// Een Zetelbalk van 52 pixels hoog: de lijn bij 76 in Accent met "76" erboven, en onder elk
@@ -2595,9 +3103,42 @@ fn zetelbalk_sjabloon() -> Sjabloon {
             setnaam,
             meerderheid(plek(1224, 750, 600, 42)),
             zetelbalk_blok(plek(96, 838, 1728, 52), false, false),
+            // aan per Graphic (alleen de Eerste Kamer): de kleine Kabinetsteller rechtsboven
+            kabinetswaas(6),
+            kabinetsteller_klein(),
         ],
         kleurovergang: None,
     }
+}
+
+/// De plek van de kleine Kabinetsteller rechtsboven, binnen title safe.
+pub const KABINETSTELLER_KLEIN: Plek = Plek { x: 1404, y: 54, breedte: 420, hoogte: 132 };
+
+/// De kleine Kabinetsteller rechtsboven: twee regels, de Eerste Kamer richting de Meerderheid en
+/// de Tweede Kamer richting 76. Leeg als de Graphic hem niet aan heeft.
+pub fn kabinetsteller_klein() -> Blok {
+    Blok {
+        plek: KABINETSTELLER_KLEIN,
+        soort: Bloksoort::Kabinetsteller {
+            formaat: Tellerformaat::Klein,
+            letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
+            naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
+            tweede_kamer: true,
+            verschil: false,
+        },
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
+        animatie: animatie(Erin::Optellen, Eruit::Vervagen, 300),
+    }
+}
+
+/// Een subtiele waas bovenin achter de kleine Kabinetsteller (Blok `teller` in het Sjabloon):
+/// alleen te zien als de teller iets toont.
+fn kabinetswaas(teller: u16) -> Blok {
+    let mut waas = waas_boven(260, 66);
+    if let Bloksoort::Vlak { bij_tekst, .. } = &mut waas.soort {
+        *bij_tekst = Some(teller);
+    }
+    waas
 }
 
 /// Twee sets naast elkaar: twee Zetelbalken onder elkaar, de oudste set boven en de nieuwste
@@ -2696,9 +3237,10 @@ fn winst_en_verlies() -> Sjabloon {
     }
 }
 
-/// Partij uitgelicht: haar Stoelen in haar kleur, de rest grijs (dat doet de Zaal). Linksboven op
-/// een waas groot haar Zetels met "zetels" eronder, en rechts daarvan de naam van de Partij als
-/// kop met de naam van de set eronder.
+/// Partij uitgelicht: haar Stoelen in haar kleur, de rest grijs (dat doet de Zaal; bij een
+/// Provincie kleurt de Kaart op haar sterkte). Linksboven op een waas groot haar Zetels met
+/// "zetels" eronder, en rechts daarvan de naam van de Partij als kop met de naam van de set
+/// eronder. Linksonder de Verloopgrafiek.
 fn partij_uitgelicht() -> Sjabloon {
     Sjabloon {
         id: PARTIJ_UITGELICHT.into(),
@@ -2725,8 +3267,26 @@ fn partij_uitgelicht() -> Sjabloon {
             regel(plek(96, 170, 196, 42), Tekstbron::Vast("zetels".into()), 30, Stijlkleur::Tekst, Uitlijning::Rechts),
             kop(plek(332, 66, 1490, 92), Tekstbron::Partijnaam, 72),
             regel(plek(334, 160, 1490, 42), Tekstbron::Setnaam, 30, Stijlkleur::Tekst, Uitlijning::Links),
+            verloopgrafiek_blok(VERLOOPGRAFIEK_PLEK),
         ],
         kleurovergang: None,
+    }
+}
+
+/// De plek van de Verloopgrafiek in Partij uitgelicht: linksonder, binnen de titelveilige rand.
+pub const VERLOOPGRAFIEK_PLEK: Plek = Plek { x: 96, y: 724, breedte: 520, hoogte: 292 };
+
+/// De Verloopgrafiek: compacte kolommen op een vlak, die na de kop in beeld komen.
+pub fn verloopgrafiek_blok(p: Plek) -> Blok {
+    Blok {
+        plek: p,
+        soort: Bloksoort::Verloopgrafiek {
+            letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
+            naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
+            dekking: VERLOOPDEKKING,
+        },
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
+        animatie: vervaag(300),
     }
 }
 
@@ -2805,6 +3365,46 @@ fn coalitiebalk() -> Sjabloon {
         // de Stoelen boven de waas (council-ronde 3)
         standpunt: Some(crate::camera::BOVEN_HET_PANEEL.into()),
         blokken,
+        kleurovergang: None,
+    }
+}
+
+/// De plek van de grote Kabinetsteller onderin de Kabinetsstand.
+pub const KABINETSTELLER_GROOT: Plek = Plek { x: 96, y: 800, breedte: 1728, hoogte: 226 };
+
+/// De Kabinetsstand (alleen de Eerste Kamer): de Partijen van het Kabinet lichten op in de Zaal
+/// als één blok links met de lijn bij de Meerderheid op de vloer (dat doet de Zaal, net als bij
+/// Coalitie in de Zaal). Onderin op een waas de titel "Kabinet" met de Partijen eronder, en de
+/// grote Kabinetsteller: de Eerste Kamer richting 38 met het verschil tegen de vergelijkingsset,
+/// en de zittende Tweede Kamer richting 76.
+fn kabinetsstand() -> Sjabloon {
+    let [kop_blok, partijen] = titel_op(640, Tekstbron::Vast("Kabinet".into()), Tekstbron::Coalitiepartijen);
+    Sjabloon {
+        id: KABINETSSTAND.into(),
+        naam: "Kabinetsstand".into(),
+        groep: "Coalitiebouwer".into(),
+        snelheid: 100,
+        achtergrond: Achtergrond::Zaal,
+        stoelen: Stoelen::Gegevens,
+        // zoals Coalitie in de Zaal: op het blok links en open naar de lijn bij de Meerderheid
+        standpunt: Some(crate::camera::COALITIE_GRENS.into()),
+        blokken: vec![
+            waas_onder(520, 92),
+            kop_blok,
+            partijen,
+            Blok {
+                plek: KABINETSTELLER_GROOT,
+                soort: Bloksoort::Kabinetsteller {
+                    formaat: Tellerformaat::Groot,
+                    letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
+                    naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
+                    tweede_kamer: true,
+                    verschil: true,
+                },
+                kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
+                animatie: animatie(Erin::Optellen, Eruit::Vervagen, 300),
+            },
+        ],
         kleurovergang: None,
     }
 }
@@ -3005,7 +3605,7 @@ impl Sjabloon {
     pub fn heeft_partij(&self) -> bool {
         self.stoelen == Stoelen::PartijUitgelicht
             || self.blokken.iter().any(|b| match &b.soort {
-                Bloksoort::Partijlogo { .. } | Bloksoort::Partijregel { .. } => true,
+                Bloksoort::Partijlogo { .. } | Bloksoort::Partijregel { .. } | Bloksoort::Verloopgrafiek { .. } => true,
                 Bloksoort::Tekst { bron: Tekstbron::Partijnaam, .. } => true,
                 Bloksoort::Getal { bron: Getalbron::Zetels | Getalbron::Winst, .. } => true,
                 _ => false,
@@ -3019,7 +3619,7 @@ impl Sjabloon {
             PARTIJ_UITGELICHT => CameraProfiel::Partij,
             "persoonskaart" => CameraProfiel::PersoonSjabloon,
             ZETELVERDELING => CameraProfiel::HeleZaal,
-            COALITIE => CameraProfiel::CoalitieZaal,
+            COALITIE | KABINETSSTAND => CameraProfiel::CoalitieZaal,
             ZETELBALK | TWEE_SETS | COALITIEBALK | UITSLAG_STEMMING => CameraProfiel::BovenPaneel,
             UITSLAG_PER_PARTIJ | WINST_EN_VERLIES | FRACTIES_VOOR_EN_TEGEN | HOOFDELIJKE_STEMMING => {
                 CameraProfiel::GrootPaneel
@@ -3073,7 +3673,9 @@ fn tweede_letter(soort: &Bloksoort) -> Option<&Letterkeuze> {
         | Bloksoort::Fractielijst { tekstletter: l, .. }
         | Bloksoort::Partijregel { tekstletter: l, .. }
         | Bloksoort::Zetelstrook { naamletter: l, .. }
-        | Bloksoort::Kolommengrafiek { naamletter: l, .. } => Some(l),
+        | Bloksoort::Kolommengrafiek { naamletter: l, .. }
+        | Bloksoort::Verloopgrafiek { naamletter: l, .. }
+        | Bloksoort::Kabinetsteller { naamletter: l, .. } => Some(l),
         _ => None,
     }
 }
