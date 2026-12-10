@@ -12,3 +12,4 @@ De server rekent de camerapositie 100 keer per seconde zelf uit en stuurt die na
 - De server heeft de onzichtbare ruimte nodig waarin de camera mag vliegen, zodat hij zelf kan voorkomen dat de camera door een muur of tussen de Stoelen gaat.
 - Opslaan als Standpunt en opnemen als Camerarit lezen de positie bij de server. De Ether hoeft niets terug te melden.
 - Ook voor de Kaart (Nederland totaal, Nederland met ruimte voor paneel en de 12 automatische provincie-Standpunten uit het RD-kaartbestand) rekent de server de camera uit, zodat Ether en Reserve ook op de Kaart gelijk blijven.
+- Ook de camera van de Videowand rekent de server uit, als derde spoor in `Camerabeeld` naast Ether en Voorbeeld (#74). De wand-Renderer en het derde beeld van de Preview-renderer tonen zo dezelfde zoom. Een tik op de wand gaat toch al als Opdracht naar de server; de camerastand komt in dezelfde ronde terug, dus de aanraakrespons wordt hierdoor niet zichtbaar trager.

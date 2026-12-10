@@ -131,7 +131,7 @@ impl Proef {
     /// De camera van de Ether (en het Voorbeeld) op deze plek, met een nieuwe snede.
     fn camera(&mut self, punt: Camerapunt) {
         self.tik += 10;
-        let beeld = Camerabeeld { tik: self.tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None };
+        let beeld = Camerabeeld { tik: self.tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
         self.app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
     }
 

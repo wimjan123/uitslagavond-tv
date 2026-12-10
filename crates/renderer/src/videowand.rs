@@ -8,11 +8,11 @@
 //!
 //! De Renderer houdt zelf niets bij: een tik wordt via [`tik`] een gewone Opdracht naar de server,
 //! en het beeld verandert pas als de nieuwe Stand binnenkomt. De camera van de wand rekent de
-//! Renderer zelf uit (er is maar één wand), met dezelfde zoom als de Kaart-Standpunten.
+//! server uit, net als die van de Ether (ADR 0002); hij komt in [`Cameraplekken::videowand`].
 
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
-use gedeeld::camera::{Camerapunt, Camerastand, zachte_voortgang};
+use gedeeld::camera::{Camerapunt, Camerastand};
 use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
 use gedeeld::onderdeel::Onderdeel;
 use gedeeld::sjabloon::Stijl;
@@ -21,7 +21,7 @@ use gedeeld::volger::Opdrachtzender;
 use gedeeld::{Graphic, Kaartmodus, Kleur, Opdracht, Stand, Uitzendmodus};
 
 use crate::bestanden::Bestanden;
-use crate::camera::{Cameraplekken, ZetCamera};
+use crate::camera::Cameraplekken;
 use crate::graphic::Bron;
 use crate::kaart::{srgb, tekst};
 use crate::volging::Standen;
@@ -158,9 +158,8 @@ pub struct VideowandPlugin {
 
 impl Plugin for VideowandPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Wandcamera>()
-            .init_resource::<Wanduitgang>()
-            .add_systems(PostUpdate, zet_wandcamera.in_set(ZetCamera).after(crate::camera::zet_camera))
+        app.init_resource::<Wanduitgang>()
+            .init_resource::<Cameraplekken>()
             .add_systems(Update, (maak_wandlaag, werk_wandlaag_bij).chain());
         if self.aanraking {
             app.add_systems(Update, lees_aanraking);
@@ -189,44 +188,6 @@ impl Wanduitgang {
     }
 }
 
-/// De camera van de wand: zoomt van waar hij was naar het nieuwe Kaart-Standpunt.
-#[derive(Resource, Default)]
-pub struct Wandcamera {
-    letter: Option<String>,
-    van: Option<Camerastand>,
-    naar: Option<Camerastand>,
-    begin: f32,
-    /// Waar de camera nu staat.
-    pub nu: Option<Camerastand>,
-}
-
-fn zet_wandcamera(tijd: Res<Time>, standen: Res<Standen>, mut c: ResMut<Wandcamera>, mut plekken: ResMut<Cameraplekken>) {
-    let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
-    if stand.uitzendmodus != Uitzendmodus::ProvincialeStaten {
-        plekken.videowand = None;
-        return;
-    }
-    let w = &stand.videowand;
-    let letter = if w.stand == Wandstand::Meerderheid { kaart::NEDERLAND } else { w.standpunt.as_str() };
-    let standpunt = stand.standpunt(letter).filter(|s| s.wereld == Wereld::Kaart);
-    let Some(naar) = standpunt.map(|s| s.stand).or_else(|| kaart::standpunten().first().map(|s| s.stand)) else { return };
-    let nu_s = tijd.elapsed_secs();
-    if c.letter.as_deref() != Some(letter) {
-        c.van = c.nu.or(Some(naar));
-        c.naar = Some(naar);
-        // de eerste keer (na het opstarten): meteen het eindbeeld (ADR 0001)
-        c.begin = if c.nu.is_none() { nu_s - kaart::ZOOM_S } else { nu_s };
-        c.letter = Some(letter.into());
-    }
-    let (Some(van), Some(naar)) = (c.van, c.naar) else { return };
-    let t = ((nu_s - c.begin) / kaart::ZOOM_S).clamp(0.0, 1.0);
-    let s = zachte_voortgang(t, 1.0, 1.0);
-    let stand_nu = if t >= 1.0 { naar } else { kaart::tussen(&van, &naar, s) };
-    c.nu = Some(stand_nu);
-    let provincie = standpunt.and_then(|s| s.provincie);
-    plekken.videowand = Some(Camerapunt { stand: stand_nu, snede: 0, wereld: Wereld::Kaart, provincie });
-}
-
 /// Leest tikken (en een muisklik, om te proberen) en stuurt ze als Opdracht. Een tik telt bij het
 /// loslaten, als de vinger weinig bewoog.
 fn lees_aanraking(
@@ -234,7 +195,7 @@ fn lees_aanraking(
     knoppen: Option<Res<ButtonInput<MouseButton>>>,
     vensters: Query<&Window>,
     standen: Res<Standen>,
-    camera: Res<Wandcamera>,
+    plekken: Res<Cameraplekken>,
     mut begin: Local<std::collections::BTreeMap<u64, Vec2>>,
     mut uit: ResMut<Wanduitgang>,
 ) {
@@ -270,7 +231,7 @@ fn lees_aanraking(
     }
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
     for p in punten {
-        if let Some(o) = tik(stand, camera.nu.as_ref(), p) {
+        if let Some(o) = tik(stand, plekken.videowand.map(|c| c.stand).as_ref(), p) {
             uit.stuur(o);
         }
     }
@@ -667,14 +628,15 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .add_message::<TouchInput>()
             .init_resource::<Standen>()
-            .init_resource::<Wandcamera>()
+            .init_resource::<Cameraplekken>()
             .init_resource::<Wanduitgang>()
             .add_systems(Update, lees_aanraking);
         let stand = ps();
         let nl = standpunt(kaart::NEDERLAND);
         let utrecht = labelpunt(&nl, Onderdeel::PV26, DIKTE);
         app.world_mut().resource_mut::<Standen>().huidig = Some(gedeeld::GenummerdeStand { volgnummer: 2, stand });
-        app.world_mut().resource_mut::<Wandcamera>().nu = Some(nl);
+        app.world_mut().resource_mut::<Cameraplekken>().videowand =
+            Some(Camerapunt { stand: nl, snede: 0, wereld: Wereld::Kaart, provincie: None });
         let venster = app.world_mut().spawn_empty().id();
         let vinger = |phase, x: f32, y: f32| TouchInput { phase, position: Vec2::new(x, y), window: venster, force: None, id: 7 };
         app.world_mut().write_message(vinger(TouchPhase::Started, utrecht[0], utrecht[1]));

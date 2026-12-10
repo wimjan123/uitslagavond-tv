@@ -874,6 +874,9 @@ pub struct Cameraregie {
     laatste_proef: Option<u64>,
     /// De opname die loopt: wanneer hij begon, en de standen van het Voorbeeld tot nu.
     opname: Option<(u64, Vec<[f32; 6]>)>,
+    /// De camera van de Videowand in Provinciale Staten, met het Kaart-Standpunt waar hij heen
+    /// gaat. Hij zoomt zoals de Kaart-Standpunten van de Ether.
+    videowand: Option<(String, Spoor)>,
 }
 
 impl Cameraregie {
@@ -903,9 +906,39 @@ impl Cameraregie {
             // wat de Regie voor de herstart liet afspelen, speelt niet opnieuw
             laatste_proef: stand.camera.proef.as_ref().map(|p| p.sinds),
             opname: None,
+            videowand: None,
         };
         regie.volg_voorbeeld(stand, tik);
+        regie.volg_videowand(stand, tik);
         regie
+    }
+
+    /// De Videowand volgt zijn eigen Kaart-Standpunt (in stand Meerderheid heel Nederland). De
+    /// eerste keer staat hij er meteen (ADR 0001); daarna zoomt hij erheen.
+    fn volg_videowand(&mut self, stand: &Stand, tik: u64) {
+        if stand.uitzendmodus != gedeeld::Uitzendmodus::ProvincialeStaten {
+            self.videowand = None;
+            return;
+        }
+        let w = &stand.videowand;
+        let letter = if w.stand == gedeeld::videowand::Wandstand::Meerderheid { kaart::NEDERLAND } else { w.standpunt.as_str() };
+        let doel = Doel::van(stand, letter)
+            .filter(|d| d.wereld().0 == Wereld::Kaart)
+            .or_else(|| Doel::van(stand, kaart::NEDERLAND));
+        let Some(doel) = doel else { return };
+        match &mut self.videowand {
+            Some((huidig, _)) if huidig == letter => {}
+            Some((huidig, spoor)) => {
+                let van = spoor.stand(tik, &self.ruimte);
+                spoor.ga_naar(tik, van, &doel, false, &self.ruimte);
+                *huidig = letter.into();
+            }
+            None => {
+                let mut spoor = self.ether.clone();
+                spoor.knip_naar_begin(tik, &doel);
+                self.videowand = Some((letter.into(), spoor));
+            }
+        }
     }
 
     /// Neemt een nieuwe Stand over vanaf deze tik.
@@ -918,6 +951,7 @@ impl Cameraregie {
             self.voorbeeld.snede = snede_voorbeeld + 1;
             return;
         }
+        self.volg_videowand(stand, tik);
         let (oud, nieuw) = (&self.keuze, &stand.camera);
         let ander_standpunt =
             (&oud.standpunt, oud.knip, oud.sinds) != (&nieuw.standpunt, nieuw.knip, nieuw.sinds);
@@ -1053,6 +1087,7 @@ impl Cameraregie {
             voorbeeld,
             opname: self.opname.as_ref().map(|(_, p)| p.len() as u32),
             voorbeeld_rit,
+            videowand: self.videowand.as_ref().map(|(_, s)| s.punt(tik, &self.ruimte)),
         }
     }
 
@@ -2519,6 +2554,37 @@ mod tests {
         assert!(halverwege.stand.positie[1] > (a.positie[1] * b.positie[1]).sqrt() * 1.2, "uitzoom-boog");
         assert!(!ongeveer(regie.beeld(T + 179).ether.stand, b));
         assert!(ongeveer(regie.beeld(T + 180).ether.stand, b), "na 1,8 s aangekomen");
+    }
+
+    #[test]
+    fn de_server_rekent_ook_de_camera_van_de_videowand_uit() {
+        let (mut stand, mut v, mut regie) = ps();
+        // de wand begint meteen op heel Nederland (ADR 0001), los van de Ether in de Zaal
+        let b = regie.beeld(0);
+        let wand = b.videowand.expect("in Provinciale Staten een wandcamera");
+        assert_eq!((b.ether.wereld, wand.wereld, wand.provincie), (Wereld::Zaal, Wereld::Kaart, None));
+        assert!(ongeveer(wand.stand, standpunt(&stand, kaart::NEDERLAND)));
+
+        // een tik op Utrecht: de wand zoomt in 1,8 s, zonder knip, en de Ether blijft staan
+        doe(&mut stand, &mut v, Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV26) });
+        regie.volg(&stand, T);
+        let halverwege = regie.beeld(T + 90).videowand.unwrap();
+        assert_eq!(halverwege.snede, wand.snede, "geen knip binnen de Kaart");
+        assert_eq!(halverwege.provincie, Some(Onderdeel::PV26));
+        let (nl, ut) = (standpunt(&stand, kaart::NEDERLAND), standpunt(&stand, "kaart-PV26"));
+        assert!(ongeveer(halverwege.stand, kaart::tussen(&nl, &ut, 0.5)));
+        assert!(ongeveer(regie.beeld(T + 180).videowand.unwrap().stand, ut));
+        assert_eq!(regie.beeld(T + 180).ether.wereld, Wereld::Zaal);
+
+        // in Meerderheid ligt heel Nederland achter de tegels
+        doe(&mut stand, &mut v, Opdracht::ZetVideowandStand { stand: gedeeld::videowand::Wandstand::Meerderheid });
+        regie.volg(&stand, 3 * T);
+        assert!(ongeveer(regie.beeld(5 * T).videowand.unwrap().stand, nl));
+
+        // in de Tweede Kamer is er geen Videowand
+        doe(&mut stand, &mut v, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::TweedeKamer });
+        regie.volg(&stand, 6 * T);
+        assert_eq!(regie.beeld(6 * T).videowand, None);
     }
 
     #[test]

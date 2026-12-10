@@ -125,7 +125,7 @@ impl Proef {
             }
         };
         self.tik += 10;
-        let beeld = gedeeld::camera::Camerabeeld { tik: self.tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None };
+        let beeld = gedeeld::camera::Camerabeeld { tik: self.tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
         self.app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
     }
 

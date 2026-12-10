@@ -1798,6 +1798,11 @@ pub struct Camerabeeld {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub voorbeeld_rit: Option<f32>,
+    /// De camera van de Videowand (alleen in Provinciale Staten): op de Kaart, los van de Ether
+    /// (ADR 0002).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub videowand: Option<Camerapunt>,
 }
 
 #[cfg(test)]

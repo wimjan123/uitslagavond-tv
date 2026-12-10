@@ -24,4 +24,9 @@ opname?: number,
 /**
  * Speelt het Voorbeeld een Camerarit af: waar in de opname het nu is, in seconden.
  */
-voorbeeld_rit?: number, };
+voorbeeld_rit?: number, 
+/**
+ * De camera van de Videowand (alleen in Provinciale Staten): op de Kaart, los van de Ether
+ * (ADR 0002).
+ */
+videowand?: Camerapunt, };

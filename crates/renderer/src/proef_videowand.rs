@@ -7,7 +7,7 @@
 //! Met `UITSLAGAVOND_BEWIJS=<map>` slaan ze hun beelden op.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
@@ -18,11 +18,12 @@ use gedeeld::onderdeel::Onderdeel;
 use gedeeld::videowand::Wandstand;
 use gedeeld::{GenummerdeStand, Herkomst, Kaartmodus, Opdracht, Rol, Stand};
 
-use crate::camera::CameraPlugin;
+use crate::camera::{CameraPlugin, Camerabeelden, Cameraplekken};
+use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand};
 use crate::graphic::Bron;
 use crate::proef_gpu::{neem, stap};
 use crate::proef_provincie::{bewaar, hex, pixels_als, ps_stand};
-use crate::videowand::{Wandcamera, Wanduitgang, tegel};
+use crate::videowand::{Wanduitgang, tegel};
 use crate::volging::Standen;
 use crate::{BREEDTE, HOOGTE, Instelling, maak_app};
 
@@ -35,6 +36,8 @@ struct Wand {
     stand: Stand,
     volgnummer: u64,
     venster: Entity,
+    /// Het tiknummer van de laatste camerastand die de proef als server stuurde.
+    tik: u64,
 }
 
 impl Wand {
@@ -54,7 +57,7 @@ impl Wand {
         app.cleanup();
         let venster = app.world_mut().spawn_empty().id();
         let (stand, volgnummer) = ps_stand();
-        let mut w = Wand { app, stand, volgnummer, venster };
+        let mut w = Wand { app, stand, volgnummer, venster, tik: 0 };
         // VOORBEELDGEGEVENS: een verzonnen Kabinet en een verzonnen Tweede Kamer
         w.doe(Opdracht::ZetKabinet { partijen: vec!["vvd".into(), "d66".into(), "cda".into()] });
         let fracties = [("v", "VVD", 34), ("d", "D66", 24), ("c", "CDA", 20), ("g", "GL-PvdA", 25), ("b", "BBB", 7)]
@@ -72,11 +75,29 @@ impl Wand {
         self.stand.voer_uit(&o, &h).unwrap_or_else(|w| panic!("{o:?}: {w}"));
     }
 
-    /// Geeft de Stand aan de Renderer, zoals de server na elke Opdracht.
+    /// Geeft de Stand aan de Renderer, zoals de server na elke Opdracht, met de camera van de
+    /// wand op zijn Kaart-Standpunt.
     fn geef_stand(&mut self) {
         let mut standen = self.app.world_mut().resource_mut::<Standen>();
         let vorige = standen.huidig.replace(GenummerdeStand { volgnummer: self.volgnummer, stand: self.stand.clone() });
         standen.vorige = vorige;
+        let w = &self.stand.videowand;
+        let letter = if w.stand == Wandstand::Meerderheid { kaart::NEDERLAND } else { w.standpunt.as_str() };
+        let p = kaart::standpunten().iter().find(|s| s.letter == letter).unwrap();
+        self.wandcamera(p.stand, p.provincie);
+    }
+
+    /// Stuurt een camerastand van de wand, zoals de server dat 100 keer per seconde doet.
+    fn wandcamera(&mut self, stand: Camerastand, provincie: Option<Onderdeel>) {
+        self.tik += 10;
+        let punt = Camerapunt { stand, snede: 0, wereld: gedeeld::kaart::Wereld::Kaart, provincie };
+        let beeld = Camerabeeld { tik: self.tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: Some(punt) };
+        self.app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
+    }
+
+    /// Waar de camera van de wand in de Renderer nu staat.
+    fn camera(&self) -> Option<Camerastand> {
+        self.app.world().resource::<Cameraplekken>().videowand.map(|p| p.stand)
     }
 
     fn stappen(&mut self, n: usize) {
@@ -104,7 +125,7 @@ impl Wand {
 
     /// Waar een labelpunt van een Provincie nu in het beeld van de wand staat.
     fn punt_van(&self, o: Onderdeel) -> [f32; 2] {
-        let camera = self.app.world().resource::<Wandcamera>().nu.expect("de wand heeft een camera");
+        let camera = self.camera().expect("de wand heeft een camera");
         let p = kaart::indeling().provincies.iter().find(|p| p.code == o).unwrap();
         let [x, z] = kaart::naar_kaart(p.labelpunt);
         let [nx, ny] = camera.in_beeld([x, DIKTE, z]).unwrap();
@@ -145,13 +166,16 @@ fn proef_videowand_een_tik_op_utrecht_zoomt_in_met_de_ps_zetelbalk() {
     // De Presentator tikt op Utrecht.
     let utrecht = w.punt_van(Onderdeel::PV26);
     assert_eq!(w.tik(utrecht), [Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV26) }]);
-    // Halverwege de zoom: de camera is onderweg.
-    w.stappen(40);
-    let onderweg = w.app.world().resource::<Wandcamera>().nu.unwrap();
+    // De server zoomt (ADR 0002); de wand volgt zijn camerastanden. Halverwege: onderweg.
+    let begin = kaart::standpunten().iter().find(|s| s.letter == kaart::NEDERLAND).unwrap().stand;
     let eind = kaart::standpunten().iter().find(|s| s.letter == "kaart-PV26").unwrap().stand;
-    assert_ne!(onderweg, eind, "de wand zoomt vloeiend in");
+    let onderweg = kaart::tussen(&begin, &eind, 0.5);
+    w.wandcamera(onderweg, Some(Onderdeel::PV26));
+    w.stappen(40);
+    assert_eq!(w.camera(), Some(onderweg), "de wand volgt de camera van de server");
+    w.wandcamera(eind, Some(Onderdeel::PV26));
     w.stappen(160);
-    assert_eq!(w.app.world().resource::<Wandcamera>().nu, Some(eind));
+    assert_eq!(w.camera(), Some(eind));
     let b = w.beeld("videowand-kaart-utrecht.png");
     let zichtbaar: Vec<_> = w.kaartset().labels.iter().filter(|l| l.zichtbaar).map(|l| l.provincie).collect();
     assert_eq!(zichtbaar, [Onderdeel::PV26], "ingezoomd op Utrecht");
