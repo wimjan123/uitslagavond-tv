@@ -1114,7 +1114,7 @@ function StijlEditor() {
         </div>
 
         <div className="deck-card">
-          <div style={{ fontWeight: 600 }}>Animatie & Stoelen</div>
+          <div style={{ fontWeight: 600 }}>Animatie, Stoelen & letters</div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field">
               <label>
