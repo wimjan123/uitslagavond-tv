@@ -2,9 +2,8 @@
 // op de Kaart klaarzet (#72) en welke cijfers de Meerderheid-tab toont. De tablet zet alleen klaar
 // in het Voorbeeld; Take blijft bij de Regie (de server weigert het).
 import { DOORREKENING, doetMee, hoogsteSet, provincies, setsIn } from "../cijfers/onderdelen.ts";
-import { eersteKamerSets, kamerTegels, meerderheidskeuze, totalen } from "../coalitie/meerderheid.ts";
+import { eersteKamerSets, meerderheidGraphic, meerderheidskeuze, meerderheidTegels, totalen } from "../coalitie/meerderheid.ts";
 import type { KamerTegel } from "../coalitie/meerderheid.ts";
-import type { Coalitiegraphic } from "../coalitie/coalitie.ts";
 import { KAARTMODI, NEDERLAND, wereldVan } from "../regie/kaart.ts";
 import type { Cijfers } from "../typen/Cijfers";
 import type { Cijferset } from "../typen/Cijferset";
@@ -122,11 +121,6 @@ export function zichtbareKaartkeuze(server: Kaartkeuze, eigen: Kaartkeuze | null
 
 export type Meerderheidsbron = "doorrekening" | "direct" | "geen";
 
-function meerderheidGraphic(bron: Stand["klaar"] | Stand["ether"]): Coalitiegraphic | undefined {
-  const g = bron?.graphic;
-  return g && (g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk") ? g : undefined;
-}
-
 export type TabletMeerderheid = {
   set: Cijferset | undefined;
   bron: Meerderheidsbron;
@@ -146,24 +140,13 @@ export type TabletMeerderheid = {
 export function tabletMeerderheid(
   stand: Pick<Stand, "cijfers" | "klaar" | "ether" | "kabinet" | "coalitie_keuze" | "coalitiecontext">,
 ): TabletMeerderheid {
-  const actief = meerderheidGraphic(stand.klaar) ?? meerderheidGraphic(stand.ether);
+  const actief = (meerderheidGraphic(stand.klaar) ?? meerderheidGraphic(stand.ether))?.graphic;
   const sets = eersteKamerSets(stand.cijfers);
   const doorrekening = sets.find((s) => s.soort === DOORREKENING);
   const direct = sets.filter((s) => s.soort !== DOORREKENING);
   const set = doorrekening ?? direct.find((s) => s.id === actief?.set) ?? hoogsteSet(direct) ?? direct[0];
   const bron: Meerderheidsbron = !set ? "geen" : set === doorrekening ? "doorrekening" : "direct";
-
-  const snapshot = actief?.set === set?.id ? actief?.cijfers : undefined;
-  const context = snapshot?.coalitiecontext ?? stand.coalitiecontext;
-  const tk = context?.tweede_kamer;
-  const info = new Map(stand.cijfers.partijen.map((p) => [p.sleutel, p]));
-  for (const p of [...(snapshot?.partijen ?? []), ...(tk?.partijen ?? [])]) info.set(p.sleutel, p);
-  const tegels = kamerTegels({
-    partijen: [...info.values()],
-    ek: (snapshot?.set ?? set)?.zetels,
-    tk: tk?.set.zetels,
-    koppelingen: context?.koppelingen,
-  });
+  const { tegels, tk } = meerderheidTegels(stand, set, actief);
   const gekozen = meerderheidskeuze(stand, actief);
-  return { set, bron, tegels, gekozen, telling: totalen(tegels, gekozen), tk: !!tk };
+  return { set, bron, tegels, gekozen, telling: totalen(tegels, gekozen), tk };
 }

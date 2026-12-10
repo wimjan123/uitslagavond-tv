@@ -2,7 +2,8 @@
 // Ze sturen zelf niets naar de server: de ouder beslist wat een tik doet.
 import { Check } from "lucide-react";
 import type { KamerTegel } from "../coalitie/meerderheid";
-import { PROVINCIECODE } from "../deck/KaartWerkruimte";
+import { Provinciekaart } from "../regie/Provinciekaart";
+import { Meerderheidsspoor } from "../coalitie/Meerderheidsspoor";
 import type { Onderdeel } from "../typen/Onderdeel";
 import type { Svgkaart } from "../typen/Svgkaart";
 
@@ -20,44 +21,20 @@ export function Aanraakkaart({ svg, preview, live, binnen, opTik, label = "Kaart
   label?: string;
 }) {
   if (!svg) return <p className="aanraak-leeg">De kaart wordt geladen…</p>;
-  const [vx, vy, vb, vh] = svg.view_box;
-  const letter = vh * 0.04;
   const klas = (o: Onderdeel) =>
     ["kaart-provincie", "aanraak-provincie", binnen?.(o) && "binnen", o === live && "is-live", o === preview && "is-preview"]
       .filter(Boolean)
       .join(" ");
   return (
-    <svg className="aanraakkaart" viewBox={`${vx} ${vy} ${vb} ${vh}`} role="group" aria-label={label}>
-      {svg.provincies.map((p) => (
-        <path
-          key={p.code}
-          d={p.pad}
-          fillRule="evenodd"
-          className={klas(p.code)}
-          role="button"
-          tabIndex={0}
-          aria-label={p.naam}
-          aria-pressed={p.code === preview}
-          onClick={() => opTik(p.code)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") opTik(p.code);
-          }}
-        >
-          <title>{p.naam}</title>
-        </path>
-      ))}
-      {svg.provincies.map((p) => (
-        <text
-          key={`${p.code}-code`}
-          x={p.labelpunt[0]}
-          y={p.labelpunt[1] + letter * 0.35}
-          fontSize={letter}
-          className="kaart-code"
-        >
-          {PROVINCIECODE[p.code] ?? p.code}
-        </text>
-      ))}
-    </svg>
+    <Provinciekaart
+      svg={svg}
+      klas={klas}
+      opKies={opTik}
+      naam={(p) => p.naam}
+      label={label}
+      className="aanraakkaart"
+      ingedrukt={(o) => o === preview}
+    />
   );
 }
 
@@ -124,12 +101,7 @@ export function Kamerstand({ naam, aantal, drempel, capaciteit, tegels, gekozen,
         <strong>{aantal ?? "–"}</strong>
         <span> / {drempel}</span>
       </div>
-      <div className="meerderheid-spoor aanraak-spoor" aria-hidden="true">
-        {tegels.filter((t) => gekozen.has(t.partij.sleutel) && t[kamer] > 0).map((t) => (
-          <span key={t.partij.sleutel} style={{ backgroundColor: t.partij.kleur, width: `${(t[kamer] / capaciteit) * 100}%` }} />
-        ))}
-        <i style={{ left: `${(drempel / capaciteit) * 100}%` }} />
-      </div>
+      <Meerderheidsspoor tegels={tegels} gekozen={gekozen} kamer={kamer} capaciteit={capaciteit} drempel={drempel} className="aanraak-spoor" />
     </div>
   );
 }

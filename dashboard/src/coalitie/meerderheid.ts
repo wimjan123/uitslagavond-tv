@@ -68,3 +68,34 @@ export function totalen(tegels: readonly KamerTegel[], gekozen: readonly string[
     ? { ek: som.ek + tegel.ek, tk: som.tk + tegel.tk }
     : som, { ek: 0, tk: 0 });
 }
+
+/** De Meerderheidsgraphic (Coalitie of Coalitiebalk) die in Preview of Live staat, met haar id. */
+export function meerderheidGraphic(bron: Stand["klaar"] | Stand["ether"]): { id: number; graphic: Coalitiegraphic } | undefined {
+  const g = bron?.graphic;
+  return bron && g && (g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk") ? { id: bron.id, graphic: g } : undefined;
+}
+
+/**
+ * De partijtegels voor set `set`: uit de kopie van de cijfers van de actieve Meerderheidsgraphic
+ * als die dezelfde set toont, anders uit de Stand, met de Tweede Kamer van de coalitiecontext.
+ * `tk` zegt of er Tweede Kamer-cijfers zijn.
+ */
+export function meerderheidTegels(
+  stand: Pick<Stand, "cijfers" | "coalitiecontext">,
+  set: Cijferset | undefined,
+  actief: Coalitiegraphic | undefined,
+): { tegels: KamerTegel[]; tk: boolean } {
+  const snapshot = actief && actief.set === set?.id ? actief.cijfers : undefined;
+  const context = snapshot?.coalitiecontext ?? stand.coalitiecontext;
+  const tk = context?.tweede_kamer;
+  const info = new Map(stand.cijfers.partijen.map((p) => [p.sleutel, p]));
+  for (const p of [...(snapshot?.partijen ?? []), ...(tk?.partijen ?? [])]) info.set(p.sleutel, p);
+  const tegels = kamerTegels({
+    partijen: [...info.values()],
+    ek: (snapshot?.set ?? set)?.zetels,
+    tk: tk?.set.zetels,
+    koppelingen: context?.koppelingen,
+  });
+  return { tegels, tk: !!tk };
+}
+

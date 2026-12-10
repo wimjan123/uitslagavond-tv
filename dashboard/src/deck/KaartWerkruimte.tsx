@@ -24,7 +24,7 @@ import type { Onderdeel } from "../typen/Onderdeel";
 
 /** Korte codes op de kaart en de tegels, zoals de provinciebalk in Regie. */
 import { PROVINCIECODE } from "../regie/provinciebalk";
-export { PROVINCIECODE };
+import { Provinciekaart } from "../regie/Provinciekaart";
 
 export function KaartWerkruimte() {
   const regie = useRegie();
@@ -90,8 +90,6 @@ export function KaartWerkruimte() {
     return klassen.join(" ");
   }
 
-  const [vx, vy, vb, vh] = svg?.view_box ?? [0, 0, 1, 1];
-  const letterHoogte = vh * 0.034;
 
   return (
     <div className="zaal-grid">
@@ -112,37 +110,15 @@ export function KaartWerkruimte() {
 
           <div className="plattegrond-wrap kaart-wrap">
             {svg ? (
-              <svg viewBox={`${vx} ${vy} ${vb} ${vh}`} role="group" aria-label="Kaart van Nederland: klik op een Provincie om in te zoomen">
-                {svg.provincies.map((p) => (
-                  <path
-                    key={p.code}
-                    d={p.pad}
-                    fillRule="evenodd"
-                    className={provincieKlas(p.code)}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Zet ${p.naam} klaar in Preview`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => zetKlaar(provinciesleutel(p.code))}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") zetKlaar(provinciesleutel(p.code));
-                    }}
-                  >
-                    <title>{p.naam}</title>
-                  </path>
-                ))}
-                {svg.provincies.map((p) => (
-                  <text
-                    key={`${p.code}-code`}
-                    x={p.labelpunt[0]}
-                    y={p.labelpunt[1] + letterHoogte * 0.35}
-                    fontSize={letterHoogte}
-                    className="kaart-code"
-                  >
-                    {PROVINCIECODE[p.code] ?? p.code}
-                  </text>
-                ))}
-              </svg>
+              <Provinciekaart
+                svg={svg}
+                klas={provincieKlas}
+                opKies={(o) => zetKlaar(provinciesleutel(o))}
+                naam={(p) => `Zet ${p.naam} klaar in Preview`}
+                label="Kaart van Nederland: klik op een Provincie om in te zoomen"
+                letter={0.034}
+                zonderFocus
+              />
             ) : (
               <p className="kaart-leeg">De kaart wordt geladen…</p>
             )}
