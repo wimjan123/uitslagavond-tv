@@ -21,8 +21,8 @@ export function zichtbareWerkruimtes(modus: Uitzendmodus | undefined): { id: Pag
   ];
 }
 
-export function etherIsLeeg(stand: Pick<Stand, "ether" | "stoelkleuren" | "ether_stoelbeeld">): boolean {
-  return !stand.ether && stand.stoelkleuren.length === 0 && !stand.ether_stoelbeeld;
+export function etherIsLeeg(stand: Pick<Stand, "ether" | "stoelkleuren" | "ether_stoelbeeld" | "ether_kaartbeeld">): boolean {
+  return !stand.ether && stand.stoelkleuren.length === 0 && !stand.ether_stoelbeeld && !stand.ether_kaartbeeld;
 }
 
 /** Projectie van de Eerste Kamer in het 320 × 180 aanzicht van de dashboard-schets. */

@@ -4,10 +4,11 @@
 // - Laagchips onder Preview markeren precies wat er verandert bij Take ("Camera loopt door" vs "→ Q")
 // - 1-klik vergroten, pop-out (/monitors), ▶ Test rit en versleepbare hoogte
 import { useEffect, useRef, useState } from "react";
-import { Camera, ExternalLink, Layers, Maximize2, Minimize2, Play, Sparkles } from "lucide-react";
+import { Camera, ExternalLink, Layers, Map as KaartIcoon, Maximize2, Minimize2, Play, Sparkles } from "lucide-react";
 import { graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
 import { BOVEN_HET_PANEEL, BOVEN_HET_PANEEL_NAAM, gerichteBewegingNaam, isGerichteRit } from "../regie/camerarit";
 import { CAMERA, heeftIetsKlaar, klaarStaatInBeeld } from "../regie/take";
+import { kaartbeeldNaam, middelsteLaag } from "../regie/kaart";
 import { useRegie } from "../regie/regie";
 import { geldendSjabloon } from "../vormgeving/sjablonen";
 import type { Stand } from "../typen/Stand";
@@ -116,10 +117,16 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
 
   const pStoelen = stand ? stoelenLabel(stand, "preview") : null;
   const lStoelen = stand ? stoelenLabel(stand, "live") : null;
+  // De middelste laag volgt de wereld van de camera: Stoelen in de Zaal, Kaartbeeld op de Kaart
+  const pKaart = !!stand && middelsteLaag(stand, pCamLetter) === "Kaartbeeld";
+  const lKaart = !!stand && !stand.camera.vrij && middelsteLaag(stand, stand.camera.standpunt) === "Kaartbeeld";
+  const partijen = stand?.cijfers.partijen ?? [];
+  const pKaartbeeld = stand?.klaar_kaartbeeld ? kaartbeeldNaam(stand.klaar_kaartbeeld, partijen) : null;
+  const lKaartbeeld = stand?.ether_kaartbeeld ? kaartbeeldNaam(stand.ether_kaartbeeld, partijen) : null;
 
   const pGraphic = stand?.klaar ? `${sjabloonNaam(stand.klaar.graphic, stand.sjablonen)} · ${graphicTekst(stand.klaar.graphic)}` : null;
   const lGraphic = stand?.ether ? `${sjabloonNaam(stand.ether.graphic, stand.sjablonen)} · ${graphicTekst(stand.ether.graphic)}` : null;
-  const ietsOpZender = !!(stand?.ether || (stand?.stoelkleuren.length ?? 0) > 0);
+  const ietsOpZender = !!(stand?.ether || (stand?.stoelkleuren.length ?? 0) > 0 || stand?.ether_kaartbeeld);
 
   const toonPreview = focus === "geen" || focus === "Voorbeeld";
   const toonLive = focus === "geen" || focus === "Ether";
@@ -200,10 +207,17 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <Camera size={12} />
                   <span className="layer-val">{cameraVerandert ? `→ ${pCam?.naam}` : "Camera loopt door"}</span>
                 </span>
-                <span className={`layer-chip${stoelenVeranderen ? " staged" : pStoelen ? "" : " empty"}`} title={pStoelen ?? "Stoelen blijven gelijk"}>
-                  <Sparkles size={12} />
-                  <span className="layer-val">{pStoelen ?? "Stoelen blijven"}</span>
-                </span>
+                {pKaart ? (
+                  <span className={`layer-chip${pKaartbeeld ? " staged" : lKaartbeeld ? "" : " empty"}`} title={pKaartbeeld ?? "Kaartbeeld blijft gelijk"}>
+                    <KaartIcoon size={12} />
+                    <span className="layer-val">{pKaartbeeld ?? lKaartbeeld ?? "Kaartbeeld blijft"}</span>
+                  </span>
+                ) : (
+                  <span className={`layer-chip${stoelenVeranderen ? " staged" : pStoelen ? "" : " empty"}`} title={pStoelen ?? "Stoelen blijven gelijk"}>
+                    <Sparkles size={12} />
+                    <span className="layer-val">{pStoelen ?? "Stoelen blijven"}</span>
+                  </span>
+                )}
                 <span className={`layer-chip${graphicVerandert ? " staged" : " empty"}`} title={pGraphic ?? "Geen nieuwe Graphic"}>
                   <Layers size={12} />
                   <span className="layer-val">
@@ -221,7 +235,11 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <span className="dot live" />
                   <span>LIVE · OP ZENDER</span>
                   <span className={`chip ${ietsOpZender ? "live" : ""}`} style={{ height: 19, fontSize: 10.5, textTransform: "none", letterSpacing: 0 }}>
-                    {stand?.ether ? "Graphic actief" : (stand?.stoelkleuren.length ?? 0) > 0 ? "Stoelen actief" : "Alleen Zaal"}
+                    {stand?.ether
+                      ? "Graphic actief"
+                      : lKaart
+                        ? (lKaartbeeld ? "Kaartbeeld actief" : "Alleen Kaart")
+                        : (stand?.stoelkleuren.length ?? 0) > 0 ? "Stoelen actief" : "Alleen Zaal"}
                   </span>
                 </div>
                 <div className="monitor-actions">
@@ -266,10 +284,17 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <Camera size={12} />
                   <span className="layer-val">{lCam?.naam ?? "—"}</span>
                 </span>
-                <span className={`layer-chip${lStoelen ? " onair" : " empty"}`} title={lStoelen ?? "Stoelen uit"}>
-                  <Sparkles size={12} />
-                  <span className="layer-val">{lStoelen ?? "Stoelen uit"}</span>
-                </span>
+                {lKaart ? (
+                  <span className={`layer-chip${lKaartbeeld ? " onair" : " empty"}`} title={lKaartbeeld ?? "Kaart neutraal"}>
+                    <KaartIcoon size={12} />
+                    <span className="layer-val">{lKaartbeeld ?? "Kaart neutraal"}</span>
+                  </span>
+                ) : (
+                  <span className={`layer-chip${lStoelen ? " onair" : " empty"}`} title={lStoelen ?? "Stoelen uit"}>
+                    <Sparkles size={12} />
+                    <span className="layer-val">{lStoelen ?? "Stoelen uit"}</span>
+                  </span>
+                )}
                 <span className={`layer-chip${lGraphic ? " onair" : " empty"}`} title={lGraphic ?? "Geen Graphic live"}>
                   <Layers size={12} />
                   <span className="layer-val">{lGraphic ?? "Geen Graphic"}</span>
