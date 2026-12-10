@@ -60,9 +60,11 @@ Dark-only warm-neutraal antraciet DaVinci-studiodeck:
 
 ## 4. Paginastructuur (DaVinci onderste paginabalk)
 
-`Regie` · `Zaal & Camera` · `Stemmingen` · `Coalitie` · `Cijfers` · `Studio`
+Tweede Kamer: `Regie` · `Zaal & Camera` · `Stemmingen` · `Coalitie` · `Cijfers` · `Studio`
+Provinciale Staten: `Regie` · `Zaal & Kaart` · `Meerderheid` · `Cijfers` · `Studio` (geen `Stemmingen`)
 - **Systeem** opent als slide-over lade vanuit de klikbare statuspil rechts in de transportbalk.
-- **`/tablet`** hergebruikt exact dezelfde DaVinci Deck-tokens met de T2 2-tabindeling (`Presets` + `Coalitiebouwer`).
+- **Videowand** (alleen Provinciale Staten) opent als lade vanuit de `.wand-pil` in de transportbalk.
+- **`/tablet`** hergebruikt exact dezelfde DaVinci Deck-tokens. Tweede Kamer: de T2 2-tabindeling (`Presets` + `Coalitiebouwer`). Provinciale Staten: drie tabs (`Presets` + `Kaart` + `Meerderheid`); Kaart is een aanraakkaart met de 12 Provincies, Heel Nederland en de kleurmodi, Meerderheid de partijtegels met de tellers van Eerste en Tweede Kamer. Aanraakdoelen zijn minstens 56 px (`.aanraak-knop`).
 - **`/monitors`** opent de twin 720p Preview & Live monitoren in een los venster voor een tweede scherm.
 
 ---
