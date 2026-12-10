@@ -105,6 +105,18 @@ export function tabletKaartkeuze(stand: Kaartstand): Kaartkeuze {
   return { standpunt, modus: kb?.modus ?? "GrootstePartij", partij: kb?.partij ?? null };
 }
 
+/**
+ * Wat de Kaart-tab toont en gebruikt. De Stand komt pas na een rondje langs de server terug; tot
+ * dan geldt de eigen laatste tik, zodat twee snelle tikken (Heel Nederland, dan Binnen) op elkaar
+ * voortbouwen. `bevestigd`: de server heeft de eigen tik, die mag weg.
+ */
+export function zichtbareKaartkeuze(server: Kaartkeuze, eigen: Kaartkeuze | null): { keuze: Kaartkeuze; bevestigd: boolean } {
+  if (!eigen) return { keuze: server, bevestigd: false };
+  const metPartij = KAARTMODI.find((m) => m.id === eigen.modus)?.metPartij ?? false;
+  const gelijk = server.standpunt === eigen.standpunt && server.modus === eigen.modus && (!metPartij || server.partij === eigen.partij);
+  return { keuze: eigen, bevestigd: gelijk };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Meerderheid
 

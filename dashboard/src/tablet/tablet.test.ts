@@ -8,6 +8,7 @@ import {
   tabletKaartkeuze,
   tabletMeerderheid,
   tabletTabs,
+  zichtbareKaartkeuze,
 } from "./tablet.ts";
 import type { Cijferset } from "../typen/Cijferset";
 import type { Partij } from "../typen/Partij";
@@ -124,4 +125,17 @@ test("zonder Doorrekening volgt de Meerderheid de actieve directe Eerste Kamer-s
   assert.deepEqual(m.telling, { ek: 10, tk: 7 });
 
   assert.equal(tabletMeerderheid(ps([])).bron, "geen");
+});
+
+test("een eigen tik geldt tot de Stand van de server hem bevestigt", () => {
+  const server = { standpunt: "kaart-PV26", modus: "GrootstePartij" as const, partij: null };
+  const eigen = { standpunt: "kaart-NL", modus: "GrootstePartij" as const, partij: null };
+  // De Stand loopt nog achter: de tablet toont en gebruikt zijn eigen tik.
+  assert.deepEqual(zichtbareKaartkeuze(server, eigen), { keuze: eigen, bevestigd: false });
+  // De server heeft hem: de eigen keuze mag weg.
+  assert.deepEqual(zichtbareKaartkeuze(eigen, eigen), { keuze: eigen, bevestigd: true });
+  // Een onthouden Partij telt niet bij een kleurmodus zonder Partij.
+  assert.equal(zichtbareKaartkeuze({ ...eigen, partij: "gl" }, eigen).bevestigd, true);
+  assert.equal(zichtbareKaartkeuze({ ...eigen, modus: "Partijsterkte", partij: "gl" }, { ...eigen, modus: "Partijsterkte", partij: "bbb" }).bevestigd, false);
+  assert.deepEqual(zichtbareKaartkeuze(server, null), { keuze: server, bevestigd: false });
 });

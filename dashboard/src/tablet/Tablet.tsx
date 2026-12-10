@@ -2,7 +2,7 @@
 // - Tweede Kamer: de twee tabs Presets en Coalitiebouwer (ongewijzigd).
 // - Provinciale Staten (#72): drie grote tabs Presets, Kaart en Meerderheid.
 // De tablet zet alleen klaar in Preview; de Regie drukt op Take (de server weigert Toon).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { doorrekeningMelding, hoogsteSet, setsIn } from "../cijfers/onderdelen";
 import { Check, LogOut, RotateCcw, Sparkles } from "lucide-react";
 import { EK_MEERDERHEID, TK_MEERDERHEID } from "../coalitie/meerderheid";
@@ -25,8 +25,9 @@ import {
   tabletKaartkeuze,
   tabletMeerderheid,
   tabletTabs,
+  zichtbareKaartkeuze,
 } from "./tablet";
-import type { TabletTab } from "./tablet";
+import type { Kaartkeuze, TabletTab } from "./tablet";
 
 const BIJ = "tablet";
 
@@ -139,7 +140,7 @@ function TabletScherm() {
                       {p.zonder_graphic ? (
                         <div className="monitor-placeholder" style={{ background: "#121826", color: "var(--text-2)" }}>
                           <Sparkles size={22} color="var(--amber)" />
-                          <span>Stoelbeeld</span>
+                          <span>{p.kaartbeeld ? "Kaartbeeld" : "Stoelbeeld"}</span>
                         </div>
                       ) : (
                         <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
@@ -224,8 +225,12 @@ function KaartTab({ stand }: { stand: Stand }) {
   const regie = useRegie();
   const svg = useSvgkaart(regie.sleutel);
   const [partijGeheugen, setPartijGeheugen] = useState<string | null>(null);
+  const [eigen, setEigen] = useState<Kaartkeuze | null>(null);
 
-  const keuze = tabletKaartkeuze(stand);
+  const { keuze, bevestigd } = zichtbareKaartkeuze(tabletKaartkeuze(stand), eigen);
+  useEffect(() => {
+    if (bevestigd) setEigen(null);
+  }, [bevestigd]);
   const basis = stand.klaar_kaartbeeld ?? stand.ether_kaartbeeld;
   const partijen = kaartpartijen(stand.cijfers);
   const metPartij = KAARTMODI.find((m) => m.id === keuze.modus)?.metPartij ?? false;
@@ -241,7 +246,11 @@ function KaartTab({ stand }: { stand: Stand }) {
     const kb = tabletKaartbeeld(basis, modus, p);
     if (!kaartbeeldCompleet(kb)) return;
     if (kb.partij) setPartijGeheugen(kb.partij);
-    void regie.stuur(kaartOpdracht(standpunt, kb), BIJ);
+    const tik = { standpunt, modus, partij: kb.partij ?? null };
+    setEigen(tik);
+    void regie.stuur(kaartOpdracht(standpunt, kb), BIJ).then((a) => {
+      if (!a.uitgevoerd) setEigen((nu) => (nu === tik ? null : nu));
+    });
   }
 
   const nlKlas = liveLetter === NEDERLAND ? " is-live" : klaarOpKaart === NEDERLAND ? " is-preview" : "";
