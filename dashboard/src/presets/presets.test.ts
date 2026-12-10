@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bewaardAls, filterPresets, presetInhoud, statusVan } from "./presets.ts";
+import { schetsProvincie } from "./schetskaart.ts";
 import type { Graphic } from "../typen/Graphic";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
@@ -76,4 +77,13 @@ test("hernoemen, dupliceren en terugzetten nemen alles van de Preset mee, ook he
     overvloei_ms: 800,
   });
   assert.equal(presetInhoud(preset(1, titelkaart("A"))).graphic?.sjabloon, "Titelkaart");
+});
+
+test("de schets van een Graphic op een Provincie toont de Kaart, niet de Zaal", () => {
+  const set = (onderdeel: string) => ({ id: "s", onderdeel, soort: "prognose", label: "s", zetels: {}, vergrendeld: false, versie: 1 });
+  const met = (onderdeel: string): Graphic =>
+    ({ sjabloon: "Zetelbalk", set: "s", cijfers: { set: set(onderdeel), partijen: [] } }) as unknown as Graphic;
+  assert.equal(schetsProvincie(met("PV26")), "PV26");
+  assert.equal(schetsProvincie(met("EersteKamer")), null);
+  assert.equal(schetsProvincie(titelkaart("x")), null);
 });

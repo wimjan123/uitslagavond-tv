@@ -17,6 +17,11 @@ import type { Stijlkleuren } from "../typen/Stijlkleuren";
 import { coalitieTekst } from "../coalitie/coalitie";
 import type { Coalitiegraphic } from "../coalitie/coalitie";
 import { EK_MEERDERHEID, TK_MEERDERHEID, kamerTelling } from "../coalitie/meerderheid";
+import { PROVINCIECODE } from "../regie/provinciebalk";
+import type { Onderdeel } from "../typen/Onderdeel";
+import type { Svgkaart } from "../typen/Svgkaart";
+import { STANDAARD_STIJL } from "../typen/standaardStijl";
+import { schetsProvincie } from "./schetskaart";
 
 /** De stemkleuren, gelijk aan `STEM_VOOR` en `STEM_TEGEN` (geen Stijlkleur). */
 const VOOR = "#29B894";
@@ -130,6 +135,40 @@ function stipkleuren(g: Graphic, plattegrond?: Zaalplattegrond): string[] {
   return kleuren;
 }
 
+/** De Kaart achter een Graphic op een Provincie: heel Nederland bovenin met de Provincie licht
+ * (zoals de opgetilde Provincie in de bovenste 60 procent van het beeld). Zonder kaartbestand
+ * alleen de zee met de code van de Provincie. */
+function Kaartschets({ kaart, provincie, k }: { kaart?: Svgkaart | null; provincie: Onderdeel; k: Stijlkleuren }) {
+  const stijl = STANDAARD_STIJL.kaart;
+  const zee = stijl?.zee ?? "#0f2740";
+  const neutraal = stijl?.neutraal ?? "#3d4654";
+  return (
+    <>
+      <rect width="320" height="180" fill={zee} />
+      {kaart ? (
+        <svg x="16" y="7" width="288" height="108" viewBox={kaart.view_box.join(" ")} preserveAspectRatio="xMidYMid meet">
+          {kaart.provincies.map((p) => (
+            <path
+              key={p.code}
+              d={p.pad}
+              fillRule="evenodd"
+              fill={p.code === provincie ? k.hoofd : neutraal}
+              fillOpacity={p.code === provincie ? 0.9 : 0.7}
+              stroke={zee}
+              strokeWidth="0.6"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </svg>
+      ) : (
+        <text x="160" y="64" fontSize="12" fontWeight="700" fill={k.tekst} textAnchor="middle">
+          Kaart · {PROVINCIECODE[provincie] ?? provincie}
+        </text>
+      )}
+    </>
+  );
+}
+
 /** De Persoonskaart: een zijpaneel rechts met het fotovlak en de naam, de Zaal links. */
 function PersoonskaartSchets({ graphic: g, kleuren: k, zaal }: { graphic: Extract<Graphic, { sjabloon: "Persoonskaart" }>; kleuren: Stijlkleuren; zaal: ReactNode }) {
   const naam = g.gegevens?.naam ?? "";
@@ -189,17 +228,23 @@ function Balk({ x, y, breedte, partijen, set, zetelaantal, hoogte = 7, meerderhe
   );
 }
 
-export function Schets({ graphic, kleuren: k, plattegrond }: {
+export function Schets({ graphic, kleuren: k, plattegrond, kaart }: {
   graphic: Graphic;
   kleuren: Stijlkleuren;
   plattegrond?: Zaalplattegrond;
+  /** De SVG-kaart van de Provincies, voor een Graphic op een Provincie (#70). */
+  kaart?: Svgkaart | null;
 }) {
   const stemming = "uitslag" in graphic ? graphic.uitslag : null;
   const [kop, regel] = alsTitelkaart(graphic);
   const stippen = stipkleuren(graphic, plattegrond);
   const zetelaantal = plattegrond?.stoelen.length ?? 150;
   const stoelen = plattegrond ? projecteerStoelen(plattegrond.stoelen) : STOELEN;
-  const zaal = stoelen.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r="2.6" fill={stippen[i]} />);
+  const provincie = schetsProvincie(graphic);
+  // een Graphic op een Provincie staat over de Kaart, niet over de Zaal
+  const zaal = provincie
+    ? <Kaartschets kaart={kaart} provincie={provincie} k={k} />
+    : stoelen.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r="2.6" fill={stippen[i]} />);
   // Een lange kop krimpt, zoals in de Renderer, tot hij op één regel past.
   const kopMaat = Math.min(14, 260 / Math.max(kop.length * 0.62, 1));
   const zetelverdeling =

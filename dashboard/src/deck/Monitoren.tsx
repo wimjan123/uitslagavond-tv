@@ -12,6 +12,7 @@ import { kaartbeeldNaam, middelsteLaag } from "../regie/kaart";
 import { useRegie } from "../regie/regie";
 import type { Stand } from "../typen/Stand";
 import { Schets } from "../presets/Schets";
+import { useSvgkaart } from "../regie/svgkaart";
 
 const BLIJF = "blijf";
 
@@ -58,6 +59,7 @@ interface MonitorenProps {
 
 export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) {
   const regie = useRegie();
+  const svgkaart = useSvgkaart(regie.sleutel);
   const stand = regie.stand?.stand;
   const [focus, setFocus] = useState<"geen" | "Voorbeeld" | "Ether">("geen");
   const [sleept, setSleept] = useState(false);
@@ -186,7 +188,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <img className="monitor-img" src={regie.beelden.Voorbeeld} alt="Preview 720p" draggable={false} />
                 ) : stand?.klaar ? (
                   <div className="monitor-schets-wrap">
-                    <Schets graphic={stand.klaar.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
+                    <Schets graphic={stand.klaar.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={svgkaart} />
                   </div>
                 ) : (
                   <div className="monitor-placeholder">
@@ -256,7 +258,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <img className="monitor-img" src={regie.beelden.Ether} alt="Live 720p" draggable={false} />
                 ) : stand?.ether ? (
                   <div className="monitor-schets-wrap">
-                    <Schets graphic={stand.ether.graphic} kleuren={stand.ether.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
+                    <Schets graphic={stand.ether.graphic} kleuren={stand.ether.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={svgkaart} />
                   </div>
                 ) : (
                   <div className="monitor-placeholder">
