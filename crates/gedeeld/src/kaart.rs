@@ -14,6 +14,7 @@ use ts_rs::TS;
 
 use crate::camera::{CameraOvergang, Camerastand, NaAankomst, OvergangSoort, Standpunt};
 use crate::onderdeel::Onderdeel;
+use crate::sjabloon::Plek;
 
 /// Het RD-kaartbestand, ingebouwd zodat server en Renderers altijd dezelfde Kaart hebben.
 pub const KAARTBESTAND: &str = include_str!("../../../assets/kaart-2027.json");
@@ -47,6 +48,11 @@ pub const VAK_PANEEL: [f32; 4] = [0.02, 0.06, 0.58, 0.88];
 pub const VAK_PROVINCIE: [f32; 4] = [0.05, 0.04, 0.9, 0.6];
 /// Hoeveel van het vak het gebied hooguit vult.
 const MARGE: f32 = 0.9;
+/// Hoe ver een opgetilde Provincie van een Blok van de Graphic wegblijft, in pixels bij 1080p.
+pub const PROVINCIE_MARGE: i32 = 24;
+/// Past de Provincie naast de Blokken van de Graphic op minder dan dit deel van haar vaste maat,
+/// dan blijft ze op haar vaste Standpunt: liever een Blok over de rand dan een stipje.
+const KLEINSTE_DEEL: f32 = 0.4;
 
 /// De 3D-wereld van een Standpunt, Camerarit of camerabeeld.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -270,6 +276,112 @@ pub fn vaste_standpunten(indeling: &Kaartindeling) -> Vec<Standpunt> {
     uit
 }
 
+/// Het vak van het beeld voor een opgetilde Provincie als de Graphic in hetzelfde beeld de
+/// plekken `bezet` gebruikt (pixels bij 1080p): het grootste deel van [`VAK_PROVINCIE`] dat
+/// [`PROVINCIE_MARGE`] van elk Blok wegblijft, gemeten aan hoe groot de Provincie erin past. Zonder
+/// Blokken in het vak, of als ze dan te klein zou worden, is het gewoon [`VAK_PROVINCIE`].
+pub fn provincievak(code: Onderdeel, bezet: &[Plek]) -> [f32; 4] {
+    let [l, t, b, h] = VAK_PROVINCIE;
+    let vak = [l * 1920.0, t * 1080.0, (l + b) * 1920.0, (t + h) * 1080.0];
+    let m = PROVINCIE_MARGE as f32;
+    let blokken: Vec<[f32; 4]> = bezet
+        .iter()
+        .map(|p| [p.x as f32 - m, p.y as f32 - m, (p.x + p.breedte as i32) as f32 + m, p.onder() as f32 + m])
+        .filter(|p| p[0] < vak[2] && vak[0] < p[2] && p[1] < vak[3] && vak[1] < p[3])
+        .collect();
+    if blokken.is_empty() {
+        return VAK_PROVINCIE;
+    }
+    // hoe groot de Provincie in een vak past: dat hangt van haar verhouding in beeld af
+    let [bw, bh] = maat_in_beeld(code);
+    let past = |v: &[f32; 4]| ((v[2] - v[0]) / bw).min((v[3] - v[1]) / bh);
+    // de grootste vrije rechthoek heeft elke zijde op de rand van het vak of op die van een Blok
+    let randen = |i: usize, vaste: f32| -> Vec<f32> {
+        let mut r: Vec<f32> = std::iter::once(vaste)
+            .chain(blokken.iter().map(|p| p[i]))
+            .filter(|x| (vak[i % 2]..=vak[i % 2 + 2]).contains(x))
+            .collect();
+        r.sort_by(f32::total_cmp);
+        r.dedup();
+        r
+    };
+    let (links, boven) = (randen(2, vak[0]), randen(3, vak[1]));
+    let (rechts, onder) = (randen(0, vak[2]), randen(1, vak[3]));
+    let mut beste: Option<([f32; 4], f32)> = None;
+    for &x0 in &links {
+        for &x1 in rechts.iter().filter(|&&x1| x1 > x0) {
+            for &y0 in &boven {
+                for &y1 in onder.iter().filter(|&&y1| y1 > y0) {
+                    let v = [x0, y0, x1, y1];
+                    let vrij = !blokken.iter().any(|p| p[0] < x1 && x0 < p[2] && p[1] < y1 && y0 < p[3]);
+                    if vrij && beste.is_none_or(|(_, g)| past(&v) > g) {
+                        beste = Some((v, past(&v)));
+                    }
+                }
+            }
+        }
+    }
+    match beste {
+        Some((v, g)) if g >= KLEINSTE_DEEL * past(&vak) => {
+            [v[0] / 1920.0, v[1] / 1080.0, (v[2] - v[0]) / 1920.0, (v[3] - v[1]) / 1080.0]
+        }
+        _ => VAK_PROVINCIE,
+    }
+}
+
+/// Breedte en hoogte (pixels bij 1080p) van de opgetilde Provincie op haar vaste Standpunt.
+fn maat_in_beeld(code: Onderdeel) -> [f32; 2] {
+    let vast = standpunten().iter().find(|s| s.provincie == Some(code));
+    let kader = indeling().provincies.iter().find(|p| p.code == code);
+    let (Some(s), Some(p)) = (vast, kader) else { return [1.0, 1.0] };
+    let o = omvang_in_beeld(&s.stand, p.bbox, DIKTE + LIFT).unwrap_or([-1.0, -1.0, 1.0, 1.0]);
+    [(o[2] - o[0]) / 2.0 * 1920.0, (o[3] - o[1]) / 2.0 * 1080.0]
+}
+
+/// De camera van een opgetilde Provincie die vrij van de plekken `bezet` van de Graphic in
+/// hetzelfde beeld staat ([`provincievak`]). Zonder Graphic is dat haar vaste Kaart-Standpunt.
+pub fn provinciestand(code: Onderdeel, bezet: &[Plek]) -> Camerastand {
+    let vak = provincievak(code, bezet);
+    let vast = standpunten().iter().find(|s| s.provincie == Some(code));
+    match (vast, indeling().provincies.iter().find(|p| p.code == code)) {
+        (Some(s), _) if vak == VAK_PROVINCIE => s.stand,
+        (_, Some(p)) => kadreer(p.bbox, DIKTE + LIFT, vak),
+        _ => kadreer(indeling().bbox, DIKTE, VAK_NEDERLAND),
+    }
+}
+
+/// Waar de begrenzing van een opgetilde Provincie in beeld staat met deze camera, in pixels bij
+/// 1080p, of `None` als ze (deels) achter de camera ligt.
+pub fn provincie_in_beeld(s: &Camerastand, code: Onderdeel) -> Option<Plek> {
+    let p = indeling().provincies.iter().find(|p| p.code == code)?;
+    let [l, o, r, b] = omvang_in_beeld(s, p.bbox, DIKTE + LIFT)?;
+    let (x0, y0) = (((l + 1.0) / 2.0 * 1920.0).floor() as i32, ((1.0 - b) / 2.0 * 1080.0).floor() as i32);
+    let (x1, y1) = (((r + 1.0) / 2.0 * 1920.0).ceil() as i32, ((1.0 - o) / 2.0 * 1080.0).ceil() as i32);
+    Some(Plek { x: x0, y: y0, breedte: (x1 - x0).max(0) as u32, hoogte: (y1 - y0).max(0) as u32 })
+}
+
+/// De hoeken van een RD-begrenzing met de Kaart tot `hoogte` km dik.
+fn hoeken(bbox: [f64; 4], hoogte: f32) -> [[f32; 3]; 8] {
+    let [x0, z1] = naar_kaart([bbox[0], bbox[1]]);
+    let [x1, z0] = naar_kaart([bbox[2], bbox[3]]);
+    let mut uit = [[0.0; 3]; 8];
+    for (i, h) in uit.iter_mut().enumerate() {
+        *h = [[x0, x1][i & 1], [0.0, hoogte][i >> 2], [z0, z1][(i >> 1) & 1]];
+    }
+    uit
+}
+
+/// Links, onder, rechts en boven (x en y van -1 tot 1, zoals [`Camerastand::in_beeld`]) van een
+/// RD-begrenzing in beeld, of `None` als een hoek achter de camera ligt.
+fn omvang_in_beeld(s: &Camerastand, bbox: [f64; 4], hoogte: f32) -> Option<[f32; 4]> {
+    let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for h in hoeken(bbox, hoogte) {
+        let [x, y] = s.in_beeld(h)?;
+        o = [o[0].min(x), o[1].min(y), o[2].max(x), o[3].max(y)];
+    }
+    Some(o)
+}
+
 /// Een camera in de vaste richting van de Kaart die op `doel` (op de grond) kijkt van `afstand`
 /// km.
 pub fn stand_op(doel: [f32; 2], afstand: f32, draai: f32, helling: f32, beeldhoek: f32) -> Camerastand {
@@ -315,22 +427,11 @@ pub fn grondpunt(s: &Camerastand, ndc: [f32; 2], y: f32) -> Option<[f32; 2]> {
 pub fn kadreer(bbox: [f64; 4], hoogte: f32, vak: [f32; 4]) -> Camerastand {
     let [x0, z1] = naar_kaart([bbox[0], bbox[1]]);
     let [x1, z0] = naar_kaart([bbox[2], bbox[3]]);
-    let hoeken: Vec<[f32; 3]> = [x0, x1]
-        .into_iter()
-        .flat_map(|x| [z0, z1].into_iter().flat_map(move |z| [0.0, hoogte].map(|y| [x, y, z])))
-        .collect();
     let [links, top, breedte, hoog] = vak;
     let midden = [(links + breedte / 2.0) * 2.0 - 1.0, 1.0 - (top + hoog / 2.0) * 2.0];
     let mut doel = [(x0 + x1) / 2.0, (z0 + z1) / 2.0];
     let mut afstand = 300.0;
-    let omvang = |s: &Camerastand| -> Option<[f32; 4]> {
-        let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-        for h in &hoeken {
-            let [x, y] = s.in_beeld(*h)?;
-            o = [o[0].min(x), o[1].min(y), o[2].max(x), o[3].max(y)];
-        }
-        Some(o)
-    };
+    let omvang = |s: &Camerastand| omvang_in_beeld(s, bbox, hoogte);
     for _ in 0..6 {
         let (mut lo, mut hi) = (5.0f32, 4000.0f32);
         for _ in 0..40 {
@@ -509,6 +610,64 @@ mod tests {
             let t = tussen(a, b, i as f32 / 10.0);
             assert!((t.helling - a.helling).abs() < 1e-5 && (t.draai - a.draai).abs() < 1e-5);
         }
+    }
+
+    fn plek(x: i32, y: i32, breedte: u32, hoogte: u32) -> Plek {
+        Plek { x, y, breedte, hoogte }
+    }
+
+    fn plek_in_beeld(s: &Camerastand, code: Onderdeel) -> Plek {
+        provincie_in_beeld(s, code).expect("voor de camera")
+    }
+
+    /// De Blokken van Partij uitgelicht in een Stijl met grote Plekken (zoals NvdD): een naambalk
+    /// bovenin, een logo rechtsboven en de Verloopgrafiek linksonder.
+    const NAAMBALK_BOVENIN: [Plek; 3] = [
+        Plek { x: 96, y: 54, breedte: 1300, hoogte: 212 },
+        Plek { x: 1448, y: 46, breedte: 400, hoogte: 131 },
+        Plek { x: 96, y: 724, breedte: 520, hoogte: 292 },
+    ];
+
+    #[test]
+    fn zonder_graphic_staat_een_provincie_op_haar_vaste_kaart_standpunt() {
+        for p in &standpunten()[2..] {
+            let code = p.provincie.unwrap();
+            assert_eq!(provincievak(code, &[]), VAK_PROVINCIE);
+            assert_eq!(provinciestand(code, &[]), p.stand, "{code:?}");
+        }
+        // Blokken onder het vak, zoals de Zetelbalk onderin, laten de Provincie staan
+        let onderin = [plek(96, 760, 1728, 220)];
+        let utrecht = standpunten().iter().find(|p| p.provincie == Some(Onderdeel::PV26)).unwrap();
+        assert_eq!(provinciestand(Onderdeel::PV26, &onderin), utrecht.stand);
+    }
+
+    #[test]
+    fn een_provincie_staat_vrij_van_een_naambalk_bovenin() {
+        for code in Onderdeel::PROVINCIES {
+            let s = provinciestand(code, &NAAMBALK_BOVENIN);
+            let o = plek_in_beeld(&s, code);
+            for b in &NAAMBALK_BOVENIN {
+                assert!(!o.raakt(b, 0), "{code:?} {o:?} raakt {b:?}");
+            }
+            assert!(o.x >= 0 && o.y >= 0 && o.x + o.breedte as i32 <= 1920 && o.onder() <= 1080, "{code:?} {o:?}");
+            // niet piepklein: minstens de helft van het vaste Standpunt
+            let vast = plek_in_beeld(&standpunten().iter().find(|p| p.provincie == Some(code)).unwrap().stand, code);
+            assert!(o.breedte * 2 >= vast.breedte, "{code:?} {o:?} tegen {vast:?}");
+        }
+    }
+
+    #[test]
+    fn naast_een_blok_rechtsboven_schuift_de_provincie_naar_links() {
+        let teller = [plek(1388, 196, 460, 172)];
+        let o = plek_in_beeld(&provinciestand(Onderdeel::PV26, &teller), Onderdeel::PV26);
+        assert!(!o.raakt(&teller[0], 0), "{o:?}");
+        assert!(o.x + (o.breedte as i32) < 1388, "{o:?}");
+    }
+
+    #[test]
+    fn bezet_een_graphic_bijna_alles_dan_blijft_het_vaste_vak() {
+        let alles = [plek(0, 0, 1920, 900)];
+        assert_eq!(provincievak(Onderdeel::PV26, &alles), VAK_PROVINCIE);
     }
 
     #[test]
