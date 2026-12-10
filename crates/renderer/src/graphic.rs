@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use gedeeld::Stand;
 use gedeeld::cijfers::Cijfers;
 use bevy::post_process::dof::{DepthOfField, DepthOfFieldMode};
-use gedeeld::sjabloon::{Achtergrond, IngevuldBlok, Inhoud, Invulling, Sjabloon, Stijl, vaste_sjablonen};
+use gedeeld::sjabloon::{Achtergrond, IngevuldBlok, Inhoud, Invulling, Plek, Sjabloon, Stijl, vaste_sjablonen};
 
 use crate::animatie::{Aard, Tijden, Toestand, op_hele_pixels, zacht_uit};
 use crate::bestanden::Bestanden;
@@ -221,38 +221,57 @@ fn volg_stand(standen: Res<Standen>, mut lagen: Query<&mut Laag, Without<HandGes
     };
     let stand = &huidig.stand;
     for mut laag in &mut lagen {
-        let wens = match laag.bron {
-            Bron::Ether => stand.ether.as_ref().map(|e| Wens {
-                toon: e.getoond,
-                versie: e.versie,
-                invulling: e.graphic.invulling(),
-                cijfers: e.graphic.cijfers(),
-                stijl: e.stijl.clone(),
-                sjabloon: e
-                    .sjabloon
-                    .as_ref()
-                    .map(Sjabloon::met_achtergrond)
-                    .or_else(|| stand.sjabloon(&e.graphic.sjabloon_id()).map(|s| s.met_achtergrond())),
-            }),
-            Bron::Klaar => stand.graphic_voor_voorbeeld().map(|k| Wens {
-                toon: 0,
-                versie: k.versie,
-                invulling: k.graphic.invulling(),
-                cijfers: k.graphic.cijfers(),
-                stijl: stand.stijl.clone(),
-                sjabloon: stand.sjabloon(&k.graphic.sjabloon_id()).map(|s| s.met_achtergrond()),
-            }),
-            Bron::Videowand => crate::videowand::zetelbalk(stand).map(|g| Wens {
-                toon: stand.videowand.sinds,
-                versie: stand.videowand.sinds,
-                invulling: g.invulling(),
-                cijfers: g.cijfers(),
-                stijl: stand.stijl.clone(),
-                sjabloon: stand.sjabloon(&g.sjabloon_id()).map(|s| s.met_achtergrond()),
-            }),
-        };
-        laag.gewenst = wens;
+        laag.gewenst = wens_van(stand, laag.bron);
     }
+}
+
+/// Wat de laag van deze Bron hoort te tonen.
+pub(crate) fn wens_van(stand: &Stand, bron: Bron) -> Option<Wens> {
+    match bron {
+        Bron::Ether => stand.ether.as_ref().map(|e| Wens {
+            toon: e.getoond,
+            versie: e.versie,
+            invulling: e.graphic.invulling(),
+            cijfers: e.graphic.cijfers(),
+            stijl: e.stijl.clone(),
+            sjabloon: e
+                .sjabloon
+                .as_ref()
+                .map(Sjabloon::met_achtergrond)
+                .or_else(|| stand.sjabloon(&e.graphic.sjabloon_id()).map(|s| s.met_achtergrond())),
+        }),
+        Bron::Klaar => stand.graphic_voor_voorbeeld().map(|k| Wens {
+            toon: 0,
+            versie: k.versie,
+            invulling: k.graphic.invulling(),
+            cijfers: k.graphic.cijfers(),
+            stijl: stand.stijl.clone(),
+            sjabloon: stand.sjabloon(&k.graphic.sjabloon_id()).map(|s| s.met_achtergrond()),
+        }),
+        Bron::Videowand => crate::videowand::zetelbalk(stand).map(|g| Wens {
+            toon: stand.videowand.sinds,
+            versie: stand.videowand.sinds,
+            invulling: g.invulling(),
+            cijfers: g.cijfers(),
+            stijl: stand.stijl.clone(),
+            sjabloon: stand.sjabloon(&g.sjabloon_id()).map(|s| s.met_achtergrond()),
+        }),
+    }
+}
+
+/// De plekken van de Blokken die de Graphic van deze Bron echt in beeld zet (zonder een lege
+/// Kabinetsteller met zijn waas, en zonder de achtergrond van het Sjabloon): daar wijkt de
+/// legenda van de Kaart voor uit.
+pub(crate) fn zichtbare_plekken(stand: &Stand, bron: Bron, profiel: &gedeeld::zaalprofiel::Zaalprofiel) -> Vec<Plek> {
+    let Some(wens) = wens_van(stand, bron) else { return Vec::new() };
+    let kopie = match bron {
+        Bron::Ether => stand.ether.as_ref().and_then(|e| e.sjabloon.clone()),
+        Bron::Klaar | Bron::Videowand => None,
+    };
+    let Some(sjabloon) = kopie.or_else(|| stand.sjabloon(&wens.invulling.sjabloon).map(|s| s.into_owned())) else {
+        return Vec::new();
+    };
+    gedeeld::sjabloon::zichtbare_plekken(&sjabloon.vul_in_voor(&wens.invulling, wens.cijfers(stand), &wens.stijl, profiel))
 }
 
 /// De Stand waarin de laag de gegevens opzoekt. Zonder Stand: de standaardstijl, geen cijfers.

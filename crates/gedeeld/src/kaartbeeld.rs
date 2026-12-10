@@ -463,6 +463,22 @@ fn overlapt(a: &Plek, b: &Plek, marge: i32) -> bool {
         && b.y < a.y + a.hoogte as i32 + marge
 }
 
+/// Bij een opgetilde Provincie: bovenin als dat vrij is, anders rechtsonder of linksonder in
+/// de titelveilige rand, onder het vak van de Provincie ([`crate::kaart::VAK_PROVINCIE`]). Nooit
+/// eronder geschoven, want daar ligt de Provincie met haar label; dan liever geen legenda.
+pub fn legendaplek_bij_provincie(breedte: u32, bezet: &[Plek]) -> Option<Plek> {
+    let breedte = breedte.min(1920 - 2 * TITELVEILIG_OPZIJ as u32);
+    let y = 1080 - TITELVEILIG_ONDER - LEGENDA_HOOGTE as i32;
+    let boven = Plek { x: (1920 - breedte as i32) / 2, y: LEGENDA_BOVEN, breedte, hoogte: LEGENDA_HOOGTE };
+    let rechts = Plek { x: 1920 - TITELVEILIG_OPZIJ - breedte as i32, y, breedte, hoogte: LEGENDA_HOOGTE };
+    let links = Plek { x: TITELVEILIG_OPZIJ, ..rechts };
+    [boven, rechts, links].into_iter().find(|p| !bezet.iter().any(|b| overlapt(p, b, LEGENDA_MARGE)))
+}
+
+/// De titelveilige rand opzij en onderin (pixels bij 1080p), zoals de Blokken van de Sjablonen.
+const TITELVEILIG_OPZIJ: i32 = 96;
+const TITELVEILIG_ONDER: i32 = 54;
+
 /// Waar de legenda (zo breed) komt als de Blokken van een actieve Graphic op `bezet` staan:
 /// bovenin in het midden, en anders net onder de Blokken die hem daar raken. `None` als hij zo
 /// over de Kaart zou vallen.
@@ -688,5 +704,23 @@ mod tests {
         assert_eq!(legendaplek(800, &twee).unwrap().y, 150 + 60 + LEGENDA_MARGE);
         // een paneel van boven tot onder: geen plek meer boven de Kaart
         assert_eq!(legendaplek(800, &[plek(400, 0, 1100, 1080)]), None);
+    }
+
+    #[test]
+    fn bij_een_opgetilde_provincie_gaat_de_legenda_niet_over_de_provincie() {
+        // bovenin vrij: daar, net als bij heel Nederland
+        assert_eq!(legendaplek_bij_provincie(800, &[]), legendaplek(800, &[]));
+        // een naambalk bovenin (Partij uitgelicht): niet eronder over de Provincie, maar
+        // rechtsonder, waar de Kaart naast het vak van de Provincie vrij is
+        let naambalk = [plek(0, 0, 1920, 380), plek(96, 724, 520, 292)];
+        let p = legendaplek_bij_provincie(800, &naambalk).unwrap();
+        assert_eq!((p.x + p.breedte as i32, p.y + p.hoogte as i32), (1920 - 96, 1080 - 54));
+        assert!(p.y >= 700, "onder het vak van de Provincie: {p:?}");
+        // rechtsonder bezet: linksonder
+        let rechts = [plek(0, 0, 1920, 380), plek(1200, 724, 624, 292)];
+        assert_eq!(legendaplek_bij_provincie(800, &rechts).unwrap().x, 96);
+        // nergens plek: liever geen legenda dan een over de Provincie
+        let vol = [plek(0, 0, 1920, 380), plek(0, 700, 1920, 380)];
+        assert_eq!(legendaplek_bij_provincie(800, &vol), None);
     }
 }

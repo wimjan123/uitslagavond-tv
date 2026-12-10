@@ -1199,6 +1199,25 @@ pub struct IngevuldBlok {
     pub inhoud: Inhoud,
 }
 
+impl IngevuldBlok {
+    /// Of het Blok iets in beeld zet: een lege tekst, een lege Kabinetsteller en een Vlak zonder
+    /// dekking, verloop en rand (zoals de waas bij een Kabinetsteller die uit staat) niet.
+    pub fn is_zichtbaar(&self) -> bool {
+        match &self.inhoud {
+            Inhoud::Tekst { tekst, .. } => !tekst.trim().is_empty(),
+            Inhoud::Kabinetsteller { kamers, .. } => !kamers.is_empty(),
+            Inhoud::Vlak { dekking, verloop, rand, .. } => *dekking > 0 || verloop.is_some() || rand.is_some(),
+            _ => true,
+        }
+    }
+}
+
+/// De plekken van de Blokken die iets in beeld zetten: daar wijkt bijvoorbeeld de legenda van
+/// de Kaart voor uit.
+pub fn zichtbare_plekken(blokken: &[IngevuldBlok]) -> Vec<Plek> {
+    blokken.iter().filter(|b| b.is_zichtbaar()).map(|b| b.plek).collect()
+}
+
 /// Wat een Blok toont. Lettertypes, logo's en foto's zijn bestandsnamen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Inhoud {

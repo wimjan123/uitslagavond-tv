@@ -309,3 +309,31 @@ fn de_zetelverdeling_en_de_kabinetsstand_weigeren_een_provincie() {
     let stand = Graphic::Kabinetsstand { set: "ps2027-PV26".into(), cijfers: None };
     assert_eq!(p.klaar(stand), Err(Weigering::KabinetAlleenEersteKamer));
 }
+
+/// De plekken van de Blokken die echt iets tonen in de klaargezette Graphic.
+fn zichtbare_plekken(p: &Proef) -> Vec<gedeeld::sjabloon::Plek> {
+    let k = p.stand.klaar.as_ref().unwrap();
+    let sjabloon = p.stand.sjabloon(&k.graphic.sjabloon_id()).unwrap();
+    let cijfers = k.graphic.cijfers().unwrap();
+    gedeeld::sjabloon::zichtbare_plekken(
+        &sjabloon.vul_in_voor(&k.graphic.invulling(), &cijfers, &p.stand.stijl, &p.stand.zaalprofiel),
+    )
+}
+
+#[test]
+fn de_kaartlegenda_wijkt_niet_uit_voor_een_kabinetsteller_die_uit_staat() {
+    let mut p = Proef::ps();
+    p.klaar(zetelbalk("ps2027-PV26")).unwrap();
+    let plek = gedeeld::kaartbeeld::legendaplek_bij_provincie(700, &zichtbare_plekken(&p)).unwrap();
+    assert_eq!(plek.y, gedeeld::kaartbeeld::LEGENDA_BOVEN, "bovenin, niet over het label van de Provincie");
+}
+
+#[test]
+fn bij_partij_uitgelicht_op_een_provincie_staat_de_legenda_naast_de_provincie() {
+    let mut p = Proef::ps();
+    p.klaar(partij_uitgelicht("ps2027-PV26", "glpvda")).unwrap();
+    let plek = gedeeld::kaartbeeld::legendaplek_bij_provincie(700, &zichtbare_plekken(&p)).unwrap();
+    // het vak van de Provincie loopt tot 64% van de beeldhoogte
+    let [_, boven, _, hoogte] = gedeeld::kaart::VAK_PROVINCIE;
+    assert!(plek.y as f32 >= (boven + hoogte) * 1080.0, "{plek:?}");
+}

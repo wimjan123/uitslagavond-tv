@@ -13,8 +13,9 @@
 //! De Kaart is onverlicht en zonder toonweergave, zodat de partijkleuren precies zo in beeld
 //! komen als de Stijl en de partijlijst ze geven.
 //!
-//! Bij het Kaartbeeld horen de legenda (een balk bovenin die uitwijkt voor de Blokken van een
-//! Graphic, [`gedeeld::kaartbeeld::legendaplek`]) en de labels met naam en waarde van elke
+//! Bij het Kaartbeeld horen de legenda (een balk bovenin die uitwijkt voor de zichtbare Blokken
+//! van een Graphic, [`gedeeld::kaartbeeld::legendaplek`], en bij een opgetilde Provincie naar een
+//! hoek onderin, [`gedeeld::kaartbeeld::legendaplek_bij_provincie`]) en de labels met naam en waarde van elke
 //! Provincie. Beide zijn UI onder het beeld van de Kaartset, in de letters en kleuren van de Stijl.
 
 use std::collections::BTreeMap;
@@ -89,6 +90,7 @@ pub struct KaartPlugin;
 impl Plugin for KaartPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Kaartvormen>()
+            .init_resource::<crate::zaal::Profiel>()
             .init_resource::<Cameraplekken>()
             .init_resource::<OvervloeiStand>()
             .add_systems(Update, bouw_kaart)
@@ -666,32 +668,6 @@ fn vul_legenda(
     }
 }
 
-/// De Blokken van de Graphic die in dit beeld staat: daar wijkt de legenda voor uit.
-fn bezet(stand: &Stand, bron: Bron) -> Vec<Plek> {
-    let graphic = match bron {
-        Bron::Ether => stand.ether.as_ref().map(|e| (e.sjabloon.clone(), e.graphic.sjabloon_id().into_owned())),
-        Bron::Klaar => stand
-            .klaar
-            .as_ref()
-            .map(|k| (None, k.graphic.sjabloon_id().into_owned()))
-            .or_else(|| stand.ether.as_ref().map(|e| (e.sjabloon.clone(), e.graphic.sjabloon_id().into_owned()))),
-        Bron::Videowand => crate::videowand::zetelbalk(stand).map(|g| (None, g.sjabloon_id().into_owned())),
-    };
-    let Some((kopie, id)) = graphic else { return Vec::new() };
-    let sjabloon = kopie.or_else(|| stand.sjabloon(&id).map(|s| s.into_owned()));
-    // De PS-zetelbalk van de Videowand heeft nooit een Kabinetsteller: die en zijn waas bovenin
-    // staan er dan niet, dus de legenda hoeft er niet voor uit te wijken.
-    let onzichtbaar = |b: &&gedeeld::sjabloon::Blok| {
-        bron == Bron::Videowand
-            && matches!(
-                b.soort,
-                gedeeld::sjabloon::Bloksoort::Kabinetsteller { .. }
-                    | gedeeld::sjabloon::Bloksoort::Vlak { bij_tekst: Some(_), .. }
-            )
-    };
-    sjabloon.map(|s| s.blokken.iter().filter(|b| !onzichtbaar(b)).map(|b| b.plek).collect()).unwrap_or_default()
-}
-
 /// Waar een punt van de Kaart in beeld komt, in pixels van 1920 × 1080.
 fn in_beeld(stand: &Camerastand, [x, z]: [f32; 2], y: f32) -> Option<[f32; 2]> {
     let [nx, ny] = stand.in_beeld([x, y, z])?;
@@ -845,6 +821,7 @@ fn werk_kaart_bij(
 fn werk_legenda_en_labels_bij(
     mut commands: Commands,
     standen: Res<Standen>,
+    profiel: Res<crate::zaal::Profiel>,
     plekken: Res<Cameraplekken>,
     mut bestanden: ResMut<Bestanden>,
     mut sets: Query<&mut Kaartset>,
@@ -885,7 +862,14 @@ fn werk_legenda_en_labels_bij(
             .gewenste_legenda
             .as_ref()
             .filter(|_| vol)
-            .and_then(|l| Some((l.clone(), kaartbeeld::legendaplek(l.breedte(), &bezet(stand, set.bron))?)));
+            .and_then(|l| {
+                let bezet = crate::graphic::zichtbare_plekken(stand, set.bron, &profiel.0);
+                let plek = match set.focus {
+                    Some(_) => kaartbeeld::legendaplek_bij_provincie(l.breedte(), &bezet),
+                    None => kaartbeeld::legendaplek(l.breedte(), &bezet),
+                };
+                Some((l.clone(), plek?))
+            });
         let inhoud_anders = plek.as_ref().map(|(l, _)| l) != set.legenda.as_ref().map(|(l, _)| l);
         if let Some((legenda, _)) = &plek
             && (inhoud_anders || nieuwe_stijl)
