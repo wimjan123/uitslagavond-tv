@@ -39,7 +39,9 @@ import {
   ERUIT,
   fout as foutSjabloon,
   GEWONE_BLOKKEN,
+  GROTE_TELLER,
   gewijzigdSjabloon,
+  KLEINE_TELLER,
   lijst as sjablonenLijst,
   nieuwBlok,
   nieuwSjabloon,
@@ -833,7 +835,58 @@ function SjabloonEditor() {
                       )}
                     </>
                   )}
-                  {actiefBlok.soort.blok !== "Tekst" && (
+                  {actiefBlok.soort.blok === "Kabinetsteller" && (
+                    <>
+                      <div className="field">
+                        <label>Formaat</label>
+                        <div className="seg">
+                          {(["Klein", "Groot"] as const).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              aria-pressed={actiefBlok.soort.blok === "Kabinetsteller" && actiefBlok.soort.formaat === f}
+                              className={actiefBlok.soort.blok === "Kabinetsteller" && actiefBlok.soort.formaat === f ? "active amber" : ""}
+                              onClick={() =>
+                                wijzigBlok(gekozenBlok, (b) => {
+                                  if (b.soort.blok !== "Kabinetsteller") return;
+                                  b.soort.formaat = f;
+                                  b.plek = { ...(f === "Klein" ? KLEINE_TELLER : GROTE_TELLER) };
+                                })
+                              }
+                            >
+                              {f === "Klein" ? "Klein, rechtsboven" : "Groot, onderin"}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <label className="cijfers-restzetelkeuze">
+                        <input
+                          type="checkbox"
+                          checked={actiefBlok.soort.tweede_kamer}
+                          onChange={(e) =>
+                            wijzigBlok(gekozenBlok, (b) => {
+                              if (b.soort.blok === "Kabinetsteller") b.soort.tweede_kamer = e.target.checked;
+                            })
+                          }
+                        />
+                        Tweede Kamer richting 76
+                      </label>
+                      <label className="cijfers-restzetelkeuze">
+                        <input
+                          type="checkbox"
+                          checked={actiefBlok.soort.verschil}
+                          onChange={(e) =>
+                            wijzigBlok(gekozenBlok, (b) => {
+                              if (b.soort.blok === "Kabinetsteller") b.soort.verschil = e.target.checked;
+                            })
+                          }
+                        />
+                        Verschil tegen de vergelijkingsset (2023)
+                      </label>
+                      <small className="muted">Telt het Kabinet in de Eerste Kamer-set van de Graphic. Kleuren en letters komen uit de Stijl.</small>
+                    </>
+                  )}
+                  {actiefBlok.soort.blok !== "Tekst" && actiefBlok.soort.blok !== "Kabinetsteller" && (
                     <div style={{ fontSize: 12, color: "var(--text-2)" }}>
                       Bloktype: <strong>{BLOKNAMEN[actiefBlok.soort.blok]}</strong>
                     </div>

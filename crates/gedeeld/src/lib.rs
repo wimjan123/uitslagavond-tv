@@ -711,6 +711,10 @@ pub enum Weigering {
     AlleenEersteKamerSet,
     #[error("de Tweede Kamer-context is alleen beschikbaar in Uitzendmodus Provinciale Staten")]
     GeenTkContext,
+    #[error("de Kabinetsteller en de Kabinetsstand tonen alleen een Eerste Kamer-set of de Doorrekening")]
+    KabinetAlleenEersteKamer,
+    #[error("er is geen Kabinet vastgelegd")]
+    GeenKabinet,
     #[error("de server haalt Open Data niet op")]
     GeenOpenData,
     #[error("set {set} heeft {zetels} Zetels; de Eerste Kamer heeft {maximum} Stoelen")]
@@ -1576,6 +1580,20 @@ impl Stand {
                 }
                 *cijfers = Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen.id);
             }
+            Graphic::Kabinetsstand { set, cijfers } => {
+                self.cijfers.controleer_onderdeel(set, Onderdeel::EersteKamer)
+                    .map_err(|_| Weigering::KabinetAlleenEersteKamer)?;
+                if self.kabinet.is_empty() {
+                    return Err(Weigering::GeenKabinet);
+                }
+                // met de vergelijkingsset als `vorige`: het verschil tegen 2023
+                let mut stand = self.cijfers.vergelijkingsset_voor(set)
+                    .and_then(|v| Zetelstand::tegen(&volgorde, &self.cijfers, set, &v.id))
+                    .or_else(|| Zetelstand::van(&volgorde, &self.cijfers, set))
+                    .ok_or_else(|| onbekend(set))?;
+                self.met_kabinet(&mut stand);
+                *cijfers = Some(stand);
+            }
             Graphic::Coalitie { set, cijfers, .. } | Graphic::Coalitiebalk { set, cijfers, .. } => {
                 let ps = self.uitzendmodus == Uitzendmodus::ProvincialeStaten;
                 if ps {
@@ -1598,7 +1616,7 @@ impl Stand {
                 self.cijfers.controleer_onderdeel(tweede, actueel.onderdeel)?;
                 *cijfers = Zetelstand::van_twee(&volgorde, &self.cijfers, set, tweede);
             }
-            Graphic::Eigen { set: Some(set), partij, cijfers, .. } => {
+            Graphic::Eigen { id, set: Some(set), partij, cijfers, .. } => {
                 // met de vergelijkingsset, zodat een Getal met winst of verlies iets toont
                 let mut stand = match self.cijfers.vergelijkingsset_voor(set) {
                     Some(tegen) => Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen.id),
@@ -1611,6 +1629,13 @@ impl Stand {
                         stand.partijen.push(p.clone());
                     }
                 }
+                // een los geplaatste Kabinetsteller telt het Kabinet in een Eerste Kamer-set
+                let met_teller = self.sjabloon(id).is_some_and(|s| {
+                    s.blokken.iter().any(|b| matches!(b.soort, sjabloon::Bloksoort::Kabinetsteller { .. }))
+                });
+                if met_teller && stand.set.onderdeel == Onderdeel::EersteKamer {
+                    self.met_kabinet(&mut stand);
+                }
                 *cijfers = Some(stand);
             }
             Graphic::Eigen { set: None, partij: Some(p), .. } => {
@@ -1618,8 +1643,23 @@ impl Stand {
             }
             _ => {}
         }
+        if let Graphic::Zetelverdeling { kabinetsteller: true, cijfers: Some(stand), .. }
+        | Graphic::Zetelbalk { kabinetsteller: true, cijfers: Some(stand), .. } = &mut g
+        {
+            if stand.set.onderdeel != Onderdeel::EersteKamer {
+                return Err(Weigering::KabinetAlleenEersteKamer);
+            }
+            self.met_kabinet(stand);
+        }
         self.controleer_zetelstand(g.zetelstand())?;
         Ok(g)
+    }
+
+    /// Geeft de kopie van de cijfers het Kabinet van nu, met de koppelingen en de Tweede Kamer
+    /// van de Meerderheidsbouwer, voor een Kabinetsteller. Zonder Kabinet blijft hij leeg.
+    fn met_kabinet(&self, stand: &mut Zetelstand) {
+        stand.kabinet = (!self.kabinet.is_empty()).then(|| self.kabinet.clone());
+        stand.coalitiecontext = self.coalitiecontext.clone().map(Box::new);
     }
 
     pub(crate) fn controleer_zetelstand(&self, cijfers: Option<&Zetelstand>) -> Result<(), Weigering> {
@@ -1749,7 +1789,13 @@ impl Stand {
                 }
             _ => false,
         };
-        context_gewijzigd || graphic
+        // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast
+        let kabinet_gewijzigd = graphic.zetelstand().is_some_and(|c| {
+            c.kabinet.as_ref().is_some_and(|k| {
+                *k != self.kabinet || c.coalitiecontext.as_deref() != self.coalitiecontext.as_ref()
+            })
+        });
+        context_gewijzigd || kabinet_gewijzigd || graphic
             .cijfersets()
             .into_iter()
             .any(|(set, versie)| self.cijfers.nieuwere_cijfers(set, versie))
@@ -1994,7 +2040,7 @@ impl Stand {
                 }
             }
             Graphic::Zetelverdeling { .. } => CameraProfiel::HeleZaal,
-            Graphic::Coalitie { .. } => CameraProfiel::CoalitieZaal,
+            Graphic::Coalitie { .. } | Graphic::Kabinetsstand { .. } => CameraProfiel::CoalitieZaal,
             Graphic::Zetelbalk { .. }
             | Graphic::TweeSets { .. }
             | Graphic::Coalitiebalk { .. }

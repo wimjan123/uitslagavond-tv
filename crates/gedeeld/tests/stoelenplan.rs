@@ -213,7 +213,7 @@ fn zetelverdeling_in_het_stoelenplan_kleurt_elke_stoel_naar_de_fractie_van_wie_e
         namen: true,
         zetels: true,
         indeling: Indeling::Stoelenplan,
-        restzetel_voetnoot: false,
+        restzetel_voetnoot: false, kabinetsteller: false,
         cijfers: None,
     };
     p.doe(Opdracht::ZetKlaar { graphic, standpunt: None }).unwrap();

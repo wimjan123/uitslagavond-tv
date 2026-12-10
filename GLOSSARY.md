@@ -169,6 +169,14 @@ _Avoid_: draft, lokale preview, schets
 De lijst Partijen die samen de zittende regering vormen, door de Regie vastgelegd voor de uitzending. Dient in de Uitzendmodus Provinciale Staten als startselectie in de Coalitiebouwer en om de kabinetsstand in de Eerste en Tweede Kamer samen te tonen.
 _Avoid_: regeringspartijen, vaste coalitie
 
+**Kabinetsteller**:
+Een Blok dat de Zetels van het Kabinet telt in de Eerste Kamer richting 38 en in de zittende Tweede Kamer richting 76, in twee formaten: Klein (rechtsboven, aan te zetten op een Eerste Kamer-Zetelverdeling of -Zetelbalk) en Groot (onderin de Kabinetsstand, met het verschil tegen de vergelijkingsset). Telt anders dan de Coalitiebouwer altijd het vastgelegde Kabinet, niet de selectie van de Regie.
+_Avoid_: kabinetsmeter, coalitieteller
+
+**Kabinetsstand**:
+Het vaste Sjabloon voor de Eerste Kamer dat het Kabinet als één blok links in de Zaal laat oplichten, met de lijn bij 38 op de vloer en onderin de grote Kabinetsteller.
+_Avoid_: kabinetsgraphic
+
 **Coalitiebouwer**:
 Een onderdeel waarin Partijen worden samengevoegd tegen de Meerderheid: in de Tweede Kamer om een coalitie te vormen richting 76 Zetels, en in de Eerste Kamer om een meerderheid voor wetten op te tellen richting 38 Zetels (geen eigen coalitie). Niet gebruikt voor Provinciale Staten. In de Uitzendmodus Provinciale Staten start de selectie met het Kabinet (vrij aan en uit te vinken) en telt de zittende Tweede Kamer direct mee richting 76 naast 38 in de Eerste Kamer, met één keuze per Partij (via Voorganger ook bij een naamswijziging tussen beide Kamers). Twee Sjablonen: Coalitie in de Zaal (de gekozen Partijen als één blok links in de Uitslagindeling, de rest donker, met een lijn bij de Meerderheid; bij Provinciale Staten met een compacte Tweede Kamer-teller erbij) en de Coalitiebalk (een gestapelde balk met een streep bij de Meerderheid; bij Provinciale Staten twee balken boven elkaar voor Eerste en Tweede Kamer). Werkt met elke peiling, exitpoll, prognose, tussenstand, uitslag of Doorrekening, ook met de Zetels van de huidige Kamer. Uitzondering op Bijwerken: elke Partij die erbij komt of eraf gaat, werkt direct bij, ook in de Ether.
 In de Uitzendmodus Provinciale Staten heet dit in beeld en in de UI Meerderheidsbouwer (met de kop Meerderheid); in de code en deze woordenlijst blijft het Coalitiebouwer.

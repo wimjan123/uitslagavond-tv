@@ -75,7 +75,8 @@ impl Aard {
         match inhoud {
             // de Partij met de functie verschijnt als tekst, als het vlak eromheen open is
             Inhoud::Tekst { .. } | Inhoud::Partijregel { .. } => Aard::Tekst,
-            Inhoud::Getal { .. } => Aard::Getal,
+            // de getallen van de Kabinetsteller tellen op, net als een Getal
+            Inhoud::Getal { .. } | Inhoud::Kabinetsteller { .. } => Aard::Getal,
             _ => Aard::Vlak,
         }
     }

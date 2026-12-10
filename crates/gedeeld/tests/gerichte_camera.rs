@@ -154,7 +154,7 @@ fn persoonskaart_zonder_stoel_staat_alleen_rustige_zaalshots_toe() {
 #[test]
 fn zetelbalk_zetelverdeling_en_winst_en_verlies_weigeren_niet_passende_standpunten() {
     let mut p = Proef::new();
-    let balk = Graphic::Zetelbalk { set: "exitpoll".into(), grootste: None, restzetel_voetnoot: false, cijfers: None };
+    let balk = Graphic::Zetelbalk { set: "exitpoll".into(), grootste: None, restzetel_voetnoot: false, kabinetsteller: false, cijfers: None };
     assert!(p.doe(Opdracht::ZetKlaar { graphic: balk.clone(), standpunt: Some(camera::BOVEN_HET_PANEEL.into()) }).is_ok());
     assert!(p.doe(Opdracht::ZetKlaar { graphic: balk.clone(), standpunt: Some("G".into()) }).is_ok());
     assert!(matches!(
@@ -171,7 +171,7 @@ fn zetelbalk_zetelverdeling_en_winst_en_verlies_weigeren_niet_passende_standpunt
         namen: true,
         zetels: true,
         indeling: gedeeld::Indeling::Uitslagindeling,
-        restzetel_voetnoot: false,
+        restzetel_voetnoot: false, kabinetsteller: false,
         cijfers: None,
     };
     for b in camera::Zaalbeweging::ALLE {
@@ -191,7 +191,7 @@ fn zetelbalk_zetelverdeling_en_winst_en_verlies_weigeren_niet_passende_standpunt
     ));
 
     // Paneelbewegingen passen bij Zetelbalk, maar niet bij Zetelverdeling of Coalitie
-    let balk2 = Graphic::Zetelbalk { set: "exitpoll".into(), grootste: None, restzetel_voetnoot: false, cijfers: None };
+    let balk2 = Graphic::Zetelbalk { set: "exitpoll".into(), grootste: None, restzetel_voetnoot: false, kabinetsteller: false, cijfers: None };
     for b in camera::Paneelbeweging::ALLE {
         assert!(p.doe(Opdracht::ZetKlaar { graphic: balk2.clone(), standpunt: Some(b.sleutel().into()) }).is_ok());
     }

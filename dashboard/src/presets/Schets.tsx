@@ -35,6 +35,8 @@ function alsTitelkaart(g: Graphic): [string, string] {
     case "UitslagPerPartij":
     case "WinstEnVerlies":
       return [g.cijfers?.set.label ?? g.set, ""];
+    case "Kabinetsstand":
+      return ["Kabinet", g.cijfers?.set.label ?? g.set];
     case "Persoonskaart":
       return [g.gegevens?.naam ?? "", g.regel];
     case "PartijUitgelicht":
