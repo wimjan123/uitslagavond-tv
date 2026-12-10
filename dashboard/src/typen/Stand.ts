@@ -155,4 +155,4 @@ ether_kaartbeeld?: Kaartbeeld,
 /**
  * Het eigen beeld van de Videowand, los van Ether en Voorbeeld (ADR 0001, #74).
  */
-videowand: Videowand, };
+videowand?: Videowand, };

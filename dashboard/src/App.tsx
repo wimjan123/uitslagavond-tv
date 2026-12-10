@@ -21,6 +21,7 @@ import { MeerderheidWerkruimte } from "./deck/MeerderheidWerkruimte";
 import { CijfersWerkruimte } from "./deck/CijfersWerkruimte";
 import { StudioWerkruimte } from "./deck/StudioWerkruimte";
 import { SysteemDrawer } from "./deck/SysteemDrawer";
+import { VideowandLade } from "./deck/VideowandLade";
 import { zichtbareWerkruimtes, type Pagina } from "./regie/uitzendmodus";
 
 const PAGINA_ICONEN = {
@@ -89,6 +90,7 @@ function DeckShell() {
   const pagina = paginaTabs.some((tab) => tab.id === gekozenPagina) ? gekozenPagina : "regie";
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
   const [systeemOpen, setSysteemOpen] = useState(false);
+  const [videowandOpen, setVideowandOpen] = useState(false);
   const [monitorHoogte, setMonitorHoogte] = useState<number>(() => {
     const opgeslagen = Number(localStorage.getItem(HOOGTE_KEY));
     if (Number.isFinite(opgeslagen) && opgeslagen >= 190 && opgeslagen <= 700) return opgeslagen;
@@ -136,7 +138,7 @@ function DeckShell() {
       {!inStudio && (
         <>
           <Monitoren hoogte={monitorHoogte} opHoogte={wijzigHoogte} />
-          <TransportBalk opOpenSysteem={() => setSysteemOpen(true)} />
+          <TransportBalk opOpenSysteem={() => setSysteemOpen(true)} opOpenVideowand={() => setVideowandOpen(true)} />
         </>
       )}
 
@@ -175,6 +177,7 @@ function DeckShell() {
       </nav>
 
       {systeemOpen && <SysteemDrawer opSluit={() => setSysteemOpen(false)} />}
+      {videowandOpen && <VideowandLade opSluit={() => setVideowandOpen(false)} />}
     </div>
   );
 }

@@ -22,7 +22,7 @@ test("een Renderer met een andere versie staat er als geweigerd, met zijn machin
 test("verbonden Renderers zijn goed; een rol zonder Renderer vraagt aandacht", () => {
   const regels = statusVan("verbonden", melding({ verbonden: [{ rol: "Ether", machine: "studio-ether", versie: "0.1.0+4a46080" }] }));
   const naar = Object.fromEntries(regels.map((r) => [r.naam, r]));
-  assert.deepEqual(Object.keys(naar), ["Server", "Ether", "Reserve", "Voorbeeld"]);
+  assert.deepEqual(Object.keys(naar), ["Server", "Ether", "Reserve", "Voorbeeld", "Videowand"]);
   assert.equal(naar.Server.toon, "goed");
   assert.equal(naar.Server.machines[0].versie, "0.1.0+4a46080");
   assert.equal(naar.Ether.toon, "goed");

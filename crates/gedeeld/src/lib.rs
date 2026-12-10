@@ -189,6 +189,7 @@ pub struct Stand {
     pub ether_kaartbeeld: Option<Kaartbeeld>,
     /// Het eigen beeld van de Videowand, los van Ether en Voorbeeld (ADR 0001, #74).
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub videowand: videowand::Videowand,
 }
 
