@@ -108,7 +108,7 @@ impl Proef {
     }
 
     /// Toont de Graphic op haar eigen Standpunt, en zet de camera van de Ether daar met een
-    /// snede (de server rekent dat zelf uit).
+    /// snede, vrij van de Graphic zoals de server rekent ([`Stand::vrij_kaartstandpunt`]).
     fn toon(&mut self, graphic: Graphic) {
         self.doe(Opdracht::ZetKlaar { graphic, standpunt: None });
         self.doe(Opdracht::Toon { versie: None });
@@ -117,7 +117,10 @@ impl Proef {
         standen.vorige = vorige;
         let letter = self.stand.camera.standpunt.clone();
         let punt = match kaart::standpunten().iter().find(|s| s.letter == letter) {
-            Some(s) => Camerapunt { stand: s.stand, snede: self.tik as u32, wereld: Wereld::Kaart, provincie: s.provincie },
+            Some(s) => {
+                let s = self.stand.vrij_kaartstandpunt(s.clone(), false);
+                Camerapunt { stand: s.stand, snede: self.tik as u32, wereld: Wereld::Kaart, provincie: s.provincie }
+            }
             None => {
                 let profiel = &self.app.world().resource::<crate::zaal::Profiel>().0;
                 let stand = profiel.standpunt(&letter).expect("Standpunt in de Zaal").stand;
@@ -155,6 +158,24 @@ impl Proef {
         let b = self.beeld();
         bewaar(&b, naam);
         b
+    }
+
+    /// Neemt Stijl en Sjablonen uit een stijlmap over (zoals `uitslagavond-stijl-nvdd`), met
+    /// de lettertypes en het programmalogo in de eigen kopie van de Renderer.
+    fn neem_stijl(&mut self, map: &std::path::Path) {
+        let lees = |naam: &str| std::fs::read_to_string(map.join(naam)).unwrap_or_else(|e| panic!("{naam}: {e}"));
+        let stijl: gedeeld::sjabloon::Stijl = serde_json::from_str(&lees("stijl.json")).unwrap();
+        let sjablonen: Vec<gedeeld::sjabloon::Sjabloon> = serde_json::from_str(&lees("sjablonen.json")).unwrap();
+        let kopie = std::env::temp_dir().join("uitslagavond-proef-provincie");
+        for naam in stijl.bestanden().filter(|n| map.join(n).is_file()) {
+            let doel = kopie.join(naam);
+            std::fs::create_dir_all(doel.parent().unwrap()).unwrap();
+            std::fs::copy(map.join(naam), doel).unwrap();
+        }
+        self.doe(Opdracht::ZetStijl { stijl });
+        for sjabloon in sjablonen {
+            self.doe(Opdracht::ZetSjabloon { sjabloon });
+        }
     }
 
     fn kaartset(&mut self) -> &crate::kaart::Kaartset {
@@ -380,4 +401,36 @@ fn proef_provincie_de_verloopgrafiek_groeit_mee_met_de_kleinste_letter() {
         VERLOOPGRAFIEK_PLEK.hoogte,
     );
     assert!(pixels_als(&b, vak, hex(GLPVDA), 18) > 800, "de kolommen staan er nog, kleiner");
+}
+
+/// De opgetilde Provincie en haar label raken niets van wat er in de Ether over de Kaart ligt.
+fn staat_vrij(p: &mut Proef, code: Onderdeel) {
+    let bezet = p.stand.bezet_bij_provincie(false, code);
+    assert!(!bezet.is_empty());
+    let punt = p.app.world().resource::<crate::camera::Cameraplekken>().ether.expect("camera van de Ether");
+    let provincie = kaart::provincie_in_beeld(&punt.stand, code).expect("in beeld");
+    let set = p.kaartset();
+    let label = set.labels.iter().find(|l| l.provincie == code && l.zichtbaar).expect("label van de Provincie");
+    let [x, y] = label.plek.unwrap();
+    let [b, h] = label.maat;
+    assert!(b > 0.0 && h > 0.0, "label na de layout: {:?}", label.maat);
+    let label = gedeeld::sjabloon::Plek { x: (x - b / 2.0) as i32, y: (y - h / 2.0) as i32, breedte: b as u32, hoogte: h as u32 };
+    for blok in &bezet {
+        assert!(!provincie.raakt(blok, 0), "Provincie {provincie:?} raakt {blok:?}");
+        assert!(!label.raakt(blok, 0), "label {label:?} raakt {blok:?}");
+    }
+    assert!(provincie.y >= 0 && provincie.onder() <= 1080, "{provincie:?}");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn proef_provincie_partij_uitgelicht_staat_vrij_van_de_naam_bovenin() {
+    let mut p = Proef::nieuw(None);
+    p.bekijk(partij_uitgelicht(false), "partij-uitgelicht-utrecht-standaard.png");
+    staat_vrij(&mut p, Onderdeel::PV26);
+    // dezelfde Graphic in een Stijl met grotere Plekken, zoals NvdD
+    let Some(map) = std::env::var_os("UITSLAGAVOND_STIJL") else { return };
+    p.neem_stijl(std::path::Path::new(&map));
+    p.bekijk(partij_uitgelicht(false), "partij-uitgelicht-utrecht-stijl.png");
+    staat_vrij(&mut p, Onderdeel::PV26);
 }

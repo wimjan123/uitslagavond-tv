@@ -263,15 +263,16 @@ pub(crate) fn wens_van(stand: &Stand, bron: Bron) -> Option<Wens> {
 /// Kabinetsteller met zijn waas, en zonder de achtergrond van het Sjabloon): daar wijkt de
 /// legenda van de Kaart voor uit.
 pub(crate) fn zichtbare_plekken(stand: &Stand, bron: Bron, profiel: &gedeeld::zaalprofiel::Zaalprofiel) -> Vec<Plek> {
-    let Some(wens) = wens_van(stand, bron) else { return Vec::new() };
-    let kopie = match bron {
-        Bron::Ether => stand.ether.as_ref().and_then(|e| e.sjabloon.clone()),
-        Bron::Klaar | Bron::Videowand => None,
+    let blokken = match bron {
+        Bron::Ether => stand.blokken_in_beeld(false, profiel),
+        Bron::Klaar => stand.blokken_in_beeld(true, profiel),
+        Bron::Videowand => {
+            let Some(wens) = wens_van(stand, bron) else { return Vec::new() };
+            let Some(sjabloon) = stand.sjabloon(&wens.invulling.sjabloon) else { return Vec::new() };
+            sjabloon.vul_in_voor(&wens.invulling, wens.cijfers(stand), &wens.stijl, profiel)
+        }
     };
-    let Some(sjabloon) = kopie.or_else(|| stand.sjabloon(&wens.invulling.sjabloon).map(|s| s.into_owned())) else {
-        return Vec::new();
-    };
-    gedeeld::sjabloon::zichtbare_plekken(&sjabloon.vul_in_voor(&wens.invulling, wens.cijfers(stand), &wens.stijl, profiel))
+    gedeeld::sjabloon::zichtbare_plekken(&blokken)
 }
 
 /// De Stand waarin de laag de gegevens opzoekt. Zonder Stand: de standaardstijl, geen cijfers.

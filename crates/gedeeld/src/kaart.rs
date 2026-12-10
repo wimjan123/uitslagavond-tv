@@ -53,6 +53,8 @@ pub const PROVINCIE_MARGE: i32 = 24;
 /// Past de Provincie naast de Blokken van de Graphic op minder dan dit deel van haar vaste maat,
 /// dan blijft ze op haar vaste Standpunt: liever een Blok over de rand dan een stipje.
 const KLEINSTE_DEEL: f32 = 0.4;
+/// Vakken waarin de Provincie op zoveel na even groot past, tellen als even goed.
+const GELIJK_PASSEN: f32 = 0.05;
 
 /// De 3D-wereld van een Standpunt, Camerarit of camerabeeld.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -307,26 +309,33 @@ pub fn provincievak(code: Onderdeel, bezet: &[Plek]) -> [f32; 4] {
     };
     let (links, boven) = (randen(2, vak[0]), randen(3, vak[1]));
     let (rechts, onder) = (randen(0, vak[2]), randen(1, vak[3]));
-    let mut beste: Option<([f32; 4], f32)> = None;
+    let mut vrij = Vec::new();
     for &x0 in &links {
         for &x1 in rechts.iter().filter(|&&x1| x1 > x0) {
             for &y0 in &boven {
                 for &y1 in onder.iter().filter(|&&y1| y1 > y0) {
-                    let v = [x0, y0, x1, y1];
-                    let vrij = !blokken.iter().any(|p| p[0] < x1 && x0 < p[2] && p[1] < y1 && y0 < p[3]);
-                    if vrij && beste.is_none_or(|(_, g)| past(&v) > g) {
-                        beste = Some((v, past(&v)));
+                    if !blokken.iter().any(|p| p[0] < x1 && x0 < p[2] && p[1] < y1 && y0 < p[3]) {
+                        vrij.push([x0, y0, x1, y1]);
                     }
                 }
             }
         }
     }
-    match beste {
-        Some((v, g)) if g >= KLEINSTE_DEEL * past(&vak) => {
-            [v[0] / 1920.0, v[1] / 1080.0, (v[2] - v[0]) / 1920.0, (v[3] - v[1]) / 1080.0]
-        }
-        _ => VAK_PROVINCIE,
+    let grootst = vrij.iter().map(past).fold(0.0, f32::max);
+    if grootst < KLEINSTE_DEEL * past(&vak) {
+        return VAK_PROVINCIE;
     }
+    // past ze in twee vakken (bijna) even groot, dan het ruimste: daar staat ze het meest in het
+    // midden, en een Blok dat net iets lager eindigt schuift haar niet opzij
+    let oppervlak = |v: &[f32; 4]| (v[2] - v[0]) * (v[3] - v[1]);
+    let Some(v) = vrij
+        .iter()
+        .filter(|v| past(v) >= grootst * (1.0 - GELIJK_PASSEN))
+        .reduce(|a, b| if oppervlak(b) > oppervlak(a) { b } else { a })
+    else {
+        return VAK_PROVINCIE;
+    };
+    [v[0] / 1920.0, v[1] / 1080.0, (v[2] - v[0]) / 1920.0, (v[3] - v[1]) / 1080.0]
 }
 
 /// Breedte en hoogte (pixels bij 1080p) van de opgetilde Provincie op haar vaste Standpunt.
@@ -653,6 +662,17 @@ mod tests {
             // niet piepklein: minstens de helft van het vaste Standpunt
             let vast = plek_in_beeld(&standpunten().iter().find(|p| p.provincie == Some(code)).unwrap().stand, code);
             assert!(o.breedte * 2 >= vast.breedte, "{code:?} {o:?} tegen {vast:?}");
+        }
+    }
+
+    #[test]
+    fn onder_een_brede_naambalk_blijft_de_provincie_in_het_midden() {
+        // een cijferkolom links die 10 px lager eindigt dan de naam ernaast (standaard-Stijl)
+        let standaard = [plek(96, 34, 196, 136), plek(96, 170, 196, 42), plek(332, 66, 1490, 92), plek(334, 160, 1490, 42)];
+        for bezet in [&standaard[..], &NAAMBALK_BOVENIN[..]] {
+            let o = plek_in_beeld(&provinciestand(Onderdeel::PV26, bezet), Onderdeel::PV26);
+            let midden = o.x + o.breedte as i32 / 2;
+            assert!((midden - 960).abs() < 20, "{o:?}");
         }
     }
 
