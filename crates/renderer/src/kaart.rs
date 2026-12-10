@@ -679,7 +679,17 @@ fn bezet(stand: &Stand, bron: Bron) -> Vec<Plek> {
     };
     let Some((kopie, id)) = graphic else { return Vec::new() };
     let sjabloon = kopie.or_else(|| stand.sjabloon(&id).map(|s| s.into_owned()));
-    sjabloon.map(|s| s.blokken.iter().map(|b| b.plek).collect()).unwrap_or_default()
+    // De PS-zetelbalk van de Videowand heeft nooit een Kabinetsteller: die en zijn waas bovenin
+    // staan er dan niet, dus de legenda hoeft er niet voor uit te wijken.
+    let onzichtbaar = |b: &&gedeeld::sjabloon::Blok| {
+        bron == Bron::Videowand
+            && matches!(
+                b.soort,
+                gedeeld::sjabloon::Bloksoort::Kabinetsteller { .. }
+                    | gedeeld::sjabloon::Bloksoort::Vlak { bij_tekst: Some(_), .. }
+            )
+    };
+    sjabloon.map(|s| s.blokken.iter().filter(|b| !onzichtbaar(b)).map(|b| b.plek).collect()).unwrap_or_default()
 }
 
 /// Waar een punt van de Kaart in beeld komt, in pixels van 1920 × 1080.
@@ -699,15 +709,9 @@ fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<gedeeld::Kaartbeeld> {
     match bron {
         Bron::Ether => stand.ether_kaartbeeld.clone(),
         Bron::Klaar => stand.kaartbeeld_voor_voorbeeld(),
-        // in Meerderheid ligt de Kaart donker achter de tegels, zonder legenda en labels
-        Bron::Videowand => {
-            let mut kb = stand.videowand.kaartbeeld.clone();
-            if stand.videowand.stand == gedeeld::videowand::Wandstand::Meerderheid {
-                kb.legenda = false;
-                kb.labels = false;
-            }
-            Some(kb)
-        }
+        // in Meerderheid ligt de Kaart neutraal en donker achter de tegels
+        Bron::Videowand => (stand.videowand.stand == gedeeld::videowand::Wandstand::Kaart)
+            .then(|| stand.videowand.kaartbeeld.clone()),
     }
 }
 

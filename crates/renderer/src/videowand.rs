@@ -474,10 +474,6 @@ impl Tekenaar<'_, '_, '_> {
                 None => format!("EK {}", t.ek),
             };
             self.tekst(e, &letters, 26.0, srgb(k.tekst).with_alpha(if t.gekozen { 0.95 } else { 0.65 }), zetels);
-            if t.gekozen {
-                let vink = self.vak(e, Vak::nieuw(v.b - 58.0, 14.0, 40.0, 40.0), srgb(k.accent), None, 20.0);
-                self.tekst(vink, &kop, 26.0, srgb(k.vlak), "✓".into());
-            }
         }
         let dekking = if b.vergrendeld { KNOP_VERGRENDELD } else { 0.95 };
         let herstel = self.vak(paneel, HERSTEL_KNOP, self.kleur(k.vlak, dekking), Some(srgb(k.hoofd).with_alpha(0.35)), 42.0);

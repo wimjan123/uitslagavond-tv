@@ -34,7 +34,7 @@ const GLPVDA: &str = "#d0302b";
 /// VOORBEELDGEGEVENS: verzonnen uitslagen voor Utrecht (49 Zetels) van 2015 tot en met 2023 en
 /// een verzonnen prognose voor 2027, waarin GL-PvdA de opvolger is van GL en PvdA; en een
 /// verzonnen prognose voor de Eerste Kamer.
-const CIJFERS: &str = r##"{
+pub(crate) const CIJFERS: &str = r##"{
   "partijen": [
     {"sleutel":"bbb","naam":"BBB","kort":"BBB","kleur":"#94c11f","doet_mee_in":["PV26","EersteKamer"]},
     {"sleutel":"gl","naam":"GroenLinks","kort":"GL","kleur":"#39a935","doet_mee_in":[]},
@@ -61,7 +61,7 @@ const CIJFERS: &str = r##"{
 
 /// Een Stand in Provinciale Staten met de voorbeeldgegevens en gemeentecijfers voor GL-PvdA en
 /// VVD in de gemeenten van Utrecht.
-fn ps_stand() -> (Stand, u64) {
+pub(crate) fn ps_stand() -> (Stand, u64) {
     let mut s = Stand::default();
     let h = Herkomst { door: "Proef", volgnummer: 1, tijd_ms: 0 };
     s.voer_uit(&Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }, &h).unwrap();
@@ -163,7 +163,7 @@ impl Proef {
     }
 }
 
-fn bewaar(b: &Rgb, naam: &str) {
+pub(crate) fn bewaar(b: &Rgb, naam: &str) {
     if let Some(m) = std::env::var_os("UITSLAGAVOND_BEWIJS") {
         let m = std::path::PathBuf::from(m);
         std::fs::create_dir_all(&m).unwrap();
@@ -171,13 +171,13 @@ fn bewaar(b: &Rgb, naam: &str) {
     }
 }
 
-fn hex(k: &str) -> [u8; 3] {
+pub(crate) fn hex(k: &str) -> [u8; 3] {
     let k: Kleur = k.parse().unwrap();
     [k.r, k.g, k.b]
 }
 
 /// Hoeveel pixels in een vak dicht bij deze kleur liggen.
-fn pixels_als(b: &Rgb, (x0, y0, breed, hoog): (u32, u32, u32, u32), kleur: [u8; 3], marge: i32) -> usize {
+pub(crate) fn pixels_als(b: &Rgb, (x0, y0, breed, hoog): (u32, u32, u32, u32), kleur: [u8; 3], marge: i32) -> usize {
     (x0..x0 + breed)
         .flat_map(|x| (y0..y0 + hoog).map(move |y| (x, y)))
         .filter(|&(x, y)| {
