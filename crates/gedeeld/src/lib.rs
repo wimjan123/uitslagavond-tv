@@ -616,6 +616,9 @@ pub enum Opdracht {
         #[ts(optional)]
         kaartbeeld: Option<Kaartbeeld>,
     },
+    /// Zet in één keer een Kaart-Standpunt (Heel Nederland of een Provincie) en een Kaartbeeld
+    /// klaar in het Voorbeeld, zoals de Presentator-tablet doet. De Ether blijft zoals hij is.
+    ZetKaartKlaar { standpunt: String, kaartbeeld: Kaartbeeld },
     /// Maakt het Voorbeeld leeg (Graphic, los Stoelbeeld en los klaargezette camera).
     WisKlaar,
     /// Haalt de 2D-Graphic, alle stoelkleuren en het Kaartbeeld uit de Ether.
@@ -796,6 +799,8 @@ pub enum Weigering {
     KaartbeeldZonderPartij,
     #[error("Partij {0} staat niet in de partijlijst")]
     KaartbeeldOnbekendePartij(String),
+    #[error("er is geen Kaart-Standpunt {0}")]
+    GeenKaartstandpunt(String),
 }
 
 /// Wie een Opdracht gaf, en wanneer. De server vult dit in.
@@ -1307,6 +1312,15 @@ impl Stand {
             Opdracht::ZetKaartbeeldKlaar { kaartbeeld } => {
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
                 self.klaar_kaartbeeld = kaartbeeld.clone();
+            }
+            Opdracht::ZetKaartKlaar { standpunt, kaartbeeld } => {
+                if !self.standpunt(standpunt).is_some_and(|s| s.wereld == kaart::Wereld::Kaart) {
+                    return Err(Weigering::GeenKaartstandpunt(standpunt.clone()));
+                }
+                self.controleer_kaartbeeld(Some(kaartbeeld))?;
+                self.camera.klaar_standpunt = Some(standpunt.clone());
+                self.camera.proef = None;
+                self.klaar_kaartbeeld = Some(kaartbeeld.clone());
             }
             Opdracht::ZetKaartbeeldDirect { kaartbeeld } => {
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;

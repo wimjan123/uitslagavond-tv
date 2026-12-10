@@ -4,7 +4,8 @@
 //! doet hetzelfde. De Graphics hier zijn voorbeeldgegevens.
 
 use gedeeld::cijfers::Invoer;
-use gedeeld::{Afzender, Graphic, Herkomst, Opdracht, Stand, Weigering};
+use gedeeld::kaart::NEDERLAND;
+use gedeeld::{Afzender, Graphic, Herkomst, Kaartbeeld, Kaartmodus, Opdracht, Stand, Uitzendmodus, Weigering};
 
 struct Proef {
     stand: Stand,
@@ -119,4 +120,99 @@ fn een_werkplek_van_de_regie_mag_alles() {
     p.doe(&regie(), Opdracht::ZetPresetKlaar { nummer: 2 }).unwrap();
     p.doe(&regie(), Opdracht::Toon { versie: None }).unwrap();
     p.doe(&regie(), Opdracht::UitBeeld).unwrap();
+}
+
+/// Provinciale Staten met twee Partijen en een Kabinet (voorbeeldgegevens).
+fn ps() -> Proef {
+    let mut p = Proef::nieuw();
+    p.doe(&regie(), Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }).unwrap();
+    let json = r##"{ "partijen": [
+        { "sleutel": "alfa", "naam": "Alfa", "kort": "ALFA", "kleur": "#1f6fb2" },
+        { "sleutel": "beta", "naam": "Beta", "kort": "BETA", "kleur": "#d33b2c" } ] }"##;
+    let invoer = Opdracht::LeesInvoer { bestand: "cijfers.json".into(), ontvangen: "21.00".into(), invoer: Invoer::uit_json(json) };
+    p.doe(&regie(), invoer).unwrap();
+    p.doe(&regie(), Opdracht::ZetKabinet { partijen: vec!["alfa".into()] }).unwrap();
+    p
+}
+
+fn sterkte(partij: &str) -> Kaartbeeld {
+    Kaartbeeld { modus: Kaartmodus::Partijsterkte, partij: Some(partij.into()), ..Default::default() }
+}
+
+#[test]
+fn de_tablet_zet_een_provincie_en_kleurmodus_klaar_zonder_de_ether_te_raken() {
+    let mut p = ps();
+    let ether_voor = (p.stand.ether.clone(), p.stand.ether_kaartbeeld.clone(), p.stand.camera.standpunt.clone());
+    p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: "kaart-PV26".into(), kaartbeeld: sterkte("beta") }).unwrap();
+    assert_eq!(p.stand.camera.klaar_standpunt.as_deref(), Some("kaart-PV26"));
+    assert_eq!(p.stand.klaar_kaartbeeld, Some(sterkte("beta")));
+    assert_eq!((p.stand.ether.clone(), p.stand.ether_kaartbeeld.clone(), p.stand.camera.standpunt.clone()), ether_voor);
+
+    // Heel Nederland met een andere kleurmodus vervangt wat klaarstaat.
+    let binnen = Kaartbeeld { modus: Kaartmodus::Binnen, ..Default::default() };
+    p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: NEDERLAND.into(), kaartbeeld: binnen.clone() }).unwrap();
+    assert_eq!(p.stand.camera.klaar_standpunt.as_deref(), Some(NEDERLAND));
+    assert_eq!(p.stand.klaar_kaartbeeld, Some(binnen.clone()));
+
+    // Take blijft bij de Regie.
+    assert_eq!(p.doe(&tablet(), Opdracht::Toon { versie: None }), Err(Weigering::NietVanafTablet));
+    assert_eq!(p.stand.ether_kaartbeeld, ether_voor.1);
+    p.doe(&regie(), Opdracht::Toon { versie: None }).unwrap();
+    assert_eq!(p.stand.ether_kaartbeeld, Some(binnen));
+    assert_eq!(p.stand.camera.standpunt, NEDERLAND);
+}
+
+#[test]
+fn zet_kaart_klaar_weigert_een_standpunt_buiten_de_kaart_en_een_onvolledig_kaartbeeld() {
+    let mut p = ps();
+    let voor = p.stand.clone();
+    assert_eq!(
+        p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: "A".into(), kaartbeeld: Kaartbeeld::default() }),
+        Err(Weigering::GeenKaartstandpunt("A".into())),
+    );
+    assert_eq!(
+        p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: "kaart-PV99".into(), kaartbeeld: Kaartbeeld::default() }),
+        Err(Weigering::GeenKaartstandpunt("kaart-PV99".into())),
+    );
+    let zonder = Kaartbeeld { modus: Kaartmodus::WinstEnVerlies, ..Default::default() };
+    assert_eq!(
+        p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: NEDERLAND.into(), kaartbeeld: zonder }),
+        Err(Weigering::KaartbeeldZonderPartij),
+    );
+    assert_eq!(p.stand, voor, "een weigering laat het Voorbeeld zoals het was");
+
+    // In de Tweede Kamer is er geen Kaart.
+    let mut tk = Proef::nieuw();
+    assert_eq!(
+        tk.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: NEDERLAND.into(), kaartbeeld: Kaartbeeld::default() }),
+        Err(Weigering::GeenKaartstandpunt(NEDERLAND.into())),
+    );
+}
+
+#[test]
+fn de_tablet_mag_de_losse_camera_en_kaartopdrachten_van_de_regie_niet() {
+    let mut p = ps();
+    let voor = p.stand.clone();
+    for o in [
+        Opdracht::ZetCameraKlaar { letter: Some("kaart-PV26".into()) },
+        Opdracht::ZetKaartbeeldKlaar { kaartbeeld: Some(Kaartbeeld::default()) },
+        Opdracht::ZetKaartbeeldDirect { kaartbeeld: Some(Kaartbeeld::default()) },
+        Opdracht::ZetKabinet { partijen: vec!["beta".into()] },
+        Opdracht::ZetCoalitieTkContext { id: 1, aan: true },
+        Opdracht::VerversOpenData,
+        Opdracht::WisKlaar,
+    ] {
+        assert_eq!(p.doe(&tablet(), o.clone()), Err(Weigering::NietVanafTablet), "{o:?}");
+    }
+    assert_eq!(p.stand, voor);
+}
+
+#[test]
+fn de_tablet_tikt_partijen_aan_in_de_meerderheidsbouwer_en_herstelt_het_kabinet() {
+    let mut p = ps();
+    p.doe(&tablet(), Opdracht::WisselCoalitiePartij { partij: "beta".into() }).unwrap();
+    assert_eq!(p.stand.coalitie_keuze.as_deref(), Some(&["alfa".to_string(), "beta".to_string()][..]));
+    p.doe(&tablet(), Opdracht::HerstelKabinet).unwrap();
+    assert_eq!(p.stand.coalitie_keuze, None, "terug naar het Kabinet");
+    assert!(p.stand.ether.is_none());
 }
