@@ -73,7 +73,8 @@ fn animeer_overvloei(
             staat.laatste_sinds = sinds;
         } else if sinds > staat.laatste_sinds {
             staat.laatste_sinds = sinds;
-            staat.duur = (f32::from(huidig.stand.camera.overvloei_ms) / 1000.0).max(0.15);
+            let ms = huidig.stand.camera.overvloei_nu_ms.unwrap_or(huidig.stand.camera.overvloei_ms);
+            staat.duur = (f32::from(ms) / 1000.0).max(0.15);
             staat.resterend = staat.duur;
         }
     }

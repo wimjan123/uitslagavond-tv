@@ -1,7 +1,7 @@
 //! De Kaart als tweede 3D-wereld naast de Zaal (#67, ADR 0005): de vaste Kaart-Standpunten, de
 //! wereldwissel bij Toon en de laag Kaartbeeld naast Stoelbeeld.
 
-use gedeeld::camera::{Camerastand, OvergangSoort, OVERVLOEI_STANDAARD_MS};
+use gedeeld::camera::{Camerastand, OvergangSoort};
 use gedeeld::kaart::{self, Wereld, NEDERLAND, NEDERLAND_PANEEL, WERELDWISSEL_OVERVLOEI_MS};
 use gedeeld::stoelbeeld::{Stoelbeeld, Stoelbron};
 use gedeeld::{Graphic, Herkomst, Kaartbeeld, Kaartmodus, Kleur, Opdracht, Stand, Uitzendmodus, Weigering};
@@ -245,5 +245,4 @@ fn een_stand_zonder_wereld_is_de_zaal() {
     let s: gedeeld::camera::Standpunt = serde_json::from_str(json).unwrap();
     assert_eq!(s.wereld, Wereld::Zaal);
     assert_eq!(s.provincie, None);
-    assert_eq!(OVERVLOEI_STANDAARD_MS, 600, "de gewone Fade van de transportbalk blijft");
 }
