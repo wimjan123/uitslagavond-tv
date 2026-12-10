@@ -885,8 +885,12 @@ def main():
     vast = vaste_objecten()
     log("vaste objecten", len(vast))
     t = time.time()
-    telling, omgedraaid = draai_naar_ruimte(vast)
-    log("losse onderdelen per besluit", telling, "in", round(time.time() - t, 1), "s")
+    if EXPORT.get("draai_normalen", True):
+        telling, omgedraaid = draai_naar_ruimte(vast)
+        log("losse onderdelen per besluit", telling, "in", round(time.time() - t, 1), "s")
+    else:
+        telling, omgedraaid = {}, []
+        log("normalen draaien overgeslagen (export.draai_normalen=false)")
     for d in omgedraaid:
         if any(m.startswith("middenvak") for m in d["materialen"]):
             log("omgedraaid", d)

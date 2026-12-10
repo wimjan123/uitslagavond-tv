@@ -336,3 +336,154 @@ fn drie_standpunten_naast_cycles() {
         }
     }
 }
+
+/// Proefverdeling voor 75 Zetels (Eerste Kamer), in volgorde van de U-boog.
+const EERSTE_KAMER_PROEFKLEUREN: [(&str, usize); 15] = [
+    ("#94c11f", 16),
+    ("#c8102e", 14),
+    ("#f47b20", 10),
+    ("#1f8a4c", 6),
+    ("#00ae41", 5),
+    ("#1d3c6e", 3),
+    ("#0e2a5c", 4),
+    ("#e3001b", 3),
+    ("#00a7eb", 3),
+    ("#006b2d", 3),
+    ("#562883", 2),
+    ("#ea5b0c", 2),
+    ("#841818", 2),
+    ("#92278f", 1),
+    ("#f2c400", 1),
+];
+
+/// Tekent willekeurige Standpunten van elke Zaal (`UITSLAGAVOND_STANDPUNTEN=A,S,D,H`), naar keuze
+/// met `Kleur uit` of volle `Kleurkracht` (`UITSLAGAVOND_KLEURKRACHT=100`), en schrijft ze naar
+/// `UITSLAGAVOND_BEWIJS` met voorvoegsel `UITSLAGAVOND_VOORVOEGSEL`.
+#[test]
+#[ignore = "heeft een GPU en een Zaal uit zaal/maak.sh nodig"]
+fn standpunten_bewijs() {
+    let map = zaalmap();
+    let profiel: gedeeld::zaalprofiel::Zaalprofiel =
+        serde_json::from_str(&std::fs::read_to_string(map.join("zaal.json")).unwrap()).unwrap();
+    let standpunten: Vec<Modelcamera> =
+        serde_json::from_str(&std::fs::read_to_string(map.join("standpunten.json")).unwrap())
+            .unwrap();
+    let namen: Vec<String> = std::env::var("UITSLAGAVOND_STANDPUNTEN")
+        .unwrap_or_else(|_| "A,S,D,H".to_string())
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    assert!(
+        !namen.is_empty(),
+        "UITSLAGAVOND_STANDPUNTEN bevat geen geldige standpuntnamen"
+    );
+    let voorvoegsel =
+        std::env::var("UITSLAGAVOND_VOORVOEGSEL").unwrap_or_else(|_| "bevy".to_string());
+    let kleurkracht: Option<u8> = std::env::var("UITSLAGAVOND_KLEURKRACHT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|&k| k > 0);
+
+    let mut stand_data = Stand::default();
+    if let Some(kracht) = kleurkracht {
+        let mut kleuren = vec!["#5f804a".parse::<Kleur>().unwrap(); profiel.stoelaantal];
+        let bron: Vec<Kleur> = EERSTE_KAMER_PROEFKLEUREN
+            .iter()
+            .flat_map(|&(hex, n)| std::iter::repeat_n(hex.parse::<Kleur>().unwrap(), n))
+            .collect();
+        for (pos, &idx) in profiel.stoelvolgorde.iter().enumerate() {
+            if let Some(&k) = bron.get(pos % bron.len()) {
+                kleuren[idx] = k;
+            }
+        }
+        stand_data.stoelkleuren = kleuren;
+        stand_data.ether_kleurkracht = Some(kracht);
+        stand_data.stijl.kleurkracht = kracht;
+    }
+
+    let mut app = maak_app(&Instelling {
+        rol: Rol::Ether,
+        zonder_venster: true,
+        info: false,
+        zaal: Some(map),
+        kopie: std::env::temp_dir().join("uitslagavond-proef-kopie-bewijs"),
+        bron: None,
+    });
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(20),
+    ));
+    app.world_mut().resource_mut::<Standen>().huidig = Some(GenummerdeStand {
+        volgnummer: 1,
+        stand: stand_data,
+    });
+    app.finish();
+    app.cleanup();
+
+    let opwarmen = if kleurkracht.is_some() { 260 } else { OPWARMEN };
+    let mut na_laden = 0;
+    for _ in 0..4000 {
+        stap(&mut app);
+        if app.world().resource::<ZaalKlaar>().0 {
+            na_laden += 1;
+            if na_laden == opwarmen {
+                break;
+            }
+        }
+    }
+    assert_eq!(na_laden, opwarmen, "de Zaal laadt niet");
+
+    let bewijs = std::env::var_os("UITSLAGAVOND_BEWIJS").map(PathBuf::from);
+    for naam in &namen {
+        let s = standpunten
+            .iter()
+            .find(|s| s.naam == *naam)
+            .unwrap_or_else(|| panic!("Standpunt {naam} ontbreekt in standpunten.json"));
+        {
+            let world = app.world_mut();
+            let (mut t, mut p) = world
+                .query_filtered::<(&mut Transform, &mut Projection), With<HoofdCamera>>()
+                .single_mut(world)
+                .unwrap();
+            *t = s.transform();
+            if let Projection::Perspective(p) = p.as_mut() {
+                p.fov = s.fov();
+            }
+        }
+        for _ in 0..40 {
+            stap(&mut app);
+        }
+        let beeld = Arc::new(Mutex::new(None));
+        neem(&mut app, &beeld);
+        for _ in 0..10 {
+            stap(&mut app);
+            if beeld.lock().unwrap().is_some() {
+                break;
+            }
+        }
+        let beeld = beeld
+            .lock()
+            .unwrap()
+            .take()
+            .expect("geen opname")
+            .try_into_dynamic()
+            .unwrap()
+            .to_rgb8();
+        let gemiddeld = beeld
+            .pixels()
+            .map(|p| p.0.iter().map(|c| *c as u64).sum::<u64>())
+            .sum::<u64>() as f64
+            / (3 * beeld.width() * beeld.height()) as f64;
+        assert!(
+            gemiddeld > 12.0,
+            "{naam}: beeld bijna zwart ({gemiddeld:.1})"
+        );
+        if let Some(map) = &bewijs {
+            std::fs::create_dir_all(map).unwrap();
+            beeld
+                .save(map.join(format!("{voorvoegsel}-{naam}.png")))
+                .unwrap();
+        }
+    }
+}
