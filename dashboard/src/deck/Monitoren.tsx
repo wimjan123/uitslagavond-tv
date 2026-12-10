@@ -13,6 +13,7 @@ import { useRegie } from "../regie/regie";
 import { geldendSjabloon } from "../vormgeving/sjablonen";
 import type { Stand } from "../typen/Stand";
 import { Schets } from "../presets/Schets";
+import { provincieVanGraphic } from "../regie/provinciebalk";
 
 const BLIJF = "blijf";
 
@@ -103,6 +104,9 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
   const pCamLetter =
     stand?.camera.klaar_standpunt ??
     stand?.klaar?.standpunt ??
+    (stand?.klaar && provincieVanGraphic(stand.klaar.graphic, stand.cijfers)
+      ? standaardStandpunt(stand.klaar.graphic, stand.cijfers)
+      : undefined) ??
     stand?.klaar?.standpunt_van_sjabloon ??
     (stand?.klaar
       ? geldendSjabloon(stand.sjablonen, sjabloonId(stand.klaar.graphic))?.standpunt ?? standaardStandpunt(stand.klaar.graphic)

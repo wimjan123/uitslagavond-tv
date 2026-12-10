@@ -80,6 +80,7 @@ export const GEWONE_BLOKKEN: { soort: Bloksoort["blok"]; naam: string }[] = [
   { soort: "FotoKamerlid", naam: "Foto Kamerlid" },
   { soort: "Lijn", naam: "Lijn" },
   { soort: "Programmalogo", naam: "Programmalogo" },
+  { soort: "Verloopgrafiek", naam: "Verloopgrafiek" },
 ];
 
 /** De naam van elke soort Blok, ook de grote kant-en-klare. */
@@ -104,6 +105,7 @@ export const BLOKNAMEN: Record<Bloksoort["blok"], string> = {
   WinstEnVerliesgrafiek: "Winst-en-verliesgrafiek",
   Zetelstrook: "Zetelstrook",
   Kolommengrafiek: "Kolommengrafiek",
+  Verloopgrafiek: "Verloopgrafiek",
 };
 
 const vervagen = (start_na_ms = 0) => ({ erin: "Vervagen" as Erin, eruit: "Vervagen" as Eruit, start_na_ms });
@@ -130,6 +132,9 @@ export function nieuwBlok(soort: Bloksoort["blok"]): Blok {
       return { plek: { x: 140, y: 880, breedte: 1000, hoogte: 3 }, soort: { blok: "Lijn", dekking: 100 }, kleur: { Stijl: "Tekst" }, animatie: { erin: "Opbouwen", eruit: "Vervagen", start_na_ms: 200 } };
     case "Programmalogo":
       return { plek: { x: 1424, y: 46, breedte: 400, hoogte: 131 }, soort: { blok: "Programmalogo", letter: kop, dekking: 90 }, kleur: { Stijl: "Tekst" }, animatie: vervagen() };
+    case "Verloopgrafiek":
+      // gelijk aan `verloopgrafiek_blok(VERLOOPGRAFIEK_PLEK)` in Partij uitgelicht
+      return { plek: { x: 96, y: 724, breedte: 520, hoogte: 292 }, soort: { blok: "Verloopgrafiek", letter: cijfers, naamletter: tekst, dekking: 82 }, kleur: { Stijl: "Tekst" }, animatie: vervagen(300) };
     default:
       // de grote Blokken komen met hun vaste Sjabloon; een kopie van zo'n Blok kan wel
       throw new Error(`${soort} is geen gewoon Blok`);
@@ -204,6 +209,8 @@ export function blokTekst(b: Blok): string {
       return typeof s.bron === "object" ? `invulveld "${s.bron.Veld}"` : s.bron === "Zetels" ? "Zetels van de Partij" : s.bron === "Winst" ? "Winst of verlies" : "Teller van de coalitie";
     case "Vlak":
       return `${s.dekking}%${s.om_tekst ? ", om de tekst" : ""}${s.draaiing ? `, ${s.draaiing}°` : ""}`;
+    case "Verloopgrafiek":
+      return "3 verkiezingen en nu";
     default:
       return "";
   }
@@ -262,6 +269,7 @@ export function benodigd(s: Sjabloon): { velden: string[]; set: boolean; partij:
   for (const { soort: b } of s.blokken) {
     const tekstbron = b.blok === "Tekst" ? b.bron : b.blok === "Partijregel" ? b.tekst : null;
     if (b.blok === "Partijlogo" || b.blok === "Partijregel" || tekstbron === "Partijnaam") partij = true;
+    if (b.blok === "Verloopgrafiek") set = partij = true;
     if (b.blok === "Getal" && (b.bron === "Zetels" || b.bron === "Winst")) set = partij = true;
     if (b.blok === "Zetelbalk" || b.blok === "Uitslaggrafiek" || b.blok === "WinstEnVerliesgrafiek" || b.blok === "Partijlabels" || b.blok === "Opbouwlabel" || b.blok === "Zetelstrook" || b.blok === "Kolommengrafiek") set = true;
     if (tekstbron === "Setnaam" || tekstbron === "VorigeSetnaam" || tekstbron === "ZetelsTegenover") set = true;

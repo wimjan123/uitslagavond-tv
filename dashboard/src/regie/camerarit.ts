@@ -20,6 +20,8 @@ import {
 import { RITSTAP, STANDAARD_RITTEN, VASTE_OPNAMES } from "../typen/vasteRitten.ts";
 import { sjabloonId, standaardStandpunt } from "../graphic.ts";
 import { benodigd, geldendSjabloon } from "../vormgeving/sjablonen.ts";
+import { provincieVanGraphic } from "./provinciebalk.ts";
+import type { Cijfers } from "../typen/Cijfers";
 
 /** Gelijk aan TIKKEN_PER_SECONDE, HERHAAL_AFSTAND, HERHAAL_HOEK, RIT_MIN_S en DUUR_FACTOR in crates/gedeeld. */
 export const TIKKEN = 100;
@@ -136,12 +138,14 @@ export function passendeCameraKeuzes(
   if (r.bovenHetPaneel) {
     uit.push(keus(BOVEN_HET_PANEEL, null, BOVEN_HET_PANEEL_NAAM, "Standpunt"));
   }
+  // bij een Provincie alleen eigen Standpunten en Cameraritten op de Kaart
+  const wereldPast = (w: string | undefined) => profiel !== "Kaart" || w === "Kaart";
   for (const p of standpunten) {
-    const mag = p.vast ? r.vasteStandpunten.includes(p.letter) : r.eigen;
+    const mag = p.vast ? r.vasteStandpunten.includes(p.letter) : r.eigen && wereldPast(p.wereld);
     if (mag) uit.push(keus(p.letter, toetsVan(p), p.naam, "Standpunt"));
   }
   for (const rit of ritten) {
-    const mag = rit.vast ? r.vasteRitten.includes(rit.letter) : r.eigen;
+    const mag = rit.vast ? r.vasteRitten.includes(rit.letter) : r.eigen && wereldPast(rit.wereld);
     if (mag) {
       const t = toetsVan(rit);
       const basis = t ? `${t} · ${rit.naam}` : rit.naam;
@@ -183,12 +187,15 @@ export function cameraProfielVanSjabloon(s: Sjabloon): CameraProfiel {
 }
 
 /** Het `CameraProfiel` van een Graphic (gelijk aan `Stand::camera_profiel`). Met `heeftStoel`
- * voor een Persoonskaart in het formulier voordat de server `gegevens` invult. */
+ * voor een Persoonskaart in het formulier voordat de server `gegevens` invult, en met `cijfers`
+ * voor een set van een Provincie voordat de server de cijfers invult. */
 export function cameraProfielVanGraphic(
   g: Graphic,
   sjablonen: readonly BewerktSjabloon[] = [],
   heeftStoel?: boolean,
+  cijfers: Pick<Cijfers, "sets"> = { sets: [] },
 ): CameraProfiel {
+  if (provincieVanGraphic(g, cijfers)) return "Kaart";
   switch (g.sjabloon) {
     case "PartijUitgelicht":
       return "Partij";
@@ -268,9 +275,10 @@ export function isGerichteRit(letter: string): boolean {
 /** De effectieve standaard camera-omschrijving voor een Graphic (van het bewerkte of vaste
  * Sjabloon, of de standaard van de soort Graphic). */
 export function standaardCameraTekst(s: Stand, g: Graphic, stoelOverride?: Stoel | null): string | null {
-  const sj = geldendSjabloon(s.sjablonen, sjabloonId(g));
+  // bij een Provincie geldt het Standpunt van het Sjabloon niet: dat staat in de Zaal
+  const sj = provincieVanGraphic(g, s.cijfers) ? undefined : geldendSjabloon(s.sjablonen, sjabloonId(g));
   const stoel = stoelOverride !== undefined ? stoelOverride : (g.sjabloon === "Persoonskaart" ? (g.gegevens?.stoel ?? null) : null);
-  const letter = sj?.standpunt ?? standaardStandpunt(g);
+  const letter = sj?.standpunt ?? standaardStandpunt(g, s.cijfers);
   if (g.sjabloon === "Persoonskaart") {
     if (stoel) {
       const sb = STOELBEWEGINGEN.find((b) => b.sleutel === letter);
