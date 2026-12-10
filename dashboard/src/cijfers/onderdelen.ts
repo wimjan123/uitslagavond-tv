@@ -39,7 +39,7 @@ export function onderdeelVan(set?: Cijferset): Onderdeel {
   return set?.onderdeel ?? "TweedeKamer";
 }
 
-export function setsIn(cijfers: Cijfers, onderdeel: Onderdeel): Cijferset[] {
+export function setsIn(cijfers: Pick<Cijfers, "sets">, onderdeel: Onderdeel): Cijferset[] {
   return cijfers.sets.filter((s) => onderdeelVan(s) === onderdeel);
 }
 

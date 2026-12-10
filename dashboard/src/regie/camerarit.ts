@@ -220,7 +220,14 @@ export function cameraProfielVanGraphic(
 
 /** Leesbare naam van een gerichte partij- of stoelbeweging (zowel abstracte keuzesleutel zoals
  * `"partij-boog"` als uitgevulde doelsleutel zoals `"partij-boog-40-65"` of `"stoel-langs-2-3-1"`). */
-export function gerichteBewegingNaam(letter: string): string | null {
+export function gerichteBewegingNaam(letter: string, eersteKamer = false): string | null {
+  if (eersteKamer) {
+    switch (letter) {
+      case "coalitie-grens": return "Richting de 38-grens";
+      case "coalitie-langs": return "Langs de gekozen Partijen naar totaal";
+      case "coalitie-bovenaf": return "Boven de 38-grens";
+    }
+  }
   for (const b of PARTIJBEWEGINGEN) {
     if (letter === b.sleutel || new RegExp(`^${b.sleutel}-\\d+-\\d+$`).test(letter)) {
       return b.naam;

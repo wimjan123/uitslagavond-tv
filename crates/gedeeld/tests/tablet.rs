@@ -102,7 +102,7 @@ fn de_tablet_tikt_partijen_aan_in_de_coalitie_in_beeld() {
       "sets": [ { "id": "exitpoll", "soort": "peiling", "label": "Exitpoll", "zetels": { "alfa": 80, "beta": 70 } } ] }"##;
     let invoer = Opdracht::LeesInvoer { bestand: "cijfers.json".into(), ontvangen: "21.00".into(), invoer: Invoer::uit_json(json) };
     p.doe(&regie(), invoer).unwrap();
-    let coalitie = Graphic::Coalitie { set: "exitpoll".into(), partijen: vec![], cijfers: None };
+    let coalitie = Graphic::Coalitie { zonder_tk_context: false, set: "exitpoll".into(), partijen: vec![], cijfers: None };
     p.doe(&regie(), Opdracht::ZetKlaar { graphic: coalitie, standpunt: None }).unwrap();
     p.doe(&regie(), Opdracht::Toon { versie: None }).unwrap();
 

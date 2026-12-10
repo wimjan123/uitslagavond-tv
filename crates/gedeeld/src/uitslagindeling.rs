@@ -190,6 +190,10 @@ pub struct Zetelstand {
     #[serde(default)]
     #[ts(optional)]
     pub vorige: Option<Cijferset>,
+    /// Alleen voor de Coalitiebouwer in Uitzendmodus Provinciale Staten.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub coalitiecontext: Option<Box<crate::coalitie::Coalitiecontext>>,
 }
 
 impl Zetelstand {
@@ -208,6 +212,7 @@ impl Zetelstand {
                 .collect(),
             stoelen: None,
             vorige: None,
+            coalitiecontext: None,
         })
     }
 
@@ -251,6 +256,7 @@ impl Zetelstand {
             partijen,
             stoelen: None,
             vorige: Some(oud.clone()),
+            coalitiecontext: None,
         }.gesorteerd(cijfers))
     }
 
@@ -297,6 +303,7 @@ impl Zetelstand {
             zetelaantal: None,
             stoelen: Some(stoelen),
             vorige: None,
+            coalitiecontext: None,
         }
     }
 
@@ -327,6 +334,7 @@ impl Zetelstand {
             zetelaantal: None,
             stoelen: None,
             vorige: None,
+            coalitiecontext: None,
         }
     }
 
@@ -334,12 +342,14 @@ impl Zetelstand {
     /// elk in de volgorde van de Uitslagindeling (besluit #7), en de rest grijs: in de Zaal
     /// hetzelfde donkere neutraal als bij Partij uitgelicht. Altijd in de Uitslagindeling, ook
     /// als de kopie uit het Stoelenplan komt.
-    pub fn coalitiekleuren_in(&self, gekozen: &[String], profiel: &Zaalprofiel) -> Vec<Kleur> {
+    pub fn coalitiekleuren_in(&self, oorspronkelijk: &[String], profiel: &Zaalprofiel) -> Vec<Kleur> {
         let volgorde: Vec<String> = self.partijen.iter().map(|p| p.sleutel.clone()).collect();
         let kleur = |s: &str| {
             self.partijen.iter().find(|p| p.sleutel == s).and_then(|p| p.kleur.parse().ok()).unwrap_or(GRIJS)
         };
-        profiel.verdeel(crate::coalitie::blokken(&volgorde, gekozen).into_iter().map(|(p, in_coalitie)| {
+        let gekozen = self.coalitiecontext.as_ref()
+            .map(|context| context.partijen_in(&self.set, oorspronkelijk));
+        profiel.verdeel(crate::coalitie::blokken(&volgorde, gekozen.as_deref().unwrap_or(oorspronkelijk)).into_iter().map(|(p, in_coalitie)| {
             (if in_coalitie { kleur(&p) } else { GRIJS }, self.set.zetels_van(&p))
         }))
     }

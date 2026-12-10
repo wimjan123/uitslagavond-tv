@@ -33,9 +33,9 @@ export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] =
     case "PartijUitgelicht":
       return "Partij uitgelicht";
     case "Coalitie":
-      return "Coalitie in de Zaal";
+      return g.cijfers?.coalitiecontext ? "Meerderheid in de Zaal" : "Coalitie in de Zaal";
     case "Coalitiebalk":
-      return "Coalitiebalk";
+      return g.cijfers?.coalitiecontext ? "Meerderheidsbalk" : "Coalitiebalk";
   }
 }
 
@@ -139,6 +139,11 @@ export function graphicTekst(g: Graphic): string {
 export function nieuwereCijfers(s: Stand, g: Graphic): boolean {
   const c = "cijfers" in g ? g.cijfers : undefined;
   if (!c) return false;
+  if ((g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk") && c.coalitiecontext) {
+    const oud = g.zonder_tk_context ? c.coalitiecontext.koppelingen : c.coalitiecontext;
+    const nu = g.zonder_tk_context ? s.coalitiecontext?.koppelingen : s.coalitiecontext;
+    if (JSON.stringify(oud) !== JSON.stringify(nu)) return true;
+  }
   const sets = c.vorige ? [c.vorige, c.set] : [c.set];
   return sets.some((set) => s.cijfers.sets.some((x) => x.id === set.id && x.versie > set.versie));
 }

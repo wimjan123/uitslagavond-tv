@@ -3088,8 +3088,8 @@ mod tests {
     #[test]
     fn de_meerderheidslijn_staat_alleen_bij_de_coalitie_in_de_tint_van_accent() {
         let partijen = vec!["d66".to_string(), "cda".to_string()];
-        let coalitie = gedeeld::Graphic::Coalitie { set: "tk2025".into(), partijen: partijen.clone(), cijfers: None };
-        let balk = gedeeld::Graphic::Coalitiebalk { set: "tk2025".into(), partijen, cijfers: None };
+        let coalitie = gedeeld::Graphic::Coalitie { zonder_tk_context: false, set: "tk2025".into(), partijen: partijen.clone(), cijfers: None };
+        let balk = gedeeld::Graphic::Coalitiebalk { zonder_tk_context: false, set: "tk2025".into(), partijen, cijfers: None };
         assert!(meerderheidslijn_bij(Some(&coalitie)));
         assert!(!meerderheidslijn_bij(Some(&balk)), "de Coalitiebalk heeft 76 al in de balk");
         assert!(!meerderheidslijn_bij(None));

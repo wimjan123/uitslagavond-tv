@@ -133,6 +133,9 @@ pub enum Graphic {
     /// zijn. `cijfers` vult de server bij klaarzetten in.
     Coalitie {
         set: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<_>", optional)]
+        zonder_tk_context: bool,
         /// Sleutels van de gekozen Partijen.
         partijen: Vec<String>,
         #[serde(default)]
@@ -170,6 +173,9 @@ pub enum Graphic {
     /// teller en het tekort. De Stoelen kleuren zoals bij Coalitie in de Zaal.
     Coalitiebalk {
         set: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<_>", optional)]
+        zonder_tk_context: bool,
         partijen: Vec<String>,
         #[serde(default)]
         #[ts(optional)]
@@ -319,17 +325,45 @@ impl Graphic {
                     ..Default::default()
                 };
             }
-            Graphic::Coalitie { set, partijen, cijfers } | Graphic::Coalitiebalk { set, partijen, cijfers } => {
+            Graphic::Coalitie { set, partijen, cijfers, zonder_tk_context }
+            | Graphic::Coalitiebalk { set, partijen, cijfers, zonder_tk_context } => {
                 let sjabloon = match self {
                     Graphic::Coalitie { .. } => crate::sjabloon::COALITIE,
                     _ => crate::sjabloon::COALITIEBALK,
                 };
-                return crate::sjabloon::Invulling {
+                let mut invulling = crate::sjabloon::Invulling {
                     sjabloon: sjabloon.into(),
-                    set: Some(cijfers.as_ref().map_or_else(|| set.clone(), |c| c.set.id.clone())),
+                    set: Some(set.clone()),
                     coalitie: partijen.clone(),
                     ..Default::default()
                 };
+                if let Some(cijfers) = cijfers {
+                    invulling.set = Some(cijfers.set.id.clone());
+                    if let Some(context) = &cijfers.coalitiecontext {
+                        invulling.meerderheidsbouwer = true;
+                        invulling.coalitie = context.partijen_in(&cijfers.set, partijen);
+                        let tk = context.tweede_kamer.as_ref();
+                        let namen = cijfers.partijen.iter().chain(
+                            tk.filter(|_| !zonder_tk_context).into_iter().flat_map(|k| &k.partijen)
+                        );
+                        let mut korte_namen = Vec::new();
+                        let mut getoond = std::collections::BTreeSet::new();
+                        for partij in namen {
+                            let sleutel = context.sleutel(&partij.sleutel);
+                            if partijen.iter().any(|p| context.sleutel(p) == sleutel) && getoond.insert(sleutel) {
+                                korte_namen.push(partij.kort.as_str());
+                            }
+                        }
+                        invulling.coalitie_namen = Some(crate::coalitie::namen(&korte_namen));
+                        if !zonder_tk_context && let Some(tk) = tk {
+                            invulling.tk_coalitie = Some(crate::sjabloon::TkCoalitie {
+                                partijen: context.partijen_in(&tk.set, partijen),
+                                kamer: tk.clone(),
+                            });
+                        }
+                    }
+                }
+                return invulling;
             }
         };
         crate::sjabloon::Invulling {

@@ -2041,6 +2041,15 @@ input[type="checkbox"] {
   margin-top: 4px;
 }
 
+.cijfers-open-data {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  padding: 5px 6px;
+  color: var(--text-2);
+}
+
 .cijfers-kiescollege { margin-top: 4px; }
 .cijfers-kiescollege > summary { justify-content: flex-start; padding: 4px 6px; }
 .cijfers-kiescollege[open] > summary svg { transform: rotate(180deg); }
@@ -2422,4 +2431,179 @@ input[type="checkbox"] {
   flex-direction: column;
   padding: 10px;
   gap: 10px;
+}
+
+.meerderheid-werkruimte {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.meerderheid-kopbalk,
+.meerderheid-werkbalk,
+.meerderheid-acties,
+.meerderheid-schaalkop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.meerderheid-kopbalk,
+.meerderheid-schaalkop {
+  justify-content: space-between;
+}
+
+.meerderheid-kopbalk h2,
+.meerderheid-werkruimte h3,
+.meerderheid-status {
+  margin: 0;
+}
+
+.meerderheid-kopbalk h2 {
+  font-size: 17px;
+}
+
+.meerderheid-werkbalk {
+  padding: 6px 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+}
+
+.meerderheid-bron,
+.meerderheid-context,
+.meerderheid-kabinetlijst label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.meerderheid-bron {
+  white-space: nowrap;
+}
+
+.meerderheid-bron select {
+  max-width: min(250px, 55vw);
+}
+
+.meerderheid-context input,
+.meerderheid-kabinetlijst input {
+  accent-color: var(--amber);
+}
+
+.meerderheid-klaar {
+  margin-left: auto;
+}
+
+.meerderheid-schalen {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 8px;
+}
+
+.meerderheid-schaal,
+.meerderheid-kabinet {
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+}
+
+.meerderheid-schaalkop h3,
+.meerderheid-kabinet h3 {
+  font-size: 13px;
+}
+
+.meerderheid-schaalkop strong {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.meerderheid-schaalkop .mono + .mono,
+.meerderheid-marge,
+.meerderheid-status {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.meerderheid-marge {
+  margin-left: 9px;
+}
+
+.meerderheid-gehaald,
+.meerderheid-gehaald .meerderheid-marge {
+  color: var(--amber);
+}
+
+.meerderheid-spoor {
+  display: flex;
+  position: relative;
+  height: 8px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: var(--r-xs);
+  background: var(--bg-well);
+}
+
+.meerderheid-spoor span {
+  flex-shrink: 0;
+}
+
+.meerderheid-spoor i {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: var(--text);
+  translate: -1px 0;
+}
+
+.meerderheid-partijen {
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+}
+
+.meerderheid-partijen .partij-btn {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 4px 6px;
+}
+
+.meerderheid-partijnaam {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.meerderheid-vinkje {
+  color: var(--amber);
+  grid-column: 3;
+}
+
+.meerderheid-partijzetels {
+  grid-row: 2;
+  grid-column: 3;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.meerderheid-partijzetels.ek {
+  grid-column: 2;
+}
+
+.meerderheid-partijzetels span {
+  color: var(--text-2);
+  font-size: 10px;
+}
+
+.meerderheid-kabinet {
+  display: grid;
+  gap: 8px;
+}
+
+.meerderheid-kabinetlijst {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
 }
