@@ -2,6 +2,7 @@
 import type { Graphic } from "../typen/Graphic";
 import type { Partij } from "../typen/Partij";
 import type { Stand } from "../typen/Stand";
+import { EK_MEERDERHEID, TK_MEERDERHEID, kamerTegels, kamerTelling } from "./meerderheid.ts";
 
 /** Gelijk aan `uitslagindeling::HUIDIGE_KAMER`: de Zetels van de Kamer uit de open data. */
 export const HUIDIGE_KAMER = "huidige-kamer";
@@ -73,6 +74,16 @@ export function bouwer(s: Stand, set: string, eigen: string[]): Bouwer {
 
 /** De coalitie in woorden: de korte namen op volgorde, of de set als er nog niemand in zit. */
 export function coalitieTekst(g: Coalitiegraphic): string {
+  const context = g.cijfers?.coalitiecontext;
+  if (g.cijfers && context) {
+    const tk = g.zonder_tk_context ? undefined : context.tweede_kamer;
+    const gekozen = new Set(g.partijen.map((p) => context.koppelingen[p] ?? p));
+    const korte = kamerTegels({
+      partijen: [...(tk?.partijen ?? []), ...g.cijfers.partijen],
+      ek: g.cijfers.set.zetels, tk: tk?.set.zetels, koppelingen: context.koppelingen,
+    }).filter((t) => gekozen.has(t.partij.sleutel)).map((t) => t.partij.kort);
+    return korte.length ? new Intl.ListFormat("nl").format(korte) : `${g.cijfers.set.label}: nog geen Partijen`;
+  }
   const partijen = (g.cijfers?.partijen ?? []).filter((p) => g.partijen.includes(p.sleutel));
   const korte = partijen.length ? partijen.map((p) => p.kort) : g.partijen;
   if (korte.length === 0) return `${g.cijfers?.set.label ?? g.set}: nog geen Partijen`;
@@ -101,6 +112,21 @@ export function nuVanLive(s: Stand): { live: number; nu: number } | null {
 /** Of de cijfers van nu de live coalitie over of onder de meerderheid zetten. Dan mag Update haar niet
  * stil in Live bijwerken: zo'n omslag is nieuws en moet eerst in Preview te zien zijn. */
 export function meerderheidSlaatOm(s: Stand): boolean {
+  const live = alsCoalitie(s.ether?.graphic);
+  const c = live?.cijfers;
+  const oud = c?.coalitiecontext;
+  if (live && c && oud) {
+    const nu = s.coalitiecontext;
+    const ekNu = s.cijfers.sets.find((set) => set.id === live.set);
+    if (ekNu && (kamerTelling(c.set.zetels, live.partijen, oud.koppelingen) >= EK_MEERDERHEID)
+      !== (kamerTelling(ekNu.zetels, live.partijen, nu?.koppelingen) >= EK_MEERDERHEID)) return true;
+
+    const tkOud = oud.tweede_kamer;
+    const tkNu = nu?.tweede_kamer;
+    return !live.zonder_tk_context && !!tkOud && !!tkNu
+      && (kamerTelling(tkOud.set.zetels, live.partijen, oud.koppelingen) >= TK_MEERDERHEID)
+      !== (kamerTelling(tkNu.set.zetels, live.partijen, nu.koppelingen) >= TK_MEERDERHEID);
+  }
   const n = nuVanLive(s);
   return !!n && n.live >= MEERDERHEID !== n.nu >= MEERDERHEID;
 }

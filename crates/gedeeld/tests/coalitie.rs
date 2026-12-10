@@ -105,6 +105,7 @@ fn kleur(hex: &str) -> Kleur {
 
 fn coalitie(set: &str, partijen: &[&str]) -> Graphic {
     Graphic::Coalitie {
+        zonder_tk_context: false,
         set: set.into(),
         partijen: partijen.iter().map(|p| p.to_string()).collect(),
         cijfers: None,
@@ -113,6 +114,7 @@ fn coalitie(set: &str, partijen: &[&str]) -> Graphic {
 
 fn coalitiebalk(set: &str, partijen: &[&str]) -> Graphic {
     Graphic::Coalitiebalk {
+        zonder_tk_context: false,
         set: set.into(),
         partijen: partijen.iter().map(|p| p.to_string()).collect(),
         cijfers: None,

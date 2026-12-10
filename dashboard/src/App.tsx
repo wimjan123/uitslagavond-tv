@@ -17,6 +17,7 @@ import { ZaalCameraWerkruimte } from "./deck/ZaalCameraWerkruimte";
 import { ZaalKaartWerkruimte } from "./deck/ZaalKaartWerkruimte";
 import { StemmingenWerkruimte } from "./deck/StemmingenWerkruimte";
 import { CoalitieWerkruimte } from "./deck/CoalitieWerkruimte";
+import { MeerderheidWerkruimte } from "./deck/MeerderheidWerkruimte";
 import { CijfersWerkruimte } from "./deck/CijfersWerkruimte";
 import { StudioWerkruimte } from "./deck/StudioWerkruimte";
 import { SysteemDrawer } from "./deck/SysteemDrawer";
@@ -144,7 +145,7 @@ function DeckShell() {
         {pagina === "zaal" && (ps ? <ZaalKaartWerkruimte /> : <ZaalCameraWerkruimte />)}
         {pagina === "stemmingen" && <StemmingenWerkruimte />}
         {pagina === "coalitie" && (ps
-          ? <div className="work-scroll"><p>De Meerderheidsbouwer voor de Eerste Kamer is nog niet beschikbaar.</p></div>
+          ? <MeerderheidWerkruimte />
           : <CoalitieWerkruimte />)}
         {pagina === "cijfers" && <CijfersWerkruimte />}
         {pagina === "studio" && <StudioWerkruimte opTerug={() => setPagina("regie")} />}

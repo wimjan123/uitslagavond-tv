@@ -564,7 +564,12 @@ fn coalitie_zetels(stand: &Stand, voorbeeld: bool) -> u16 {
         stand.ether.as_ref().map(|e| &e.graphic).or_else(|| stand.klaar.as_ref().map(|k| &k.graphic))
     };
     if let Some(gedeeld::Graphic::Coalitie { partijen, cijfers: Some(c), .. }) = g {
-        return gedeeld::coalitie::Telling::van(&c.set, partijen).zetels as u16;
+        let drempel = stand.zaalprofiel.meerderheid;
+        let telling = match &c.coalitiecontext {
+            Some(context) => context.telling(&c.set, partijen, drempel),
+            None => gedeeld::coalitie::Telling::van_voor(&c.set, partijen, drempel),
+        };
+        return telling.zetels as u16;
     }
     stand.zaalprofiel.meerderheid as u16
 }

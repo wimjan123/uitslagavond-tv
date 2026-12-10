@@ -201,7 +201,7 @@ fn zetelbalk_zetelverdeling_en_winst_en_verlies_weigeren_niet_passende_standpunt
     ));
 
     // Coalitiebewegingen passen bij Coalitie in de Zaal
-    let coal = Graphic::Coalitie { set: "exitpoll".into(), partijen: vec!["rood".into()], cijfers: None };
+    let coal = Graphic::Coalitie { zonder_tk_context: false, set: "exitpoll".into(), partijen: vec!["rood".into()], cijfers: None };
     for b in camera::Coalitiebeweging::ALLE {
         assert!(p.doe(Opdracht::ZetKlaar { graphic: coal.clone(), standpunt: Some(b.sleutel().into()) }).is_ok());
     }

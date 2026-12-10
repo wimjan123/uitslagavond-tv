@@ -3,6 +3,7 @@ import type { BewerktSjabloon } from "./BewerktSjabloon";
 import type { Camerakeuze } from "./Camerakeuze";
 import type { Camerarit } from "./Camerarit";
 import type { Cijfers } from "./Cijfers";
+import type { Coalitiecontext } from "./Coalitiecontext";
 import type { EigenPersoon } from "./EigenPersoon";
 import type { Extra } from "./Extra";
 import type { GraphicInBeeld } from "./GraphicInBeeld";
@@ -57,6 +58,18 @@ cijfers: Cijfers,
  * De Kamer die zit: Kamerleden en Fracties uit de open data.
  */
 kamer: Kamer, 
+/**
+ * De Partijen van het zittende Kabinet.
+ */
+kabinet?: Array<string>, 
+/**
+ * De laatste PS-selectie; zonder eigen keuze begint de bouwer met het Kabinet.
+ */
+coalitie_keuze?: Array<string>, 
+/**
+ * Actuele koppelingen en TK-Zetels voor de Meerderheidsbouwer.
+ */
+coalitiecontext?: Coalitiecontext, 
 /**
  * De Stijl van het programma. Zonder Stijl geldt de standaardstijl.
  */

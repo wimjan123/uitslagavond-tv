@@ -2,7 +2,7 @@
 // 3-koloms snelle zetelinvoer (Enter bevestigt, Esc herstelt), vergrendelen, nieuwe set aanmaken,
 // multi-Werkplek bewerkingsmelding en Partijen-beheer.
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Lock, Plus, TriangleAlert, Unlock, Users } from "lucide-react";
+import { Check, ChevronDown, Lock, Plus, RefreshCw, TriangleAlert, Unlock, Users } from "lucide-react";
 import { useRegie } from "../regie/regie";
 import { inUitslagindeling } from "../cijfers/cijfers";
 import { bronsoorten, doetMee, doorrekeningMelding, hoogsteSet, onderdelen, provincialeDoorrekenbron, provincies, setsIn, som, vergelijkingsset, zetelaantal } from "../cijfers/onderdelen";
@@ -15,7 +15,7 @@ import type { Soort } from "../typen/Soort";
 
 const BIJ = "cijfers";
 
-const PS_ONDERDELEN: Onderdeel[] = ["EersteKamer", ...provincies, "TweedeKamer"];
+const PS_ONDERDELEN: Onderdeel[] = ["EersteKamer", ...provincies];
 const BEWERKBARE_BRONSOORTEN = Object.entries(bronsoorten).filter(([soort]) => soort !== "doorrekening");
 
 function OnderdelenBalk({ cijfers, actief, kies }: {
@@ -23,6 +23,10 @@ function OnderdelenBalk({ cijfers, actief, kies }: {
   actief: Onderdeel;
   kies: (onderdeel: Onderdeel) => void;
 }) {
+  const regie = useRegie();
+  const opgehaald = regie.stand?.stand.kamer.laatste_ophaal?.opgehaald;
+  const [aangevraagdBij, zetAangevraagdBij] = useState<string>();
+  const aangevraagd = aangevraagdBij === (opgehaald ?? "");
   return (
     <nav className="cijfers-zijbalk" aria-label="Onderdelen verkiezingscijfers">
       {PS_ONDERDELEN.map((onderdeel) => {
@@ -30,25 +34,24 @@ function OnderdelenBalk({ cijfers, actief, kies }: {
         const doorrekenbron = provinciaal ? provincialeDoorrekenbron(cijfers, onderdeel) : undefined;
         const sets = setsIn(cijfers, onderdeel);
         const set = doorrekenbron ? sets.find((s) => s.id === doorrekenbron.set) : hoogsteSet(sets);
-        const huidigeKamer = onderdeel === "TweedeKamer";
         const naam = onderdelen[onderdeel].naam;
-        const bron = huidigeKamer ? "Zittende Kamer" : doorrekenbron?.naam ?? (set ? bronsoorten[set.soort].naam : "Nog geen cijfers");
+        const bron = doorrekenbron?.naam ?? (set ? bronsoorten[set.soort].naam : "Nog geen cijfers");
         const totaal = set ? som(set) : null;
         const aantal = zetelaantal(cijfers, onderdeel);
         return (
-          <div className={huidigeKamer ? "cijfers-kamerregel" : undefined} key={onderdeel}>
+          <div key={onderdeel}>
             <button type="button" className="cijfers-onderdeel" aria-current={actief === onderdeel}
               onClick={() => kies(onderdeel)}>
               <span className="cijfers-onderdeel-naam">{naam}</span>
               <span className="cijfers-onderdeel-bron">{bron}</span>
-              {!huidigeKamer && totaal !== null && (
+              {totaal !== null && (
                 <span className={`cijfers-onderdeel-som mono ${totaal === aantal ? "klopt" : "wijkt-af"}`}
                   aria-label={`${totaal} van ${aantal} zetels`}>
                   {totaal === aantal ? <Check size={11} /> : <TriangleAlert size={11} />}
                   {totaal}/{aantal}
                 </span>
               )}
-              {set && !huidigeKamer && (set.vergrendeld
+              {set && (set.vergrendeld
                 ? <Lock size={11} aria-label="Vergrendeld" />
                 : <Unlock size={11} aria-label="Bewerkbaar" className="cijfers-open-slot" />)}
             </button>
@@ -76,6 +79,23 @@ function OnderdelenBalk({ cijfers, actief, kies }: {
           <KcniInvoer key={JSON.stringify(cijfers.kcni_uitslag)} cijfers={cijfers} />
         </div>
       </details>
+      <div className="cijfers-kamerregel">
+        <button type="button" className="cijfers-onderdeel" aria-current={actief === "TweedeKamer"}
+          onClick={() => kies("TweedeKamer")}>
+          <span className="cijfers-onderdeel-naam">Tweede Kamer</span>
+          <span className="cijfers-onderdeel-bron">Alleen lezen</span>
+          <Lock size={11} />
+        </button>
+        <div className="cijfers-open-data">
+          <button type="button" className="btn sm" onClick={async () => {
+            const antwoord = await regie.stuur({ soort: "VerversOpenData" }, BIJ);
+            if (antwoord.uitgevoerd) zetAangevraagdBij(opgehaald ?? "");
+          }}>
+            <RefreshCw size={12} /> Ververs Open Data
+          </button>
+          {aangevraagd && <small role="status">Verversing aangevraagd</small>}
+        </div>
+      </div>
     </nav>
   );
 }

@@ -164,11 +164,13 @@ impl Server {
         begin.stand.zaalprofielen = profielen;
         begin.stand.gebruik_zaalprofiel(profiel);
         begin.stand.herbereken_doorrekening(begin.volgnummer);
+        begin.stand.herbereken_coalitiecontext();
         let (uitzending, _) = watch::channel(begin.clone());
         // de camera staat er al voor de eerste tik, zodat "Bewaar als Standpunt" meteen kan
         let regie = Cameraregie::nieuw(&begin.stand, 0, Ruimte::van_profiel(&begin.stand.zaalprofiel));
         let camera_begin = regie.beeld(0).ether.stand;
         let (stoppen, gestopt) = watch::channel(false);
+        let (ververs_open_data, verversing) = watch::channel(());
         let gedeeld = Arc::new(Gedeeld {
             kern: Mutex::new(Kern {
                 huidig: begin,
@@ -176,6 +178,7 @@ impl Server {
             }),
             uitzending,
             gestopt,
+            ververs_open_data: inst.open_data.as_ref().map(|_| ververs_open_data),
             sleutel: inst.sleutel,
             bestanden: inst.map.join("bestanden"),
             stoelenplan: inst.stoelenplan.clone(),
@@ -236,7 +239,7 @@ impl Server {
         if let Some(od) = inst.open_data {
             stemmingslijst::volg(gedeeld.clone(), od.clone());
             controle::volg(gedeeld.clone(), od.clone());
-            kamerleden::volg(gedeeld.clone(), od, inst.map.clone());
+            kamerleden::volg(gedeeld.clone(), od, inst.map.clone(), verversing);
         }
         let (stop, signaal) = oneshot::channel::<()>();
         let taak = tokio::spawn(async move {
@@ -270,6 +273,7 @@ struct Gedeeld {
     uitzending: watch::Sender<GenummerdeStand>,
     /// Wordt `true` als de server stopt.
     gestopt: watch::Receiver<bool>,
+    ververs_open_data: Option<watch::Sender<()>>,
     sleutel: String,
     /// Map met lettertypes, logo's en foto's voor de Renderers.
     bestanden: PathBuf,
@@ -462,6 +466,14 @@ impl Gedeeld {
 
     /// Voert één Opdracht uit. Het slot zorgt dat Opdrachten één voor één gaan.
     async fn voer_uit(&self, afzender: &Afzender, opdracht: &Opdracht) -> Result<u64, String> {
+        if matches!(opdracht, Opdracht::VerversOpenData) {
+            let stand = self.uitzending.borrow();
+            stand.stand.controleer_afzender(afzender, opdracht).map_err(|w| w.to_string())?;
+            self.ververs_open_data.as_ref()
+                .filter(|s| s.send(()).is_ok())
+                .ok_or_else(|| gedeeld::Weigering::GeenOpenData.to_string())?;
+            return Ok(stand.volgnummer);
+        }
         // Bewaren zonder plek: waar de camera van de Ether nu staat. Zo komt de plek in het logboek.
         let opname = matches!(opdracht, Opdracht::ZetOpnemen { aan: false, opname: None, .. })
             .then(|| self.regie.lock().expect("regie").opname().map(<[_]>::to_vec))

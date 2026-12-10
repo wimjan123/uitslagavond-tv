@@ -1058,6 +1058,15 @@ pub struct Invulling {
     pub stemming: Option<crate::stemmingen::Stemmingsuitslag>,
     /// De sleutels van de Partijen in de Coalitiebouwer.
     pub coalitie: Vec<String>,
+    pub meerderheidsbouwer: bool,
+    pub coalitie_namen: Option<String>,
+    pub tk_coalitie: Option<TkCoalitie>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TkCoalitie {
+    pub kamer: coalitie::TweedeKamerContext,
+    pub partijen: Vec<String>,
 }
 
 /// De persoon op een Persoonskaart: een Kamerlid of iemand die de Regie toevoegt.
@@ -1519,14 +1528,17 @@ impl Sjabloon {
             let regels: Vec<_> = regels.collect();
             if !regels.is_empty() {
                 let mut toevoegingen = Vec::new();
-                if self.achtergrond == Achtergrond::Zaal {
+                if self.achtergrond == Achtergrond::Zaal && !i.meerderheidsbouwer {
                     toevoegingen.push(waas_boven(210, 78));
                 }
                 for (n, tekst) in regels.into_iter().enumerate() {
-                    toevoegingen.push(regel(
-                        plek(1000, 52 + 39 * n as i32, 824, 38), Tekstbron::Vast(tekst),
-                        29, Stijlkleur::Tekst, Uitlijning::Rechts,
-                    ));
+                    let (plek, uitlijning) = if i.meerderheidsbouwer {
+                        let y = if i.sjabloon == COALITIEBALK { 640 } else { 185 };
+                        (plek(96, y, 1500, 38), Uitlijning::Links)
+                    } else {
+                        (plek(1000, 52 + 39 * n as i32, 824, 38), Uitlijning::Rechts)
+                    };
+                    toevoegingen.push(regel(plek, Tekstbron::Vast(tekst), 29, Stijlkleur::Tekst, uitlijning));
                 }
                 blokken.extend(toevoegingen.into_iter().map(|b| IngevuldBlok {
                     plek: b.plek,
@@ -1535,6 +1547,9 @@ impl Sjabloon {
                     inhoud: inhoud(&b, i, cijfers, stijl, true, profiel),
                 }));
             }
+        }
+        if i.meerderheidsbouwer {
+            blokken.extend(tk_coalitieblokken(i.tk_coalitie.as_ref(), i.sjabloon == COALITIEBALK, stijl));
         }
         blokken
     }
@@ -1546,6 +1561,52 @@ impl Sjabloon {
             b.soort.letter().into_iter().chain(tweede_letter(&b.soort)).map(|l| l.in_stijl(stijl))
         })
     }
+}
+
+fn tk_coalitieblokken(tk: Option<&TkCoalitie>, met_balk: bool, stijl: &Stijl) -> Vec<IngevuldBlok> {
+    let (p, uitlijning) = if met_balk {
+        (plek(96, 950, 1728, 32), Uitlijning::Links)
+    } else {
+        (plek(884, 69, 432, 36), Uitlijning::Rechts)
+    };
+    let balkplek = plek(96, 988, 1400, 26);
+    let Some(tk) = tk else {
+        // Behoud de plekken zodat de Renderer alleen de TK-elementen bijwerkt.
+        return [p].into_iter().chain(met_balk.then_some(balkplek)).map(|plek| IngevuldBlok {
+            plek,
+            kleur: stijl.kleur(Stijlkleur::Vlak),
+            animatie: vervaag(0),
+            inhoud: Inhoud::Vlak { hoek: 0, dekking: 0, verloop: None, draaiing: 0, rand: None, om_tekst: None },
+        }).collect();
+    };
+
+    let telling = coalitie::Telling::van(&tk.kamer.set, &tk.partijen);
+    let tekst = format!("Tweede Kamer · {} / {}", telling.zetels, telling.drempel);
+    let mut blokken = vec![regel(p, Tekstbron::Vast(tekst), 26, Stijlkleur::Tekst, uitlijning)];
+    if met_balk {
+        let mut balk = zetelbalk_blok(balkplek, false, false);
+        if let Bloksoort::Zetelbalk { coalitie, labels, .. } = &mut balk.soort {
+            *coalitie = true;
+            *labels = false;
+        }
+        blokken.push(balk);
+    }
+    let i = Invulling {
+        set: Some(tk.kamer.set.id.clone()),
+        coalitie: tk.partijen.clone(),
+        ..Default::default()
+    };
+    let cijfers = Cijfers {
+        partijen: tk.kamer.partijen.clone(),
+        sets: vec![tk.kamer.set.clone()],
+        ..Default::default()
+    };
+    blokken.into_iter().map(|b| IngevuldBlok {
+        plek: b.plek,
+        kleur: b.kleur.in_stijl(stijl),
+        animatie: b.animatie,
+        inhoud: inhoud(&b, &i, &cijfers, stijl, true, &STANDAARD),
+    }).collect()
 }
 
 /// De labels van de Zetelverdeling: per Partij met Zetels in de set, in de volgorde van de
@@ -1614,6 +1675,8 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
         }
     };
     let tekst_van = |bron: &Tekstbron| match bron {
+        Tekstbron::Vast(t) if i.meerderheidsbouwer && t == "Coalitie" => "Meerderheid".into(),
+        Tekstbron::Vast(t) if i.meerderheidsbouwer && t == "zetels samen" => "Eerste Kamer".into(),
         Tekstbron::Vast(t) => t.clone(),
         Tekstbron::Veld(v) => i.velden.get(v).cloned().unwrap_or_default(),
         Tekstbron::Partijnaam => partij_van(Partijbron::Partij)
@@ -1625,6 +1688,9 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             .map(|s| format!("zetels tegenover {}", s.label))
             .unwrap_or_default(),
         Tekstbron::Coalitiepartijen => {
+            if let Some(namen) = &i.coalitie_namen {
+                return namen.clone();
+            }
             let korte: Vec<&str> = coalitie::op_volgorde(&volgorde, &i.coalitie)
                 .iter()
                 .filter_map(|p| cijfers.partij(p))

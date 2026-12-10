@@ -11,7 +11,7 @@ import type { Verkiezing } from "./Verkiezing";
  * Het invoerbestand: een partijlijst en sets. Lees het met [`Invoer::uit_json`]: dat slaat
  * een onleesbare Partij of set over in plaats van het hele bestand te weigeren.
  */
-export type Invoer = { verkiezing: Verkiezing | null, partijen: Array<InvoerPartij>, sets: Array<InvoerSet>, onderdelen?: { [key in Onderdeel]?: OnderdeelInstellingen }, stemwaarden?: { [key in Onderdeel]?: number }, kcni_uitslag?: KcniUitslag, vergelijk_met: string | null, 
+export type Invoer = { kabinet?: Array<string>, verkiezing: Verkiezing | null, partijen: Array<InvoerPartij>, sets: Array<InvoerSet>, onderdelen?: { [key in Onderdeel]?: OnderdeelInstellingen }, stemwaarden?: { [key in Onderdeel]?: number }, kcni_uitslag?: KcniUitslag, vergelijk_met: string | null, 
 /**
  * Wat bij het lezen al onleesbaar bleek.
  */

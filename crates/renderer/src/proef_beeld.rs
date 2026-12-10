@@ -1089,3 +1089,66 @@ fn de_doorrekening_toont_een_neutrale_zetel_en_een_restzetelvoetnoot() {
     assert_eq!(zichtbare_tekst(&zonder, 52), 0);
     assert!(zichtbare_tekst(&met, 52) > 40, "de aangevinkte restzetelvoetnoot staat in beeld");
 }
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_meerderheidsbalk_toont_de_tk_context_als_aparte_balk() {
+    use gedeeld::kamer::Fractie;
+
+    let mut app = app(kopie("meerderheidsbalk"));
+    let mut stand = Stand::default();
+    let mut volgnummer = 0;
+    let mut doe = |stand: &mut Stand, opdracht| {
+        volgnummer += 1;
+        stand.voer_uit(&opdracht, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        GenummerdeStand { volgnummer, stand: stand.clone() }
+    };
+    doe(&mut stand, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+    app.world_mut().resource_mut::<crate::zaal::Profiel>().0 = stand.zaalprofiel.clone();
+    let invoer = Invoer::uit_json(r##"{
+        "partijen": [
+            {"sleutel":"a","naam":"Alfa","kort":"Alfa","kleur":"#d4202c","doet_mee_in":["EersteKamer","TweedeKamer"]},
+            {"sleutel":"b","naam":"Beta","kort":"Beta","kleur":"#00ae41","doet_mee_in":["EersteKamer","TweedeKamer"]}
+        ],
+        "sets":[{"id":"ek","onderdeel":"EersteKamer","soort":"uitslag","label":"Proef","zetels":{"a":40,"b":35}}]
+    }"##);
+    doe(&mut stand, Opdracht::LeesInvoer { bestand: "voorbeeld.json".into(), ontvangen: "nu".into(), invoer });
+    doe(&mut stand, Opdracht::LeesKamer {
+        opgehaald: "nu".into(),
+        peildatum: "2027-03-17".into(),
+        kamerleden: vec![],
+        fracties: [("a", "Alfa", 60), ("b", "Beta", 90)].into_iter().map(|(id, naam, zetels)| Fractie {
+            id: id.into(), afkorting: naam.into(), naam: naam.into(), zetels,
+        }).collect(),
+    });
+    let klaar = doe(&mut stand, Opdracht::ZetKlaar {
+        graphic: Graphic::Coalitiebalk { set: "ek".into(), partijen: vec!["a".into()], zonder_tk_context: false, cijfers: None },
+        standpunt: None,
+    });
+    let id = klaar.stand.klaar.unwrap().id;
+    let mut beeld = |stand| {
+        app.world_mut().resource_mut::<Standen>().huidig = Some(stand);
+        for _ in 0..95 {
+            stap(&mut app);
+        }
+        opname(&mut app)
+    };
+    let met = beeld(doe(&mut stand, Opdracht::Toon { versie: None }));
+    let zonder = beeld(doe(&mut stand, Opdracht::ZetCoalitieTkContext { id, aan: false }));
+    let hersteld = beeld(doe(&mut stand, Opdracht::ZetCoalitieTkContext { id, aan: true }));
+    let gekleurd = |beeld: &Rgb, x, y| {
+        let [rood, groen, blauw] = beeld.get_pixel(x, y).0;
+        rood > groen.saturating_add(35) && rood > blauw.saturating_add(35)
+    };
+    for plaat in [&met, &zonder, &hersteld] {
+        assert!(gekleurd(plaat, 120, 898), "de bovenste EK-balk hoort zichtbaar te blijven");
+    }
+    assert!(gekleurd(&met, 120, 1000), "de smallere TK-balk hoort onder de EK-balk");
+    assert!(!gekleurd(&zonder, 120, 1000), "de TK-balk hoort uit beeld te gaan");
+    assert!(gekleurd(&hersteld, 120, 1000), "de TK-balk hoort terug te komen");
+    if let Some(map) = bewijs() {
+        std::fs::create_dir_all(&map).unwrap();
+        met.save(map.join("meerderheidsbalk-met-tk.png")).unwrap();
+        zonder.save(map.join("meerderheidsbalk-zonder-tk.png")).unwrap();
+    }
+}

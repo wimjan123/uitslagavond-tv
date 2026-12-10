@@ -30,7 +30,9 @@ const TEGELIJK: usize = 4;
 /// Na een mislukte poging eerder opnieuw proberen dan de vaste tijd.
 const OPNIEUW: Duration = Duration::from_secs(60);
 
-pub(crate) fn volg(g: Arc<Gedeeld>, inst: OpenData, map: PathBuf) {
+pub(crate) fn volg(
+    g: Arc<Gedeeld>, inst: OpenData, map: PathBuf, mut verversing: tokio::sync::watch::Receiver<()>,
+) {
     tokio::spawn(async move {
         let afzender = Afzender::OpenData {
             bron: inst.basis.clone(),
@@ -63,6 +65,7 @@ pub(crate) fn volg(g: Arc<Gedeeld>, inst: OpenData, map: PathBuf) {
             };
             tokio::select! {
                 _ = tokio::time::sleep(wacht) => {}
+                Ok(()) = verversing.changed() => {}
                 _ = gestopt.changed() => return,
             }
         }
