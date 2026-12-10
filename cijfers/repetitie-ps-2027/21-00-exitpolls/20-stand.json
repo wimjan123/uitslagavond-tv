@@ -1,0 +1,110 @@
+{
+  "sets": [
+    {
+      "id": "ps2027-2100-EersteKamer",
+      "onderdeel": "EersteKamer",
+      "jaar": 2027,
+      "soort": "exitpoll",
+      "label": "Ipsos-exitpoll EK (repetitie)",
+      "tijd": "2027-03-17T21:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "50plus": 1,
+        "bbb": 12,
+        "cda": 7,
+        "cu": 3,
+        "d66": 6,
+        "fvd": 2,
+        "ja21": 3,
+        "opnl": 1,
+        "pro": 16,
+        "pvdd": 3,
+        "pvv": 4,
+        "sgp": 2,
+        "sp": 3,
+        "volt": 2,
+        "vvd": 10
+      }
+    },
+    {
+      "id": "ps2027-2100-PV24",
+      "onderdeel": "PV24",
+      "jaar": 2027,
+      "soort": "exitpoll",
+      "label": "Ipsos-exitpoll PS (repetitie)",
+      "tijd": "2027-03-17T21:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "50plus": 1,
+        "bbb": 7,
+        "cda": 2,
+        "cu": 2,
+        "d66": 2,
+        "fvd": 2,
+        "ja21": 2,
+        "pro": 9,
+        "pvdd": 2,
+        "pvv": 3,
+        "sgp": 2,
+        "sp": 2,
+        "sterk-lokaal-flevoland": 1,
+        "vvd": 4
+      }
+    },
+    {
+      "id": "ps2027-2100-PV27",
+      "onderdeel": "PV27",
+      "jaar": 2027,
+      "soort": "exitpoll",
+      "label": "Ipsos-exitpoll PS (repetitie)",
+      "tijd": "2027-03-17T21:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "50plus": 2,
+        "bbb": 5,
+        "cda": 2,
+        "cu": 1,
+        "d66": 4,
+        "fvd": 2,
+        "ja21": 3,
+        "pro": 17,
+        "pvdd": 4,
+        "pvv": 3,
+        "sp": 2,
+        "volt": 2,
+        "vvd": 8
+      }
+    },
+    {
+      "id": "ps2027-2100-PV28",
+      "onderdeel": "PV28",
+      "jaar": 2027,
+      "soort": "exitpoll",
+      "label": "Ipsos-exitpoll PS (repetitie)",
+      "tijd": "2027-03-17T21:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "50plus": 1,
+        "bbb": 5,
+        "cda": 4,
+        "cu": 2,
+        "d66": 4,
+        "fvd": 2,
+        "ja21": 4,
+        "pro": 13,
+        "pvdd": 3,
+        "pvv": 4,
+        "sgp": 2,
+        "sp": 2,
+        "volt": 1,
+        "vvd": 8
+      }
+    }
+  ],
+  "kabinet": [
+    "pro",
+    "vvd",
+    "d66",
+    "cda"
+  ]
+}
