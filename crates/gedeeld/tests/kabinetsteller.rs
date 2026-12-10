@@ -270,3 +270,29 @@ fn de_meldingen_van_de_doorrekening_schuiven_onder_een_logo_rechtsboven() {
         assert!(m.plek.y >= logo.y + logo.hoogte as i32, "{:?} staat over het logo {logo:?}", m.plek);
     }
 }
+
+#[test]
+fn de_kleinste_letter_van_teller_en_verloopgrafiek_komt_uit_de_stijl() {
+    let mut s = proef();
+    // een Stijl van vóór dit veld houdt de letters van Inkt
+    let oud: gedeeld::sjabloon::Stijl = serde_json::from_value({
+        let mut v = serde_json::to_value(&s.stijl).unwrap();
+        v.as_object_mut().unwrap().remove("kleinste_letter");
+        v
+    })
+    .unwrap();
+    assert_eq!(oud.kleinste_letter, gedeeld::sjabloon::KLEINSTE_LETTER);
+
+    let mut stijl = s.stijl.clone();
+    stijl.kleinste_letter = 30;
+    doe(&mut s, Opdracht::ZetStijl { stijl }, 4);
+    doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Zetelbalk","set":"ek","kabinetsteller":true}}"#), 5);
+    let letters: Vec<u16> = ingevuld(&s)
+        .into_iter()
+        .filter_map(|b| match b.inhoud {
+            Inhoud::Kabinetsteller { kleinste_letter, .. } => Some(kleinste_letter),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(letters, [30]);
+}

@@ -47,7 +47,8 @@ export const STANDAARD_STIJL: Stijl = {
     "winst": "#2fa84f",
     "verlies": "#d8343a",
     "sterkte_vanaf": 12
-  }
+  },
+  "kleinste_letter": 22
 };
 
 /** De lettertypes die in elke Renderer zitten. */

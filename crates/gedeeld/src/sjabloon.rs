@@ -80,6 +80,20 @@ pub struct Stijl {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub kaart: Kaartstijl,
+    /// De kleinste letter in pixels van het 1080p-beeld voor de kleine tekst van de
+    /// Kabinetsteller en de Verloopgrafiek (namen, jaartallen, "/ 38"). Is hij groter dan in
+    /// Inkt (22), dan groeien hun letters en hun opbouw naar verhouding mee; maak de Plek van
+    /// het Blok dan ook groter. Een Stijl van vóór dit veld krijgt de standaard.
+    #[serde(default = "standaard_kleinste_letter")]
+    #[ts(as = "Option<u16>", optional)]
+    pub kleinste_letter: u16,
+}
+
+/// De kleinste letter van Inkt, in pixels van het 1080p-beeld.
+pub const KLEINSTE_LETTER: u16 = 22;
+
+fn standaard_kleinste_letter() -> u16 {
+    KLEINSTE_LETTER
 }
 
 /// De kleuren van de Kaart (variant B van het kaartprototype): de zee eromheen, de
@@ -352,6 +366,7 @@ impl Default for Stijl {
             kleurovergang: Kleurovergang::default(),
             kleurkracht: KLEURKRACHT,
             kaart: Kaartstijl::default(),
+            kleinste_letter: KLEINSTE_LETTER,
         }
     }
 }
@@ -403,6 +418,7 @@ fn oude_standaard() -> Stijl {
         kleurovergang: Kleurovergang::default(),
         kleurkracht: KLEURKRACHT,
         kaart: Kaartstijl::default(),
+        kleinste_letter: KLEINSTE_LETTER,
     }
 }
 
@@ -1472,6 +1488,8 @@ pub enum Inhoud {
         /// Het vlak erachter (Vlak uit de Stijl) met zijn dekking in procent.
         vlakkleur: Kleur,
         dekking: u8,
+        /// [`Stijl::kleinste_letter`].
+        kleinste_letter: u16,
     },
     /// Leeg: niets te tonen (geen Kabinet of geen Eerste Kamer-set).
     Kabinetsteller {
@@ -1483,6 +1501,8 @@ pub enum Inhoud {
         tekstkleur: Kleur,
         /// De kleur van de streep bij de Meerderheid en van "meerderheid" (Accent uit de Stijl).
         accentkleur: Kleur,
+        /// [`Stijl::kleinste_letter`].
+        kleinste_letter: u16,
     },
     /// Leeg zonder Stemming.
     Namenlijst {
@@ -2310,6 +2330,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 naamkleur: stijl.kleur(Stijlkleur::Tekst),
                 vlakkleur: stijl.kleur(Stijlkleur::Vlak),
                 dekking: *dekking,
+                kleinste_letter: stijl.kleinste_letter,
             }
         }
         Bloksoort::Kabinetsteller { formaat, letter, naamletter, tweede_kamer, verschil } => Inhoud::Kabinetsteller {
@@ -2319,6 +2340,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             naamletter: naamletter.in_stijl(stijl),
             tekstkleur: stijl.kleur(Stijlkleur::Tekst),
             accentkleur: stijl.kleur(Stijlkleur::Accent),
+            kleinste_letter: stijl.kleinste_letter,
         },
         Bloksoort::Partijlogo { bron, hoek } => match partij_van(*bron) {
             Some(p) => Inhoud::Partijlogo {
