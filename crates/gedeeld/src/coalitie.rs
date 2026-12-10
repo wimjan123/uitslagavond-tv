@@ -5,7 +5,82 @@
 //! Partijen staan daarna, ook op volgorde, in grijs (in de Zaal donker neutraal, net als Zetels
 //! zonder Partij).
 
-use crate::cijfers::Cijferset;
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::cijfers::{Cijfers, Cijferset, Onderdeel, Partij};
+use crate::kamer::Kamer;
+use crate::uitslagindeling::{Volgorde, Zetelstand};
+
+/// De verbinding tussen de Partijen in beide Kamers, met de Tweede Kamer uit Open Data.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Coalitiecontext {
+    /// Sleutel van een Voorganger naar de gedeelde sleutel van de Partij.
+    pub koppelingen: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tweede_kamer: Option<TweedeKamerContext>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TweedeKamerContext {
+    pub set: Cijferset,
+    pub partijen: Vec<Partij>,
+}
+
+impl Coalitiecontext {
+    pub fn van(cijfers: &Cijfers, kamer: &Kamer, volgorde: &Volgorde) -> Self {
+        // Alleen landelijke Voorgangers. Bij verschillende landelijke opvolgers gaat de
+        // expliciete EK-koppeling voor omdat de EK-set de bron van de Graphic is.
+        let mut opvolgers = BTreeMap::new();
+        for onderdeel in [Onderdeel::TweedeKamer, Onderdeel::EersteKamer] {
+            for partij in &cijfers.partijen {
+                for voorganger in partij.voorgangers_in(onderdeel) {
+                    opvolgers.insert(voorganger.as_str(), partij.sleutel.as_str());
+                }
+            }
+        }
+        let koppelingen = opvolgers.keys().map(|&begin| {
+            let mut pad = Vec::new();
+            let mut partij = begin;
+            while let Some(&volgende) = opvolgers.get(partij) {
+                if let Some(herhaald) = pad.iter().position(|&p| p == partij) {
+                    // Een kring uit oude invoer krijgt voor alle betrokken Partijen één sleutel.
+                    partij = pad[herhaald..].iter().copied().min().unwrap_or(partij);
+                    break;
+                }
+                pad.push(partij);
+                partij = volgende;
+            }
+            (begin.to_owned(), partij.to_owned())
+        }).collect();
+
+        let tweede_kamer = kamer.peildatum.as_ref().map(|_| {
+            let Zetelstand { set, partijen, .. } = Zetelstand::van_kamer(volgorde, cijfers, kamer);
+            TweedeKamerContext { set, partijen }
+        });
+        Self { koppelingen, tweede_kamer }
+    }
+
+    pub fn sleutel<'a>(&'a self, partij: &'a str) -> &'a str {
+        self.koppelingen.get(partij).map_or(partij, String::as_str)
+    }
+
+    /// Zet de gekozen identiteiten om naar de oorspronkelijke partijsleutels van één Kamer.
+    pub fn partijen_in(&self, set: &Cijferset, gekozen: &[String]) -> Vec<String> {
+        let gekozen: BTreeSet<&str> = gekozen.iter().map(|p| self.sleutel(p)).collect();
+        set.zetels.keys().filter(|p| gekozen.contains(self.sleutel(p))).cloned().collect()
+    }
+
+    /// Telt de toegewezen Zetels. De onbesliste 75e EK-Zetel heeft geen partijsleutel.
+    pub fn telling(&self, set: &Cijferset, gekozen: &[String], drempel: u32) -> Telling {
+        Telling::van_voor(set, &self.partijen_in(set, gekozen), drempel)
+    }
+}
 
 /// De Zetels van een coalitie samen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

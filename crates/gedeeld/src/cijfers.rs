@@ -354,6 +354,9 @@ pub struct Overgeslagen {
 #[ts(export)]
 pub struct Invoer {
     #[serde(default)]
+    #[ts(optional)]
+    pub kabinet: Option<Vec<String>>,
+    #[serde(default)]
     pub verkiezing: Option<Verkiezing>,
     #[serde(default)]
     pub partijen: Vec<InvoerPartij>,
@@ -466,6 +469,15 @@ impl Invoer {
             .get("vergelijk_met")
             .and_then(|v| v.as_str())
             .map(str::to_owned);
+        if let Some(kabinet) = veld.get("kabinet") {
+            match serde_json::from_value(kabinet.clone()) {
+                Ok(partijen) => invoer.kabinet = Some(partijen),
+                Err(e) => invoer.onleesbaar.push(Overgeslagen {
+                    wat: "kabinet".into(),
+                    reden: format!("Kabinetslijst onleesbaar: {e}"),
+                }),
+            }
+        }
         if let Some(onderdelen) = veld.get("onderdelen") {
             match serde_json::from_value(onderdelen.clone()) {
                 Ok(onderdelen) => invoer.onderdelen = onderdelen,

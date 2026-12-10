@@ -103,6 +103,18 @@ pub struct Stand {
     /// De Kamer die zit: Kamerleden en Fracties uit de open data.
     #[serde(default)]
     pub kamer: Kamer,
+    /// De Partijen van het zittende Kabinet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub kabinet: Vec<String>,
+    /// De laatste PS-selectie; zonder eigen keuze begint de bouwer met het Kabinet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub coalitie_keuze: Option<Vec<String>>,
+    /// Actuele koppelingen en TK-Zetels voor de Meerderheidsbouwer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub coalitiecontext: Option<coalitie::Coalitiecontext>,
     /// De Stijl van het programma. Zonder Stijl geldt de standaardstijl.
     #[serde(default)]
     pub stijl: sjabloon::Stijl,
@@ -179,6 +191,9 @@ impl Default for Stand {
             kleurovergang: sjabloon::Kleurovergang::default(),
             cijfers: Cijfers::default(),
             kamer: Kamer::default(),
+            kabinet: Vec::new(),
+            coalitie_keuze: None,
+            coalitiecontext: None,
             stijl: sjabloon::Stijl::default(),
             standpunten: Standpunt::vaste(),
             cameraritten: vaste_ritten::vaste(),
@@ -301,6 +316,16 @@ pub enum Opdracht {
     /// en de Renderer schuift vloeiend naar de nieuwe coalitie. De cijfers blijven de kopie van
     /// de Graphic. Ook de Presentator kiest zo Partijen op de tablet.
     ZetCoalitie { partijen: Vec<String> },
+    WisselCoalitiePartij { partij: String },
+    ZetKabinet { partijen: Vec<String> },
+    HerstelKabinet,
+    ZetCoalitieTkContext {
+        #[ts(type = "number")]
+        id: u64,
+        aan: bool,
+    },
+    /// Vraagt de server de zittende Tweede Kamer opnieuw op te halen.
+    VerversOpenData,
     /// Haalt de Graphic uit de Ether.
     UitBeeld,
     /// Ongedaan maken van Uit beeld: zet precies deze Graphic terug in de Ether, met de cijfers
@@ -645,6 +670,12 @@ pub enum Weigering {
     UitzendmodusEtherNietLeeg,
     #[error("dit Sjabloon of Stoelbeeld is alleen beschikbaar in Uitzendmodus Tweede Kamer")]
     AlleenTweedeKamer,
+    #[error("de Meerderheidsbouwer gebruikt een Eerste Kamer-set of de Doorrekening")]
+    AlleenEersteKamerSet,
+    #[error("de Tweede Kamer-context is alleen beschikbaar in Uitzendmodus Provinciale Staten")]
+    GeenTkContext,
+    #[error("de server haalt Open Data niet op")]
+    GeenOpenData,
     #[error("set {set} heeft {zetels} Zetels; de Eerste Kamer heeft {maximum} Stoelen")]
     TeVeelZetelsVoorZaal { set: String, zetels: u32, maximum: usize },
     #[error("de Stoelen hebben al hun eigen kleur")]
@@ -898,6 +929,17 @@ impl Stand {
                 }
             }
             Opdracht::ZetCoalitie { partijen } => self.zet_coalitie(partijen, h)?,
+            Opdracht::WisselCoalitiePartij { partij } => self.wissel_coalitie_partij(partij, h)?,
+            Opdracht::ZetKabinet { partijen } => self.zet_kabinet(partijen)?,
+            Opdracht::HerstelKabinet => {
+                if self.uitzendmodus != Uitzendmodus::ProvincialeStaten {
+                    return Err(Weigering::GeenTkContext);
+                }
+                self.zet_coalitie(&self.kabinet.clone(), h)?;
+                self.coalitie_keuze = None;
+            }
+            Opdracht::ZetCoalitieTkContext { id, aan } => self.zet_coalitie_tk_context(*id, *aan, h)?,
+            Opdracht::VerversOpenData => return Err(Weigering::GeenOpenData),
             Opdracht::UitBeeld => {
                 if self.ether.take().is_none() {
                     return Err(Weigering::NietsInBeeld);
@@ -979,7 +1021,16 @@ impl Stand {
                 self.kleurovergang = self.stijl_van_ether().kleurovergang;
             }
             Opdracht::LeesInvoer { bestand, ontvangen, invoer } => {
-                self.cijfers.lees_invoer(bestand, ontvangen, invoer)
+                self.cijfers.lees_invoer(bestand, ontvangen, invoer);
+                if let Some(partijen) = &invoer.kabinet
+                    && let Err(reden) = self.zet_kabinet(partijen)
+                    && let Some(melding) = &mut self.cijfers.laatste_invoer
+                {
+                    melding.overgeslagen.push(cijfers::Overgeslagen {
+                        wat: "kabinet".into(),
+                        reden: reden.to_string(),
+                    });
+                }
             }
             Opdracht::ZetStemwaarde { provincie, stemwaarde } => {
                 self.cijfers.zet_stemwaarde(*provincie, *stemwaarde)?;
@@ -1348,9 +1399,21 @@ impl Stand {
             self.herbereken_doorrekening(h.volgnummer);
         }
         self.uitslagindeling = self.uitslagvolgorde.bepaal(&self.cijfers);
+        if matches!(opdracht,
+            Opdracht::LeesInvoer { .. } | Opdracht::LeesKamer { .. } | Opdracht::ZetUitzendmodus { .. }
+            | Opdracht::KoppelVoorganger { .. } | Opdracht::OntkoppelVoorganger { .. }
+            | Opdracht::VulPartijAan { .. } | Opdracht::VoegPartijToe { .. } | Opdracht::ZetUitslagvolgorde { .. }
+        ) {
+            self.herbereken_coalitiecontext();
+        }
         self.zaalmelding = self.stoelenplan.melding(&self.kamer);
         self.stemmingen.reken_controle(&self.kamer);
         Ok(())
+    }
+
+    pub fn herbereken_coalitiecontext(&mut self) {
+        self.coalitiecontext = (self.uitzendmodus == Uitzendmodus::ProvincialeStaten)
+            .then(|| coalitie::Coalitiecontext::van(&self.cijfers, &self.kamer, &self.uitslagindeling));
     }
 
     pub fn herbereken_doorrekening(&mut self, versie: u64) {
@@ -1433,11 +1496,21 @@ impl Stand {
                 *cijfers = Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen.id);
             }
             Graphic::Coalitie { set, cijfers, .. } | Graphic::Coalitiebalk { set, cijfers, .. } => {
-                *cijfers = Some(if set == crate::uitslagindeling::HUIDIGE_KAMER {
+                let ps = self.uitzendmodus == Uitzendmodus::ProvincialeStaten;
+                if ps {
+                    self.cijfers.controleer_onderdeel(set, Onderdeel::EersteKamer)
+                        .map_err(|_| Weigering::AlleenEersteKamerSet)?;
+                }
+                let mut zetels = if set == crate::uitslagindeling::HUIDIGE_KAMER {
                     Zetelstand::van_kamer(&volgorde, &self.cijfers, &self.kamer)
                 } else {
                     Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?
-                });
+                };
+                if ps {
+                    zetels.zetelaantal = Some(self.zaalprofiel.stoelaantal as u16);
+                    zetels.coalitiecontext = self.coalitiecontext.clone().map(Box::new);
+                }
+                *cijfers = Some(zetels);
             }
             Graphic::TweeSets { set, tweede, cijfers, .. } => {
                 let actueel = self.cijfers.set(set).ok_or_else(|| onbekend(set))?;
@@ -1504,6 +1577,13 @@ impl Stand {
                 | Graphic::Persoonskaart { wie: persoonskaart::Wie::Kamerlid { .. }, .. })
         {
             self.alleen_tweede_kamer()?;
+        }
+        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten
+            && matches!(graphic, Graphic::Coalitie { .. } | Graphic::Coalitiebalk { .. })
+            && let Some(zetels) = graphic.zetelstand()
+            && zetels.set.onderdeel != Onderdeel::EersteKamer
+        {
+            return Err(Weigering::AlleenEersteKamerSet);
         }
         match self.sjabloon(&id) {
             Some(_) => Ok(()),
@@ -1577,7 +1657,18 @@ impl Stand {
     /// Of er nieuwere cijfers zijn dan die waarmee deze Graphic is ingevuld (het label
     /// "nieuwere cijfers" in het dashboard). De Ether verandert pas na Bijwerken.
     pub fn nieuwere_cijfers(&self, graphic: &Graphic) -> bool {
-        graphic
+        let context_gewijzigd = match graphic {
+            Graphic::Coalitie { zonder_tk_context, cijfers: Some(c), .. }
+            | Graphic::Coalitiebalk { zonder_tk_context, cijfers: Some(c), .. }
+                if let Some(oud) = &c.coalitiecontext => {
+                    self.coalitiecontext.as_ref().is_some_and(|nu| {
+                        oud.koppelingen != nu.koppelingen
+                            || (!zonder_tk_context && oud.tweede_kamer != nu.tweede_kamer)
+                    })
+                }
+            _ => false,
+        };
+        context_gewijzigd || graphic
             .cijfersets()
             .into_iter()
             .any(|(set, versie)| self.cijfers.nieuwere_cijfers(set, versie))
@@ -1626,6 +1717,73 @@ impl Stand {
                 self.stoelkleuren = k;
                 self.kleurovergang = e.kleurovergang().bij_bijwerken();
             }
+            gedaan = true;
+        }
+        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
+            self.coalitie_keuze = Some(gekozen.to_vec());
+            gedaan = true;
+        }
+        if gedaan { Ok(()) } else { Err(Weigering::GeenCoalitie) }
+    }
+
+    fn wissel_coalitie_partij(&mut self, partij: &str, h: &Herkomst) -> Result<(), Weigering> {
+        if self.uitzendmodus != Uitzendmodus::ProvincialeStaten {
+            return Err(Weigering::GeenTkContext);
+        }
+        self.cijfers.partij(partij).ok_or_else(|| CijferWeigering::OnbekendePartij(partij.into()))?;
+        let actief = self.klaar.iter().map(|k| &k.graphic)
+            .chain(self.ether.iter().map(|e| &e.graphic))
+            .find_map(|g| match g {
+                Graphic::Coalitie { partijen, cijfers, .. } | Graphic::Coalitiebalk { partijen, cijfers, .. } => {
+                    Some((partijen, cijfers.as_ref().and_then(|c| c.coalitiecontext.as_deref())))
+                }
+                _ => None,
+            });
+        let (gekozen, context) = actief.unwrap_or((
+            self.coalitie_keuze.as_ref().unwrap_or(&self.kabinet), self.coalitiecontext.as_ref()
+        ));
+        let identiteit = |p| context.map_or(p, |c| c.sleutel(p));
+        let al_gekozen = gekozen.iter().any(|p| identiteit(p) == identiteit(partij));
+        let mut nieuw = gekozen.iter().filter(|p| identiteit(p) != identiteit(partij)).cloned().collect::<Vec<_>>();
+        if !al_gekozen {
+            nieuw.push(partij.into());
+        }
+        self.zet_coalitie(&nieuw, h)
+    }
+
+    fn zet_kabinet(&mut self, partijen: &[String]) -> Result<(), Weigering> {
+        let mut kabinet = Vec::new();
+        for partij in partijen {
+            self.cijfers.partij(partij).ok_or_else(|| CijferWeigering::OnbekendePartij(partij.clone()))?;
+            if !kabinet.contains(partij) {
+                kabinet.push(partij.clone());
+            }
+        }
+        self.kabinet = kabinet;
+        Ok(())
+    }
+
+    fn zet_coalitie_tk_context(&mut self, id: u64, aan: bool, h: &Herkomst) -> Result<(), Weigering> {
+        if self.uitzendmodus != Uitzendmodus::ProvincialeStaten {
+            return Err(Weigering::GeenTkContext);
+        }
+        fn zet(g: &mut Graphic, aan: bool) -> bool {
+            match g {
+                Graphic::Coalitie { zonder_tk_context, .. } | Graphic::Coalitiebalk { zonder_tk_context, .. } => {
+                    *zonder_tk_context = !aan;
+                    true
+                }
+                _ => false,
+            }
+        }
+        let mut gedaan = false;
+        if let Some(k) = self.klaar.as_mut() && k.id == id && zet(&mut k.graphic, aan) {
+            k.versie = h.volgnummer;
+            k.gewijzigd_door = h.door.into();
+            gedaan = true;
+        }
+        if let Some(e) = self.ether.as_mut() && e.id == id && zet(&mut e.graphic, aan) {
+            e.versie = h.volgnummer;
             gedaan = true;
         }
         if gedaan { Ok(()) } else { Err(Weigering::GeenCoalitie) }
