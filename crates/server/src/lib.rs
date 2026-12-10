@@ -199,6 +199,7 @@ impl Server {
         let beveiligd = Router::new()
             .route("/ws", get(websocket))
             .route("/api/stand", get(stand))
+            .route("/api/kaart", get(svgkaart))
             .route("/api/opdracht", post(opdracht))
             .route("/api/zaalbeeld", get(zaalbeeld))
             .route("/api/conceptbeeld", post(conceptbeeld))
@@ -566,6 +567,15 @@ fn gelijk(a: &[u8], b: &[u8]) -> bool {
 
 async fn stand(State(g): State<Arc<Gedeeld>>) -> Json<GenummerdeStand> {
     Json(g.uitzending.borrow().clone())
+}
+
+/// De lichte SVG-kaart van de 12 Provincies voor dashboard en tablet. Hij verandert niet zolang
+/// de server draait.
+async fn svgkaart() -> impl axum::response::IntoResponse {
+    (
+        [(axum::http::header::CACHE_CONTROL, "private, max-age=86400")],
+        Json(gedeeld::kaart::svgkaart()),
+    )
 }
 
 #[derive(Deserialize)]
