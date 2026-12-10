@@ -89,7 +89,7 @@ pub struct Instellingen {
     pub sleutel: String,
     /// Map met het gebouwde dashboard (`dashboard/dist`).
     pub dashboard: Option<PathBuf>,
-    /// Het JSON-invoerbestand met partijlijst en sets. De server leest het bij elke wijziging in.
+    /// Een JSON-invoerbestand of map. De server leest gewijzigde bestanden opnieuw.
     pub invoer: Option<PathBuf>,
     /// Het bestand met het Stoelenplan, zoals `stoelenplan/tk2025.json`.
     pub stoelenplan: Option<PathBuf>,
@@ -642,7 +642,7 @@ async fn conceptbeeld(
         match sjabloon {
             Some(s) => {
                 let cijfers = graphic.cijfers().unwrap_or_else(|| stand.cijfers.clone());
-                s.met_achtergrond().vul_in(&invulling, &cijfers, &stijl)
+                s.met_achtergrond().vul_in_voor(&invulling, &cijfers, &stijl, &stand.zaalprofiel)
             }
             None => Vec::new(),
         }
