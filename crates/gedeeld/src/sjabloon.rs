@@ -1022,6 +1022,7 @@ pub struct Invulling {
     /// Een Zetelbalk of Uitslaggrafiek toont de grootste zoveel Partijen van de gekozen set plus
     /// "overig"; `None`: alle.
     pub grootste: Option<u16>,
+    pub restzetel_voetnoot: bool,
     pub persoon: Option<Persoon>,
     /// De uitslag van een Stemming, voor de Blokken van de Sjablonen voor Stemmingen.
     pub stemming: Option<crate::stemmingen::Stemmingsuitslag>,
@@ -1479,6 +1480,32 @@ impl Sjabloon {
                 *rand = None;
             }
         }
+        if let Some(set) = i.set.as_deref().and_then(|id| cijfers.set(id))
+            && let Some(details) = &set.doorrekening
+        {
+            let regels = (i.sjabloon == ZETELVERDELING).then(|| set.label.clone()).into_iter()
+                .chain(details.melding_onbeslist())
+                .chain(i.restzetel_voetnoot.then(|| details.restzetelregel()).flatten());
+            let regels: Vec<_> = regels.collect();
+            if !regels.is_empty() {
+                let mut toevoegingen = Vec::new();
+                if self.achtergrond == Achtergrond::Zaal {
+                    toevoegingen.push(waas_boven(210, 78));
+                }
+                for (n, tekst) in regels.into_iter().enumerate() {
+                    toevoegingen.push(regel(
+                        plek(1000, 52 + 39 * n as i32, 824, 38), Tekstbron::Vast(tekst),
+                        29, Stijlkleur::Tekst, Uitlijning::Rechts,
+                    ));
+                }
+                blokken.extend(toevoegingen.into_iter().map(|b| IngevuldBlok {
+                    plek: b.plek,
+                    kleur: b.kleur.in_stijl(stijl),
+                    animatie: b.animatie,
+                    inhoud: inhoud(&b, i, cijfers, stijl, true, profiel),
+                }));
+            }
+        }
         blokken
     }
 
@@ -1526,7 +1553,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
     };
     let set = || i.set.as_deref().and_then(|s| cijfers.set(s));
     let (totaal_zetels, meerderheid) = set()
-        .and_then(|s| cijfers.zetelaantal_voor_graphic(s.onderdeel))
+        .and_then(|s| cijfers.zetelaantal_van_set(s))
         .map_or((profiel.stoelaantal as u32, profiel.meerderheid), |n| (u32::from(n), u32::from(n / 2 + 1)));
     let vorige_set = || i.vorige_set.as_deref().and_then(|s| cijfers.set(s));
     let volgorde: Vec<String> = cijfers.partijen.iter().map(|p| p.sleutel.clone()).collect();

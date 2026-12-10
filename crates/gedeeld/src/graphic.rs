@@ -20,6 +20,8 @@ pub const MAX_KOP: usize = 80;
 /// Langste regel onder de kop van een Titelkaart, in tekens.
 pub const MAX_REGEL: usize = 120;
 
+fn is_onwaar(waarde: &bool) -> bool { !waarde }
+
 /// Een Sjabloon met zijn gegevens ingevuld.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "sjabloon")]
@@ -41,6 +43,9 @@ pub enum Graphic {
     /// Fractie van wie er zit, en `set` telt niet. `cijfers` vult de server bij klaarzetten in;
     /// daarna houdt de Graphic die vast.
     Zetelverdeling {
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        restzetel_voetnoot: bool,
         set: String,
         namen: bool,
         zetels: bool,
@@ -68,6 +73,9 @@ pub enum Graphic {
     /// de Uitslagindeling. Kleurt de Stoelen zoals de Zetelverdeling. `cijfers` vult de server
     /// bij klaarzetten in.
     Zetelbalk {
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        restzetel_voetnoot: bool,
         set: String,
         #[serde(default)]
         #[ts(optional)]
@@ -93,6 +101,9 @@ pub enum Graphic {
     /// Uitslag per Partij: een set als liggende balken van groot naar klein, alle Partijen of de
     /// grootste N plus "overig". Kleurt de Stoelen zoals de Zetelverdeling.
     UitslagPerPartij {
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        restzetel_voetnoot: bool,
         set: String,
         #[serde(default)]
         #[ts(optional)]
@@ -209,7 +220,7 @@ impl Graphic {
                     ..Default::default()
                 };
             }
-            Graphic::Zetelverdeling { set, namen, zetels, indeling, cijfers } => {
+            Graphic::Zetelverdeling { set, namen, zetels, indeling, cijfers, restzetel_voetnoot } => {
                 let set = match indeling {
                     Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => set.clone(),
                     Indeling::Stoelenplan => cijfers.as_ref().map_or_else(
@@ -219,6 +230,7 @@ impl Graphic {
                 };
                 let ja = |aan: bool| if aan { "ja" } else { "" }.to_string();
                 return crate::sjabloon::Invulling {
+                    restzetel_voetnoot: *restzetel_voetnoot,
                     sjabloon: crate::sjabloon::ZETELVERDELING.into(),
                     velden: [(VELD_NAMEN.into(), ja(*namen)), (VELD_ZETELS.into(), ja(*zetels))]
                         .into(),
@@ -245,7 +257,7 @@ impl Graphic {
                     ..Default::default()
                 };
             }
-            Graphic::Zetelbalk { set, grootste, .. } | Graphic::UitslagPerPartij { set, grootste, .. } => {
+            Graphic::Zetelbalk { set, grootste, restzetel_voetnoot, .. } | Graphic::UitslagPerPartij { set, grootste, restzetel_voetnoot, .. } => {
                 let (sjabloon, vorige) = match self {
                     Graphic::Zetelbalk { .. } => (crate::sjabloon::ZETELBALK, None),
                     Graphic::UitslagPerPartij { cijfers, .. } => (
@@ -256,6 +268,7 @@ impl Graphic {
                 };
                 return crate::sjabloon::Invulling {
                     sjabloon: sjabloon.into(),
+                    restzetel_voetnoot: *restzetel_voetnoot,
                     set: Some(set.clone()),
                     vorige_set: vorige,
                     grootste: *grootste,
@@ -324,6 +337,24 @@ impl Graphic {
             velden: [("kop".into(), kop), ("regel".into(), regel)].into(),
             ..Default::default()
         }
+    }
+
+    pub(crate) fn gebruikt_doorrekening(&self) -> bool {
+        use crate::doorrekening::DOORREKENING;
+        let is_doorrekening = |set: &str| set == DOORREKENING;
+        (match self {
+            Self::Zetelverdeling { set, indeling, .. } => *indeling != Indeling::Stoelenplan && is_doorrekening(set),
+            Self::Zetelbalk { set, .. } | Self::UitslagPerPartij { set, .. }
+            | Self::PartijUitgelicht { set, .. } | Self::Coalitie { set, .. }
+            | Self::Coalitiebalk { set, .. } => is_doorrekening(set),
+            Self::TweeSets { set, tweede, .. } => is_doorrekening(set) || is_doorrekening(tweede),
+            Self::WinstEnVerlies { set, vergelijk_met, .. } => is_doorrekening(set) || vergelijk_met.as_deref().is_some_and(is_doorrekening),
+            Self::Eigen { set, .. } => set.as_deref().is_some_and(is_doorrekening),
+            _ => false,
+        }) || self.zetelstand().is_some_and(|cijfers| {
+            is_doorrekening(&cijfers.set.id)
+                || cijfers.vorige.as_ref().is_some_and(|set| is_doorrekening(&set.id))
+        })
     }
 
     /// De cijfers die deze Graphic vasthoudt, als ze die heeft. De Renderer zoekt er de bronnen

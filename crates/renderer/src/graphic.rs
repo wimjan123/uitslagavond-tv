@@ -232,7 +232,7 @@ fn volg_stand(standen: Res<Standen>, mut lagen: Query<&mut Laag, Without<HandGes
                     .map(Sjabloon::met_achtergrond)
                     .or_else(|| stand.sjabloon(&e.graphic.sjabloon_id()).map(|s| s.met_achtergrond())),
             }),
-            Bron::Klaar => stand.klaar.as_ref().map(|k| Wens {
+            Bron::Klaar => stand.graphic_voor_voorbeeld().map(|k| Wens {
                 toon: 0,
                 versie: k.versie,
                 invulling: k.graphic.invulling(),
@@ -341,15 +341,14 @@ fn voer_overgang(
         match &nieuw {
             Some(n) if bijwerken && aanwezig.len() == 1 => {
                 let (mut kaart, blokken) = kaarten.get_mut(aanwezig[0]).expect("aanwezig");
-                if kaart.sjabloon.id != n.invulling.sjabloon {
-                    // Een ander Sjabloon onder dezelfde Toon: als een wissel.
+                let nieuwe = kaart
+                    .sjabloon
+                    .vul_in_voor(&n.invulling, n.cijfers(&stand), &kaart.stijl, &profiel.0);
+                if kaart.sjabloon.id != n.invulling.sjabloon || kaart.blokken.len() != nieuwe.len() {
                     vertrek(&mut kaart);
                     let wacht = kaart.tijden.eruit_klaar(kaart.blokken.len());
                     bouw(&mut commands, &mut bestanden, n, Fase::Wacht(wacht));
                 } else {
-                    let nieuwe = kaart
-                        .sjabloon
-                        .vul_in_voor(&n.invulling, n.cijfers(&stand), &kaart.stijl, &profiel.0);
                     werk_bij(
                         &mut commands,
                         &mut bestanden,
@@ -727,7 +726,7 @@ fn animeer(
                 kaart.tijd = 0.0;
             }
             Fase::Erin => {
-                let animaties: Vec<_> = kaart.sjabloon.blokken.iter().map(|b| b.animatie).collect();
+                let animaties: Vec<_> = kaart.blokken.iter().map(|b| b.animatie).collect();
                 if kaart.tijd >= kaart.tijden.erin_klaar(&animaties) {
                     kaart.fase = Fase::Staat;
                     kaart.kwam_erin = true;
@@ -748,7 +747,7 @@ fn animeer(
             let Some(blok) = kaart.blokken.get(*index).cloned() else {
                 continue;
             };
-            let animatie = kaart.sjabloon.blokken[*index].animatie;
+            let animatie = blok.animatie;
             let aard = Aard::van(&blok.inhoud);
             let t = match kaart.fase {
                 Fase::Wacht(_) => kaart.tijden.erin(&animatie, aard, 0.0),

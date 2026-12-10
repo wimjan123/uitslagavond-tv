@@ -202,7 +202,7 @@ impl Zetelstand {
         let set = cijfers.set(id)?;
         Some(Zetelstand {
             set: set.clone(),
-            zetelaantal: cijfers.zetelaantal_voor_graphic(set.onderdeel),
+            zetelaantal: cijfers.zetelaantal_van_set(set),
             partijen: delen(volgorde, cijfers, set)
                 .map(|(p, _)| p.clone())
                 .collect(),
@@ -247,7 +247,7 @@ impl Zetelstand {
             .collect();
         Some(Zetelstand {
             set: nieuw.clone(),
-            zetelaantal: cijfers.zetelaantal_voor_graphic(nieuw.onderdeel),
+            zetelaantal: cijfers.zetelaantal_van_set(nieuw),
             partijen,
             stoelen: None,
             vorige: Some(oud.clone()),

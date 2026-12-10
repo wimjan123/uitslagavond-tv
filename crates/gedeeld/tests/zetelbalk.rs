@@ -181,7 +181,7 @@ mod sjablonen {
     #[test]
     fn een_zetelbalk_met_de_grootste_twee_kleurt_de_stoelen_zoals_de_zetelverdeling() {
         let mut p = Proef::new();
-        p.toon(Graphic::Zetelbalk { set: "exitpoll".into(), grootste: Some(2), cijfers: None });
+        p.toon(Graphic::Zetelbalk { set: "exitpoll".into(), grootste: Some(2), restzetel_voetnoot: false, cijfers: None });
         assert_eq!(p.stand.stoelkleuren, p.zaal("exitpoll"), "alle Partijen in de Zaal, ook overig");
         let balken = p.balken();
         assert_eq!(balken.len(), 1);
@@ -245,7 +245,7 @@ mod sjablonen {
     #[test]
     fn de_uitslag_per_partij_staat_van_groot_naar_klein_met_overig_onderaan() {
         let mut p = Proef::new();
-        p.toon(Graphic::UitslagPerPartij { set: "prognose".into(), grootste: Some(3), cijfers: None });
+        p.toon(Graphic::UitslagPerPartij { set: "prognose".into(), grootste: Some(3), restzetel_voetnoot: false, cijfers: None });
         assert_eq!(p.stand.stoelkleuren, p.zaal("prognose"));
         let Some(Inhoud::Kolommengrafiek { kolommen, .. }) =
             p.ether().into_iter().find(|i| matches!(i, Inhoud::Kolommengrafiek { .. }))

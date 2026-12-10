@@ -4,7 +4,7 @@
 // Rechts: Directe Inspector — direct gekoppeld aan Preview (geen verwarrend 3e minischermpje):
 //        standaard "Camera blijft lopen" zodat je een Graphic direct over een lopend pannetje legt.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { hoogsteSet, setsIn } from "../cijfers/onderdelen";
+import { DOORREKENING, doorrekeningMelding, hoogsteSet, setsIn } from "../cijfers/onderdelen";
 import { createPortal } from "react-dom";
 import {
   Camera,
@@ -131,6 +131,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const [setId, setSetId] = useState("");
   const [tweedeSetId, setTweedeSetId] = useState("");
   const [partijSleutel, setPartijSleutel] = useState("");
+  const [restzetelVoetnoot, zetRestzetelVoetnoot] = useState(false);
   const [indeling, setIndeling] = useState<Indeling>("Uitslagindeling");
   const [wieId, setWieId] = useState("");
   const [nieuwePersoon, setNieuwePersoon] = useState("");
@@ -195,8 +196,11 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     && !stand?.personen.some((persoon) => persoon.id === wieId);
 
   const standaardSet = (ps ? hoogsteSet(grafiekSets) : undefined) ?? grafiekSets[0];
-  const gekozenSet = grafiekSets.find((s) => s.id === setId)?.id
+  const gekozenSet = (ps && setId === DOORREKENING ? setId : grafiekSets.find((s) => s.id === setId)?.id)
     ?? (setId === "huidige-kamer" && !ps && sjabloonKeuze === "Zetelverdeling" ? setId : standaardSet?.id ?? "");
+  const gebruiktDoorrekening = gekozenSet === DOORREKENING;
+  const doorrekeningGeblokkeerd = gebruiktDoorrekening && !grafiekSets.some((s) => s.id === DOORREKENING);
+  const restzetel_voetnoot = gebruiktDoorrekening && restzetelVoetnoot ? true : undefined;
   const vergelijkbareSets = grafiekSets.filter((s) => s.id !== gekozenSet);
   const gekozenVergelijking = vergelijkbareSets.find((s) => s.id === tweedeSetId)?.id;
   const gekozenTweede = gekozenVergelijking ?? vergelijkbareSets[0]?.id ?? gekozenSet;
@@ -218,11 +222,11 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       case "Titelkaart":
         return { sjabloon: "Titelkaart", kop: kop.trim() || "Titelkaart", regel };
       case "Zetelverdeling":
-        return { sjabloon: "Zetelverdeling", set: gekozenSet, indeling, namen: true, zetels: true };
+        return { sjabloon: "Zetelverdeling", set: gekozenSet, indeling, namen: true, zetels: true, restzetel_voetnoot };
       case "Zetelbalk":
-        return { sjabloon: "Zetelbalk", set: gekozenSet };
+        return { sjabloon: "Zetelbalk", set: gekozenSet, restzetel_voetnoot };
       case "UitslagPerPartij":
-        return { sjabloon: "UitslagPerPartij", set: gekozenSet };
+        return { sjabloon: "UitslagPerPartij", set: gekozenSet, restzetel_voetnoot };
       case "WinstEnVerlies":
         return { sjabloon: "WinstEnVerlies", set: gekozenSet, vergelijk_met: gekozenVergelijking };
       case "TweeSets":
@@ -237,7 +241,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           extra: stand?.persoonskaart_extra ?? { leeftijd: false, woonplaats: false, geboorteplaats: false, in_de_kamer_sinds: false },
         };
     }
-  }, [zonderGraphic, sjabloonKeuze, kop, regel, gekozenSet, gekozenTweede, gekozenVergelijking, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps]);
+  }, [zonderGraphic, sjabloonKeuze, kop, regel, gekozenSet, gekozenTweede, gekozenVergelijking, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps, restzetel_voetnoot]);
 
   const persoonHeeftStoel = useMemo(() => {
     if (!stand || sjabloonKeuze !== "Persoonskaart" || wieSoort !== "Kamerlid" || !wieId) return false;
@@ -319,6 +323,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   function laadGraphicInVelden(g: Graphic) {
     setZonderGraphic(false);
+    zetRestzetelVoetnoot("restzetel_voetnoot" in g && !!g.restzetel_voetnoot);
     switch (g.sjabloon) {
       case "Titelkaart":
         setSjabloonKeuze("Titelkaart");
@@ -914,6 +919,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               <div className="field">
                 <label htmlFor="insp-set">Cijferset</label>
                 <select id="insp-set" className="select" value={gekozenSet} onChange={(e) => setSetId(e.target.value)}>
+                  {doorrekeningGeblokkeerd && <option value={DOORREKENING} disabled>Prognose Eerste Kamer</option>}
                   {grafiekSets.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
@@ -921,7 +927,17 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   ))}
                   {sjabloonKeuze === "Zetelverdeling" && !ps && <option value="huidige-kamer">Huidige Kamer</option>}
                 </select>
+                {doorrekeningGeblokkeerd && stand && <small className="muted">{doorrekeningMelding(stand.cijfers)}</small>}
               </div>
+            )}
+
+          {!zonderGraphic && gebruiktDoorrekening &&
+            (sjabloonKeuze === "Zetelverdeling" || sjabloonKeuze === "Zetelbalk" || sjabloonKeuze === "UitslagPerPartij") && (
+              <label className="cijfers-restzetelkeuze">
+                <input type="checkbox" checked={restzetelVoetnoot}
+                  onChange={(e) => zetRestzetelVoetnoot(e.target.checked)} />
+                Toon de laatste restzetel
+              </label>
             )}
 
           {!zonderGraphic && sjabloonKeuze === "Zetelverdeling" && (
