@@ -7,6 +7,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::kaart::Wereld;
+use crate::onderdeel::Onderdeel;
 use crate::{Graphic, Stand, Weigering};
 
 /// Hoe vaak per seconde de server de camera uitrekent.
@@ -204,6 +206,14 @@ pub struct Standpunt {
     pub overgang: CameraOvergang,
     #[serde(default)]
     pub na_aankomst: NaAankomst,
+    /// De wereld van het Standpunt: de Zaal of de Kaart.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub wereld: Wereld,
+    /// Op de Kaart: de Provincie die omhoog komt en de rest gedimd laat (variant B).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provincie: Option<Onderdeel>,
 }
 
 impl Standpunt {
@@ -1364,7 +1374,7 @@ pub fn shot_op_stoel(stoel: crate::Stoel) -> Option<Camerastand> {
 impl Standpunt {
     /// De toets op het toetsenbord: de letter van een vast Standpunt, J, K of L, of geen.
     pub fn toets(&self) -> Option<&str> {
-        if self.vast { Some(&self.letter) } else { self.toets.as_deref() }
+        if self.vast && self.wereld == Wereld::Zaal { Some(&self.letter) } else { self.toets.as_deref() }
     }
 
     /// Hoe de Regie het Standpunt herkent, zoals "Standpunt J (Close-up)".
@@ -1476,22 +1486,64 @@ impl Stand {
         let bezet = |l: &str| self.standpunten.iter().any(|s| s.letter == l);
         let letter = (1..).map(|n| format!("E{n}")).find(|l| !bezet(l)).expect("oneindig");
         let toets = self.eerste_vrije_toets();
+        // een eigen Standpunt hoort bij de wereld van de camera van de Ether, op de Kaart met
+        // de Provincie die daar opgetild is
+        let (wereld, provincie) = self.wereld_en_provincie_van(&self.camera.standpunt.clone());
+        let overgang = match wereld {
+            Wereld::Zaal => CameraOvergang::default(),
+            Wereld::Kaart => CameraOvergang { duur_s: crate::kaart::ZOOM_S, ..CameraOvergang::default() },
+        };
         self.standpunten.push(Standpunt {
             letter,
             naam,
             vast: false,
             toets,
             stand,
-            overgang: CameraOvergang::default(),
+            overgang,
             na_aankomst: NaAankomst::Stil,
+            wereld,
+            provincie,
         });
         Ok(())
     }
 
     pub(crate) fn overschrijf_standpunt(&mut self, letter: &str, stand: Option<Camerastand>) -> Result<(), Weigering> {
         let stand = geldige_stand(stand)?;
-        self.standpunt_mut(letter)?.stand = stand;
+        let standpunt = self.standpunt_mut(letter)?;
+        // de vaste Kaart-Standpunten rekent de server uit het kaartbestand
+        if standpunt.vast && standpunt.wereld == Wereld::Kaart {
+            return Err(Weigering::VastStandpunt(letter.into()));
+        }
+        standpunt.stand = stand;
         Ok(())
+    }
+
+    /// De wereld van een Standpunt of Camerarit, en op de Kaart de opgetilde Provincie. Een
+    /// gerichte beweging of onbekende sleutel hoort bij de Zaal.
+    pub fn wereld_en_provincie_van(&self, letter: &str) -> (Wereld, Option<Onderdeel>) {
+        let letter = if letter == BLIJF { self.camera.standpunt.as_str() } else { letter };
+        if let Some(s) = self.standpunt(letter) {
+            (s.wereld, s.provincie)
+        } else if let Some(r) = self.camerarit(letter) {
+            (r.wereld, None)
+        } else {
+            (Wereld::Zaal, None)
+        }
+    }
+
+    pub fn wereld_van(&self, letter: &str) -> Wereld {
+        self.wereld_en_provincie_van(letter).0
+    }
+
+    /// Haalt de vaste Kaart-Standpunten weg en zet ze in Provinciale Staten opnieuw neer, zoals
+    /// de server ze uit het kaartbestand afleidt ([`crate::kaart::standpunten`]), na de vaste
+    /// Standpunten van de Zaal.
+    pub(crate) fn ververs_kaartstandpunten(&mut self) {
+        self.standpunten.retain(|s| !(s.vast && s.wereld == Wereld::Kaart));
+        if self.uitzendmodus == crate::Uitzendmodus::ProvincialeStaten {
+            let na = self.standpunten.iter().take_while(|s| s.vast).count();
+            self.standpunten.splice(na..na, crate::kaart::standpunten().iter().cloned());
+        }
     }
 
     /// De eerste van J, K en L die geen eigen Standpunt en geen Camerarit heeft.
@@ -1636,6 +1688,16 @@ pub struct Camerakeuze {
     #[serde(default)]
     #[ts(type = "number")]
     pub overvloei_sinds: u64,
+    /// De duur van de overvloeier die op `overvloei_sinds` begon, als die niet `overvloei_ms`
+    /// is: zoals bij een wereldwissel ([`crate::kaart::WERELDWISSEL_OVERVLOEI_MS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub overvloei_nu_ms: Option<u16>,
+    /// Het volgnummer waarop de camera voor het laatst tussen Zaal en Kaart wisselde met een
+    /// automatische Overvloeien (Fade) in plaats van Bewegen: het dashboard meldt dat kort.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub wereldwissel_sinds: u64,
 }
 
 fn standaard_overvloei_ms() -> u16 {
@@ -1679,6 +1741,8 @@ impl Default for Camerakeuze {
             overgang: None,
             overvloei_ms: OVERVLOEI_STANDAARD_MS,
             overvloei_sinds: 0,
+            overvloei_nu_ms: None,
+            wereldwissel_sinds: 0,
         }
     }
 }
@@ -1690,6 +1754,14 @@ impl Default for Camerakeuze {
 pub struct Camerapunt {
     pub stand: Camerastand,
     pub snede: u32,
+    /// In welke wereld de camera staat. Een wissel van wereld is altijd een knip.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub wereld: Wereld,
+    /// Op de Kaart: de opgetilde Provincie van het Standpunt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provincie: Option<Onderdeel>,
 }
 
 /// Wat de server 100 keer per seconde naar de Renderers stuurt.

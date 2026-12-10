@@ -153,6 +153,7 @@ fn uitgebreide_preset_met_stoelbeeld_bewerken_en_verplaatsen() {
         graphic: None,
         standpunt: Some("D".into()),
         stoelbeeld: Some(sb.clone()),
+        kaartbeeld: None,
         overgang: Some(OvergangSoort::Overvloeien),
         overvloei_ms: Some(500),
     })
@@ -164,6 +165,7 @@ fn uitgebreide_preset_met_stoelbeeld_bewerken_en_verplaatsen() {
         graphic: Some(Graphic::Titelkaart { kop: "Uitslagavond".into(), regel: String::new() }),
         standpunt: Some("A".into()),
         stoelbeeld: None,
+        kaartbeeld: None,
         overgang: None,
         overvloei_ms: None,
     })
@@ -201,6 +203,7 @@ fn uitgebreide_preset_met_stoelbeeld_bewerken_en_verplaatsen() {
         zonder_graphic: true,
         standpunt: Some("F".into()),
         stoelbeeld: None,
+        kaartbeeld: None,
         overgang: Some(OvergangSoort::Overvloeien),
         overvloei_ms: Some(9999),
     })

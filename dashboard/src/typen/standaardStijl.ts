@@ -38,7 +38,12 @@ export const STANDAARD_STIJL: Stijl = {
     "duur_ms": 1000,
     "opbouw": "Samen"
   },
-  "kleurkracht": 50
+  "kleurkracht": 50,
+  "kaart": {
+    "zee": "#0f2740",
+    "grens": "#ffffff",
+    "neutraal": "#3d4654"
+  }
 };
 
 /** De lettertypes die in elke Renderer zitten. */

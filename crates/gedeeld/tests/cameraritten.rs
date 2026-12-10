@@ -33,6 +33,7 @@ fn rit(opname: Vec<[f32; 6]>) -> Camerarit {
             eind: RitEind::Stoppen,
         },
         vast: false,
+        wereld: Default::default(),
     }
 }
 

@@ -20,6 +20,7 @@ mod bestanden;
 mod blokken;
 mod camera;
 mod graphic;
+mod kaart;
 mod kleurgolf;
 mod lens;
 mod lichtkaart;
@@ -40,6 +41,8 @@ mod zaal;
 mod proef_beeld;
 #[cfg(test)]
 mod proef_gpu;
+#[cfg(test)]
+mod proef_kaart;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -191,6 +194,7 @@ pub fn maak_app(i: &Instelling) -> App {
         beeld::BeeldPlugin,
         graphic::GraphicPlugin,
         zaal::ZaalPlugin { map: zaal },
+        kaart::KaartPlugin,
     ));
     app
 }
