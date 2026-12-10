@@ -112,6 +112,8 @@ Geef een JSON-bestand of een map mee met `--invoer <pad>`. Bij het opstarten lee
 - Met `onderdelen` overschrijf je instellingen per onderdeel. Bijvoorbeeld `{"PV29":{"zetelaantal":41,"vergelijk_met":"zeeland-2023","sortering":"grootte"}}`. Voor een vaste sorteervolgorde gebruik je `"vast"`.
 - Voor provinciale sets bevat `gemeenten` de stemmen per gemeentecode en Partij, bijvoorbeeld `{"GM0687":{"pro":8000}}`. Geef de provinciale Zetels apart op in `zetels`.
 
+Gebruik de [Kiesraad-EML-import](scripts/kiesraad-naar-invoer.md) voor de historische PS- en EK-uitslagen, de kandidatenlijsten en de Stemwaarden. De [repetitiemap PS 2027](cijfers/repetitie-ps-2027/README.md) bevat vier oefenscenario's met instructies voor de server.
+
 `cijfers/uitslag-tk2025.json` is de uitslag van 29 oktober 2025 (Kiesraad, open data, CC0), zonder kleuren en logo's: die levert de omroep. Opnieuw maken uit "Verkiezingsuitslag Tweede Kamer 2025 (Deel 1)" op [data.overheid.nl](https://data.overheid.nl/dataset/verkiezingsuitslag-tweede-kamer-2025):
 
 ```sh

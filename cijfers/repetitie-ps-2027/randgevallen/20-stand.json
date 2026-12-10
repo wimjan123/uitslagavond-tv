@@ -1,0 +1,189 @@
+{
+  "stemwaarden": {
+    "PV20": 100,
+    "PV21": 100,
+    "PV22": 100,
+    "PV23": 100,
+    "PV24": 100,
+    "PV25": 100,
+    "PV26": 100,
+    "PV27": 100,
+    "PV28": 100,
+    "PV29": 100,
+    "PV30": 100,
+    "PV31": 100
+  },
+  "kcni_uitslag": {
+    "stemwaarde": 100,
+    "zetels": {
+      "pro": 13,
+      "vvd": 12
+    }
+  },
+  "kabinet": [
+    "pro",
+    "vvd",
+    "d66",
+    "cda"
+  ],
+  "sets": [
+    {
+      "id": "ps2027-rand-PV20",
+      "onderdeel": "PV20",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 22,
+        "vvd": 21
+      }
+    },
+    {
+      "id": "ps2027-rand-PV21",
+      "onderdeel": "PV21",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "fnp": 8,
+        "pro": 18,
+        "vvd": 17
+      }
+    },
+    {
+      "id": "ps2027-rand-PV22",
+      "onderdeel": "PV22",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 22,
+        "vvd": 21
+      }
+    },
+    {
+      "id": "ps2027-rand-PV23",
+      "onderdeel": "PV23",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 23,
+        "vvd": 24
+      }
+    },
+    {
+      "id": "ps2027-rand-PV24",
+      "onderdeel": "PV24",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 21,
+        "vvd": 20
+      }
+    },
+    {
+      "id": "ps2027-rand-PV25",
+      "onderdeel": "PV25",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 28,
+        "vvd": 27
+      }
+    },
+    {
+      "id": "ps2027-rand-PV26",
+      "onderdeel": "PV26",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 24,
+        "vvd": 25
+      }
+    },
+    {
+      "id": "ps2027-rand-PV27",
+      "onderdeel": "PV27",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 27,
+        "vvd": 28
+      }
+    },
+    {
+      "id": "ps2027-rand-PV28",
+      "onderdeel": "PV28",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 27,
+        "vvd": 28
+      }
+    },
+    {
+      "id": "ps2027-rand-PV29",
+      "onderdeel": "PV29",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 19,
+        "vvd": 20
+      }
+    },
+    {
+      "id": "ps2027-rand-PV30",
+      "onderdeel": "PV30",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "cu-sgp": 9,
+        "pro": 23,
+        "vvd": 23
+      }
+    },
+    {
+      "id": "ps2027-rand-PV31",
+      "onderdeel": "PV31",
+      "jaar": 2027,
+      "soort": "uitslag",
+      "label": "Randgevallen PS (repetitie)",
+      "tijd": "2027-03-18T05:00:00+01:00",
+      "bron": "Gesimuleerde repetitie",
+      "zetels": {
+        "pro": 23,
+        "vvd": 24
+      }
+    }
+  ]
+}

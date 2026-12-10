@@ -257,3 +257,292 @@ async fn doorrekening_weigert_voorbereiding_en_take_bij_ontbrekende_provincie() 
     assert!(s.stand.graphic_voor_voorbeeld().is_none());
     server.stop().await;
 }
+
+fn repetitiemap() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cijfers/repetitie-ps-2027")
+}
+
+fn lees_repetitie_json(pad: &Path) -> String {
+    std::fs::read_to_string(pad).unwrap_or_else(|e| panic!("{}: {e}", pad.display()))
+}
+
+async fn start_ps_repetitie(map: &Path, moment: &str) -> (Server, std::path::PathBuf) {
+    use gedeeld::cijfers::Invoer;
+
+    let bron = repetitiemap();
+    let invoer = map.join("invoer");
+    std::fs::create_dir(&invoer).unwrap();
+    let mut cijfers = gedeeld::cijfers::Cijfers::default();
+    for (pad, naam) in [
+        (bron.join("00-historie.json"), "00-historie.json"),
+        (bron.join("10-partijen.json"), "10-partijen.json"),
+        (bron.join("15-stemwaarden.json"), "15-stemwaarden.json"),
+        (bron.join(moment).join("20-stand.json"), "20-stand.json"),
+    ] {
+        let inhoud = lees_repetitie_json(&pad);
+        let document = Invoer::uit_json(&inhoud);
+        assert!(
+            document.onleesbaar.is_empty(),
+            "{}: {:?}",
+            pad.display(),
+            document.onleesbaar
+        );
+        cijfers.lees_invoer(naam, "nu", &document);
+        let melding = cijfers.laatste_invoer.as_ref().unwrap();
+        assert!(
+            melding.overgeslagen.is_empty(),
+            "{}: {:?}",
+            pad.display(),
+            melding.overgeslagen
+        );
+        if naam == "00-historie.json" {
+            assert_eq!(
+                melding.waarschuwingen,
+                [
+                    "ps2015-PV22: telt op tot 41 Zetels, niet 43",
+                    "ps2019-PV22: telt op tot 41 Zetels, niet 43",
+                ]
+            );
+        } else {
+            assert!(
+                melding.waarschuwingen.is_empty(),
+                "{}: {:?}",
+                pad.display(),
+                melding.waarschuwingen
+            );
+        }
+        std::fs::write(invoer.join(naam), inhoud).unwrap();
+    }
+    let server = start(&map.join("server"), &invoer).await;
+    wacht_op(&server, |s| {
+        s.stand
+            .cijfers
+            .laatste_invoer
+            .as_ref()
+            .is_some_and(|m| m.bestand.ends_with("20-stand.json"))
+    })
+    .await;
+    assert!(matches!(
+        opdracht(
+            &server,
+            &Opdracht::ZetUitzendmodus {
+                modus: gedeeld::Uitzendmodus::ProvincialeStaten,
+            }
+        )
+        .await,
+        BerichtVanServer::Uitgevoerd { .. }
+    ));
+    (server, invoer)
+}
+
+#[tokio::test]
+async fn ps_repetitie_laad_historie_en_drie_momenten_met_de_echte_kaart() {
+    use gedeeld::cijfers::{Onderdeel, Soort};
+    use std::collections::BTreeMap;
+
+    let kaart: serde_json::Value = serde_json::from_str(&lees_repetitie_json(
+        &repetitiemap().join("../../assets/kaart-2027.json"),
+    ))
+    .unwrap();
+    let kaartgemeenten: BTreeMap<_, _> = kaart["gemeenten"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| {
+            let provincie: Onderdeel = serde_json::from_value(g["provincie"].clone()).unwrap();
+            (g["code"].as_str().unwrap(), provincie)
+        })
+        .collect();
+    assert_eq!(kaartgemeenten.len(), 341);
+
+    for (moment, ontbrekend, bron) in [
+        ("21-00-exitpolls", 9, Soort::Exitpoll),
+        ("02-00-tussenstand", 4, Soort::Tussenstand),
+        ("04-00-volledig", 0, Soort::VoorlopigeUitslag),
+    ] {
+        let map = tempfile::tempdir().unwrap();
+        let (server, _) = start_ps_repetitie(map.path(), moment).await;
+        let s = stand(&server).await;
+        let cijfers = &s.stand.cijfers;
+        let melding = cijfers.laatste_invoer.as_ref().unwrap();
+        assert!(
+            melding.overgeslagen.is_empty(),
+            "{moment}: {:?}",
+            melding.overgeslagen
+        );
+        assert_eq!(cijfers.sets.iter().filter(|s| s.historisch).count(), 39);
+        for onderdeel in [Onderdeel::EersteKamer]
+            .into_iter()
+            .chain(Onderdeel::PROVINCIES)
+        {
+            for jaar in [2015, 2019, 2023] {
+                let set = cijfers
+                    .sets_in(onderdeel)
+                    .find(|s| s.jaar == Some(jaar))
+                    .unwrap();
+                assert!(set.historisch && set.vergrendeld);
+                assert_eq!(set.soort, Soort::Uitslag);
+                let zetels = match (onderdeel, jaar) {
+                    (Onderdeel::PV22, 2015 | 2019) => 41,
+                    _ => onderdeel.standaard_zetelaantal(),
+                };
+                assert_eq!(set.totaal(), u32::from(zetels));
+            }
+            assert_eq!(
+                cijfers.vergelijkingsset(onderdeel).unwrap().jaar,
+                Some(2023)
+            );
+        }
+        assert_eq!(cijfers.set("ps2023-PV30").unwrap().zetels_van("cu-sgp"), 1);
+        assert_eq!(cijfers.set("ek2023").unwrap().zetels_van("opnl"), 1);
+        let doorrekening = cijfers.doorrekening.as_ref().unwrap();
+        assert_eq!(doorrekening.ontbrekend.len(), ontbrekend);
+        assert_eq!(doorrekening.bronnen.len(), 12 - ontbrekend);
+        assert!(doorrekening.bronnen.values().all(|b| b.soort == bron));
+        assert_eq!(doorrekening.stemwaarden[&Onderdeel::PV20], 140);
+        if moment == "21-00-exitpolls" {
+            let ek = cijfers.hoogste_set(Onderdeel::EersteKamer).unwrap();
+            assert_eq!(ek.soort, Soort::Exitpoll);
+            assert_eq!(ek.totaal(), 75);
+        }
+        if ontbrekend == 0 {
+            let aantal_gemeenten: usize = Onderdeel::PROVINCIES
+                .iter()
+                .map(|&p| cijfers.hoogste_set(p).unwrap().gemeenten.len())
+                .sum();
+            assert_eq!(aantal_gemeenten, kaartgemeenten.len());
+            let gemeenten: BTreeMap<_, _> =
+                Onderdeel::PROVINCIES
+                    .iter()
+                    .flat_map(|&p| {
+                        cijfers.hoogste_set(p).unwrap().gemeenten.iter().map(
+                            move |(code, stemmen)| {
+                                assert!(stemmen.values().any(|&aantal| aantal > 0));
+                                (code.as_str(), p)
+                            },
+                        )
+                    })
+                    .collect();
+            assert_eq!(gemeenten, kaartgemeenten);
+            assert_eq!(cijfers.beschikbare_doorrekening().unwrap().totaal(), 75);
+        } else {
+            assert!(cijfers.beschikbare_doorrekening().is_err());
+        }
+        server.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn ps_repetitie_randgevallen_telt_kabinet_en_wijst_de_75e_zetel_pas_bij_voorsprong_toe() {
+    use gedeeld::Graphic;
+    use gedeeld::doorrekening::DOORREKENING;
+
+    let map = tempfile::tempdir().unwrap();
+    let (server, invoer) = start_ps_repetitie(map.path(), "randgevallen").await;
+    let randgevallen = repetitiemap().join("randgevallen");
+    let lees_kamer = serde_json::from_str(&lees_repetitie_json(
+        &randgevallen.join("tweede-kamer.opdracht.json"),
+    ))
+    .unwrap();
+    assert!(matches!(
+        opdracht(&server, &lees_kamer).await,
+        BerichtVanServer::Uitgevoerd { .. }
+    ));
+
+    let s = stand(&server).await;
+    let s = &s.stand;
+    let set = s.cijfers.beschikbare_doorrekening().unwrap();
+    assert_eq!(set.totaal(), 74);
+    let details = set.doorrekening.as_ref().unwrap();
+    let onbeslist = details.onbeslist.as_ref().unwrap();
+    assert_eq!(
+        (onbeslist.aantal, onbeslist.partijen.as_slice()),
+        (1, &["pro".into(), "vvd".into()][..])
+    );
+    assert!(details.laatste_restzetel.is_none());
+    let stemmen = set.stemmen.as_ref().unwrap();
+    assert_eq!((stemmen["opnl"], stemmen["cu"]), (800, 900));
+    assert_eq!((set.zetels_van("opnl"), set.zetels_van("cu")), (1, 1));
+    assert!(
+        !stemmen.contains_key("fnp")
+            && !stemmen.contains_key("cu-sgp")
+            && !stemmen.contains_key("sgp")
+    );
+
+    let context = s.coalitiecontext.as_ref().unwrap();
+    let tk = &context.tweede_kamer.as_ref().unwrap().set;
+    assert_eq!(context.sleutel("gl-pvda"), "pro");
+    assert_eq!(tk.zetels_van("gl-pvda"), 20);
+    assert_eq!(s.kabinet, ["pro", "vvd", "d66", "cda"]);
+    assert_eq!(context.telling(set, &s.kabinet, 38).zetels, 72);
+    assert_eq!(context.telling(tk, &s.kabinet, 76).zetels, 86);
+    let gekozen = ["pro".to_owned(), "gl-pvda".to_owned(), "opnl".to_owned()];
+    assert_eq!(context.telling(tk, &gekozen, 76).zetels, 20);
+    assert!(!context.telling(set, &gekozen, 38).meerderheid());
+
+    std::fs::copy(
+        randgevallen.join("30-krap.json"),
+        invoer.join("30-krap.json"),
+    )
+    .unwrap();
+    let s = wacht_op(&server, |s| {
+        s.stand
+            .cijfers
+            .set(DOORREKENING)
+            .is_some_and(|d| d.totaal() == 75)
+    })
+    .await;
+    let s = &s.stand;
+    assert!(
+        s.cijfers
+            .laatste_invoer
+            .as_ref()
+            .unwrap()
+            .overgeslagen
+            .is_empty()
+    );
+    assert!(
+        s.cijfers
+            .laatste_invoer
+            .as_ref()
+            .unwrap()
+            .waarschuwingen
+            .is_empty()
+    );
+    let set = s.cijfers.beschikbare_doorrekening().unwrap();
+    let details = set.doorrekening.as_ref().unwrap();
+    assert!(details.onbeslist.is_none());
+    let laatste = details.laatste_restzetel.as_ref().unwrap();
+    assert_eq!(
+        (
+            laatste.winnaar.as_str(),
+            laatste.verliezer.as_str(),
+            laatste.marge_honderdsten
+        ),
+        ("pro", "vvd", 3)
+    );
+    let context = s.coalitiecontext.as_ref().unwrap();
+    assert_eq!(context.telling(set, &s.kabinet, 38).zetels, 73);
+    assert!(context.telling(set, &gekozen, 38).meerderheid());
+
+    let klaar: Opdracht = serde_json::from_value(serde_json::json!({
+        "soort": "ZetKlaar",
+        "graphic": {"sjabloon": "Coalitiebalk", "set": DOORREKENING, "partijen": gekozen}
+    }))
+    .unwrap();
+    assert!(matches!(
+        opdracht(&server, &klaar).await,
+        BerichtVanServer::Uitgevoerd { .. }
+    ));
+    assert!(matches!(
+        opdracht(&server, &Opdracht::HerstelKabinet).await,
+        BerichtVanServer::Uitgevoerd { .. }
+    ));
+    let s = stand(&server).await;
+    let graphic = s.stand.graphic_voor_voorbeeld().unwrap();
+    let Graphic::Coalitiebalk { partijen, .. } = &graphic.graphic else {
+        panic!("Herstel Kabinet hoort de klaargezette Coalitiebalk bij te werken");
+    };
+    assert_eq!(partijen, &s.stand.kabinet);
+    server.stop().await;
+}
