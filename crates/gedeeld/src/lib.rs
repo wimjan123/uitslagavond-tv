@@ -2451,15 +2451,18 @@ pub enum Monitor {
     Voorbeeld,
     /// De Graphic in de Ether, zoals de Ether hem tekent.
     Ether,
+    /// Het eigen beeld van de Videowand, voor het live voorbeeld in de Videowand-lade (#74).
+    Videowand,
 }
 
 impl Monitor {
-    pub const ALLE: [Monitor; 2] = [Monitor::Voorbeeld, Monitor::Ether];
+    pub const ALLE: [Monitor; 3] = [Monitor::Voorbeeld, Monitor::Ether, Monitor::Videowand];
 
     pub fn byte(self) -> u8 {
         match self {
             Monitor::Voorbeeld => 0,
             Monitor::Ether => 1,
+            Monitor::Videowand => 2,
         }
     }
 

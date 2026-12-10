@@ -7,9 +7,9 @@ import type { Opdracht } from "./typen/Opdracht";
 export type Staat = "verbinden" | "verbonden" | "geen verbinding" | "geweigerd";
 
 /** De monitors van de multiviewer waarvoor de Renderer met rol Voorbeeld kleine beelden stuurt. */
-export type Monitor = "Voorbeeld" | "Ether";
+export type Monitor = "Voorbeeld" | "Ether" | "Videowand";
 // Gelijk aan `Monitor::byte` in crates/gedeeld.
-const MONITOR_BYTE: Monitor[] = ["Voorbeeld", "Ether"];
+const MONITOR_BYTE: Monitor[] = ["Voorbeeld", "Ether", "Videowand"];
 
 /** Het antwoord van de server op één Opdracht; bij uitvoeren met het volgnummer van de nieuwe Stand. */
 export type Antwoord = { uitgevoerd: true; volgnummer: number } | { uitgevoerd: false; reden: string };

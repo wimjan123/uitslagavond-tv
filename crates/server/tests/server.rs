@@ -496,14 +496,23 @@ async fn kleine_beelden_van_het_voorbeeld_gaan_naar_elke_werkplek() {
     regie.send(Message::binary(vec![Monitor::Voorbeeld.byte(), 1, 2, 3])).await.unwrap();
     assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Geweigerd { .. }));
 
+    // Het beeld van de Videowand gaat mee voor de Videowand-lade.
+    let mut wand_beeld = vec![Monitor::Videowand.byte()];
+    wand_beeld.extend_from_slice(b"\xff\xd8 de wand");
+    voorbeeld.send(Message::binary(wand_beeld.clone())).await.unwrap();
+    assert_eq!(beeld(&mut regie).await, wand_beeld);
+
     // Valt het Voorbeeld weg, dan krijgt elke Werkplek "geen beeld" (alleen de byte).
     drop(voorbeeld);
     let mut leeg = Vec::new();
-    while leeg.len() < 2 {
-        leeg.push(beeld(&mut later).await);
+    while leeg.len() < 3 {
+        let b = beeld(&mut later).await;
+        if b.len() == 1 {
+            leeg.push(b);
+        }
     }
     leeg.sort();
-    assert_eq!(leeg, vec![vec![Monitor::Voorbeeld.byte()], vec![Monitor::Ether.byte()]]);
+    assert_eq!(leeg, vec![vec![Monitor::Voorbeeld.byte()], vec![Monitor::Ether.byte()], vec![Monitor::Videowand.byte()]]);
 }
 
 /// De volgende melding over de Renderers die aan `past` voldoet.
