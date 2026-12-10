@@ -26,4 +26,9 @@ vorige?: Cijferset,
 /**
  * Alleen voor de Coalitiebouwer in Uitzendmodus Provinciale Staten.
  */
-coalitiecontext?: Coalitiecontext, };
+coalitiecontext?: Coalitiecontext, 
+/**
+ * Het Kabinet bij klaarzetten, voor een Kabinetsteller. De koppelingen en de Tweede Kamer
+ * staan in `coalitiecontext`.
+ */
+kabinet?: Array<string>, };

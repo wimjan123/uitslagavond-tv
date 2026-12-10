@@ -1615,16 +1615,27 @@ impl Sjabloon {
                 .chain(i.restzetel_voetnoot.then(|| details.restzetelregel()).flatten());
             let regels: Vec<_> = regels.collect();
             if !regels.is_empty() {
+                // rechtsboven staat misschien al de kleine Kabinetsteller: de regels komen eronder
+                let onder_teller = blokken.iter()
+                    .filter(|b| matches!(&b.inhoud, Inhoud::Kabinetsteller { kamers, .. } if !kamers.is_empty()))
+                    .map(|b| b.plek.y + b.plek.hoogte as i32 + 10)
+                    .filter(|&onder| onder < 540)
+                    .max();
+                let boven = onder_teller.unwrap_or(52);
                 let mut toevoegingen = Vec::new();
                 if self.achtergrond == Achtergrond::Zaal && !i.meerderheidsbouwer {
-                    toevoegingen.push(waas_boven(210, 78));
+                    toevoegingen.push(match onder_teller {
+                        // de teller heeft al een waas: deze reikt alleen verder omlaag
+                        Some(_) => waas_boven(boven as u32 + 160, 50),
+                        None => waas_boven(210, 78),
+                    });
                 }
                 for (n, tekst) in regels.into_iter().enumerate() {
                     let (plek, uitlijning) = if i.meerderheidsbouwer {
                         let y = if i.sjabloon == COALITIEBALK { 640 } else { 185 };
                         (plek(96, y, 1500, 38), Uitlijning::Links)
                     } else {
-                        (plek(1000, 52 + 39 * n as i32, 824, 38), Uitlijning::Rechts)
+                        (plek(1000, boven + 39 * n as i32, 824, 38), Uitlijning::Rechts)
                     };
                     toevoegingen.push(regel(plek, Tekstbron::Vast(tekst), 29, Stijlkleur::Tekst, uitlijning));
                 }

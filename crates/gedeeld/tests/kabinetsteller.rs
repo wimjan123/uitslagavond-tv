@@ -76,3 +76,131 @@ fn de_kleine_kabinetsteller_op_de_zetelbalk_telt_het_kabinet_in_beide_kamers() {
     // EK: GL-PvdA (Voorganger van PRO) 15 + VVD 12; TK: PRO 32 + VVD 30
     assert_eq!(kort(&t[0].1), [kamer("Eerste Kamer", 27, 38), kamer("Tweede Kamer", 62, 76)]);
 }
+
+/// De ingevulde Blokken van de klaargezette Graphic.
+fn ingevuld(stand: &Stand) -> Vec<gedeeld::sjabloon::IngevuldBlok> {
+    let g = &stand.klaar.as_ref().unwrap().graphic;
+    let i = g.invulling();
+    stand.sjabloon(&i.sjabloon).unwrap().vul_in_voor(&i, &g.cijfers().unwrap(), &stand.stijl, &stand.zaalprofiel)
+}
+
+/// De dekking van de waas achter de kleine Kabinetsteller (het Vlak bovenin dat bij de teller hoort).
+fn waas_bij_teller(blokken: &[gedeeld::sjabloon::IngevuldBlok]) -> u8 {
+    let teller = blokken.iter().position(|b| matches!(b.inhoud, Inhoud::Kabinetsteller { .. })).unwrap();
+    blokken[..teller].iter().rev().find_map(|b| match &b.inhoud {
+        Inhoud::Vlak { dekking, .. } if b.plek.y == 0 => Some(*dekking),
+        _ => None,
+    }).unwrap()
+}
+
+#[test]
+fn zonder_schakelaar_blijven_teller_en_waas_uit_beeld() {
+    let mut s = proef();
+    for (n, sjabloon) in ["Zetelbalk", "Zetelverdeling"].into_iter().enumerate() {
+        let json = format!(r#"{{"soort":"ZetKlaar","graphic":{{"sjabloon":"{sjabloon}","set":"ek","namen":true,"zetels":true}}}}"#);
+        doe(&mut s, opdracht(&json), 4 + n as u64 * 2);
+        assert_eq!(tellers(&s), [(Tellerformaat::Klein, vec![])], "{sjabloon}");
+        assert_eq!(waas_bij_teller(&ingevuld(&s)), 0, "{sjabloon}");
+        let json = format!(r#"{{"soort":"ZetKlaar","graphic":{{"sjabloon":"{sjabloon}","set":"ek","namen":true,"zetels":true,"kabinetsteller":true}}}}"#);
+        doe(&mut s, opdracht(&json), 5 + n as u64 * 2);
+        assert_eq!(kort(&tellers(&s)[0].1), [kamer("Eerste Kamer", 27, 38), kamer("Tweede Kamer", 62, 76)], "{sjabloon}");
+        assert!(waas_bij_teller(&ingevuld(&s)) > 0, "{sjabloon}");
+    }
+}
+
+#[test]
+fn de_kabinetsteller_weigert_een_set_buiten_de_eerste_kamer_en_laat_de_tweede_kamer_ongemoeid() {
+    let mut tk = Stand::default();
+    let invoer = Invoer::uit_json(r#"{"partijen":[{"sleutel":"a","naam":"Alfa"}],
+        "sets":[{"id":"tk","soort":"uitslag","label":"Uitslag","zetels":{"a":150}}]}"#);
+    doe(&mut tk, Opdracht::LeesInvoer { bestand: "tk.json".into(), ontvangen: "nu".into(), invoer }, 1);
+    let aan = opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Zetelbalk","set":"tk","kabinetsteller":true}}"#);
+    let fout = tk.voer_uit(&aan, &Herkomst { door: "test", volgnummer: 2, tijd_ms: 0 }).unwrap_err();
+    assert!(matches!(fout, gedeeld::Weigering::KabinetAlleenEersteKamer));
+    // zonder schakelaar is de Zetelbalk van de Tweede Kamer zoals hij was
+    doe(&mut tk, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Zetelbalk","set":"tk"}}"#), 3);
+    assert_eq!(tellers(&tk), [(Tellerformaat::Klein, vec![])]);
+    let json = serde_json::to_value(&tk.klaar.as_ref().unwrap().graphic).unwrap();
+    assert!(json.get("kabinetsteller").is_none(), "uit wordt niet opgeslagen: {json}");
+}
+
+#[test]
+fn de_kabinetsstand_toont_de_eerste_kamer_met_verschil_tegen_2023_en_de_tweede_kamer() {
+    let mut s = proef();
+    doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Kabinetsstand","set":"ek"}}"#), 4);
+    let t = tellers(&s);
+    assert_eq!(t.len(), 1);
+    assert_eq!(t[0].0, Tellerformaat::Groot);
+    let [ek, tk] = &t[0].1[..] else { panic!("twee Kamers: {:?}", t[0].1) };
+    // nu GL-PvdA 15 + VVD 12, in 2023 GL-PvdA 14 + VVD 10
+    assert_eq!((ek.zetels, ek.totaal, ek.drempel), (27, 75, 38));
+    assert_eq!(ek.verschilregel().as_deref(), Some("+3 tegenover 2023"));
+    assert_eq!(ek.regel(), "11 tekort voor 38");
+    assert_eq!((tk.zetels, tk.totaal, tk.drempel, tk.verschil.clone()), (62, 150, 76, None));
+    let regels: Vec<String> = ingevuld(&s).into_iter().filter_map(|b| match b.inhoud {
+        Inhoud::Tekst { tekst, .. } => Some(tekst),
+        _ => None,
+    }).collect();
+    assert_eq!(regels, ["Kabinet", "PRO en VVD"]);
+}
+
+#[test]
+fn in_de_kabinetsstand_staat_het_kabinet_als_een_blok_links_in_de_zaal() {
+    let mut s = proef();
+    doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Kabinetsstand","set":"ek"}}"#), 4);
+    let kleuren = s.klaar.as_ref().unwrap().graphic.stoelkleuren_voor(&s.zaalprofiel).unwrap();
+    let rood: gedeeld::Kleur = "#d4202c".parse().unwrap();
+    let oranje: gedeeld::Kleur = "#ff7709".parse().unwrap();
+    // van links naar rechts: eerst de 27 Zetels van het Kabinet, dan de rest grijs
+    let op_volgorde: Vec<gedeeld::Kleur> = s.zaalprofiel.stoelvolgorde.iter().map(|&i| kleuren[i]).collect();
+    assert_eq!(op_volgorde[..27].iter().filter(|k| **k == rood || **k == oranje).count(), 27);
+    assert!(op_volgorde[27..].iter().all(|k| *k == gedeeld::sjabloon::GRIJS));
+}
+
+#[test]
+fn de_kabinetsstand_vraagt_een_eerste_kamer_set_en_een_kabinet() {
+    let mut s = proef();
+    let doe_mis = |s: &mut Stand, json: &str| s.voer_uit(&opdracht(json), &Herkomst { door: "test", volgnummer: 9, tijd_ms: 0 }).unwrap_err();
+    doe(&mut s, Opdracht::ZetKabinet { partijen: vec![] }, 4);
+    assert!(matches!(doe_mis(&mut s, r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Kabinetsstand","set":"ek"}}"#), gedeeld::Weigering::GeenKabinet));
+    doe(&mut s, Opdracht::ZetKabinet { partijen: vec!["vvd".into()] }, 5);
+    assert!(doe_mis(&mut s, r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Kabinetsstand","set":"huidige-kamer"}}"#).to_string().contains("Eerste Kamer"));
+}
+
+#[test]
+fn een_ander_kabinet_geldt_in_de_ether_pas_na_bijwerken() {
+    let mut s = proef();
+    doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Zetelbalk","set":"ek","kabinetsteller":true}}"#), 4);
+    doe(&mut s, Opdracht::Toon { versie: None }, 5);
+    doe(&mut s, Opdracht::ZetKabinet { partijen: vec!["vvd".into(), "bbb".into()] }, 6);
+    let ether = &s.ether.as_ref().unwrap().graphic;
+    assert!(s.nieuwere_cijfers(ether), "het dashboard meldt dat er nieuwere cijfers zijn");
+    assert_eq!(ether.zetelstand().unwrap().kabinet.as_deref(), Some(&["pro".to_string(), "vvd".to_string()][..]));
+    doe(&mut s, Opdracht::Bijwerken, 7);
+    assert_eq!(kort(&tellers(&s)[0].1), [kamer("Eerste Kamer", 25, 38), kamer("Tweede Kamer", 34, 76)]);
+    assert_eq!(s.ether.as_ref().unwrap().graphic, s.klaar.as_ref().unwrap().graphic);
+}
+
+#[test]
+fn de_meldingen_van_de_doorrekening_schuiven_onder_de_kleine_kabinetsteller() {
+    use gedeeld::doorrekening::{DoorrekeningDetails, OnbeslisteZetels};
+
+    let mut s = proef();
+    doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Zetelverdeling","set":"ek","namen":true,"zetels":true,"kabinetsteller":true}}"#), 4);
+    let g = &s.klaar.as_ref().unwrap().graphic;
+    let i = g.invulling();
+    let mut cijfers = g.cijfers().unwrap();
+    for set in &mut cijfers.sets {
+        set.doorrekening = Some(DoorrekeningDetails {
+            onbeslist: Some(OnbeslisteZetels { aantal: 1, partijen: vec!["vvd".into(), "bbb".into()] }),
+            ..Default::default()
+        });
+    }
+    let blokken = s.sjabloon(&i.sjabloon).unwrap().vul_in_voor(&i, &cijfers, &s.stijl, &s.zaalprofiel);
+    let teller = blokken.iter().find(|b| matches!(b.inhoud, Inhoud::Kabinetsteller { .. })).unwrap().plek;
+    let meldingen: Vec<_> = blokken.iter().filter(|b| matches!(&b.inhoud, Inhoud::Tekst { tekst, .. } if !tekst.is_empty())).collect();
+    assert!(!meldingen.is_empty());
+    for m in meldingen {
+        assert!(m.plek.y >= teller.y + teller.hoogte as i32, "{:?} staat in de teller {:?}", m.plek, teller);
+    }
+}

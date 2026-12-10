@@ -1755,7 +1755,13 @@ impl Stand {
                 }
             _ => false,
         };
-        context_gewijzigd || graphic
+        // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast
+        let kabinet_gewijzigd = graphic.zetelstand().is_some_and(|c| {
+            c.kabinet.as_ref().is_some_and(|k| {
+                *k != self.kabinet || c.coalitiecontext.as_deref() != self.coalitiecontext.as_ref()
+            })
+        });
+        context_gewijzigd || kabinet_gewijzigd || graphic
             .cijfersets()
             .into_iter()
             .any(|(set, versie)| self.cijfers.nieuwere_cijfers(set, versie))
