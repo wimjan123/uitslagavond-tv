@@ -89,7 +89,7 @@ jobs:
           UITSLAGAVOND_BEWIJS: ${{ github.workspace }}/renderer-beeld/proef
         run: |
           export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
-          cargo test --locked -p renderer -- --ignored --test-threads 1 proef_beeld::de_titelkaart proef_beeld::tekst proef_beeld::een_kleurverloop proef_beeld::de_naambalk proef_beeld::de_zetelstrook_eerste_kamer proef_beeld::de_doorrekening proef_beeld::de_meerderheidsbalk
+          cargo test --locked -p renderer -- --ignored --test-threads 1 proef_beeld::de_titelkaart proef_beeld::tekst proef_beeld::een_kleurverloop proef_beeld::de_naambalk proef_beeld::de_zetelstrook_eerste_kamer proef_beeld::de_doorrekening proef_beeld::de_meerderheidsbalk proef_beeld::de_kleine_kabinetsteller proef_beeld::de_kabinetsstand
       - uses: actions/upload-artifact@v5
         with:
           name: renderer-beeld
