@@ -699,6 +699,10 @@ async fn conceptbeeld(
                 gedeeld::sjabloon::Inhoud::Namenlijst { .. } => ("Namenlijst", String::new()),
                 gedeeld::sjabloon::Inhoud::Zetelstrook { .. } => ("Zetelstrook", String::new()),
                 gedeeld::sjabloon::Inhoud::Kolommengrafiek { .. } => ("Kolommengrafiek", String::new()),
+                gedeeld::sjabloon::Inhoud::Verloopgrafiek { kolommen, .. } => (
+                    "Verloopgrafiek",
+                    kolommen.iter().map(|k| format!("{} {}", k.jaar, k.zetels)).collect::<Vec<_>>().join(" · "),
+                ),
             };
             serde_json::json!({
                 "plek": b.plek,
