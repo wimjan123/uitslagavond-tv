@@ -204,3 +204,33 @@ fn de_meldingen_van_de_doorrekening_schuiven_onder_de_kleine_kabinetsteller() {
         assert!(m.plek.y >= teller.y + teller.hoogte as i32, "{:?} staat in de teller {:?}", m.plek, teller);
     }
 }
+
+#[test]
+fn een_los_geplaatste_kabinetsteller_werkt_ook_in_een_eigen_sjabloon() {
+    use gedeeld::sjabloon::{Achtergrond, Blok, Bloksoort, Kleurkeuze, Letterkeuze, Sjabloon, Stijlkleur, Stijlletter, Stoelen, plek};
+
+    let mut s = proef();
+    let teller = |formaat| Blok {
+        plek: plek(96, 700, 1728, 226),
+        soort: Bloksoort::Kabinetsteller {
+            formaat,
+            letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
+            naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
+            tweede_kamer: false,
+            verschil: true,
+        },
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
+        animatie: gedeeld::sjabloon::animatie(gedeeld::sjabloon::Erin::Optellen, gedeeld::sjabloon::Eruit::Vervagen, 0),
+    };
+    let sjabloon = Sjabloon {
+        id: "eigen-1".into(), naam: "Eigen teller".into(), groep: "Eigen".into(), snelheid: 100,
+        blokken: vec![teller(Tellerformaat::Groot)], achtergrond: Achtergrond::Zaal, stoelen: Stoelen::Gegevens,
+        standpunt: None, kleurovergang: None,
+    };
+    doe(&mut s, Opdracht::ZetSjabloon { sjabloon }, 4);
+    doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Eigen","id":"eigen-1","set":"ek"}}"#), 5);
+    let t = tellers(&s);
+    // zonder Tweede Kamer, met het verschil tegen 2023
+    assert_eq!(kort(&t[0].1), [kamer("Eerste Kamer", 27, 38)]);
+    assert_eq!(t[0].1[0].verschilregel().as_deref(), Some("+3 tegenover 2023"));
+}

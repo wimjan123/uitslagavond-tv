@@ -1968,9 +1968,10 @@ fn zet_meerderheidslijn(
     ));
 }
 
-/// Of de lijn bij 76 op de vloer hoort bij deze Graphic in de Ether: alleen bij de Coalitie.
+/// Of de lijn bij de Meerderheid op de vloer hoort bij deze Graphic in de Ether: alleen bij de
+/// Coalitie en de Kabinetsstand.
 fn meerderheidslijn_bij(graphic: Option<&gedeeld::Graphic>) -> bool {
-    matches!(graphic, Some(gedeeld::Graphic::Coalitie { .. }))
+    matches!(graphic, Some(gedeeld::Graphic::Coalitie { .. } | gedeeld::Graphic::Kabinetsstand { .. }))
 }
 
 /// Het licht van het getal (lineair) bij deze kleur Accent: de tint en kleurigheid van Accent,
@@ -3092,6 +3093,8 @@ mod tests {
         let balk = gedeeld::Graphic::Coalitiebalk { zonder_tk_context: false, set: "tk2025".into(), partijen, cijfers: None };
         assert!(meerderheidslijn_bij(Some(&coalitie)));
         assert!(!meerderheidslijn_bij(Some(&balk)), "de Coalitiebalk heeft 76 al in de balk");
+        let kabinet = gedeeld::Graphic::Kabinetsstand { set: "ek".into(), cijfers: None };
+        assert!(meerderheidslijn_bij(Some(&kabinet)), "de Kabinetsstand toont de lijn bij 38");
         assert!(!meerderheidslijn_bij(None));
         // VOORBEELDGEGEVENS: een rode Accent; het getal houdt tint en kleurigheid, geen pastel
         let accent = Kleur { r: 0xe8, g: 0x2e, b: 0x5c };

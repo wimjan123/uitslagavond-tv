@@ -1589,7 +1589,7 @@ impl Stand {
                 self.cijfers.controleer_onderdeel(tweede, actueel.onderdeel)?;
                 *cijfers = Zetelstand::van_twee(&volgorde, &self.cijfers, set, tweede);
             }
-            Graphic::Eigen { set: Some(set), partij, cijfers, .. } => {
+            Graphic::Eigen { id, set: Some(set), partij, cijfers, .. } => {
                 // met de vergelijkingsset, zodat een Getal met winst of verlies iets toont
                 let mut stand = match self.cijfers.vergelijkingsset_voor(set) {
                     Some(tegen) => Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen.id),
@@ -1601,6 +1601,13 @@ impl Stand {
                     if !stand.partijen.iter().any(|q| q.sleutel == p.sleutel) {
                         stand.partijen.push(p.clone());
                     }
+                }
+                // een los geplaatste Kabinetsteller telt het Kabinet in een Eerste Kamer-set
+                let met_teller = self.sjabloon(id).is_some_and(|s| {
+                    s.blokken.iter().any(|b| matches!(b.soort, sjabloon::Bloksoort::Kabinetsteller { .. }))
+                });
+                if met_teller && stand.set.onderdeel == Onderdeel::EersteKamer {
+                    self.met_kabinet(&mut stand);
                 }
                 *cijfers = Some(stand);
             }

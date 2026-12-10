@@ -347,6 +347,7 @@ impl Graphic {
                     set: cijfers.as_ref().map(|c| c.set.id.clone()).or_else(|| set.clone()),
                     vorige_set: cijfers.as_ref().and_then(|c| c.vorige.as_ref()).map(|v| v.id.clone()),
                     partij: partij.clone(),
+                    kabinet: kabinet_van(cijfers.as_ref()),
                     ..Default::default()
                 };
             }

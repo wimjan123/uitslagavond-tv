@@ -689,6 +689,10 @@ async fn conceptbeeld(
                 gedeeld::sjabloon::Inhoud::Namenlijst { .. } => ("Namenlijst", String::new()),
                 gedeeld::sjabloon::Inhoud::Zetelstrook { .. } => ("Zetelstrook", String::new()),
                 gedeeld::sjabloon::Inhoud::Kolommengrafiek { .. } => ("Kolommengrafiek", String::new()),
+                gedeeld::sjabloon::Inhoud::Kabinetsteller { kamers, .. } => (
+                    "Kabinetsteller",
+                    kamers.iter().map(|k| format!("{} {} / {}", k.naam, k.zetels, k.drempel)).collect::<Vec<_>>().join(" · "),
+                ),
             };
             serde_json::json!({
                 "plek": b.plek,
