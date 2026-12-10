@@ -956,14 +956,14 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             )}
 
           {!zonderGraphic && tellerMogelijk && (sjabloonKeuze === "Zetelverdeling" || sjabloonKeuze === "Zetelbalk") && (
-            <div className="field">
+            <>
               <label className="cijfers-restzetelkeuze">
                 <input type="checkbox" checked={kabinetstellerAan}
                   onChange={(e) => zetKabinetstellerAan(e.target.checked)} />
                 Kabinetsteller rechtsboven
               </label>
               {kabinetstellerAan && <small className="muted">{kabinetstand ? kabinetsregel(kabinetstand) : "Leg eerst het Kabinet vast onder Meerderheid"}</small>}
-            </div>
+            </>
           )}
 
           {!zonderGraphic && sjabloonKeuze === "Kabinetsstand" && (
