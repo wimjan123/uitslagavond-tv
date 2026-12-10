@@ -623,7 +623,8 @@ pub enum Opdracht {
         kaartbeeld: Option<Kaartbeeld>,
     },
     /// Zet in één keer een Kaart-Standpunt (Heel Nederland of een Provincie) en een Kaartbeeld
-    /// klaar in het Voorbeeld, zoals de Presentator-tablet doet. De Ether blijft zoals hij is.
+    /// klaar in het Voorbeeld, zoals de Presentator-tablet doet. Het vervangt het hele
+    /// Voorbeeld (ook een klaargezette Graphic of Stoelbeeld); de Ether blijft zoals hij is.
     ZetKaartKlaar { standpunt: String, kaartbeeld: Kaartbeeld },
     /// Maakt het Voorbeeld leeg (Graphic, los Stoelbeeld en los klaargezette camera).
     WisKlaar,
@@ -1358,6 +1359,11 @@ impl Stand {
                     return Err(Weigering::GeenKaartstandpunt(standpunt.clone()));
                 }
                 self.controleer_kaartbeeld(Some(kaartbeeld))?;
+                // De tik vervangt het hele Voorbeeld: een eerder klaargezette Graphic of een
+                // Stoelbeeld mag bij Take niet ongezien met de kaartzoom mee de Ether in.
+                self.klaar = None;
+                self.klaar_stoelbeeld = None;
+                self.klaar_stoelkleuren.clear();
                 self.camera.klaar_standpunt = Some(standpunt.clone());
                 self.camera.proef = None;
                 self.klaar_kaartbeeld = Some(kaartbeeld.clone());
