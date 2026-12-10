@@ -297,9 +297,11 @@ fn proef_provincie_partij_uitgelicht_met_en_zonder_verloopgrafiek() {
     let vlak = pixels_als(&met, vak, hex("#070b14"), 30);
     assert!(vlak > 30_000, "het vlak achter de Verloopgrafiek: {vlak} pixels");
 
+    // zonder Verloopgrafiek geen kolommen linksonder; op donkere pixels tellen gaat niet, want
+    // daar kan het water van de Kaart liggen
     let zonder = p.bekijk(partij_uitgelicht(true), "provincie-partij-uitgelicht-zonder-verloop.png");
-    let vlak_zonder = pixels_als(&zonder, vak, hex("#070b14"), 30);
-    assert!(vlak_zonder < vlak / 4, "zonder Verloopgrafiek geen vlak linksonder: {vlak_zonder} tegen {vlak}");
+    let vol_zonder = pixels_als(&zonder, vak, hex(GLPVDA), 18);
+    assert!(vol_zonder < vol / 10, "zonder Verloopgrafiek geen kolommen linksonder: {vol_zonder} tegen {vol}");
 
     // een Provincie zonder historische sets: de Verloopgrafiek verbergt zich vanzelf
     p.doe(Opdracht::LeesInvoer {
@@ -309,7 +311,7 @@ fn proef_provincie_partij_uitgelicht_met_en_zonder_verloopgrafiek() {
     });
     let zeeland = Graphic::PartijUitgelicht { set: "ps2027-PV29".into(), partij: "glpvda".into(), cijfers: None, zonder_verloopgrafiek: false };
     let b = p.bekijk(zeeland, "provincie-partij-uitgelicht-zonder-historie.png");
-    assert!(pixels_als(&b, vak, hex("#070b14"), 30) < vlak / 4, "geen historische sets: geen Verloopgrafiek");
+    assert!(pixels_als(&b, vak, hex(GLPVDA), 18) < vol / 10, "geen historische sets: geen Verloopgrafiek");
 }
 
 #[test]
