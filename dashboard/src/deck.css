@@ -1260,6 +1260,67 @@ input[type="checkbox"] {
   flex-shrink: 0;
 }
 
+/* Provinciebalk (Provinciale Staten): NL en GR–LI, één klik zet een Provincie klaar in Preview.
+   Statusstip: grijs geen cijfers van 2027, oranje voorlopig, groen uitslag. Rand: Preview/Live-tally. */
+.provinciebalk {
+  display: grid;
+  grid-template-columns: 1.25fr repeat(12, 1fr);
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hairline-subtle);
+  flex-shrink: 0;
+}
+
+.provinciebalk-vak {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline);
+  background: var(--bg-tile);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.provinciebalk-vak:hover {
+  background: var(--bg-tile-hover);
+  border-color: var(--hairline-strong);
+}
+
+.provinciebalk-vak:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.provinciebalk-vak.nl {
+  margin-right: 6px;
+  color: var(--text-2);
+}
+
+.provinciebalk-vak.is-preview {
+  border-color: var(--preview-bright);
+  background: var(--preview-dim);
+}
+
+.provinciebalk-vak.is-live {
+  border-color: var(--live-bright);
+  background: var(--live-dim);
+}
+
+.provinciebalk-vak .dot {
+  width: 6px;
+  height: 6px;
+}
+
 .filter-pills {
   display: flex;
   align-items: center;
