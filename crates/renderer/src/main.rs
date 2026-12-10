@@ -257,7 +257,9 @@ fn main() -> AppExit {
         app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 50.0)));
     }
     if rol == Rol::Voorbeeld {
-        app.add_plugins(voorbeeld::VoorbeeldPlugin);
+        // met --beeld of --reeks vangt de opname het beeld, niet het Voorbeeld zelf
+        let stuur_beelden = o.beeld.is_none() && o.reeks.is_none();
+        app.add_plugins(voorbeeld::VoorbeeldPlugin { stuur_beelden });
     }
     if let Some(map) = o.reeks {
         app.add_plugins(opname::ReeksPlugin {
