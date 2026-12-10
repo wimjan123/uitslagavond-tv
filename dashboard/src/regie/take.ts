@@ -5,6 +5,7 @@ import { graphicTekst, nieuwereCijfers, sjabloonId, sjabloonNaam } from "../grap
 import { biedHerstel, herstel } from "./herstel";
 import { geldendSjabloon, gewijzigdSjabloon } from "../vormgeving/sjablonen";
 import type { OvergangSoort } from "../typen/OvergangSoort";
+import type { Kaartbeeld } from "../typen/Kaartbeeld";
 import type { Stand } from "../typen/Stand";
 import type { Stoelbeeld } from "../typen/Stoelbeeld";
 import type { Regie } from "./regie";
@@ -40,7 +41,7 @@ export function kanBijwerken(s: Stand): boolean {
 export function heeftIetsKlaar(s: Stand | undefined): boolean {
   if (!s) return false;
   const graphicVerandert = !!s.klaar && !klaarStaatInBeeld(s);
-  return graphicVerandert || !!s.klaar_stoelbeeld || !!s.camera.klaar_standpunt;
+  return graphicVerandert || !!s.klaar_stoelbeeld || !!s.klaar_kaartbeeld || !!s.camera.klaar_standpunt;
 }
 
 export function kan(actie: TakeActie, s: Stand | undefined): boolean {
@@ -111,6 +112,14 @@ export function voerUit(regie: Regie, actie: Actie): void {
 
 export function kiesStandpunt(regie: Regie, letter: string, knip = false): void {
   void regie.stuur({ soort: "KiesStandpunt", letter, knip }, CAMERA);
+}
+
+export function zetKaartbeeldKlaar(regie: Regie, kaartbeeld: Kaartbeeld | null): void {
+  void regie.stuur({ soort: "ZetKaartbeeldKlaar", kaartbeeld: kaartbeeld ?? undefined }, CAMERA);
+}
+
+export function zetKaartbeeldDirect(regie: Regie, kaartbeeld: Kaartbeeld | null): void {
+  void regie.stuur({ soort: "ZetKaartbeeldDirect", kaartbeeld: kaartbeeld ?? undefined }, CAMERA);
 }
 
 export function zetCameraKlaar(regie: Regie, letter: string | null): void {

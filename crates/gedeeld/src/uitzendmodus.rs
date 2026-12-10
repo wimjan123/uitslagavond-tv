@@ -109,8 +109,12 @@ impl Stand {
         Ok(())
     }
 
+    /// Of er niets in de Ether staat: geen Graphic, geen Stoelbeeld en geen Kaartbeeld.
     pub fn ether_is_leeg(&self) -> bool {
-        self.ether.is_none() && self.stoelkleuren.is_empty() && self.ether_stoelbeeld.is_none()
+        self.ether.is_none()
+            && self.stoelkleuren.is_empty()
+            && self.ether_stoelbeeld.is_none()
+            && self.ether_kaartbeeld.is_none()
     }
 
     pub(crate) fn alleen_tweede_kamer(&self) -> Result<(), Weigering> {

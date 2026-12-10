@@ -83,6 +83,63 @@ pub struct Provinciekader {
     pub code: Onderdeel,
     pub naam: String,
     pub bbox: [f64; 4],
+    /// Waar het label staat: op het grootste vlak, in RD-meter.
+    #[serde(default)]
+    pub labelpunt: [f64; 2],
+}
+
+/// De lichte SVG-kaart van de 12 Provincies voor dashboard en tablet (`GET /api/kaart`).
+#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
+#[ts(export)]
+pub struct Svgkaart {
+    /// De `viewBox` van de `<svg>`: `[x, y, breedte, hoogte]` in RD-meter met y omgekeerd.
+    pub view_box: [f64; 4],
+    pub provincies: Vec<Svgprovincie>,
+}
+
+#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
+#[ts(export)]
+pub struct Svgprovincie {
+    pub code: Onderdeel,
+    pub naam: String,
+    /// De `d` van één `<path>` met `fill-rule="evenodd"`.
+    pub pad: String,
+    /// Het labelpunt in de coördinaten van de `viewBox`.
+    pub labelpunt: [f64; 2],
+}
+
+#[derive(Deserialize)]
+struct SvgBestand {
+    svg_view_box: [f64; 4],
+    provincies: Vec<SvgBron>,
+}
+
+#[derive(Deserialize)]
+struct SvgBron {
+    code: Onderdeel,
+    naam: String,
+    svg_pad: String,
+    labelpunt: [f64; 2],
+}
+
+impl Svgkaart {
+    pub fn uit_json(json: &str) -> serde_json::Result<Self> {
+        let b: SvgBestand = serde_json::from_str(json)?;
+        Ok(Svgkaart {
+            view_box: b.svg_view_box,
+            provincies: b
+                .provincies
+                .into_iter()
+                .map(|p| Svgprovincie { code: p.code, naam: p.naam, pad: p.svg_pad, labelpunt: [p.labelpunt[0], -p.labelpunt[1]] })
+                .collect(),
+        })
+    }
+}
+
+/// De SVG-kaart van het ingebouwde kaartbestand.
+pub fn svgkaart() -> &'static Svgkaart {
+    static SVG: LazyLock<Svgkaart> = LazyLock::new(|| Svgkaart::uit_json(KAARTBESTAND).expect("ingebouwd kaartbestand"));
+    &SVG
 }
 
 impl Kaartindeling {

@@ -5,6 +5,7 @@ import { ChevronDown, Eraser, Play, RefreshCw, RotateCcw, SkipForward, Sparkles,
 import { allesUit, kan, klaarStaatInBeeld, TAKE, voerUit, wisKlaar, zetOvergang } from "../regie/take";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
 import { useRegie } from "../regie/regie";
+import { FADE_MELDING_MS, nieuweWereldwissel, takeWordtFade } from "../regie/kaart";
 import type { OvergangSoort } from "../typen/OvergangSoort";
 
 const FADE_DUREN = [300, 600, 1000, 1500, 2000];
@@ -21,6 +22,19 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
     const id = window.setInterval(() => setKlok(tijdNu()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Na een wissel tussen Zaal en Kaart op Beweeg meldt de Take-knop kort de automatische Fade
+  const [fadeMelding, setFadeMelding] = useState(false);
+  const vorigeWissel = useRef<number | undefined>(undefined);
+  const wissel = stand?.camera.wereldwissel_sinds;
+  useEffect(() => {
+    const nieuw = nieuweWereldwissel(vorigeWissel.current, wissel);
+    vorigeWissel.current = wissel;
+    if (!nieuw) return;
+    setFadeMelding(true);
+    const id = window.setTimeout(() => setFadeMelding(false), FADE_MELDING_MS);
+    return () => window.clearTimeout(id);
+  }, [wissel]);
 
   useEffect(() => {
     if (!meerOpen) return;
@@ -45,8 +59,12 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
   const lagen: string[] = [];
   if (stand?.klaar && !klaarStaatInBeeld(stand)) lagen.push("Graphic");
   if (stand?.klaar_stoelbeeld) lagen.push("Stoelen");
+  if (stand?.klaar_kaartbeeld) lagen.push("Kaartbeeld");
   if (stand?.camera.klaar_standpunt && stand.camera.klaar_standpunt !== "blijf") lagen.push("Camera");
   const takeSub = lagen.length > 0 ? lagen.join(" + ") : null;
+  // vooraf: Take gaat straks van wereld wisselen terwijl de overgang op Beweeg staat
+  const wordtFade = !!stand && takeWordtFade(stand, stand.camera.klaar_standpunt);
+  const toonFade = fadeMelding || (wordtFade && kanTake);
 
   // Status pill indicators
   const verbonden = regie.staat === "verbonden";
@@ -128,6 +146,14 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
         >
           <Play size={14} fill="currentColor" />
           <span>TAKE{takeSub ? ` · ${takeSub}` : ""}</span>
+          {toonFade && (
+            <span
+              className={`take-fade${fadeMelding ? " flits" : ""}`}
+              title="Wissel tussen Zaal en Kaart: Take vloeit automatisch over (Fade) in plaats van te bewegen"
+            >
+              Fade
+            </span>
+          )}
           <kbd className="key">Spatie</kbd>
         </button>
 
@@ -245,14 +271,14 @@ export function TransportBalk({ opOpenSysteem }: { opOpenSysteem: () => void }) 
               <button
                 type="button"
                 className="popover-item danger"
-                disabled={!kanUit && !kanKleurUit}
+                disabled={!kanUit && !kanKleurUit && !stand?.ether_kaartbeeld}
                 onClick={() => {
                   void allesUit(regie);
                   setMeerOpen(false);
                 }}
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                  <Trash2 size={13} /> Alles uit (Graphic + Stoelen)
+                  <Trash2 size={13} /> {stand?.uitzendmodus === "ProvincialeStaten" ? "Alles uit (Graphic, Stoelen, Kaartbeeld)" : "Alles uit (Graphic + Stoelen)"}
                 </span>
               </button>
             </div>

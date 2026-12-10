@@ -618,7 +618,7 @@ pub enum Opdracht {
     },
     /// Maakt het Voorbeeld leeg (Graphic, los Stoelbeeld en los klaargezette camera).
     WisKlaar,
-    /// Haalt zowel de 2D-Graphic uit de Ether als alle stoelkleuren weg.
+    /// Haalt de 2D-Graphic, alle stoelkleuren en het Kaartbeeld uit de Ether.
     AllesUit,
     /// Bewaart een uitgebreide Preset: Graphic, Stoelbeeld, camera, overgang en/of eigen naam.
     BewaarPresetUitgebreid {
@@ -700,7 +700,7 @@ pub enum Weigering {
     NietsInBeeld,
     #[error("er staat al een Graphic in beeld: haal die eerst uit beeld")]
     EtherNietLeeg,
-    #[error("de Ether is niet leeg: haal de Graphic uit beeld en zet de Stoelkleuren uit vóór het wisselen van Uitzendmodus")]
+    #[error("de Ether is niet leeg: haal de Graphic uit beeld en zet de Stoelkleuren en het Kaartbeeld uit vóór het wisselen van Uitzendmodus")]
     UitzendmodusEtherNietLeeg,
     #[error("dit Sjabloon of Stoelbeeld is alleen beschikbaar in Uitzendmodus Tweede Kamer")]
     AlleenTweedeKamer,
@@ -792,6 +792,10 @@ pub enum Weigering {
     KleurkrachtOngeldig(u8),
     #[error("een Preset heeft minstens een Graphic, Stoelbeeld, Kaartbeeld of Standpunt nodig")]
     PresetLeeg,
+    #[error("dit Kaartbeeld heeft een Partij nodig")]
+    KaartbeeldZonderPartij,
+    #[error("Partij {0} staat niet in de partijlijst")]
+    KaartbeeldOnbekendePartij(String),
 }
 
 /// Wie een Opdracht gaf, en wanneer. De server vult dit in.
@@ -1300,8 +1304,14 @@ impl Stand {
                     Some(stoelbeeld.clone())
                 };
             }
-            Opdracht::ZetKaartbeeldKlaar { kaartbeeld } => self.klaar_kaartbeeld = kaartbeeld.clone(),
-            Opdracht::ZetKaartbeeldDirect { kaartbeeld } => self.ether_kaartbeeld = kaartbeeld.clone(),
+            Opdracht::ZetKaartbeeldKlaar { kaartbeeld } => {
+                self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
+                self.klaar_kaartbeeld = kaartbeeld.clone();
+            }
+            Opdracht::ZetKaartbeeldDirect { kaartbeeld } => {
+                self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
+                self.ether_kaartbeeld = kaartbeeld.clone();
+            }
             Opdracht::WisKlaar => {
                 self.klaar = None;
                 self.klaar_kaartbeeld = None;
@@ -1318,6 +1328,7 @@ impl Stand {
                 self.stoelkleuren.clear();
                 self.ether_stoelbeeld = None;
                 self.ether_kleurkracht = None;
+                self.ether_kaartbeeld = None;
                 self.kleurovergang = self.stijl_van_ether().kleurovergang;
             }
             Opdracht::BewaarPresetUitgebreid {
@@ -1333,6 +1344,7 @@ impl Stand {
                     return Err(Weigering::PresetLeeg);
                 }
                 self.controleer_standpunt(standpunt.as_deref())?;
+                self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
                 if let Some(sb) = stoelbeeld {
                     sb.bereken_kleuren(self)?;
                 }
@@ -1398,6 +1410,7 @@ impl Stand {
                 overvloei_ms,
             } => {
                 self.controleer_standpunt(standpunt.as_deref())?;
+                self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
                 if let Some(sb) = stoelbeeld {
                     sb.bereken_kleuren(self)?;
                 }
@@ -2139,6 +2152,16 @@ impl Stand {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Partijsterkte en Winst en verlies hebben een Partij uit de partijlijst nodig.
+    fn controleer_kaartbeeld(&self, kaartbeeld: Option<&Kaartbeeld>) -> Result<(), Weigering> {
+        let Some(kb) = kaartbeeld.filter(|kb| kb.modus.met_partij()) else { return Ok(()) };
+        let partij = kb.partij.as_deref().ok_or(Weigering::KaartbeeldZonderPartij)?;
+        if self.cijfers.partij(partij).is_none() {
+            return Err(Weigering::KaartbeeldOnbekendePartij(partij.into()));
+        }
+        Ok(())
     }
 
     fn kies_standpunt(&mut self, letter: &str, knip: bool, h: &Herkomst) {

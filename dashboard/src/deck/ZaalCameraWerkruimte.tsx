@@ -236,7 +236,7 @@ export function ZaalCameraWerkruimte() {
               )}
             </label>
             <div className="cam-grid">
-              {stand.standpunten.map((sp) => {
+              {stand.standpunten.filter((sp) => sp.wereld !== "Kaart").map((sp) => {
                 const toets = toetsVan(sp);
                 const isLive = !stand.camera.vrij && stand.camera.standpunt === sp.letter;
                 const isPrev = stand.camera.klaar_standpunt === sp.letter;
@@ -261,7 +261,7 @@ export function ZaalCameraWerkruimte() {
           <div className="field">
             <label>Cameraritten (wacht op beginpunt in Preview · start pas bij Take)</label>
             <div className="cam-grid">
-              {stand.cameraritten.map((r) => {
+              {stand.cameraritten.filter((r) => r.wereld !== "Kaart").map((r) => {
                 const toets = toetsVan(r);
                 const isLive = !stand.camera.vrij && stand.camera.standpunt === r.letter;
                 const isPrev = stand.camera.klaar_standpunt === r.letter;
