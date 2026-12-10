@@ -744,6 +744,8 @@ pub enum Weigering {
     KabinetAlleenEersteKamer,
     #[error("er is geen Kabinet vastgelegd")]
     GeenKabinet,
+    #[error("de Zetelverdeling kleurt de Zaal: kies een Eerste Kamer-set of de Doorrekening, een Provincie staat op de Kaart")]
+    ZetelverdelingNietOpDeKaart,
     #[error("de server haalt Open Data niet op")]
     GeenOpenData,
     #[error("set {set} heeft {zetels} Zetels; de Eerste Kamer heeft {maximum} Stoelen")]
@@ -1774,6 +1776,15 @@ impl Stand {
             && zetels.set.onderdeel != Onderdeel::EersteKamer
         {
             return Err(Weigering::AlleenEersteKamerSet);
+        }
+        // Provinciale Staten hebben geen eigen Zaal: een Provincie hoort op de Kaart.
+        if let Graphic::Zetelverdeling { set, indeling, cijfers, .. } = graphic
+            && *indeling != Indeling::Stoelenplan
+            && cijfers.as_ref().map(|c| c.set.onderdeel)
+                .or_else(|| self.cijfers.set(set).map(|s| s.onderdeel))
+                .is_some_and(|o| o.is_provincie())
+        {
+            return Err(Weigering::ZetelverdelingNietOpDeKaart);
         }
         match self.sjabloon(&id) {
             Some(_) => Ok(()),

@@ -148,3 +148,10 @@ export function filterOpOnderdeel<P extends Preset>(
   if (filter === null) return [...presets];
   return presets.filter((p) => (onderdeelVanPreset(p, stand) ?? "overig") === filter);
 }
+
+/** De onderdelen die de Inspector bij een Sjabloon aanbiedt (PS). De Zetelverdeling en de
+ *  Kabinetsstand kleuren de Zaal; Provinciale Staten hebben geen eigen Zaal. */
+export function onderdelenVoorSjabloon(sjabloon: string): Onderdeel[] {
+  if (sjabloon === "Zetelverdeling" || sjabloon === "Kabinetsstand") return ["EersteKamer"];
+  return ["EersteKamer", ...provincies];
+}

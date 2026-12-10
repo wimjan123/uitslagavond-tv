@@ -287,3 +287,25 @@ fn het_kaartprofiel_kent_precies_de_vaste_kaart_standpunten() {
     assert_eq!(letters, gedeeld::camera::KAART_STANDPUNTEN);
     assert_eq!(CameraProfiel::Kaart.vaste_standpunten(), gedeeld::camera::KAART_STANDPUNTEN);
 }
+
+#[test]
+fn de_zetelverdeling_en_de_kabinetsstand_weigeren_een_provincie() {
+    // Provinciale Staten hebben geen eigen Zaal: een Provincie kleurt de Eerste Kamerzaal niet.
+    let mut p = Proef::ps();
+    let verdeling = |set: &str| Graphic::Zetelverdeling {
+        set: set.into(),
+        namen: true,
+        zetels: true,
+        indeling: Default::default(),
+        cijfers: None,
+        restzetel_voetnoot: false,
+        kabinetsteller: false,
+    };
+    assert_eq!(p.klaar(verdeling("ps2027-PV26")), Err(Weigering::ZetelverdelingNietOpDeKaart));
+    assert!(p.stand.klaar.is_none());
+    p.klaar(verdeling("ek2027")).unwrap();
+
+    p.doe(Opdracht::ZetKabinet { partijen: vec!["vvd".into()] }).unwrap();
+    let stand = Graphic::Kabinetsstand { set: "ps2027-PV26".into(), cijfers: None };
+    assert_eq!(p.klaar(stand), Err(Weigering::KabinetAlleenEersteKamer));
+}

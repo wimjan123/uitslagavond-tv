@@ -4,7 +4,7 @@
 // Rechts: Directe Inspector — direct gekoppeld aan Preview (geen verwarrend 3e minischermpje):
 //        standaard "Camera blijft lopen" zodat je een Graphic direct over een lopend pannetje legt.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { DOORREKENING, doorrekeningMelding, hoogsteSet, onderdelen, provincies, setsIn } from "../cijfers/onderdelen";
+import { DOORREKENING, doorrekeningMelding, hoogsteSet, onderdelen, setsIn } from "../cijfers/onderdelen";
 import { createPortal } from "react-dom";
 import {
   Camera,
@@ -43,6 +43,7 @@ import { PRESETS } from "../regie/take";
 import {
   PROVINCIEBALK,
   filterOpOnderdeel,
+  onderdelenVoorSjabloon,
   onderdeelPillen,
   onderdeelVanGraphic,
   provincieKlik,
@@ -123,8 +124,6 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const kamer = ps ? "EersteKamer" : "TweedeKamer";
   // in Provinciale Staten kiest de Regie het onderdeel van de set: de Eerste Kamer of een Provincie
   const [onderdeelKeuze, setOnderdeelKeuze] = useState<Onderdeel>("EersteKamer");
-  const setOnderdeel = ps ? onderdeelKeuze : kamer;
-  const grafiekSets = useMemo(() => stand ? setsIn(stand.cijfers, setOnderdeel) : [], [stand?.cijfers, setOnderdeel]);
 
   // Media Pool UI state
   const [weergave, setWeergave] = useState<"kaarten" | "lijst">(() =>
@@ -144,6 +143,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const [bewerkPresetNr, setBewerkPresetNr] = useState<number | null>(null);
   const [presetNaam, setPresetNaam] = useState("");
   const [sjabloonKeuze, setSjabloonKeuze] = useState<TemplateKeuze>("Titelkaart");
+  const aangebodenOnderdelen = onderdelenVoorSjabloon(sjabloonKeuze);
+  const setOnderdeel = !ps ? kamer : aangebodenOnderdelen.includes(onderdeelKeuze) ? onderdeelKeuze : "EersteKamer";
+  const grafiekSets = useMemo(() => stand ? setsIn(stand.cijfers, setOnderdeel) : [], [stand?.cijfers, setOnderdeel]);
   const [kop, setKop] = useState("");
   const [regel, setRegel] = useState("");
   const [setId, setSetId] = useState("");
@@ -1044,14 +1046,14 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   <select
                     id="insp-onderdeel"
                     className="select"
-                    value={onderdeelKeuze}
+                    value={setOnderdeel}
                     onChange={(e) => {
                       setOnderdeelKeuze(e.target.value as Onderdeel);
                       setSetId("");
                       setTweedeSetId("");
                     }}
                   >
-                    {(["EersteKamer", ...provincies] as Onderdeel[]).map((o) => (
+                    {aangebodenOnderdelen.map((o) => (
                       <option key={o} value={o}>
                         {onderdelen[o].naam}
                       </option>
@@ -1071,7 +1073,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   {sjabloonKeuze === "Zetelverdeling" && !ps && <option value="huidige-kamer">Huidige Kamer</option>}
                 </select>
                 {doorrekeningGeblokkeerd && stand && <small className="muted">{doorrekeningMelding(stand.cijfers)}</small>}
-                {ps && grafiekSets.length === 0 && <small className="muted">Nog geen cijfers voor {onderdelen[onderdeelKeuze].naam}</small>}
+                {ps && grafiekSets.length === 0 && <small className="muted">Nog geen cijfers voor {onderdelen[setOnderdeel].naam}</small>}
               </div>
               </>
             )}

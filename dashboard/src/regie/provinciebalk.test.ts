@@ -3,6 +3,7 @@ import { deepEqual, equal } from "node:assert/strict";
 import {
   PROVINCIEBALK,
   filterOpOnderdeel,
+  onderdelenVoorSjabloon,
   onderdeelVanGraphic,
   onderdeelVanPreset,
   onderdeelPillen,
@@ -136,4 +137,13 @@ test("Presets per onderdeel: de set van hun Graphic, of de Provincie van hun Kaa
   deepEqual(filterOpOnderdeel(presets, s, "PV26").map((p) => p.nummer), [1]);
   deepEqual(filterOpOnderdeel(presets, s, "overig").map((p) => p.nummer), [4, 5]);
   deepEqual(filterOpOnderdeel(presets, s, null).map((p) => p.nummer), [1, 2, 3, 4, 5]);
+});
+
+test("de Zetelverdeling en de Kabinetsstand kennen alleen de Eerste Kamer: Provincies hebben geen Zaal", () => {
+  deepEqual(onderdelenVoorSjabloon("Zetelverdeling"), ["EersteKamer"]);
+  deepEqual(onderdelenVoorSjabloon("Kabinetsstand"), ["EersteKamer"]);
+  const zetelbalk = onderdelenVoorSjabloon("Zetelbalk");
+  equal(zetelbalk.length, 13);
+  equal(zetelbalk[0], "EersteKamer");
+  equal(zetelbalk[1], "PV20");
 });
