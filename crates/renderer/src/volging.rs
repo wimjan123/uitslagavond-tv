@@ -90,6 +90,8 @@ fn ontvang(
                 error!("de server weigert: {r}");
                 *verbinding = Verbinding::Geweigerd(r);
             }
+            Gebeurtenis::Uitgevoerd(_) => {}
+            Gebeurtenis::Weigering(r) => warn!("de server voert een Opdracht van deze Renderer niet uit: {r}"),
             Gebeurtenis::Verbroken(r) => {
                 if *verbinding != Verbinding::Verbroken(r.clone()) {
                     warn!("geen verbinding met de server: {r}");

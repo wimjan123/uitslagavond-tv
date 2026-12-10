@@ -816,3 +816,135 @@ async fn uitzendmodus_wordt_geblokkeerd_in_de_ether_en_herstelt_na_herstart() {
     assert_eq!(stand.standpunten[0], gedeeld::zaalprofiel::eerste_kamer_proef().standpunten[0]);
     server.stop().await;
 }
+
+// ======================= de Videowand (#74) =======================
+
+/// Zet de server in Provinciale Staten via een Werkplek en geeft die Werkplek terug.
+async fn regie_in_ps(server: &Server) -> Ws {
+    let mut regie = dashboard(server, "Regie").await;
+    voer_uit(&mut regie, Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }).await;
+    regie
+}
+
+fn videowand(server: &Server) -> Volger {
+    volg_als(&server.adres().to_string(), SLEUTEL, Rol::Videowand, gedeeld::VERSIE, "wand-pc")
+}
+
+fn tik(provincie: Option<gedeeld::onderdeel::Onderdeel>) -> Opdracht {
+    Opdracht::TikVideowandProvincie { provincie }
+}
+
+#[tokio::test]
+async fn de_videowand_meldt_zich_als_eigen_rol_en_stuurt_elke_tik_als_opdracht() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let mut regie = regie_in_ps(&server).await;
+    let voor = huidige_stand(&server).await;
+
+    let wand = videowand(&server);
+    let (verbonden, _) = renderers(&mut regie, |v, _| v.iter().any(|r| r.rol == Rol::Videowand)).await;
+    assert_eq!(
+        verbonden,
+        vec![RendererOpMachine { rol: Rol::Videowand, machine: "wand-pc".into(), versie: gedeeld::VERSIE.into() }]
+    );
+    wacht_op(&wand, |g| matches!(g, Gebeurtenis::Verbonden).then_some(())).await;
+
+    wand.opdrachtzender().stuur(tik(Some(gedeeld::onderdeel::Onderdeel::PV26)));
+    let volgnummer = wacht_op(&wand, |g| match g {
+        Gebeurtenis::Uitgevoerd(v) => Some(*v),
+        Gebeurtenis::Weigering(r) => panic!("geweigerd: {r}"),
+        _ => None,
+    })
+    .await;
+    let s = wacht_op_stand(&wand, |s| s.volgnummer >= volgnummer).await;
+    assert_eq!(s.stand.videowand.standpunt, "kaart-PV26");
+    assert_eq!(s.stand.videowand.sinds, volgnummer);
+    // de hoofd-Ether en het Voorbeeld blijven zoals ze waren
+    assert_eq!((&s.stand.ether, &s.stand.klaar, &s.stand.camera.standpunt), (&voor.ether, &voor.klaar, &voor.camera.standpunt));
+
+    // De wand stuurt alleen aanraking.
+    wand.opdrachtzender().stuur(Opdracht::VergrendelVideowand { aan: false });
+    let reden = wacht_op(&wand, |g| match g {
+        Gebeurtenis::Weigering(r) => Some(r.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(reden, "de Videowand stuurt alleen aanraking");
+
+    // Het logboek noemt de Videowand als afzender.
+    let logboek = std::fs::read_to_string(map.path().join("logboek.jsonl")).unwrap();
+    assert!(
+        logboek.lines().any(|r| r.contains(r#""rol":"Videowand""#) && r.contains("TikVideowandProvincie")),
+        "{logboek}"
+    );
+}
+
+#[tokio::test]
+async fn een_vergrendelde_videowand_weigert_tikken_terwijl_de_regie_doorgaat() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let mut regie = regie_in_ps(&server).await;
+    let wand = videowand(&server);
+    wacht_op(&wand, |g| matches!(g, Gebeurtenis::Verbonden).then_some(())).await;
+
+    voer_uit(&mut regie, Opdracht::VergrendelVideowand { aan: true }).await;
+    wand.opdrachtzender().stuur(tik(Some(gedeeld::onderdeel::Onderdeel::PV20)));
+    let reden = wacht_op(&wand, |g| match g {
+        Gebeurtenis::Weigering(r) => Some(r.clone()),
+        Gebeurtenis::Uitgevoerd(_) => panic!("een vergrendelde wand mag niet tikken"),
+        _ => None,
+    })
+    .await;
+    assert_eq!(reden, "de Regie heeft de aanraking van de Videowand vergrendeld");
+    assert_eq!(huidige_stand(&server).await.videowand.standpunt, "kaart-NL");
+
+    // De Regie stuurt de wand gewoon aan: een Provincie, en dan Meerderheid.
+    voer_uit(&mut regie, tik(Some(gedeeld::onderdeel::Onderdeel::PV20))).await;
+    voer_uit(&mut regie, Opdracht::ZetVideowandStand { stand: gedeeld::videowand::Wandstand::Meerderheid }).await;
+    let nu = huidige_stand(&server).await.videowand;
+    assert_eq!((nu.standpunt.as_str(), nu.stand), ("kaart-PV20", gedeeld::videowand::Wandstand::Meerderheid));
+    assert!(nu.aanraking_vergrendeld);
+
+    // Vrijgegeven tikt de wand weer.
+    voer_uit(&mut regie, Opdracht::VergrendelVideowand { aan: false }).await;
+    wand.opdrachtzender().stuur(Opdracht::TikVideowandHerstelKabinet);
+    wacht_op(&wand, |g| match g {
+        Gebeurtenis::Uitgevoerd(v) => Some(*v),
+        Gebeurtenis::Weigering(r) => panic!("geweigerd: {r}"),
+        _ => None,
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn de_videowand_herstelt_na_een_herstart_meteen_naar_de_laatste_stand() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let adres = server.adres();
+    let mut regie = regie_in_ps(&server).await;
+    voer_uit(&mut regie, tik(Some(gedeeld::onderdeel::Onderdeel::PV26))).await;
+    voer_uit(
+        &mut regie,
+        Opdracht::TikVideowandKaartmodus { modus: Kaartmodus::Binnen },
+    )
+    .await;
+    let laatste = voer_uit(&mut regie, Opdracht::VergrendelVideowand { aan: true }).await;
+    let wand = huidige_stand(&server).await.videowand;
+    drop(regie);
+
+    // De server start opnieuw en leest de Stand van schijf.
+    server.stop().await;
+    let server = start_op(map.path(), adres).await;
+    assert_eq!(huidige_stand(&server).await.videowand, wand);
+
+    // Een (her)startende Videowand-Renderer krijgt als eerste Stand meteen het beeld van de wand.
+    let renderer = videowand(&server);
+    let eerste = wacht_op(&renderer, |g| match g {
+        Gebeurtenis::Stand(s) => Some(s.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(eerste.volgnummer, laatste);
+    assert_eq!(eerste.stand.videowand, wand);
+    assert_eq!(eerste.stand.videowand.kaartbeeld.modus, Kaartmodus::Binnen);
+}

@@ -70,6 +70,74 @@ pub fn naar_kaart(rd: [f64; 2]) -> [f32; 2] {
     ]
 }
 
+/// Een punt op de Kaart (`[x, z]` in km) als RD-punt (meter): het omgekeerde van [`naar_kaart`].
+pub fn rd_van_kaart([x, z]: [f32; 2]) -> [f64; 2] {
+    [f64::from(x) * 1000.0 + OORSPRONG[0], -f64::from(z) * 1000.0 + OORSPRONG[1]]
+}
+
+/// Of een punt binnen deze ringen ligt, met de even-oneven-regel: een gat telt als buiten, een
+/// eiland in een gat weer als binnen. De ringen hoeven niet gesloten te zijn.
+pub fn binnen_ringen(p: [f64; 2], ringen: &[Vec<[f64; 2]>]) -> bool {
+    let mut binnen = false;
+    for ring in ringen {
+        let n = ring.len();
+        for i in 0..n {
+            let (a, b) = (ring[i], ring[(i + 1) % n]);
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                binnen = !binnen;
+            }
+        }
+    }
+    binnen
+}
+
+/// Eén gemeente in RD voor het opzoeken van een punt: begrenzing en alle ringen.
+struct Gemeentevlak {
+    provincie: Onderdeel,
+    bbox: [f64; 4],
+    /// Per vlak de buitenring en de gaten.
+    vlakken: Vec<Vec<Vec<[f64; 2]>>>,
+}
+
+#[derive(Deserialize)]
+struct VlakkenBestand {
+    gemeenten: Vec<GemeenteBron>,
+}
+
+#[derive(Deserialize)]
+struct GemeenteBron {
+    provincie: Onderdeel,
+    bbox: [f64; 4],
+    polygonen: Vec<RingenBron>,
+}
+
+#[derive(Deserialize)]
+struct RingenBron {
+    ringen: Vec<Vec<[f64; 2]>>,
+}
+
+/// De Provincie onder een RD-punt (meter), of `None` op zee, open water of buiten Nederland. Hij
+/// vergelijkt eerst met de begrenzing van elke gemeente en dan met haar detailringen, inclusief
+/// de gaten (zoals de enclaves van Baarle-Nassau). Voor de aanraking van de Videowand.
+pub fn provincie_op(rd: [f64; 2]) -> Option<Onderdeel> {
+    static VLAKKEN: LazyLock<Vec<Gemeentevlak>> = LazyLock::new(|| {
+        let b: VlakkenBestand = serde_json::from_str(KAARTBESTAND).expect("ingebouwd kaartbestand");
+        b.gemeenten
+            .into_iter()
+            .map(|g| Gemeentevlak {
+                provincie: g.provincie,
+                bbox: g.bbox,
+                vlakken: g.polygonen.into_iter().map(|p| p.ringen).collect(),
+            })
+            .collect()
+    });
+    VLAKKEN
+        .iter()
+        .filter(|g| rd[0] >= g.bbox[0] && rd[0] <= g.bbox[2] && rd[1] >= g.bbox[1] && rd[1] <= g.bbox[3])
+        .find(|g| g.vlakken.iter().any(|ringen| binnen_ringen(rd, ringen)))
+        .map(|g| g.provincie)
+}
+
 /// Het lichte deel van het kaartbestand: de begrenzing van het land en van elke Provincie.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Kaartindeling {

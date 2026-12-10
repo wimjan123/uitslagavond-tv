@@ -31,6 +31,7 @@ pub mod uitslagindeling;
 pub mod uitzendmodus;
 pub use uitzendmodus::Uitzendmodus;
 pub mod vaste_ritten;
+pub mod videowand;
 pub mod stoelenplan;
 pub mod zaalkaart;
 pub mod zaalprofiel;
@@ -186,6 +187,9 @@ pub struct Stand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ether_kaartbeeld: Option<Kaartbeeld>,
+    /// Het eigen beeld van de Videowand, los van Ether en Voorbeeld (ADR 0001, #74).
+    #[serde(default)]
+    pub videowand: videowand::Videowand,
 }
 
 impl Default for Stand {
@@ -225,6 +229,7 @@ impl Default for Stand {
             ether_kleurkracht: None,
             klaar_kaartbeeld: None,
             ether_kaartbeeld: None,
+            videowand: videowand::Videowand::default(),
         }
     }
 }
@@ -678,6 +683,28 @@ pub enum Opdracht {
     },
     /// Verplaatst Preset `nummer` naar positie `naar` (1-gebaseerd) en hernummert 1..=N voor sneltoetsen 1–9.
     VerplaatsPreset { nummer: u16, naar: u16 },
+
+    // De Videowand (#74): tikken van de Presentator op de wand en de lade van de Regie.
+    /// Tik op een Provincie: de wand zoomt in met haar PS-zetelbalk. Zonder Provincie (naast de
+    /// Kaart of op `NL`): terug naar heel Nederland.
+    TikVideowandProvincie {
+        #[serde(default)]
+        #[ts(optional)]
+        provincie: Option<Onderdeel>,
+    },
+    /// Tik op een hoekknop: een van de vier kleurmodi van de Kaart op de wand.
+    TikVideowandKaartmodus { modus: Kaartmodus },
+    /// Tik op een partijtegel in Meerderheid: aan of uit in de eigen keuze van de wand.
+    TikVideowandPartij { partij: String },
+    /// Herstel Kabinet op de wand: de eigen keuze terug naar het Kabinet.
+    TikVideowandHerstelKabinet,
+    /// De Regie kiest wat de wand toont: Kaart of Meerderheid.
+    ZetVideowandStand { stand: videowand::Wandstand },
+    /// De Regie vergrendelt de aanraking van de wand of geeft haar vrij.
+    VergrendelVideowand { aan: bool },
+    /// De Regie zet wat in Preview klaarstaat op de wand (Kaart-Standpunt en Kaartbeeld, of een
+    /// Meerderheidsgraphic). Preview en Live blijven staan.
+    StuurPreviewNaarVideowand,
 }
 
 /// Waarom de server een Opdracht niet uitvoert.
@@ -801,6 +828,12 @@ pub enum Weigering {
     KaartbeeldOnbekendePartij(String),
     #[error("er is geen Kaart-Standpunt {0}")]
     GeenKaartstandpunt(String),
+    #[error("de Regie heeft de aanraking van de Videowand vergrendeld")]
+    VideowandVergrendeld,
+    #[error("de Videowand stuurt alleen aanraking")]
+    NietVanafVideowand,
+    #[error("dit kan alleen in Provinciale Staten")]
+    AlleenProvincialeStaten,
 }
 
 /// Wie een Opdracht gaf, en wanneer. De server vult dit in.
@@ -855,6 +888,9 @@ impl Stand {
 
     /// Voert een Opdracht uit op deze Stand. Bij een weigering blijft de Stand gelijk.
     pub fn voer_uit(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Result<(), Weigering> {
+        if let Some(uitkomst) = self.voer_uit_videowand(opdracht, h) {
+            return uitkomst;
+        }
         match opdracht {
             Opdracht::ZetUitzendmodus { modus } => self.zet_uitzendmodus(*modus)?,
             Opdracht::ZetKlaar { graphic, standpunt } => {
@@ -1478,6 +1514,13 @@ impl Stand {
                     preset.nummer = (i + 1) as u16;
                 }
             }
+            Opdracht::TikVideowandProvincie { .. }
+            | Opdracht::TikVideowandKaartmodus { .. }
+            | Opdracht::TikVideowandPartij { .. }
+            | Opdracht::TikVideowandHerstelKabinet
+            | Opdracht::ZetVideowandStand { .. }
+            | Opdracht::VergrendelVideowand { .. }
+            | Opdracht::StuurPreviewNaarVideowand => unreachable!("de Videowand gaat via voer_uit_videowand"),
         }
         if matches!(opdracht,
             Opdracht::LeesInvoer { .. } | Opdracht::ZetZetels { .. } | Opdracht::ZetUitzendmodus { .. }
@@ -2294,7 +2337,7 @@ pub enum Rol {
     Ether,
     Reserve,
     Voorbeeld,
-    /// Bestaat in de code, maar wordt nog niet gebouwd.
+    /// Het eigen beeld van het aanraakscherm in de studio; stuurt tikken als Opdracht.
     Videowand,
 }
 
