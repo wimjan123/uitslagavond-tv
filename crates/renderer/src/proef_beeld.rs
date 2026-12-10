@@ -938,7 +938,7 @@ fn de_zetelstrook_eerste_kamer_toont_75_vakjes_en_bouwt_in_20_seconden_op() {
     let verdeel = Opdracht::ZetKlaar {
         graphic: Graphic::Zetelverdeling {
             set: "nu".into(), indeling: Indeling::VasteUitslagvolgorde,
-            namen: false, zetels: false, cijfers: None,
+            namen: false, zetels: false, restzetel_voetnoot: false, cijfers: None,
         },
         standpunt: None,
     };
@@ -993,4 +993,99 @@ fn de_zetelstrook_eerste_kamer_toont_75_vakjes_en_bouwt_in_20_seconden_op() {
         app.world_mut().resource_mut::<Standen>().huidig = Some(uit);
         ga_verder(&mut app, 2);
     }
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_doorrekening_toont_een_neutrale_zetel_en_een_restzetelvoetnoot() {
+    use gedeeld::cijfers::Onderdeel;
+    use gedeeld::doorrekening::{DOORREKENING, KcniUitslag};
+
+    let mut app = app(kopie("doorrekening"));
+    app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(Duration::from_secs(30));
+    let mut stand = Stand::default();
+    let mut volgnummer = 0;
+    let mut voer_uit = |stand: &mut Stand, opdracht| {
+        volgnummer += 1;
+        stand.voer_uit(&opdracht, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        GenummerdeStand { volgnummer, stand: stand.clone() }
+    };
+    voer_uit(&mut stand, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+    app.world_mut().resource_mut::<crate::zaal::Profiel>().0 = stand.zaalprofiel.clone();
+    let provincies = Onderdeel::PROVINCIES;
+    let onderdelen: std::collections::BTreeMap<_, _> = provincies.iter()
+        .map(|&p| (p, serde_json::json!({ "zetelaantal": 2 }))).collect();
+    let sets: Vec<_> = provincies.iter().map(|p| serde_json::json!({
+        "id": format!("{p:?}"), "onderdeel": p, "label": "Voorbeeldcijfers",
+        "soort": "uitslag", "zetels": {"a": 1, "b": 1}
+    })).collect();
+    let invoer = Invoer::uit_json(&serde_json::json!({
+        "partijen": [
+            {"sleutel": "a", "naam": "Alfa", "kleur": "#d4202c", "doet_mee_in": provincies},
+            {"sleutel": "b", "naam": "Beta", "kleur": "#00ae41", "doet_mee_in": provincies}
+        ],
+        "sets": sets, "onderdelen": onderdelen,
+    }).to_string());
+    voer_uit(&mut stand, Opdracht::LeesInvoer { bestand: "voorbeeld.json".into(), ontvangen: "nu".into(), invoer });
+    let balk = |restzetel_voetnoot| Opdracht::ZetKlaar {
+        graphic: Graphic::Zetelbalk {
+            set: DOORREKENING.into(), grootste: None, restzetel_voetnoot, cijfers: None,
+        },
+        standpunt: None,
+    };
+    let mut beeld = |stand: &mut Stand, graphic| {
+        let opbouw = matches!(&graphic, Opdracht::ZetKlaar { graphic: Graphic::Zetelverdeling { .. }, .. });
+        voer_uit(stand, graphic);
+        let live = voer_uit(stand, Opdracht::Toon { versie: None });
+        app.world_mut().resource_mut::<Standen>().huidig = Some(live);
+        for _ in 0..130 {
+            stap(&mut app);
+        }
+        if opbouw {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(22)));
+            stap(&mut app);
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
+            stap(&mut app);
+        }
+        opname(&mut app)
+    };
+    let gelijk = beeld(&mut stand, balk(false));
+    let gekleurd = |beeld: &Rgb, x, y| {
+        let p = beeld.get_pixel(x, y).0;
+        p.iter().max().unwrap() - p.iter().min().unwrap() > 35
+    };
+    assert!(gekleurd(&gelijk, 1786, 864), "het voorlaatste segment heeft een partijkleur");
+    assert!(!gekleurd(&gelijk, 1812, 864), "de 75e zetel van de Zetelbalk is neutraal");
+    let zichtbare_tekst = |beeld: &Rgb, y0| {
+        (y0..y0 + 38).map(|y| (1000..1824).filter(|&x| beeld.get_pixel(x, y).0.iter().all(|&c| c > 170)).count()).sum::<usize>()
+    };
+    assert!(zichtbare_tekst(&gelijk, 52) > 40, "de melding over de onbesliste zetel staat in beeld");
+
+    let zaal = beeld(&mut stand, Opdracht::ZetKlaar {
+        graphic: Graphic::Zetelverdeling {
+            set: DOORREKENING.into(), indeling: gedeeld::Indeling::VasteUitslagvolgorde,
+            namen: false, zetels: false, restzetel_voetnoot: false, cijfers: None,
+        },
+        standpunt: None,
+    });
+    let laatste = *stand.zaalprofiel.stoelvolgorde.last().unwrap();
+    assert_eq!(stand.stoelkleuren[laatste], gedeeld::sjabloon::GRIJS);
+    assert!(gekleurd(&zaal, 1786, 870), "het voorlaatste vak van de Zetelstrook heeft een partijkleur");
+    assert!(!gekleurd(&zaal, 1812, 870), "het laatste vak van de Zetelstrook is neutraal");
+
+    stand.voer_uit(&Opdracht::ZetKcniUitslag { uitslag: Some(KcniUitslag {
+        stemwaarde: 20, zetels: [("a".into(), 1)].into(),
+    }) }, &Herkomst { door: "Proef", volgnummer: 100, tijd_ms: 0 }).unwrap();
+    assert_eq!(stand.cijfers.set(DOORREKENING).unwrap().totaal(), 75);
+    let zonder = beeld(&mut stand, balk(false));
+    let met = beeld(&mut stand, balk(true));
+    if let Some(map) = bewijs() {
+        std::fs::create_dir_all(&map).unwrap();
+        gelijk.save(map.join("doorrekening-onbeslist.png")).unwrap();
+        zaal.save(map.join("doorrekening-zetelstrook.png")).unwrap();
+        met.save(map.join("doorrekening-restzetel.png")).unwrap();
+    }
+    assert!(gekleurd(&met, 1812, 864), "een toegewezen 75e zetel heeft wel een partijkleur");
+    assert_eq!(zichtbare_tekst(&zonder, 52), 0);
+    assert!(zichtbare_tekst(&met, 52) > 40, "de aangevinkte restzetelvoetnoot staat in beeld");
 }

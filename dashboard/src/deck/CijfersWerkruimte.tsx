@@ -5,16 +5,18 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Lock, Plus, TriangleAlert, Unlock, Users } from "lucide-react";
 import { useRegie } from "../regie/regie";
 import { inUitslagindeling } from "../cijfers/cijfers";
-import { bronsoorten, doetMee, hoogsteSet, onderdelen, provincies, setsIn, som, vergelijkingsset, zetelaantal } from "../cijfers/onderdelen";
+import { bronsoorten, doetMee, doorrekeningMelding, hoogsteSet, onderdelen, provincialeDoorrekenbron, provincies, setsIn, som, vergelijkingsset, zetelaantal } from "../cijfers/onderdelen";
 import type { Cijfers } from "../typen/Cijfers";
 import type { Onderdeel } from "../typen/Onderdeel";
 import type { Uitslagsortering } from "../typen/Uitslagsortering";
 import type { Cijferset } from "../typen/Cijferset";
+import type { KcniUitslag } from "../typen/KcniUitslag";
 import type { Soort } from "../typen/Soort";
 
 const BIJ = "cijfers";
 
 const PS_ONDERDELEN: Onderdeel[] = ["EersteKamer", ...provincies, "TweedeKamer"];
+const BEWERKBARE_BRONSOORTEN = Object.entries(bronsoorten).filter(([soort]) => soort !== "doorrekening");
 
 function OnderdelenBalk({ cijfers, actief, kies }: {
   cijfers: Cijfers;
@@ -24,10 +26,13 @@ function OnderdelenBalk({ cijfers, actief, kies }: {
   return (
     <nav className="cijfers-zijbalk" aria-label="Onderdelen verkiezingscijfers">
       {PS_ONDERDELEN.map((onderdeel) => {
-        const set = hoogsteSet(setsIn(cijfers, onderdeel));
+        const provinciaal = onderdeel.startsWith("PV");
+        const doorrekenbron = provinciaal ? provincialeDoorrekenbron(cijfers, onderdeel) : undefined;
+        const sets = setsIn(cijfers, onderdeel);
+        const set = doorrekenbron ? sets.find((s) => s.id === doorrekenbron.set) : hoogsteSet(sets);
         const huidigeKamer = onderdeel === "TweedeKamer";
         const naam = onderdelen[onderdeel].naam;
-        const bron = huidigeKamer ? "Zittende Kamer" : set ? bronsoorten[set.soort].naam : "Nog geen cijfers";
+        const bron = huidigeKamer ? "Zittende Kamer" : doorrekenbron?.naam ?? (set ? bronsoorten[set.soort].naam : "Nog geen cijfers");
         const totaal = set ? som(set) : null;
         const aantal = zetelaantal(cijfers, onderdeel);
         return (
@@ -48,16 +53,102 @@ function OnderdelenBalk({ cijfers, actief, kies }: {
                 : <Unlock size={11} aria-label="Bewerkbaar" className="cijfers-open-slot" />)}
             </button>
             {onderdeel === "EersteKamer" && (
-              <div className="cijfers-doorrekening"><span>Doorrekening</span><span>Nog niet beschikbaar</span></div>
+              <div className="cijfers-doorrekening" role="status">
+                <strong>Doorrekening</strong>
+                <span className={Object.keys(cijfers.doorrekening?.ontbrekend ?? {}).length ? "cijfers-doorrekening-wacht" : undefined}>
+                  {doorrekeningMelding(cijfers)}
+                </span>
+                <small>Caribische kiescolleges tellen niet mee.</small>
+                <small>{cijfers.kcni_uitslag ? "KCNI telt mee." : "KCNI wacht op uitslag."}</small>
+              </div>
             )}
           </div>
         );
       })}
       <details className="deck-fold cijfers-kiescollege">
         <summary><ChevronDown size={12} /> Kiescollege en Stemwaarden</summary>
-        <div className="deck-fold-body">Nog niet beschikbaar.</div>
+        <div className="deck-fold-body cijfers-kiesinstellingen">
+          <small>Stemwaarden 2027 · indicaties</small>
+          {provincies.map((provincie) => {
+            const waarde = cijfers.doorrekening?.stemwaarden[provincie];
+            return waarde !== undefined && <StemwaardeInvoer key={provincie} provincie={provincie} waarde={waarde} />;
+          })}
+          <KcniInvoer key={JSON.stringify(cijfers.kcni_uitslag)} cijfers={cijfers} />
+        </div>
       </details>
     </nav>
+  );
+}
+
+function StemwaardeInvoer({ provincie, waarde }: { provincie: Onderdeel; waarde: number }) {
+  const regie = useRegie();
+  const naam = onderdelen[provincie].naam;
+  return (
+    <label className="cijfers-stemwaarderegel">
+      {naam}
+      <input key={waarde} className="input sm mono" type="number" min={1} max={65535}
+        aria-label={`Stemwaarde ${naam}`} defaultValue={waarde}
+        onBlur={async ({ currentTarget: veld }) => {
+          if (veld.valueAsNumber === waarde) return;
+          if (!Number.isInteger(veld.valueAsNumber) || !veld.checkValidity()) {
+            veld.value = String(waarde);
+            return;
+          }
+          const antwoord = await regie.stuur({ soort: "ZetStemwaarde", provincie, stemwaarde: veld.valueAsNumber }, BIJ);
+          if (!antwoord.uitgevoerd) veld.value = String(waarde);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") e.currentTarget.value = String(waarde);
+          if (e.key === "Enter" || e.key === "Escape") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+function KcniInvoer({ cijfers }: { cijfers: Cijfers }) {
+  const regie = useRegie();
+  const [stemwaarde, setStemwaarde] = useState(cijfers.kcni_uitslag?.stemwaarde ?? 0);
+  const [zetels, setZetels] = useState<KcniUitslag["zetels"]>(cijfers.kcni_uitslag?.zetels ?? {});
+  const partijen = cijfers.partijen.filter((p) => doetMee(p, "EersteKamer") || p.sleutel in zetels);
+  const totaal = Object.values(zetels).reduce((som, z) => som + z, 0);
+
+  return (
+    <form className="cijfers-kcni" onSubmit={(e) => {
+      e.preventDefault();
+      void regie.stuur({
+        soort: "ZetKcniUitslag",
+        uitslag: { stemwaarde, zetels: Object.fromEntries(Object.entries(zetels).filter(([, z]) => z > 0)) },
+      }, BIJ);
+    }}>
+      <strong>KCNI-uitslag</strong>
+      <label className="cijfers-stemwaarderegel">
+        Stemwaarde KCNI
+        <input className="input sm mono" type="number" required min={1} max={65535}
+          value={stemwaarde || ""} onChange={(e) => setStemwaarde(e.target.valueAsNumber || 0)} />
+      </label>
+      {partijen.map((p) => (
+        <label className="cijfers-stemwaarderegel" key={p.sleutel}>
+          {p.kort || p.naam}
+          <input className="input sm mono" aria-label={`KCNI-zetels ${p.naam}`}
+            type="number" min={0} max={55} value={zetels[p.sleutel] ?? ""}
+            onChange={(e) => setZetels({ ...zetels, [p.sleutel]: e.target.valueAsNumber || 0 })} />
+        </label>
+      ))}
+      <div className="cijfers-kcni-acties">
+        <button className="btn sm amber" type="submit" disabled={!stemwaarde || totaal < 1 || totaal > 55}>
+          Neem {totaal} zetels mee
+        </button>
+        {cijfers.kcni_uitslag && (
+          <button className="btn sm" type="button" onClick={() => void regie.stuur({ soort: "ZetKcniUitslag", uitslag: null }, BIJ)}>
+            Laat weg
+          </button>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -82,12 +173,14 @@ export function CijfersWerkruimte() {
     ?? (ps ? hoogsteSet(sets) ?? sets[0] : sets[0]);
 
   useEffect(() => {
-    regie.bewerk(sub === "sets" ? actief?.id ?? null : null);
+    regie.bewerk(sub === "sets" && actief?.soort !== "doorrekening" ? actief?.id ?? null : null);
     return () => regie.bewerk(null);
   }, [sub, actief?.id]);
 
   if (!stand) return null;
 
+  const automatisch = actief?.soort === "doorrekening";
+  const onbeslist = actief?.doorrekening?.onbeslist?.aantal ?? 0;
   const totaal = actief ? som(actief) : 0;
   const capaciteit = zetelaantal(stand.cijfers, onderdeel);
   const anderen = regie.bewerkingen.filter((b) => b.set === actief?.id);
@@ -98,7 +191,7 @@ export function CijfersWerkruimte() {
   const relevantePartijen = (ps
     ? inUitslagindeling(stand.cijfers, stand.uitslagindeling)
     : stand.cijfers.partijen
-  ).filter((p) => actief?.historisch
+  ).filter((p) => actief?.historisch || automatisch
     ? (actief.zetels[p.sleutel] ?? 0) > 0
     : doetMee(p, onderdeel)
   );
@@ -189,8 +282,9 @@ export function CijfersWerkruimte() {
               <>
                 <span className={`chip ${totaal === capaciteit ? "preview" : "warn"} mono`}>
                   {totaal} / {capaciteit}
+                  {onbeslist > 0 && ` · ${onbeslist} onbeslist`}
                 </span>
-                <button
+                {automatisch ? <span className="chip"><Lock size={12} /> Automatisch</span> : <button
                   type="button"
                   className="btn sm"
                   onClick={() =>
@@ -202,7 +296,7 @@ export function CijfersWerkruimte() {
                 >
                   {actief.vergrendeld ? <Lock size={12} /> : <Unlock size={12} />}
                   {actief.vergrendeld ? "Vergrendeld" : "Vergrendel"}
-                </button>
+                </button>}
               </>
             )}
             {!alleenLezen && sub === "sets" && (
@@ -247,7 +341,7 @@ export function CijfersWerkruimte() {
               autoFocus
             />
             <select aria-label="Bronsoort" className="select sm" style={{ width: 160 }} value={nieuwSoort} onChange={(e) => setNieuwSoort(e.target.value as Soort)}>
-              {Object.entries(bronsoorten).map(([soort, bron]) => <option key={soort} value={soort}>{bron.naam}</option>)}
+              {BEWERKBARE_BRONSOORTEN.map(([soort, bron]) => <option key={soort} value={soort}>{bron.naam}</option>)}
             </select>
             <button type="button" className="btn sm amber" onClick={() => void maakSet()}>
               Maak set

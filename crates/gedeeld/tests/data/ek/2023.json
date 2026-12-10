@@ -1,0 +1,38 @@
+{
+  "stemmen": {
+    "50PLUS": 3264,
+    "BBB": 36976,
+    "CDA": 13136,
+    "ChristenUnie": 6595,
+    "D66": 11144,
+    "Forum voor Democratie": 4866,
+    "GROENLINKS": 17313,
+    "JA21": 8289,
+    "Onafhankelijke Politiek Nederland (OPNL)": 3183,
+    "PVV (Partij voor de Vrijheid)": 10922,
+    "Partij van de Arbeid (P.v.d.A.)": 15862,
+    "Partij voor de Dieren": 8560,
+    "SP (Socialistische Partij)": 7404,
+    "Staatkundig Gereformeerde Partij (SGP)": 4436,
+    "VVD": 22194,
+    "Volt": 4826
+  },
+  "zetels": {
+    "50PLUS": 1,
+    "BBB": 16,
+    "CDA": 6,
+    "ChristenUnie": 3,
+    "D66": 5,
+    "Forum voor Democratie": 2,
+    "GROENLINKS": 7,
+    "JA21": 3,
+    "Onafhankelijke Politiek Nederland (OPNL)": 1,
+    "PVV (Partij voor de Vrijheid)": 4,
+    "Partij van de Arbeid (P.v.d.A.)": 7,
+    "Partij voor de Dieren": 3,
+    "SP (Socialistische Partij)": 3,
+    "Staatkundig Gereformeerde Partij (SGP)": 2,
+    "VVD": 10,
+    "Volt": 2
+  }
+}

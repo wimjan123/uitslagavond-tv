@@ -2001,13 +2001,39 @@ input[type="checkbox"] {
 
 .cijfers-doorrekening {
   display: flex;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 4px 8px 7px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px 8px;
   margin-bottom: 4px;
   font-size: 11px;
   border-bottom: 1px solid var(--hairline);
 }
+
+.cijfers-doorrekening strong { color: var(--text); font-size: 12px; }
+.cijfers-doorrekening-wacht { color: var(--amber); }
+.cijfers-doorrekening small { font-size: 11px; }
+
+.cijfers-kiesinstellingen,
+.cijfers-kcni {
+  display: grid;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.cijfers-kcni {
+  margin-top: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+.cijfers-kcni strong { color: var(--text); }
+.cijfers-stemwaarderegel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 68px;
+  gap: 8px;
+  align-items: center;
+}
+.cijfers-kcni-acties { display: flex; flex-wrap: wrap; gap: 5px; }
+.cijfers-restzetelkeuze { display: flex; align-items: center; gap: 6px; }
 
 .cijfers-kamerregel {
   border-top: 1px solid var(--hairline);

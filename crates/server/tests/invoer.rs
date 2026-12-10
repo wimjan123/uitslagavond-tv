@@ -203,3 +203,57 @@ async fn invoermap_verwerkt_alleen_gewijzigde_bestanden_en_bewaart_sets_en_slotj
     assert!(s.stand.cijfers.set("open").is_some());
     server.stop().await;
 }
+
+#[tokio::test]
+async fn doorrekening_weigert_voorbereiding_en_take_bij_ontbrekende_provincie() {
+    use gedeeld::cijfers::{Onderdeel, Soort};
+    use gedeeld::doorrekening::{DOORREKENING, KcniUitslag};
+
+    let map = tempfile::tempdir().unwrap();
+    let bestand = map.path().join("ps.json");
+    let mut invoer: serde_json::Value = serde_json::from_str(include_str!(
+        "../../gedeeld/tests/data/ek/ps-2023.json"
+    )).unwrap();
+    let laatste_provincie = invoer["sets"].as_array_mut().unwrap().pop().unwrap();
+    std::fs::write(&bestand, invoer.to_string()).unwrap();
+    let server = start(&map.path().join("server"), &bestand).await;
+    wacht_op(&server, |s| s.stand.cijfers.sets.len() == 11).await;
+    opdracht(&server, &Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten }).await;
+    let klaar: Opdracht = serde_json::from_value(serde_json::json!({
+        "soort": "ZetKlaar", "graphic": {"sjabloon": "Zetelbalk", "set": DOORREKENING}
+    })).unwrap();
+    let blokkade = |antwoord| {
+        let BerichtVanServer::Geweigerd { reden } = antwoord else { panic!("Doorrekening toegestaan") };
+        assert_eq!(reden, "Nog 1 provincies zonder cijfers");
+    };
+    blokkade(opdracht(&server, &klaar).await);
+
+    invoer["sets"].as_array_mut().unwrap().push(laatste_provincie);
+    std::fs::write(&bestand, invoer.to_string()).unwrap();
+    let s = wacht_op(&server, |s| s.stand.cijfers.set(DOORREKENING).is_some()).await;
+    let set = s.stand.cijfers.set(DOORREKENING).unwrap();
+    assert_eq!(set.soort, Soort::Doorrekening);
+    assert!(matches!(opdracht(&server, &Opdracht::OntgrendelSet {
+        set: DOORREKENING.into(),
+    }).await, BerichtVanServer::Geweigerd { .. }));
+    let gewogen = set.stemmen.as_ref().unwrap()["VVD"];
+    let kcni = KcniUitslag { stemwaarde: 20, zetels: [("VVD".into(), 25)].into() };
+    assert!(matches!(opdracht(&server, &Opdracht::ZetKcniUitslag { uitslag: Some(kcni) }).await,
+        BerichtVanServer::Uitgevoerd { .. }));
+    let s = stand(&server).await;
+    assert_eq!(s.stand.cijfers.set(DOORREKENING).unwrap().stemmen.as_ref().unwrap()["VVD"], gewogen + 500);
+    let oud = s.stand.cijfers.set(DOORREKENING).unwrap().stemmen.as_ref().unwrap()["BBB"];
+    let correctie = Opdracht::ZetStemwaarde { provincie: Onderdeel::PV20, stemwaarde: 140 };
+    assert!(matches!(opdracht(&server, &correctie).await, BerichtVanServer::Uitgevoerd { .. }));
+    let s = stand(&server).await;
+    assert!(s.stand.cijfers.set(DOORREKENING).unwrap().stemmen.as_ref().unwrap()["BBB"] > oud);
+    assert!(matches!(opdracht(&server, &klaar).await, BerichtVanServer::Uitgevoerd { .. }));
+
+    let correctie = Opdracht::ZetZetels { set: "PV31".into(), partij: "BBB".into(), zetels: 0 };
+    assert!(matches!(opdracht(&server, &correctie).await, BerichtVanServer::Uitgevoerd { .. }));
+    blokkade(opdracht(&server, &Opdracht::Toon { versie: None }).await);
+    let s = stand(&server).await;
+    assert!(s.stand.ether.is_none());
+    assert!(s.stand.graphic_voor_voorbeeld().is_none());
+    server.stop().await;
+}

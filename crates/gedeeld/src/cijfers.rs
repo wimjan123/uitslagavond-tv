@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::doorrekening::{DOORREKENING, DoorrekeningDetails, DoorrekeningStatus, KcniUitslag};
+
 pub use crate::onderdeel::{Onderdeel, OnderdeelInstellingen, Uitslagsortering};
 
 /// Sleutel in `zetels` voor de Zetels van partijen die een set niet apart noemt.
@@ -25,6 +27,15 @@ pub struct Cijfers {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(as = "Option<_>", optional)]
     pub onderdelen: BTreeMap<Onderdeel, OnderdeelInstellingen>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub stemwaarden: BTreeMap<Onderdeel, u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kcni_uitslag: Option<KcniUitslag>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub doorrekening: Option<DoorrekeningStatus>,
     /// Afwijkende capaciteit van een lokaal Tweede Kamer-zaalprofiel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -111,6 +122,7 @@ pub enum Soort {
     Tussenstand,
     VoorlopigeUitslag,
     Uitslag,
+    Doorrekening,
 }
 
 impl Soort {
@@ -119,7 +131,7 @@ impl Soort {
             Self::Peiling => 0,
             Self::Exitpoll => 1,
             Self::Tussenstand => 2,
-            Self::Prognose | Self::VoorlopigeUitslag => 3,
+            Self::Prognose | Self::VoorlopigeUitslag | Self::Doorrekening => 3,
             Self::Uitslag => 4,
         }
     }
@@ -149,6 +161,9 @@ pub struct Cijferset {
     pub zetels: BTreeMap<String, u16>,
     #[ts(type = "Record<string, number> | null")]
     pub stemmen: Option<BTreeMap<String, u64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub doorrekening: Option<DoorrekeningDetails>,
     /// Vergrendeld: de server weigert elke wijziging, ook uit het invoerbestand.
     pub vergrendeld: bool,
     /// Stijgt bij elke wijziging van de cijfers. Een Graphic die met een lagere versie in
@@ -224,6 +239,14 @@ impl Cijfers {
         self.onderdelen.get(&onderdeel)
             .and_then(|i| i.zetelaantal)
             .or_else(|| onderdeel.is_provincie().then(|| onderdeel.standaard_zetelaantal()))
+    }
+
+    pub(crate) fn zetelaantal_van_set(&self, set: &Cijferset) -> Option<u16> {
+        if set.soort == Soort::Doorrekening {
+            Some(crate::doorrekening::EK_ZETELS)
+        } else {
+            self.zetelaantal_voor_graphic(set.onderdeel)
+        }
     }
 
     pub fn meerderheid(&self, onderdeel: Onderdeel) -> u16 {
@@ -340,6 +363,12 @@ pub struct Invoer {
     #[ts(as = "Option<_>", optional)]
     pub onderdelen: BTreeMap<Onderdeel, OnderdeelInstellingen>,
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub stemwaarden: BTreeMap<Onderdeel, u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kcni_uitslag: Option<KcniUitslag>,
+    #[serde(default)]
     pub vergelijk_met: Option<String>,
     /// Wat bij het lezen al onleesbaar bleek.
     #[serde(default)]
@@ -446,6 +475,24 @@ impl Invoer {
                 }),
             }
         }
+        if let Some(stemwaarden) = veld.get("stemwaarden") {
+            match serde_json::from_value(stemwaarden.clone()) {
+                Ok(waarden) => invoer.stemwaarden = waarden,
+                Err(e) => invoer.onleesbaar.push(Overgeslagen {
+                    wat: "stemwaarden".into(),
+                    reden: format!("Stemwaarden onleesbaar: {e}"),
+                }),
+            }
+        }
+        if let Some(kcni) = veld.get("kcni_uitslag") {
+            match serde_json::from_value(kcni.clone()) {
+                Ok(uitslag) => invoer.kcni_uitslag = uitslag,
+                Err(e) => invoer.onleesbaar.push(Overgeslagen {
+                    wat: "kcni_uitslag".into(),
+                    reden: format!("KCNI-uitslag onleesbaar: {e}"),
+                }),
+            }
+        }
         for p in lijst(veld.get("partijen")) {
             match serde_json::from_value::<InvoerPartij>(p.clone()) {
                 Ok(p) => invoer.partijen.push(p),
@@ -527,6 +574,14 @@ pub fn tijdelijke_kleur<'a>(in_gebruik: impl Iterator<Item = &'a str> + Clone) -
 /// Waarom de server een Opdracht over partijen of cijfersets niet uitvoert.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum CijferWeigering {
+    #[error("Nog {0} provincies zonder cijfers")]
+    DoorrekeningOntbreekt(usize),
+    #[error("de Doorrekening wordt automatisch berekend")]
+    AutomatischeDoorrekening,
+    #[error("een Provincie heeft een positieve gehele stemwaarde nodig")]
+    OngeldigeStemwaarde,
+    #[error("de KCNI-uitslag vereist een positieve stemwaarde en 1 tot en met 55 zetels")]
+    OngeldigeKcniUitslag,
     #[error("er is geen Partij \"{0}\"")]
     OnbekendePartij(String),
     #[error("er is geen set \"{0}\"")]
@@ -679,11 +734,14 @@ impl Cijfers {
 
     /// Maakt een lege set, met een `id` uit de naam.
     pub fn maak_set_in(&mut self, onderdeel: Onderdeel, soort: Soort, label: &str) -> Result<&Cijferset, CijferWeigering> {
+        if soort == Soort::Doorrekening {
+            return Err(CijferWeigering::AutomatischeDoorrekening);
+        }
         let label = label.trim();
         if label.is_empty() {
             return Err(CijferWeigering::LabelLeeg);
         }
-        let id = vrije_sleutel(&kaal(label), |s| self.set(s).is_some());
+        let id = vrije_sleutel(&kaal(label), |s| s == DOORREKENING || self.set(s).is_some());
         self.sets.push(Cijferset {
             id,
             onderdeel,
@@ -717,6 +775,7 @@ impl Cijfers {
     }
 
     pub fn controleer_onderdeel(&self, id: &str, onderdeel: Onderdeel) -> Result<&Cijferset, CijferWeigering> {
+        self.controleer_doorrekening_set(id)?;
         let set = self.set(id).ok_or_else(|| CijferWeigering::OnbekendeSet(id.into()))?;
         if set.onderdeel != onderdeel {
             return Err(CijferWeigering::VerschillendeOnderdelen);
@@ -743,6 +802,9 @@ impl Cijfers {
 
     /// Zet de Zetels van één Partij in een set.
     pub fn zet_zetels(&mut self, set: &str, partij: &str, zetels: u16) -> Result<(), CijferWeigering> {
+        if set == DOORREKENING {
+            return Err(CijferWeigering::AutomatischeDoorrekening);
+        }
         let cijfers = self.set(set).ok_or_else(|| CijferWeigering::OnbekendeSet(set.into()))?;
         if partij != OVERIG {
             let p = self.partij(partij).ok_or_else(|| CijferWeigering::OnbekendePartij(partij.into()))?;
@@ -770,6 +832,9 @@ impl Cijfers {
     }
 
     pub fn vergrendel(&mut self, set: &str, dicht: bool) -> Result<(), CijferWeigering> {
+        if set == DOORREKENING {
+            return Err(CijferWeigering::AutomatischeDoorrekening);
+        }
         self.set_mut(set)?.vergrendeld = dicht;
         Ok(())
     }
@@ -857,6 +922,16 @@ impl Cijfers {
             if instellingen.sortering.is_some() {
                 huidig.sortering = instellingen.sortering;
             }
+        }
+        for (&provincie, &waarde) in &invoer.stemwaarden {
+            if let Err(fout) = self.zet_stemwaarde(provincie, waarde) {
+                m.waarschuwingen.push(format!("{provincie:?}: {fout}"));
+            }
+        }
+        if let Some(kcni) = &invoer.kcni_uitslag
+            && let Err(fout) = self.zet_kcni_uitslag(Some(kcni))
+        {
+            m.waarschuwingen.push(fout.to_string());
         }
         self.lees_sets(&invoer.sets, &mut m);
         if let Some(id) = &invoer.vergelijk_met {
@@ -972,6 +1047,10 @@ impl Cijfers {
                     reden,
                 });
             };
+            if s.id == DOORREKENING || s.soort == Soort::Doorrekening {
+                overslaan(CijferWeigering::AutomatischeDoorrekening.to_string());
+                continue;
+            }
             if s.id.trim().is_empty() {
                 overslaan("set zonder id".into());
                 continue;
@@ -1018,6 +1097,7 @@ impl Cijfers {
                 stemmen: s.stemmen.clone(),
                 vergrendeld: s.vergrendeld.unwrap_or(s.historisch),
                 versie: 1,
+                doorrekening: None,
             };
             let totaal = nieuw.totaal();
             match self.sets.iter_mut().find(|o| o.id == s.id) {

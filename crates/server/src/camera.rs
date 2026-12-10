@@ -2277,6 +2277,7 @@ mod tests {
             namen: true,
             zetels: true,
             indeling: gedeeld::Indeling::Uitslagindeling,
+            restzetel_voetnoot: false,
             cijfers: None,
         };
         let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());

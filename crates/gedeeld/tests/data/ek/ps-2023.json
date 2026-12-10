@@ -1,0 +1,651 @@
+{
+  "partijen": [
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "GROENLINKS",
+      "sleutel": "GROENLINKS"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "PvdA",
+      "sleutel": "PvdA"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "Forum voor Democratie",
+      "sleutel": "Forum voor Democratie"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29"
+      ],
+      "naam": "ChristenUnie",
+      "sleutel": "ChristenUnie"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "SP",
+      "sleutel": "SP"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "VVD",
+      "sleutel": "VVD"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "CDA",
+      "sleutel": "CDA"
+    },
+    {
+      "doet_mee_in": [
+        "PV20"
+      ],
+      "naam": "Groninger Belang",
+      "regionaal": true,
+      "sleutel": "Groninger Belang"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "D66",
+      "sleutel": "D66"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "PVV",
+      "sleutel": "PVV"
+    },
+    {
+      "doet_mee_in": [
+        "PV20"
+      ],
+      "naam": "Partij voor het Noorden",
+      "regionaal": true,
+      "sleutel": "Partij voor het Noorden"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "Partij voor de Dieren",
+      "sleutel": "Partij voor de Dieren"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV21",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "BBB",
+      "sleutel": "BBB"
+    },
+    {
+      "doet_mee_in": [
+        "PV20",
+        "EersteKamer",
+        "PV22",
+        "PV23",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV30"
+      ],
+      "naam": "Volt",
+      "sleutel": "Volt"
+    },
+    {
+      "doet_mee_in": [
+        "PV21"
+      ],
+      "naam": "FNP",
+      "regionaal": true,
+      "sleutel": "FNP"
+    },
+    {
+      "doet_mee_in": [
+        "PV21",
+        "EersteKamer",
+        "PV22",
+        "PV23",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV29",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "JA21",
+      "sleutel": "JA21"
+    },
+    {
+      "doet_mee_in": [
+        "PV21"
+      ],
+      "naam": "Provinciaal Belang Fryslân",
+      "regionaal": true,
+      "sleutel": "Provinciaal Belang Fryslân"
+    },
+    {
+      "doet_mee_in": [
+        "PV22"
+      ],
+      "naam": "Sterk Lokaal Drenthe",
+      "regionaal": true,
+      "sleutel": "Sterk Lokaal Drenthe"
+    },
+    {
+      "doet_mee_in": [
+        "PV23",
+        "EersteKamer",
+        "PV24",
+        "PV25",
+        "PV26",
+        "PV28",
+        "PV29"
+      ],
+      "naam": "SGP",
+      "sleutel": "SGP"
+    },
+    {
+      "doet_mee_in": [
+        "PV24",
+        "EersteKamer",
+        "PV25",
+        "PV26",
+        "PV27",
+        "PV28",
+        "PV30",
+        "PV31"
+      ],
+      "naam": "50PLUS",
+      "sleutel": "50PLUS"
+    },
+    {
+      "doet_mee_in": [
+        "PV24"
+      ],
+      "naam": "SterkLokaalFlevoland",
+      "regionaal": true,
+      "sleutel": "SterkLokaalFlevoland"
+    },
+    {
+      "doet_mee_in": [
+        "PV29"
+      ],
+      "ek_koppeling": {
+        "PV29": "PvdA"
+      },
+      "naam": "Partij van de Arbeid (P.v.d.A.) / GROENLINKS",
+      "sleutel": "Partij van de Arbeid (P.v.d.A.) / GROENLINKS"
+    },
+    {
+      "doet_mee_in": [
+        "PV29"
+      ],
+      "naam": "Partij voor Zeeland (PVZ)",
+      "regionaal": true,
+      "sleutel": "Partij voor Zeeland (PVZ)"
+    },
+    {
+      "doet_mee_in": [
+        "PV30"
+      ],
+      "naam": "Lokaal Brabant",
+      "regionaal": true,
+      "sleutel": "Lokaal Brabant"
+    },
+    {
+      "doet_mee_in": [
+        "PV30"
+      ],
+      "ek_koppeling": {
+        "PV30": "ChristenUnie"
+      },
+      "naam": "ChristenUnie-SGP",
+      "sleutel": "ChristenUnie-SGP"
+    },
+    {
+      "doet_mee_in": [
+        "PV31"
+      ],
+      "naam": "LOKAAL-LIMBURG",
+      "regionaal": true,
+      "sleutel": "LOKAAL-LIMBURG"
+    },
+    {
+      "doet_mee_in": [
+        "EersteKamer"
+      ],
+      "naam": "OPNL",
+      "sleutel": "opnl"
+    }
+  ],
+  "sets": [
+    {
+      "id": "PV20",
+      "label": "PS 2023 Groningen",
+      "onderdeel": "PV20",
+      "soort": "uitslag",
+      "zetels": {
+        "BBB": 12,
+        "CDA": 2,
+        "ChristenUnie": 3,
+        "D66": 2,
+        "Forum voor Democratie": 1,
+        "GROENLINKS": 5,
+        "Groninger Belang": 3,
+        "PVV": 2,
+        "Partij voor de Dieren": 2,
+        "Partij voor het Noorden": 1,
+        "PvdA": 5,
+        "SP": 2,
+        "VVD": 2,
+        "Volt": 1
+      }
+    },
+    {
+      "id": "PV21",
+      "label": "PS 2023 Fryslan",
+      "onderdeel": "PV21",
+      "soort": "uitslag",
+      "zetels": {
+        "BBB": 14,
+        "CDA": 4,
+        "ChristenUnie": 2,
+        "D66": 1,
+        "FNP": 4,
+        "Forum voor Democratie": 1,
+        "GROENLINKS": 3,
+        "JA21": 1,
+        "PVV": 2,
+        "Partij voor de Dieren": 1,
+        "Provinciaal Belang Fryslân": 1,
+        "PvdA": 5,
+        "SP": 1,
+        "VVD": 3
+      }
+    },
+    {
+      "id": "PV22",
+      "label": "PS 2023 Drenthe",
+      "onderdeel": "PV22",
+      "soort": "uitslag",
+      "zetels": {
+        "BBB": 17,
+        "CDA": 3,
+        "ChristenUnie": 2,
+        "D66": 1,
+        "Forum voor Democratie": 1,
+        "GROENLINKS": 2,
+        "JA21": 1,
+        "PVV": 2,
+        "Partij voor de Dieren": 2,
+        "PvdA": 4,
+        "SP": 2,
+        "Sterk Lokaal Drenthe": 1,
+        "VVD": 4,
+        "Volt": 1
+      }
+    },
+    {
+      "id": "PV23",
+      "label": "PS 2023 Overijssel",
+      "onderdeel": "PV23",
+      "soort": "uitslag",
+      "zetels": {
+        "BBB": 17,
+        "CDA": 4,
+        "ChristenUnie": 3,
+        "D66": 2,
+        "Forum voor Democratie": 1,
+        "GROENLINKS": 4,
+        "JA21": 2,
+        "PVV": 2,
+        "Partij voor de Dieren": 1,
+        "PvdA": 3,
+        "SGP": 2,
+        "SP": 1,
+        "VVD": 4,
+        "Volt": 1
+      }
+    },
+    {
+      "id": "PV24",
+      "label": "PS 2023 Flevoland",
+      "onderdeel": "PV24",
+      "soort": "uitslag",
+      "zetels": {
+        "50PLUS": 1,
+        "BBB": 10,
+        "CDA": 2,
+        "ChristenUnie": 2,
+        "D66": 2,
+        "Forum voor Democratie": 2,
+        "GROENLINKS": 3,
+        "JA21": 2,
+        "PVV": 3,
+        "Partij voor de Dieren": 2,
+        "PvdA": 3,
+        "SGP": 2,
+        "SP": 2,
+        "SterkLokaalFlevoland": 1,
+        "VVD": 4
+      }
+    },
+    {
+      "id": "PV25",
+      "label": "PS 2023 Gelderland",
+      "onderdeel": "PV25",
+      "soort": "uitslag",
+      "zetels": {
+        "50PLUS": 1,
+        "BBB": 14,
+        "CDA": 4,
+        "ChristenUnie": 3,
+        "D66": 3,
+        "Forum voor Democratie": 1,
+        "GROENLINKS": 5,
+        "JA21": 2,
+        "PVV": 2,
+        "Partij voor de Dieren": 2,
+        "PvdA": 5,
+        "SGP": 3,
+        "SP": 2,
+        "VVD": 6,
+        "Volt": 2
+      }
+    },
+    {
+      "id": "PV26",
+      "label": "PS 2023 Utrecht",
+      "onderdeel": "PV26",
+      "soort": "uitslag",
+      "zetels": {
+        "50PLUS": 1,
+        "BBB": 7,
+        "CDA": 4,
+        "ChristenUnie": 3,
+        "D66": 5,
+        "Forum voor Democratie": 1,
+        "GROENLINKS": 7,
+        "JA21": 2,
+        "PVV": 2,
+        "Partij voor de Dieren": 3,
+        "PvdA": 3,
+        "SGP": 2,
+        "SP": 1,
+        "VVD": 6,
+        "Volt": 2
+      }
+    },
+    {
+      "id": "PV27",
+      "label": "PS 2023 NoordHolland",
+      "onderdeel": "PV27",
+      "soort": "uitslag",
+      "zetels": {
+        "50PLUS": 2,
+        "BBB": 8,
+        "CDA": 2,
+        "ChristenUnie": 1,
+        "D66": 4,
+        "Forum voor Democratie": 2,
+        "GROENLINKS": 7,
+        "JA21": 3,
+        "PVV": 3,
+        "Partij voor de Dieren": 4,
+        "PvdA": 7,
+        "SP": 2,
+        "VVD": 8,
+        "Volt": 2
+      }
+    },
+    {
+      "id": "PV28",
+      "label": "PS 2023 ZuidHolland",
+      "onderdeel": "PV28",
+      "soort": "uitslag",
+      "zetels": {
+        "50PLUS": 1,
+        "BBB": 8,
+        "CDA": 4,
+        "ChristenUnie": 2,
+        "D66": 4,
+        "Forum voor Democratie": 2,
+        "GROENLINKS": 6,
+        "JA21": 4,
+        "PVV": 4,
+        "Partij voor de Dieren": 3,
+        "PvdA": 4,
+        "SGP": 2,
+        "SP": 2,
+        "VVD": 8,
+        "Volt": 1
+      }
+    },
+    {
+      "id": "PV29",
+      "label": "PS 2023 Zeeland",
+      "onderdeel": "PV29",
+      "soort": "uitslag",
+      "zetels": {
+        "BBB": 9,
+        "CDA": 5,
+        "ChristenUnie": 1,
+        "D66": 1,
+        "Forum voor Democratie": 1,
+        "JA21": 1,
+        "PVV": 2,
+        "Partij van de Arbeid (P.v.d.A.) / GROENLINKS": 6,
+        "Partij voor Zeeland (PVZ)": 2,
+        "Partij voor de Dieren": 1,
+        "SGP": 5,
+        "SP": 1,
+        "VVD": 4
+      }
+    },
+    {
+      "id": "PV30",
+      "label": "PS 2023 NoordBrabant",
+      "onderdeel": "PV30",
+      "soort": "uitslag",
+      "zetels": {
+        "50PLUS": 1,
+        "BBB": 11,
+        "CDA": 4,
+        "ChristenUnie-SGP": 1,
+        "D66": 4,
+        "Forum voor Democratie": 1,
+        "GROENLINKS": 5,
+        "JA21": 2,
+        "Lokaal Brabant": 2,
+        "PVV": 4,
+        "Partij voor de Dieren": 2,
+        "PvdA": 4,
+        "SP": 4,
+        "VVD": 9,
+        "Volt": 1
+      }
+    },
+    {
+      "id": "PV31",
+      "label": "PS 2023 Limburg",
+      "onderdeel": "PV31",
+      "soort": "uitslag",
+      "zetels": {
+        "50PLUS": 1,
+        "BBB": 10,
+        "CDA": 5,
+        "D66": 3,
+        "Forum voor Democratie": 1,
+        "GROENLINKS": 4,
+        "JA21": 2,
+        "LOKAAL-LIMBURG": 2,
+        "PVV": 6,
+        "Partij voor de Dieren": 2,
+        "PvdA": 3,
+        "SP": 3,
+        "VVD": 5
+      }
+    }
+  ],
+  "stemwaarden": {
+    "PV20": 139,
+    "PV21": 153,
+    "PV22": 117,
+    "PV23": 252,
+    "PV24": 109,
+    "PV25": 388,
+    "PV26": 283,
+    "PV27": 537,
+    "PV28": 692,
+    "PV29": 100,
+    "PV30": 478,
+    "PV31": 240
+  }
+}

@@ -184,13 +184,13 @@ fn kleur_voorbeeld_stoelen(
     let Some(huidig) = &standen.huidig else { return };
     let stand = &huidig.stand;
 
-    let kleuren: Vec<Kleur> = if let Some(sb) = &stand.klaar_stoelbeeld {
+    let kleuren: Vec<Kleur> = if let Some(sb) = stand.stoelbeeld_voor_voorbeeld() {
         if matches!(sb.bron, gedeeld::Stoelbron::Uit) {
             Vec::new()
         } else {
             stand.klaar_stoelkleuren.clone()
         }
-    } else if let Some(klaar) = &stand.klaar {
+    } else if let Some(klaar) = stand.graphic_voor_voorbeeld() {
         if let Some(g_kleuren) = klaar.graphic.stoelkleuren_voor(&profiel.0) {
             g_kleuren
         } else {
@@ -201,8 +201,7 @@ fn kleur_voorbeeld_stoelen(
     };
 
     let kracht_u8 = stand
-        .klaar_stoelbeeld
-        .as_ref()
+        .stoelbeeld_voor_voorbeeld()
         .and_then(|sb| sb.kleurkracht)
         .unwrap_or(stand.stijl.kleurkracht);
     let kracht = f32::from(kracht_u8.min(100)) / 100.0;

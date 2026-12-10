@@ -46,7 +46,7 @@ impl Proef {
 }
 
 fn zetelverdeling() -> Graphic {
-    Graphic::Zetelverdeling { set: "prognose".into(), namen: true, zetels: true, indeling: Indeling::Uitslagindeling, cijfers: None }
+    Graphic::Zetelverdeling { set: "prognose".into(), namen: true, zetels: true, indeling: Indeling::Uitslagindeling, restzetel_voetnoot: false, cijfers: None }
 }
 
 fn titelkaart(kop: &str) -> Graphic {
