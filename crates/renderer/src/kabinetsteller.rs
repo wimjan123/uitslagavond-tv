@@ -123,7 +123,7 @@ fn klein(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kam
         getal(commands, bestanden, cijfers, k, l, 38.0, dekking);
         let t = tekst_deel(commands, bestanden, cijfers, &format!("/ {}", k.drempel), l.cijfers, 22.0, l.tekst, Uitlijning::Rechts, dekking);
         commands.entity(t).insert(TextLayout::no_wrap());
-        balk(commands, binnen, k, l, 0.0, top + 42.0, b, 4.0, 5.0, 2.0, dekking);
+        balk(commands, binnen, k, l, 0.0, top + 42.0, b, 4.0, 6.0, 3.0, dekking);
     }
 }
 

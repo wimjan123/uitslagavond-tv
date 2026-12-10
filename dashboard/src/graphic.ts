@@ -36,6 +36,8 @@ export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] =
       return g.cijfers?.coalitiecontext ? "Meerderheid in de Zaal" : "Coalitie in de Zaal";
     case "Coalitiebalk":
       return g.cijfers?.coalitiecontext ? "Meerderheidsbalk" : "Coalitiebalk";
+    case "Kabinetsstand":
+      return "Kabinetsstand";
   }
 }
 
@@ -89,6 +91,7 @@ export function standaardStandpunt(g: Graphic): string {
     case "WinstEnVerlies":
     case "Coalitie":
     case "Coalitiebalk":
+    case "Kabinetsstand":
     case "Eigen":
       return "A";
     case "PartijUitgelicht":
@@ -116,6 +119,7 @@ export function graphicTekst(g: Graphic): string {
     case "Zetelverdeling":
     case "Zetelbalk":
     case "UitslagPerPartij":
+    case "Kabinetsstand":
       return g.cijfers?.set.label ?? g.set;
     case "Persoonskaart":
       return g.gegevens?.naam ?? g.wie.id;
@@ -144,6 +148,9 @@ export function nieuwereCijfers(s: Stand, g: Graphic): boolean {
     const nu = g.zonder_tk_context ? s.coalitiecontext?.koppelingen : s.coalitiecontext;
     if (JSON.stringify(oud) !== JSON.stringify(nu)) return true;
   }
+  // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast
+  if (c.kabinet && (JSON.stringify(c.kabinet) !== JSON.stringify(s.kabinet ?? [])
+    || JSON.stringify(c.coalitiecontext ?? null) !== JSON.stringify(s.coalitiecontext ?? null))) return true;
   const sets = c.vorige ? [c.vorige, c.set] : [c.set];
   return sets.some((set) => s.cijfers.sets.some((x) => x.id === set.id && x.versie > set.versie));
 }

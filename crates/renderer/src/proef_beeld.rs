@@ -1155,7 +1155,7 @@ fn de_meerderheidsbalk_toont_de_tk_context_als_aparte_balk() {
 
 /// Uitzendmodus Provinciale Staten met een EK-prognose, de EK-uitslag van 2023, een Kabinet van
 /// Alfa en Beta en de Tweede Kamer uit Open Data (VOORBEELDGEGEVENS).
-fn stand_met_kabinet(app: &mut App) -> (Stand, impl FnMut(&mut Stand, Opdracht) -> GenummerdeStand) {
+fn stand_met_kabinet(app: &mut App) -> (Stand, impl FnMut(&mut Stand, Opdracht) -> GenummerdeStand + use<>) {
     use gedeeld::kamer::Fractie;
 
     let mut stand = Stand::default();
@@ -1214,7 +1214,7 @@ fn de_kleine_kabinetsteller_staat_rechtsboven_op_zetelbalk_en_zetelverdeling() {
     let mut app = app(kopie("kabinetsteller-klein"));
     app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(Duration::from_secs(30));
     let (mut stand, mut doe) = stand_met_kabinet(&mut app);
-    let mut beeld = |app: &mut App, stand: GenummerdeStand, opbouw: bool| {
+    let beeld = |app: &mut App, stand: GenummerdeStand, opbouw: bool| {
         app.world_mut().resource_mut::<Standen>().huidig = Some(stand);
         for _ in 0..130 {
             stap(app);

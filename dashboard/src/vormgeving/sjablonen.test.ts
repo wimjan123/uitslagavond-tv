@@ -82,3 +82,25 @@ test("een Blok wissen of verplaatsen houdt de naambalk om de goede teksten", () 
   assert.deepEqual(om(verplaatst, 2), [3, 0]);
   assert.equal(verplaatst.blokken[0], s.blokken[3]);
 });
+
+test("de Kabinetsteller is een los Blok: toe te voegen, klein rechtsboven, en hij vraagt een set", () => {
+  const blok = nieuwBlok("Kabinetsteller");
+  assert.equal(blok.soort.blok, "Kabinetsteller");
+  if (blok.soort.blok !== "Kabinetsteller") return;
+  assert.equal(blok.soort.formaat, "Klein");
+  assert.ok(blok.plek.x + blok.plek.breedte <= 1824 && blok.plek.y >= 54, "binnen title safe");
+  const s = nieuwSjabloon([]);
+  s.blokken.push(blok);
+  assert.equal(benodigd(s).set, true);
+  assert.equal(fout(s), null);
+});
+
+test("de Kabinetsstand staat alleen in Uitzendmodus Provinciale Staten in de lijst, met de kleine teller op Zetelbalk en Zetelverdeling", () => {
+  assert.ok(!lijst([], "TweedeKamer").some((r) => r.sjabloon.id === "kabinetsstand"));
+  const ps = lijst([], "ProvincialeStaten").find((r) => r.sjabloon.id === "kabinetsstand");
+  assert.ok(ps);
+  assert.ok(ps.sjabloon.blokken.some((b) => b.soort.blok === "Kabinetsteller" && b.soort.formaat === "Groot"));
+  for (const id of ["zetelbalk", "zetelverdeling"]) {
+    assert.ok(standaardVan(id)!.blokken.some((b) => b.soort.blok === "Kabinetsteller" && b.soort.formaat === "Klein"), id);
+  }
+});

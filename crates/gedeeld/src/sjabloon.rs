@@ -3151,7 +3151,7 @@ fn kabinetsstand() -> Sjabloon {
     Sjabloon {
         id: KABINETSSTAND.into(),
         naam: "Kabinetsstand".into(),
-        groep: "Eerste Kamer".into(),
+        groep: "Coalitiebouwer".into(),
         snelheid: 100,
         achtergrond: Achtergrond::Zaal,
         stoelen: Stoelen::Gegevens,
