@@ -26,7 +26,7 @@ import {
 import { graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
 import { kabinetsregel, kabinetstelling, kanKabinetsteller } from "../kabinet/kabinetsteller";
 import { stoelVan } from "../persoonskaart/persoonskaart";
-import { filterPresets, GROEPEN, presetTitel, statusVan } from "../presets/presets";
+import { filterPresets, GROEPEN, presetInhoud, presetTitel, statusVan } from "../presets/presets";
 import type { Groep } from "../presets/presets";
 import { Schets } from "../presets/Schets";
 import {
@@ -525,6 +525,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         zonder_graphic: zonderGraphic,
         standpunt: effectiefStandpunt,
         stoelbeeld: stoelbeeldDraft,
+        // de Inspector bewerkt het Kaartbeeld niet: dat van de Preset blijft staan
+        kaartbeeld: stand?.presets.find((p) => p.nummer === bewerkPresetNr)?.kaartbeeld,
         overgang: overgangKeuze || undefined,
         overvloei_ms: overgangKeuze === "Overvloeien" ? fadeMs : undefined,
       },
@@ -546,11 +548,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           {
             soort: "BewaarPresetUitgebreid",
             naam: p.naam,
-            graphic: p.zonder_graphic ? undefined : p.graphic,
-            standpunt: p.standpunt,
-            stoelbeeld: p.stoelbeeld,
-            overgang: p.overgang,
-            overvloei_ms: p.overvloei_ms,
+            ...presetInhoud(p),
           },
           PRESETS,
         ),
@@ -562,11 +560,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       {
         soort: "BewaarPresetUitgebreid",
         naam: `${presetTitel(p, stand)} (kopie)`,
-        graphic: p.zonder_graphic ? undefined : p.graphic,
-        standpunt: p.standpunt,
-        stoelbeeld: p.stoelbeeld,
-        overgang: p.overgang,
-        overvloei_ms: p.overvloei_ms,
+        ...presetInhoud(p),
       },
       PRESETS,
     );
@@ -580,12 +574,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         soort: "BewerkPreset",
         nummer: p.nummer,
         naam: nieuw || undefined,
-        graphic: p.zonder_graphic ? undefined : p.graphic,
+        ...presetInhoud(p),
         zonder_graphic: !!p.zonder_graphic,
-        standpunt: p.standpunt,
-        stoelbeeld: p.stoelbeeld,
-        overgang: p.overgang,
-        overvloei_ms: p.overvloei_ms,
       },
       PRESETS,
     );

@@ -1,7 +1,7 @@
 // Presets in het dashboard: `npm test` (node --test). De Presets hier zijn voorbeeldgegevens.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bewaardAls, filterPresets, statusVan } from "./presets.ts";
+import { bewaardAls, filterPresets, presetInhoud, statusVan } from "./presets.ts";
 import type { Graphic } from "../typen/Graphic";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
@@ -56,4 +56,24 @@ test("een Graphic die al zo bewaard is, noemt de Preset", () => {
   assert.equal(bewaardAls(lijst, titelkaart("Een"), "D"), 2);
   assert.equal(bewaardAls(lijst, titelkaart("Een"), "S"), null, "een ander Standpunt is een andere Preset");
   assert.equal(bewaardAls(lijst, titelkaart("Twee"), undefined), null);
+});
+
+test("hernoemen, dupliceren en terugzetten nemen alles van de Preset mee, ook het Kaartbeeld", () => {
+  const kaart = preset(4, titelkaart("leeg"), {
+    zonder_graphic: true,
+    naam: "Utrecht sterkte",
+    standpunt: "kaart-PV26",
+    kaartbeeld: { modus: "Partijsterkte", partij: "glpvda", legenda: true, labels: true },
+    overgang: "Overvloeien",
+    overvloei_ms: 800,
+  });
+  assert.deepEqual(presetInhoud(kaart), {
+    graphic: undefined,
+    standpunt: "kaart-PV26",
+    stoelbeeld: undefined,
+    kaartbeeld: { modus: "Partijsterkte", partij: "glpvda", legenda: true, labels: true },
+    overgang: "Overvloeien",
+    overvloei_ms: 800,
+  });
+  assert.equal(presetInhoud(preset(1, titelkaart("A"))).graphic?.sjabloon, "Titelkaart");
 });
