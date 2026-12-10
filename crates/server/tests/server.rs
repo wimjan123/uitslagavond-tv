@@ -694,10 +694,10 @@ async fn twee_werkplekken_bewerken_dezelfde_set_per_vakje_telt_de_laatste_wijzig
 
     // Voorbeeldgegevens: drie Partijen en een lege Exitpoll.
     for (naam, kort) in [("Alfa Partij", "ALFA"), ("Beta Unie", "BETA"), ("Gamma Lijst", "GAM")] {
-        let o = Opdracht::VoegPartijToe { naam: naam.into(), kort: kort.into(), kleur: None, logo: None, fractie_zonder_lijst: false };
+        let o = Opdracht::VoegPartijToe { naam: naam.into(), kort: kort.into(), kleur: None, logo: None, fractie_zonder_lijst: false, doet_mee_in: None };
         voer_uit(&mut regie, o).await;
     }
-    voer_uit(&mut regie, Opdracht::MaakSet { setsoort: Soort::Exitpoll, label: "Exitpoll".into() }).await;
+    voer_uit(&mut regie, Opdracht::MaakSet { setsoort: Soort::Exitpoll, label: "Exitpoll".into(), onderdeel: None }).await;
 
     // Allebei openen ze de Exitpoll. Elk scherm ziet dat de ander hem open heeft; niets gaat op slot.
     stuur(&mut regie, &BerichtAanServer::Bewerk { set: Some("exitpoll".into()) }).await;

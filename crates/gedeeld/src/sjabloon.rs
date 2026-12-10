@@ -1516,8 +1516,6 @@ fn partijlabels(i: &Invulling, set: Option<&crate::cijfers::Cijferset>, cijfers:
 }
 
 fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_regel: bool, profiel: &Zaalprofiel) -> Inhoud {
-    let totaal_zetels = profiel.stoelaantal as u32;
-    let meerderheid = profiel.meerderheid;
     let (soort, kleur) = (&blok.soort, &blok.kleur);
     let partij_van = |bron: Partijbron| {
         let sleutel = match bron {
@@ -1527,6 +1525,9 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
         sleutel.and_then(|s| cijfers.partij(s))
     };
     let set = || i.set.as_deref().and_then(|s| cijfers.set(s));
+    let (totaal_zetels, meerderheid) = set()
+        .and_then(|s| cijfers.zetelaantal_voor_graphic(s.onderdeel))
+        .map_or((profiel.stoelaantal as u32, profiel.meerderheid), |n| (u32::from(n), u32::from(n / 2 + 1)));
     let vorige_set = || i.vorige_set.as_deref().and_then(|s| cijfers.set(s));
     let volgorde: Vec<String> = cijfers.partijen.iter().map(|p| p.sleutel.clone()).collect();
     // De Partijen met een eigen deel: uit de gekozen (nieuwste) set, ook voor de vorige set.

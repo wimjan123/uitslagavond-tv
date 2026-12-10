@@ -324,6 +324,7 @@ fn een_live_toegevoegde_partij_zonder_kleur_krijgt_een_tijdelijke_kleur_en_kan_m
         kleur: None,
         logo: None,
         fractie_zonder_lijst: false,
+        doet_mee_in: None,
     })
     .unwrap();
     let p = stand.cijfers.partijen.last().unwrap();
@@ -344,6 +345,7 @@ fn een_partij_die_er_al_is_kan_niet_nog_een_keer_erbij() {
         kleur: None,
         logo: None,
         fractie_zonder_lijst: false,
+        doet_mee_in: None,
     })
     .unwrap_err();
     assert_eq!(fout.to_string(), "ALFA staat al in de partijlijst");
@@ -371,20 +373,90 @@ fn aanvullen_verandert_alleen_de_velden_die_meegaan_en_een_eigen_kleur_vervangt_
 #[test]
 fn een_nieuwe_set_begint_leeg_en_de_vergelijkingsset_bepaalt_winst_en_verlies() {
     let mut stand = stand_uit(VOORBEELD);
-    voer_uit(&mut stand, Opdracht::MaakSet { setsoort: Soort::Prognose, label: "Prognose 22:00".into() }).unwrap();
-    voer_uit(&mut stand, Opdracht::MaakSet { setsoort: Soort::Prognose, label: "Prognose 22.00".into() }).unwrap();
+    voer_uit(&mut stand, Opdracht::MaakSet { setsoort: Soort::Prognose, label: "Prognose 22:00".into(), onderdeel: None }).unwrap();
+    voer_uit(&mut stand, Opdracht::MaakSet { setsoort: Soort::Prognose, label: "Prognose 22.00".into(), onderdeel: None }).unwrap();
     let ids: Vec<&str> = stand.cijfers.sets.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["vorige", "exit", "prognose2200", "prognose2200-2"]);
     let nieuw = stand.cijfers.set("prognose2200").unwrap();
     assert_eq!((nieuw.totaal(), nieuw.vergrendeld, nieuw.soort), (0, false, Soort::Prognose));
 
     voer_uit(&mut stand, Opdracht::ZetZetels { set: "prognose2200".into(), partij: "alfa".into(), zetels: 64 }).unwrap();
-    voer_uit(&mut stand, Opdracht::KiesVergelijkingsset { set: Some("exit".into()) }).unwrap();
+    voer_uit(&mut stand, Opdracht::KiesVergelijkingsset { set: Some("exit".into()), onderdeel: None }).unwrap();
     assert_eq!(regels(&stand, "prognose2200")[0], ("alfa".into(), "+2".into()));
 
-    let fout = voer_uit(&mut stand, Opdracht::KiesVergelijkingsset { set: Some("weg".into()) }).unwrap_err();
+    let fout = voer_uit(&mut stand, Opdracht::KiesVergelijkingsset { set: Some("weg".into()), onderdeel: None }).unwrap_err();
     assert_eq!(fout.to_string(), "er is geen set \"weg\"");
     assert_eq!(stand.cijfers.vergelijk_met.as_deref(), Some("exit"));
-    voer_uit(&mut stand, Opdracht::KiesVergelijkingsset { set: None }).unwrap();
+    voer_uit(&mut stand, Opdracht::KiesVergelijkingsset { set: None, onderdeel: None }).unwrap();
     assert!(stand.cijfers.winst_en_verlies("exit").is_none(), "zonder vergelijkingsset geen winst en verlies");
+}
+
+#[test]
+fn provincies_hebben_eigen_zetels_geschiedenis_en_voorgangers() {
+    let stand = stand_uit(r#"{
+        "onderdelen": {"PV29": {"zetelaantal": 41}},
+        "partijen": [
+            {"sleutel":"oud","naam":"Oud","doet_mee_in":[]},
+            {"sleutel":"pro","naam":"PRO","doet_mee_in":["PV29"],"voorgangers":["oud"]},
+            {"sleutel":"regio","naam":"Regio","doet_mee_in":["PV22"],"voorgangers":["oud"],"regionaal":true}
+        ],
+        "sets":[
+            {"id":"zl-2023","onderdeel":"PV29","jaar":2023,"historisch":true,"soort":"uitslag","label":"Zeeland 2023","zetels":{"oud":39}},
+            {"id":"dr-2023","onderdeel":"PV22","jaar":2023,"historisch":true,"soort":"uitslag","label":"Drenthe 2023","zetels":{"oud":43}},
+            {"id":"zl-nu","onderdeel":"PV29","soort":"prognose","label":"Zeeland nu","zetels":{"pro":41},"gemeenten":{"GM0687":{"pro":8000}}},
+            {"id":"dr-nu","onderdeel":"PV22","soort":"prognose","label":"Drenthe nu","zetels":{"regio":43}}
+        ]
+    }"#);
+    assert_eq!(regels(&stand, "zl-nu"), [("pro".into(), "+2".into())]);
+    assert_eq!(regels(&stand, "dr-nu"), [("regio".into(), "0".into())]);
+    assert!(stand.cijfers.winst_en_verlies_tegen("zl-nu", "dr-2023").is_none());
+    assert!(stand.cijfers.set("zl-2023").unwrap().vergrendeld);
+    let s = serde_json::to_value(stand.cijfers.set("zl-nu").unwrap()).unwrap();
+    assert_eq!(s["gemeenten"]["GM0687"]["pro"], 8000);
+    assert_eq!(stand.cijfers.set("zl-nu").unwrap().totaal(), 41);
+    let melding = stand.cijfers.laatste_invoer.unwrap();
+    assert!(melding.overgeslagen.is_empty());
+    assert!(!melding.waarschuwingen.iter().any(|w| w.starts_with("zl-nu") || w.starts_with("dr-nu")));
+}
+
+#[test]
+fn een_graphic_wisselt_alleen_naar_een_vergelijking_in_hetzelfde_onderdeel() {
+    use gedeeld::cijfers::Onderdeel;
+    use gedeeld::Graphic;
+
+    let mut stand = stand_uit(r#"{
+        "onderdelen": {"PV29":{"sortering":"grootte","zetelaantal":41}},
+        "partijen":[
+            {"sleutel":"a","naam":"A","doet_mee_in":["PV29","PV22"]},
+            {"sleutel":"b","naam":"B","doet_mee_in":["PV29"],"regionaal":true},
+            {"sleutel":"cu-sgp","naam":"ChristenUnie-SGP","doet_mee_in":["PV29"],"ek_koppeling":{"PV29":"cu"}}
+        ],
+        "sets":[
+            {"id":"zl-2023","onderdeel":"PV29","jaar":2023,"historisch":true,"label":"Zeeland 2023","soort":"uitslag","zetels":{"a":20,"b":19}},
+            {"id":"zl-2019","onderdeel":"PV29","jaar":2019,"historisch":true,"label":"Zeeland 2019","soort":"uitslag","zetels":{"a":21,"b":18}},
+            {"id":"dr-2023","onderdeel":"PV22","jaar":2023,"historisch":true,"label":"Drenthe 2023","soort":"uitslag","zetels":{"a":43}},
+            {"id":"zl-nu","onderdeel":"PV29","label":"Prognose","soort":"prognose","zetels":{"a":20,"b":21}}
+        ]
+    }"#);
+    let toon = |stand: &mut Stand, vorige: Option<&str>| {
+        stand.voer_uit(&Opdracht::ZetKlaar {
+            graphic: Graphic::WinstEnVerlies {
+                set: "zl-nu".into(), vergelijk_met: vorige.map(str::to_owned), cijfers: None,
+            },
+            standpunt: None,
+        }, &H)
+    };
+    toon(&mut stand, None).unwrap();
+    let cijfers = stand.klaar.as_ref().unwrap().graphic.zetelstand().unwrap();
+    assert_eq!(cijfers.vorige.as_ref().unwrap().id, "zl-2023");
+    assert_eq!(cijfers.partijen[0].sleutel, "b");
+    assert_eq!(cijfers.zetelaantal, Some(41));
+    toon(&mut stand, Some("zl-2019")).unwrap();
+    assert_eq!(stand.klaar.as_ref().unwrap().graphic.invulling().vorige_set.as_deref(), Some("zl-2019"));
+    assert!(matches!(toon(&mut stand, Some("dr-2023")), Err(Weigering::Cijfers(_))));
+    assert_eq!(stand.cijfers.vergelijkingsset(Onderdeel::PV29).unwrap().id, "zl-2023");
+    assert_eq!(stand.cijfers.meerderheid(Onderdeel::PV29), 21);
+    assert_eq!(stand.cijfers.partij("b").unwrap().eerste_kamer_partij(Onderdeel::PV29), Some("opnl"));
+    assert_eq!(stand.cijfers.partij("cu-sgp").unwrap().eerste_kamer_partij(Onderdeel::PV29), Some("cu"));
+    assert!(stand.cijfers.hoogste_set(Onderdeel::PV22).is_none());
 }

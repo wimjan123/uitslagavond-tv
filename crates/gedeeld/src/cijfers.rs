@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub use crate::onderdeel::{Onderdeel, OnderdeelInstellingen, Uitslagsortering};
+
 /// Sleutel in `zetels` voor de Zetels van partijen die een set niet apart noemt.
 pub const OVERIG: &str = "overig";
 
@@ -20,7 +22,14 @@ pub struct Cijfers {
     /// De partijlijst: Partijen en Fracties zonder lijst, in de volgorde van het bestand.
     pub partijen: Vec<Partij>,
     pub sets: Vec<Cijferset>,
-    /// De `id` van de set waartegen winst en verlies wordt berekend.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub onderdelen: BTreeMap<Onderdeel, OnderdeelInstellingen>,
+    /// Afwijkende capaciteit van een lokaal Tweede Kamer-zaalprofiel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub zaalzetels_tk: Option<u16>,
+    /// De vergelijkingsset uit oude Tweede Kamer-invoer en opgeslagen Standen.
     pub vergelijk_met: Option<String>,
     /// Wat het invoerbestand de laatste keer bracht, voor de melding in het dashboard.
     pub laatste_invoer: Option<Invoermelding>,
@@ -34,7 +43,7 @@ pub struct Verkiezing {
 }
 
 /// Een Partij of een Fractie zonder lijst in de partijlijst.
-#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
 #[ts(export)]
 pub struct Partij {
     pub sleutel: String,
@@ -47,26 +56,92 @@ pub struct Partij {
     /// Pad naar het logo dat de omroep aanlevert. Zonder logo staat de korte naam op die plek.
     pub logo: Option<String>,
     pub fractie_zonder_lijst: bool,
-    /// Sleutels van de Voorgangers. Een Voorganger hoort bij hooguit één Partij.
+    /// Sleutels van voorgangers in de onderdelen waar deze Partij meedoet.
     pub voorgangers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub doet_mee_in: Option<Vec<Onderdeel>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub voorgangers_per_onderdeel: BTreeMap<Onderdeel, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub regionaal: Option<bool>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub ek_koppeling: BTreeMap<Onderdeel, String>,
 }
 
-#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[serde(rename_all = "lowercase")]
+impl Partij {
+    pub fn doet_mee_in(&self, onderdeel: Onderdeel) -> bool {
+        doet_mee(self.doet_mee_in.as_deref(), onderdeel)
+    }
+
+    pub fn voorgangers_in(&self, onderdeel: Onderdeel) -> &[String] {
+        if !self.doet_mee_in(onderdeel) {
+            return &[];
+        }
+        self.voorgangers_per_onderdeel
+            .get(&onderdeel)
+            .unwrap_or(&self.voorgangers)
+    }
+
+    pub fn eerste_kamer_partij(&self, provincie: Onderdeel) -> Option<&str> {
+        if !provincie.is_provincie() || !self.doet_mee_in(provincie) {
+            return None;
+        }
+        Some(self.ek_koppeling.get(&provincie).map(String::as_str).unwrap_or(
+            if self.regionaal == Some(true) { "opnl" } else { &self.sleutel }
+        ))
+    }
+}
+
+fn doet_mee(deelname: Option<&[Onderdeel]>, onderdeel: Onderdeel) -> bool {
+    deelname.map_or(onderdeel == Onderdeel::TweedeKamer, |lijst| lijst.contains(&onderdeel))
+}
+
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Soort {
     Peiling,
     Exitpoll,
+    #[default]
     Prognose,
     Tussenstand,
+    VoorlopigeUitslag,
     Uitslag,
 }
 
+impl Soort {
+    pub fn bronrang(self) -> u8 {
+        match self {
+            Self::Peiling => 0,
+            Self::Exitpoll => 1,
+            Self::Tussenstand => 2,
+            Self::Prognose | Self::VoorlopigeUitslag => 3,
+            Self::Uitslag => 4,
+        }
+    }
+}
+
 /// Een set verkiezingscijfers: Zetels per Partij. Een Partij die ontbreekt heeft nul Zetels.
-#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
 #[ts(export)]
 pub struct Cijferset {
     pub id: String,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub onderdeel: Onderdeel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub jaar: Option<u16>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub historisch: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, BTreeMap<String, f64>>>", optional)]
+    pub gemeenten: BTreeMap<String, BTreeMap<String, u64>>,
     pub soort: Soort,
     pub label: String,
     pub tijd: Option<String>,
@@ -128,11 +203,52 @@ impl Cijfers {
         self.sets.iter().find(|s| s.id == id)
     }
 
-    /// De Partij die `voorganger` als Voorganger heeft, als die er is.
-    pub fn opvolger_van(&self, voorganger: &str) -> Option<&Partij> {
-        self.partijen
-            .iter()
-            .find(|p| p.voorgangers.iter().any(|v| v == voorganger))
+    pub fn sets_in(&self, onderdeel: Onderdeel) -> impl DoubleEndedIterator<Item = &Cijferset> {
+        self.sets.iter().filter(move |s| s.onderdeel == onderdeel)
+    }
+
+    pub fn hoogste_set(&self, onderdeel: Onderdeel) -> Option<&Cijferset> {
+        self.sets_in(onderdeel)
+            .filter(|s| !s.historisch)
+            .max_by_key(|s| (s.soort.bronrang(), &s.tijd))
+    }
+
+    pub fn zetelaantal(&self, onderdeel: Onderdeel) -> u16 {
+        self.onderdelen.get(&onderdeel)
+            .and_then(|i| i.zetelaantal)
+            .or(self.zaalzetels_tk.filter(|_| onderdeel == Onderdeel::TweedeKamer))
+            .unwrap_or_else(|| onderdeel.standaard_zetelaantal())
+    }
+
+    pub(crate) fn zetelaantal_voor_graphic(&self, onderdeel: Onderdeel) -> Option<u16> {
+        self.onderdelen.get(&onderdeel)
+            .and_then(|i| i.zetelaantal)
+            .or_else(|| onderdeel.is_provincie().then(|| onderdeel.standaard_zetelaantal()))
+    }
+
+    pub fn meerderheid(&self, onderdeel: Onderdeel) -> u16 {
+        self.zetelaantal(onderdeel) / 2 + 1
+    }
+
+    pub fn sortering(&self, onderdeel: Onderdeel) -> Option<Uitslagsortering> {
+        self.onderdelen.get(&onderdeel).and_then(|i| i.sortering)
+    }
+
+    pub fn vergelijkingsset(&self, onderdeel: Onderdeel) -> Option<&Cijferset> {
+        let ingesteld = self.onderdelen.get(&onderdeel).and_then(|i| i.vergelijk_met.as_deref());
+        let oud = self.vergelijk_met.as_deref().filter(|_| onderdeel == Onderdeel::TweedeKamer);
+        if let Some(id) = ingesteld.or(oud) {
+            return self.set(id).filter(|s| s.onderdeel == onderdeel);
+        }
+        self.sets_in(onderdeel).rfind(|s| s.jaar == Some(2023) && s.soort == Soort::Uitslag)
+    }
+
+    pub fn vergelijkingsset_voor(&self, set: &str) -> Option<&Cijferset> {
+        self.vergelijkingsset(self.set(set)?.onderdeel).filter(|s| s.id != set)
+    }
+
+    pub fn opvolger_in(&self, voorganger: &str, onderdeel: Onderdeel) -> Option<&Partij> {
+        self.partijen.iter().find(|p| p.voorgangers_in(onderdeel).iter().any(|v| v == voorganger))
     }
 
     /// Winst en verlies van set `id` tegen de vergelijkingsset, in de volgorde van de
@@ -140,19 +256,23 @@ impl Cijfers {
     /// erin met "-N". Een Voorganger van een andere Partij krijgt geen eigen regel.
     /// `None` als de set of de vergelijkingsset er niet is.
     pub fn winst_en_verlies(&self, id: &str) -> Option<Vec<Regel>> {
-        self.winst_en_verlies_tegen(id, self.vergelijk_met.as_deref()?)
+        self.winst_en_verlies_tegen(id, &self.vergelijkingsset_voor(id)?.id)
     }
 
     /// Winst en verlies van set `id` tegen set `vorige`, zoals [`Cijfers::winst_en_verlies`].
     pub fn winst_en_verlies_tegen(&self, id: &str, vorige: &str) -> Option<Vec<Regel>> {
         let set = self.set(id)?;
         let vorige = self.set(vorige)?;
+        if set.onderdeel != vorige.onderdeel {
+            return None;
+        }
         let regels = self
             .partijen
             .iter()
             .filter_map(|p| {
                 let nu = set.zetels_van(&p.sleutel);
-                let opgegaan = self.opvolger_van(&p.sleutel).is_some();
+                let opgegaan = self.opvolger_in(&p.sleutel, set.onderdeel).is_some();
+                let voorgangers = p.voorgangers_in(set.onderdeel);
                 if opgegaan && nu == 0 {
                     return None;
                 }
@@ -160,7 +280,7 @@ impl Cijfers {
                     0
                 } else {
                     vorige.zetels_van(&p.sleutel)
-                        + p.voorgangers
+                        + voorgangers
                             .iter()
                             .map(|v| vorige.zetels_van(v))
                             .sum::<u32>()
@@ -172,7 +292,7 @@ impl Cijfers {
                     partij: p.sleutel.clone(),
                     zetels: nu as u16,
                     verschil: nu as i32 - eerder as i32,
-                    nieuw: eerder == 0 && p.voorgangers.is_empty() && !opgegaan,
+                    nieuw: eerder == 0 && voorgangers.is_empty() && !opgegaan,
                 })
             })
             .collect();
@@ -217,6 +337,9 @@ pub struct Invoer {
     #[serde(default)]
     pub sets: Vec<InvoerSet>,
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub onderdelen: BTreeMap<Onderdeel, OnderdeelInstellingen>,
+    #[serde(default)]
     pub vergelijk_met: Option<String>,
     /// Wat bij het lezen al onleesbaar bleek.
     #[serde(default)]
@@ -239,6 +362,18 @@ pub struct InvoerPartij {
     pub fractie_zonder_lijst: bool,
     #[serde(default)]
     pub voorgangers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub doet_mee_in: Option<Vec<Onderdeel>>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub voorgangers_per_onderdeel: BTreeMap<Onderdeel, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub regionaal: Option<bool>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub ek_koppeling: BTreeMap<Onderdeel, String>,
 }
 
 /// Een set zoals ze in het invoerbestand staat.
@@ -246,6 +381,21 @@ pub struct InvoerPartij {
 #[ts(export)]
 pub struct InvoerSet {
     pub id: String,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub onderdeel: Onderdeel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub jaar: Option<u16>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub historisch: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub vergrendeld: Option<bool>,
+    #[serde(default)]
+    #[ts(as = "Option<BTreeMap<String, BTreeMap<String, f64>>>", optional)]
+    pub gemeenten: BTreeMap<String, BTreeMap<String, u64>>,
     pub soort: Soort,
     pub label: String,
     #[serde(default)]
@@ -287,6 +437,15 @@ impl Invoer {
             .get("vergelijk_met")
             .and_then(|v| v.as_str())
             .map(str::to_owned);
+        if let Some(onderdelen) = veld.get("onderdelen") {
+            match serde_json::from_value(onderdelen.clone()) {
+                Ok(onderdelen) => invoer.onderdelen = onderdelen,
+                Err(e) => invoer.onleesbaar.push(Overgeslagen {
+                    wat: "onderdelen".into(),
+                    reden: format!("onderdelen onleesbaar: {e}"),
+                }),
+            }
+        }
         for p in lijst(veld.get("partijen")) {
             match serde_json::from_value::<InvoerPartij>(p.clone()) {
                 Ok(p) => invoer.partijen.push(p),
@@ -390,6 +549,10 @@ pub enum CijferWeigering {
     OngeldigeKleur(String),
     #[error("een set heeft een naam nodig")]
     LabelLeeg,
+    #[error("de sets horen bij verschillende onderdelen")]
+    VerschillendeOnderdelen,
+    #[error("Partij \"{0}\" doet niet mee in dit onderdeel")]
+    GeenDeelname(String),
 }
 
 /// Wat de Regie bij een Partij aanvult. Alleen de velden die erin staan veranderen, zodat twee
@@ -453,6 +616,7 @@ impl Cijfers {
         kleur: Option<&str>,
         logo: Option<&str>,
         fractie_zonder_lijst: bool,
+        doet_mee_in: Option<Vec<Onderdeel>>,
     ) -> Result<&Partij, CijferWeigering> {
         let naam = naam.trim();
         if naam.is_empty() {
@@ -479,7 +643,8 @@ impl Cijfers {
             kleur_tijdelijk: tijdelijk,
             logo: logo.map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned),
             fractie_zonder_lijst,
-            voorgangers: Vec::new(),
+            doet_mee_in,
+            ..Partij::default()
         });
         Ok(self.partijen.last().expect("net toegevoegd"))
     }
@@ -513,7 +678,7 @@ impl Cijfers {
     }
 
     /// Maakt een lege set, met een `id` uit de naam.
-    pub fn maak_set(&mut self, soort: Soort, label: &str) -> Result<&Cijferset, CijferWeigering> {
+    pub fn maak_set_in(&mut self, onderdeel: Onderdeel, soort: Soort, label: &str) -> Result<&Cijferset, CijferWeigering> {
         let label = label.trim();
         if label.is_empty() {
             return Err(CijferWeigering::LabelLeeg);
@@ -521,6 +686,7 @@ impl Cijfers {
         let id = vrije_sleutel(&kaal(label), |s| self.set(s).is_some());
         self.sets.push(Cijferset {
             id,
+            onderdeel,
             soort,
             label: label.into(),
             tijd: None,
@@ -529,18 +695,35 @@ impl Cijfers {
             stemmen: None,
             vergrendeld: false,
             versie: 1,
+            ..Cijferset::default()
         });
         Ok(self.sets.last().expect("net gemaakt"))
     }
 
-    /// Kiest de set waartegen winst en verlies wordt berekend, of geen.
-    pub fn kies_vergelijkingsset(&mut self, set: Option<&str>) -> Result<(), CijferWeigering> {
+    /// Kiest de standaardvergelijking. Zonder keuze geldt weer de uitslag van 2023.
+    pub fn kies_vergelijkingsset_in(&mut self, onderdeel: Onderdeel, set: Option<&str>) -> Result<(), CijferWeigering> {
         if let Some(id) = set {
-            self.set(id).ok_or_else(|| CijferWeigering::OnbekendeSet(id.into()))?;
+            self.controleer_onderdeel(id, onderdeel)?;
         }
-        self.vergelijk_met = set.map(str::to_owned);
+        if onderdeel == Onderdeel::TweedeKamer {
+            self.vergelijk_met = set.map(str::to_owned);
+        }
+        self.onderdelen.entry(onderdeel).or_default().vergelijk_met = set.map(str::to_owned);
         Ok(())
     }
+
+    pub fn kies_vergelijkingsset(&mut self, set: Option<&str>) -> Result<(), CijferWeigering> {
+        self.kies_vergelijkingsset_in(Onderdeel::TweedeKamer, set)
+    }
+
+    pub fn controleer_onderdeel(&self, id: &str, onderdeel: Onderdeel) -> Result<&Cijferset, CijferWeigering> {
+        let set = self.set(id).ok_or_else(|| CijferWeigering::OnbekendeSet(id.into()))?;
+        if set.onderdeel != onderdeel {
+            return Err(CijferWeigering::VerschillendeOnderdelen);
+        }
+        Ok(set)
+    }
+
 }
 
 impl Cijfers {
@@ -560,21 +743,16 @@ impl Cijfers {
 
     /// Zet de Zetels van één Partij in een set.
     pub fn zet_zetels(&mut self, set: &str, partij: &str, zetels: u16) -> Result<(), CijferWeigering> {
-        self.zet_zetels_voor(set, partij, zetels, crate::zaalprofiel::STANDAARD.stoelaantal as u32)
-    }
-
-    pub fn zet_zetels_voor(
-        &mut self,
-        set: &str,
-        partij: &str,
-        zetels: u16,
-        totaal_zetels: u32,
-    ) -> Result<(), CijferWeigering> {
-        if self.partij(partij).is_none() && partij != OVERIG {
-            return Err(CijferWeigering::OnbekendePartij(partij.into()));
+        let cijfers = self.set(set).ok_or_else(|| CijferWeigering::OnbekendeSet(set.into()))?;
+        if partij != OVERIG {
+            let p = self.partij(partij).ok_or_else(|| CijferWeigering::OnbekendePartij(partij.into()))?;
+            if !cijfers.historisch && !p.doet_mee_in(cijfers.onderdeel) {
+                return Err(CijferWeigering::GeenDeelname(partij.into()));
+            }
         }
-        if u32::from(zetels) > totaal_zetels {
-            return Err(CijferWeigering::TeveelZetels(totaal_zetels));
+        let totaal_zetels = self.zetelaantal(cijfers.onderdeel);
+        if zetels > totaal_zetels {
+            return Err(CijferWeigering::TeveelZetels(u32::from(totaal_zetels)));
         }
         let s = self.set_mut(set)?;
         if s.vergrendeld {
@@ -609,16 +787,32 @@ impl Cijfers {
         if self.partij(voorganger).is_none() {
             return Err(CijferWeigering::OnbekendePartij(voorganger.into()));
         }
-        if let Some(ander) = self.opvolger_van(voorganger) {
-            if ander.sleutel == partij {
-                return Ok(());
-            }
-            return Err(CijferWeigering::VoorgangerAlGekoppeld {
-                voorganger: voorganger.into(),
-                partij: ander.naam.clone(),
-            });
+        let opvolger = self.partij(partij).ok_or_else(|| CijferWeigering::OnbekendePartij(partij.into()))?;
+        if opvolger.voorgangers.iter().any(|v| v == voorganger) {
+            return Ok(());
         }
-        self.partij_mut(partij)?.voorgangers.push(voorganger.into());
+        let mut kandidaat = opvolger.clone();
+        kandidaat.voorgangers.push(voorganger.into());
+        self.controleer_voorgangers(&kandidaat)?;
+        *self.partij_mut(partij)? = kandidaat;
+        Ok(())
+    }
+
+    fn controleer_voorgangers(&self, partij: &Partij) -> Result<(), CijferWeigering> {
+        let onderdelen = [Onderdeel::TweedeKamer, Onderdeel::EersteKamer]
+            .into_iter().chain(Onderdeel::PROVINCIES);
+        for onderdeel in onderdelen {
+            for voorganger in partij.voorgangers_in(onderdeel) {
+                if let Some(ander) = self.partijen.iter().find(|p| {
+                    p.sleutel != partij.sleutel && p.voorgangers_in(onderdeel).contains(voorganger)
+                }) {
+                    return Err(CijferWeigering::VoorgangerAlGekoppeld {
+                        voorganger: voorganger.clone(),
+                        partij: ander.naam.clone(),
+                    });
+                }
+            }
+        }
         Ok(())
     }
 
@@ -638,10 +832,6 @@ impl Cijfers {
     /// vergrendelde set blijft gelijk. Wat binnenkwam en wat is overgeslagen staat daarna in
     /// [`Cijfers::laatste_invoer`].
     pub fn lees_invoer(&mut self, bestand: &str, ontvangen: &str, invoer: &Invoer) {
-        self.lees_invoer_voor(bestand, ontvangen, invoer, crate::zaalprofiel::STANDAARD.stoelaantal as u32);
-    }
-
-    pub fn lees_invoer_voor(&mut self, bestand: &str, ontvangen: &str, invoer: &Invoer, totaal_zetels: u32) {
         let mut m = Invoermelding {
             bestand: bestand.into(),
             ontvangen: ontvangen.into(),
@@ -652,11 +842,25 @@ impl Cijfers {
             self.verkiezing = Some(v.clone());
         }
         self.lees_partijen(&invoer.partijen, &mut m);
-        self.lees_sets(&invoer.sets, &mut m, totaal_zetels);
+        for (&onderdeel, instellingen) in &invoer.onderdelen {
+            let huidig = self.onderdelen.entry(onderdeel).or_default();
+            if let Some(aantal) = instellingen.zetelaantal {
+                if aantal == 0 {
+                    m.waarschuwingen.push(format!("{onderdeel:?}: zetelaantal moet groter dan nul zijn"));
+                } else {
+                    huidig.zetelaantal = Some(aantal);
+                }
+            }
+            if instellingen.vergelijk_met.is_some() {
+                huidig.vergelijk_met.clone_from(&instellingen.vergelijk_met);
+            }
+            if instellingen.sortering.is_some() {
+                huidig.sortering = instellingen.sortering;
+            }
+        }
+        self.lees_sets(&invoer.sets, &mut m);
         if let Some(id) = &invoer.vergelijk_met {
-            if self.set(id).is_some() {
-                self.vergelijk_met = Some(id.clone());
-            } else {
+            if self.kies_vergelijkingsset(Some(id)).is_err() {
                 m.waarschuwingen.push(format!(
                     "vergelijkingsset \"{id}\" bestaat niet: niet gekozen"
                 ));
@@ -722,28 +926,44 @@ impl Cijfers {
                         kleur_tijdelijk: tijdelijk,
                         logo,
                         fractie_zonder_lijst: p.fractie_zonder_lijst,
-                        voorgangers: Vec::new(),
+                        ..Partij::default()
                     });
                 }
             }
         }
-        // Voorgangers pas als alle Partijen er zijn, zodat de volgorde in het bestand niet uitmaakt.
-        for p in partijen
-            .iter()
-            .filter(|p| gezien.contains(&p.sleutel.as_str()))
-        {
-            for v in &p.voorgangers {
-                if let Err(w) = self.koppel_voorganger(&p.sleutel, v) {
-                    m.waarschuwingen.push(format!(
-                        "{}: Voorganger \"{v}\" niet gekoppeld, want {w}",
-                        p.sleutel
-                    ));
-                }
+        // Deelname en Voorgangers lezen we nadat alle Partijen bekend zijn.
+        for sleutel in gezien {
+            let invoer = partijen.iter().find(|p| p.sleutel == sleutel).expect("gezien in invoer");
+            let mut partij = self.partij(sleutel).expect("partij ingelezen").clone();
+            partij.doet_mee_in = invoer.doet_mee_in.clone().or(partij.doet_mee_in);
+            partij.regionaal = invoer.regionaal.or(partij.regionaal);
+            partij.ek_koppeling.extend(invoer.ek_koppeling.clone());
+            partij.voorgangers_per_onderdeel.extend(invoer.voorgangers_per_onderdeel.clone());
+            partij.voorgangers.extend(invoer.voorgangers.iter().cloned());
+            partij.voorgangers.sort();
+            partij.voorgangers.dedup();
+            for voorgangers in partij.voorgangers_per_onderdeel.values_mut() {
+                voorgangers.sort();
+                voorgangers.dedup();
+            }
+            let resultaat = std::iter::once(&partij.voorgangers)
+                .chain(partij.voorgangers_per_onderdeel.values())
+                .flatten()
+                .try_for_each(|v| {
+                    if v == sleutel {
+                        return Err(CijferWeigering::EigenVoorganger);
+                    }
+                    self.partij(v).map(|_| ()).ok_or_else(|| CijferWeigering::OnbekendePartij(v.clone()))
+                })
+                .and_then(|()| self.controleer_voorgangers(&partij));
+            match resultaat {
+                Ok(()) => *self.partij_mut(sleutel).expect("partij ingelezen") = partij,
+                Err(fout) => m.waarschuwingen.push(format!("{sleutel}: partijverbanden niet bijgewerkt: {fout}")),
             }
         }
     }
 
-    fn lees_sets(&mut self, sets: &[InvoerSet], m: &mut Invoermelding, totaal_zetels: u32) {
+    fn lees_sets(&mut self, sets: &[InvoerSet], m: &mut Invoermelding) {
         let mut gezien: Vec<&str> = Vec::new();
         for s in sets {
             let mut overslaan = |reden: String| {
@@ -761,14 +981,23 @@ impl Cijfers {
                 continue;
             }
             gezien.push(&s.id);
-            if let Some(p) = s
-                .zetels
-                .keys()
-                .find(|p| *p != OVERIG && self.partij(p).is_none())
-            {
+            if self.set(&s.id).is_some_and(|oud| oud.onderdeel != s.onderdeel) {
+                overslaan("de set-id is al in gebruik in een ander onderdeel".into());
+                continue;
+            }
+            let geldige_gemeente = |code: &str| {
+                code.strip_prefix("GM").is_some_and(|n| n.len() == 4 && n.bytes().all(|b| b.is_ascii_digit()))
+            };
+            if !s.gemeenten.is_empty() && (!s.onderdeel.is_provincie() || !s.gemeenten.keys().all(|g| geldige_gemeente(g))) {
+                overslaan("gemeentecijfers vereisen een Provincie en gemeentecodes GM0000".into());
+                continue;
+            }
+            let stemmen = s.stemmen.iter().chain(s.gemeenten.values()).flat_map(|stemmen| stemmen.keys());
+            if let Some(p) = s.zetels.keys().chain(stemmen).find(|p| *p != OVERIG && self.partij(p).is_none()) {
                 overslaan(format!("Partij \"{p}\" staat niet in de partijlijst"));
                 continue;
             }
+            let totaal_zetels = self.zetelaantal(s.onderdeel);
             let zetels: BTreeMap<String, u16> = s
                 .zetels
                 .iter()
@@ -777,35 +1006,46 @@ impl Cijfers {
                 .collect();
             let nieuw = Cijferset {
                 id: s.id.clone(),
+                onderdeel: s.onderdeel,
+                jaar: s.jaar,
+                historisch: s.historisch,
+                gemeenten: s.gemeenten.clone(),
                 soort: s.soort,
                 label: s.label.clone(),
                 tijd: s.tijd.clone(),
                 bron: s.bron.clone(),
                 zetels,
                 stemmen: s.stemmen.clone(),
-                vergrendeld: false,
+                vergrendeld: s.vergrendeld.unwrap_or(s.historisch),
                 versie: 1,
             };
+            let totaal = nieuw.totaal();
             match self.sets.iter_mut().find(|o| o.id == s.id) {
                 Some(oud) if zelfde_cijfers(oud, &nieuw) => {
-                    m.sets_ongewijzigd.push(s.id.clone());
-                    continue;
+                    if nieuw.vergrendeld && !oud.vergrendeld {
+                        oud.vergrendeld = true;
+                        m.sets_binnen.push(s.id.clone());
+                    } else {
+                        m.sets_ongewijzigd.push(s.id.clone());
+                    }
                 }
                 Some(oud) if oud.vergrendeld => {
                     overslaan("de set is vergrendeld".into());
                     continue;
                 }
                 Some(oud) => {
+                    m.sets_binnen.push(s.id.clone());
                     *oud = Cijferset {
                         versie: oud.versie + 1,
                         ..nieuw
                     };
                 }
-                None => self.sets.push(nieuw),
+                None => {
+                    m.sets_binnen.push(s.id.clone());
+                    self.sets.push(nieuw);
+                }
             }
-            m.sets_binnen.push(s.id.clone());
-            let totaal = s.zetels.values().map(|&z| u32::from(z)).sum::<u32>();
-            if totaal != totaal_zetels {
+            if totaal != u32::from(totaal_zetels) {
                 m.waarschuwingen.push(format!(
                     "{}: telt op tot {totaal} Zetels, niet {totaal_zetels}",
                     s.id
@@ -854,7 +1094,7 @@ impl Cijfers {
             kleur_tijdelijk: true,
             logo: None,
             fractie_zonder_lijst: true,
-            voorgangers: Vec::new(),
+            ..Partij::default()
         });
         self.partijen.last().expect("net toegevoegd")
     }
@@ -867,8 +1107,8 @@ impl Cijfers {
 
 /// Alles behalve het slot en de versie.
 fn zelfde_cijfers(a: &Cijferset, b: &Cijferset) -> bool {
-    (&a.soort, &a.label, &a.tijd, &a.bron, &a.zetels, &a.stemmen)
-        == (&b.soort, &b.label, &b.tijd, &b.bron, &b.zetels, &b.stemmen)
+    (a.onderdeel, a.jaar, a.historisch, a.soort, &a.label, &a.tijd, &a.bron, &a.zetels, &a.stemmen, &a.gemeenten)
+        == (b.onderdeel, b.jaar, b.historisch, b.soort, &b.label, &b.tijd, &b.bron, &b.zetels, &b.stemmen, &b.gemeenten)
 }
 
 /// Alleen letters en cijfers, in kleine letters: "GL-PvdA" wordt "glpvda".
