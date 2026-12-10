@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { kopVergelijking, rijen, ruimOp, verdeel, zichtbaar } from "./cijfers.ts";
+import { hoogsteSet, setsIn, som, zetelaantal } from "./onderdelen.ts";
 import type { Cijfers } from "../typen/Cijfers";
 import type { Cijferset } from "../typen/Cijferset";
 import type { Partij } from "../typen/Partij";
@@ -79,4 +80,38 @@ test("de rijen volgen de volgorde van de Uitslagindeling; een onbekende Partij s
   const volgorde = { partijen: ["delta", "groenrood", "beta", "alfa"], niet_op_lijst: [] };
   const r = rijen(cijfers, "exit", volgorde).map((x) => x.partij.sleutel);
   assert.deepEqual(r, ["delta", "groenrood", "beta", "alfa", "gamma"]);
+});
+
+test("winst in Zeeland telt alleen de Voorgangers in Zeeland en vergelijkt met 2023", () => {
+  const ps: Cijfers = {
+    ...cijfers,
+    partijen: [
+      partij("oud", { doet_mee_in: [] }),
+      partij("pro", { doet_mee_in: ["PV29"], voorgangers: ["oud"] }),
+      partij("regio", { doet_mee_in: ["PV22"], voorgangers: ["oud"] }),
+    ],
+    sets: [
+      ...cijfers.sets,
+      { ...set("zl-2023", "Zeeland 2023", { oud: 39 }), soort: "uitslag", onderdeel: "PV29", jaar: 2023, historisch: true },
+      { ...set("zl-nu", "Zeeland nu", { pro: 41 }), onderdeel: "PV29" },
+    ],
+  };
+  assert.deepEqual(rijen(ps, "zl-nu").map((r) => [r.partij.sleutel, r.verschil]), [["pro", 2]]);
+});
+
+test("de hoogste actuele bron en zetelsom blijven los van historische sets en gemeenten", () => {
+  const drenthe: Cijfers = {
+    ...cijfers,
+    onderdelen: { PV22: { zetelaantal: 45 } },
+    sets: [
+      { ...set("dr-2023", "Drenthe 2023", { alfa: 43 }), soort: "uitslag", onderdeel: "PV22", historisch: true },
+      { ...set("dr-prog", "Prognose", { alfa: 45 }), soort: "prognose", onderdeel: "PV22", gemeenten: { GM0106: { alfa: 8500 } } },
+      { ...set("dr-tussen", "Tussenstand", { alfa: 44 }), soort: "tussenstand", onderdeel: "PV22" },
+      { ...set("ek", "Uitslag Eerste Kamer", { alfa: 75 }), soort: "uitslag", onderdeel: "EersteKamer" },
+    ],
+  };
+  const actueel = hoogsteSet(setsIn(drenthe, "PV22"));
+  assert.equal(actueel?.id, "dr-prog");
+  assert.ok(actueel);
+  assert.equal(som(actueel), zetelaantal(drenthe, "PV22"));
 });

@@ -4,6 +4,7 @@
 import type { Cijfers } from "../typen/Cijfers";
 import type { Cijferset } from "../typen/Cijferset";
 import type { Partij } from "../typen/Partij";
+import { doetMee, onderdeelVan, vergelijkingsset, voorgangersIn } from "./onderdelen.ts";
 import type { Volgorde } from "../typen/Volgorde";
 
 /**
@@ -43,14 +44,17 @@ function zetels(set: Cijferset | undefined, partij: string): number {
  */
 export function rijen(cijfers: Cijfers, id: string, volgorde?: Volgorde): Rij[] {
   const set = cijfers.sets.find((s) => s.id === id);
-  const vorige = cijfers.vergelijk_met ? cijfers.sets.find((s) => s.id === cijfers.vergelijk_met) : undefined;
-  const opgegaan = new Set(cijfers.partijen.flatMap((p) => p.voorgangers));
+  const onderdeel = onderdeelVan(set);
+  const vergelijking = vergelijkingsset(cijfers, onderdeel);
+  const vorige = vergelijking?.id === id ? undefined : vergelijking;
+  const opgegaan = new Set(cijfers.partijen.flatMap((p) => voorgangersIn(p, onderdeel)));
   return inUitslagindeling(cijfers, volgorde).flatMap((p) => {
     const nu = zetels(set, p.sleutel);
     const weg = opgegaan.has(p.sleutel);
-    if (nu === 0 && (weg || p.fractie_zonder_lijst)) return [];
-    const eerder = !vorige ? null : weg ? 0 : zetels(vorige, p.sleutel) + p.voorgangers.reduce((n, v) => n + zetels(vorige, v), 0);
-    return [metNu({ partij: p, nu: 0, eerder, verschil: null, nieuw: false, kanNieuw: eerder === 0 && p.voorgangers.length === 0 && !weg }, nu)];
+    const voorgangers = voorgangersIn(p, onderdeel);
+    const eerder = !vorige ? null : weg ? 0 : zetels(vorige, p.sleutel) + voorgangers.reduce((n, v) => n + zetels(vorige, v), 0);
+    if (nu === 0 && (weg || p.fractie_zonder_lijst || (!doetMee(p, onderdeel) && !eerder))) return [];
+    return [metNu({ partij: p, nu: 0, eerder, verschil: null, nieuw: false, kanNieuw: eerder === 0 && voorgangers.length === 0 && !weg }, nu)];
   });
 }
 
@@ -61,7 +65,7 @@ export function metNu(r: Rij, nu: number): Rij {
 
 /** De kop van de vergelijkingskolom: het jaartal uit de naam van de vergelijkingsset, anders de naam. */
 export function kopVergelijking(cijfers: Cijfers): string | null {
-  const set = cijfers.sets.find((s) => s.id === cijfers.vergelijk_met);
+  const set = vergelijkingsset(cijfers, "TweedeKamer");
   if (!set) return null;
   return set.label.match(/\b(19|20)\d\d\b/)?.[0] ?? set.label;
 }

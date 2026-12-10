@@ -4,6 +4,7 @@
 // Rechts: Directe Inspector — direct gekoppeld aan Preview (geen verwarrend 3e minischermpje):
 //        standaard "Camera blijft lopen" zodat je een Graphic direct over een lopend pannetje legt.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { hoogsteSet, setsIn } from "../cijfers/onderdelen";
 import { createPortal } from "react-dom";
 import {
   Camera,
@@ -105,6 +106,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const regie = useRegie();
   const stand = regie.stand?.stand;
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
+  const kamer = ps ? "EersteKamer" : "TweedeKamer";
+  const grafiekSets = useMemo(() => stand ? setsIn(stand.cijfers, kamer) : [], [stand?.cijfers, kamer]);
 
   // Media Pool UI state
   const [weergave, setWeergave] = useState<"kaarten" | "lijst">(() =>
@@ -165,12 +168,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   useEffect(() => {
     if (!stand) return;
-    if (!setId && stand.cijfers.sets[0]) setSetId(stand.cijfers.sets[0].id);
-    if (!tweedeSetId && stand.cijfers.sets[1]) setTweedeSetId(stand.cijfers.sets[1].id);
     if (!partijSleutel && stand.cijfers.partijen[0]) setPartijSleutel(stand.cijfers.partijen[0].sleutel);
     const persoon = wieSoort === "Eigen" ? stand.personen[0] : stand.kamer.kamerleden[0];
     if (!wieId && persoon) setWieId(persoon.id);
-  }, [stand?.cijfers.sets.length, stand?.cijfers.partijen.length, stand?.kamer.kamerleden.length, stand?.personen.length, wieSoort, wieId]);
+  }, [stand?.cijfers.partijen.length, stand?.kamer.kamerleden.length, stand?.personen.length, wieSoort, wieId]);
 
   const eigenSjablonen = useMemo(() => {
     if (!stand) return [];
@@ -193,10 +194,15 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const persoonOnvolledig = ps && sjabloonKeuze === "Persoonskaart" && !zonderGraphic
     && !stand?.personen.some((persoon) => persoon.id === wieId);
 
+  const standaardSet = (ps ? hoogsteSet(grafiekSets) : undefined) ?? grafiekSets[0];
+  const gekozenSet = grafiekSets.find((s) => s.id === setId)?.id
+    ?? (setId === "huidige-kamer" && !ps && sjabloonKeuze === "Zetelverdeling" ? setId : standaardSet?.id ?? "");
+  const vergelijkbareSets = grafiekSets.filter((s) => s.id !== gekozenSet);
+  const gekozenVergelijking = vergelijkbareSets.find((s) => s.id === tweedeSetId)?.id;
+  const gekozenTweede = gekozenVergelijking ?? vergelijkbareSets[0]?.id ?? gekozenSet;
+
   const conceptGraphic: Graphic | undefined = useMemo(() => {
     if (zonderGraphic) return undefined;
-    const gekozenSet = setId || stand?.cijfers.sets[0]?.id || "";
-    const gekozenTweede = tweedeSetId || stand?.cijfers.sets[1]?.id || gekozenSet;
     const gekozenPartij = partijSleutel || stand?.cijfers.partijen[0]?.sleutel || "";
     if (sjabloonKeuze.startsWith("eigen:")) {
       const id = sjabloonKeuze.slice("eigen:".length);
@@ -218,7 +224,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       case "UitslagPerPartij":
         return { sjabloon: "UitslagPerPartij", set: gekozenSet };
       case "WinstEnVerlies":
-        return { sjabloon: "WinstEnVerlies", set: gekozenSet, vergelijk_met: tweedeSetId || undefined };
+        return { sjabloon: "WinstEnVerlies", set: gekozenSet, vergelijk_met: gekozenVergelijking };
       case "TweeSets":
         return { sjabloon: "TweeSets", set: gekozenSet, tweede: gekozenTweede };
       case "PartijUitgelicht":
@@ -231,7 +237,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           extra: stand?.persoonskaart_extra ?? { leeftijd: false, woonplaats: false, geboorteplaats: false, in_de_kamer_sinds: false },
         };
     }
-  }, [zonderGraphic, sjabloonKeuze, kop, regel, setId, tweedeSetId, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps]);
+  }, [zonderGraphic, sjabloonKeuze, kop, regel, gekozenSet, gekozenTweede, gekozenVergelijking, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps]);
 
   const persoonHeeftStoel = useMemo(() => {
     if (!stand || sjabloonKeuze !== "Persoonskaart" || wieSoort !== "Kamerlid" || !wieId) return false;
@@ -907,8 +913,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               eigenNodig?.set) && (
               <div className="field">
                 <label htmlFor="insp-set">Cijferset</label>
-                <select id="insp-set" className="select" value={setId} onChange={(e) => setSetId(e.target.value)}>
-                  {stand.cijfers.sets.map((s) => (
+                <select id="insp-set" className="select" value={gekozenSet} onChange={(e) => setSetId(e.target.value)}>
+                  {grafiekSets.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
                     </option>
@@ -951,9 +957,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           {!zonderGraphic && (sjabloonKeuze === "TweeSets" || sjabloonKeuze === "WinstEnVerlies") && (
             <div className="field">
               <label htmlFor="insp-set2">{sjabloonKeuze === "TweeSets" ? "Tweede set" : "Vergelijk met"}</label>
-              <select id="insp-set2" className="select" value={tweedeSetId} onChange={(e) => setTweedeSetId(e.target.value)}>
+              <select id="insp-set2" className="select" value={sjabloonKeuze === "TweeSets" ? gekozenTweede : gekozenVergelijking ?? ""} onChange={(e) => setTweedeSetId(e.target.value)}>
                 {sjabloonKeuze === "WinstEnVerlies" && <option value="">Standaard vergelijkingsset</option>}
-                {stand.cijfers.sets.map((s) => (
+                {vergelijkbareSets.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>

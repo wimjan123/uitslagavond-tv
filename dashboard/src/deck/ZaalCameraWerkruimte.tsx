@@ -5,6 +5,7 @@
 //          (Set, 1+ Partijen, Coalitie, Stemming, Losse stoelen), Kleurovergang, Kleurkracht,
 //          Zet klaar / Direct live / Bewaar als Preset.
 import { useMemo, useState } from "react";
+import { doetMee, hoogsteSet, setsIn } from "../cijfers/onderdelen";
 import { Camera, Circle, Gamepad2, Play, Radio, Save, Send, Sparkles, Square } from "lucide-react";
 import { STOELPLEKKEN } from "../typen/zaalkaart";
 import { useCamera, useRegie } from "../regie/regie";
@@ -43,7 +44,10 @@ export function ZaalCameraWerkruimte() {
   const [kleurkracht, setKleurkracht] = useState<number>(60);
   const [presetNaam, setPresetNaam] = useState<string>("");
 
-  const effectieveSet = setId || stand?.cijfers.sets[0]?.id || "";
+  const kamer = ps ? "EersteKamer" : "TweedeKamer";
+  const zaalSets = stand ? setsIn(stand.cijfers, kamer) : [];
+  const standaardSet = (ps ? hoogsteSet(zaalSets) : undefined) ?? zaalSets[0];
+  const effectieveSet = setId || standaardSet?.id || "";
   const effectieveStemming = stemmingId || stand?.stemmingen.lijst[0]?.punt.id || "";
 
   const stoelbeeld: Stoelbeeld | null = useMemo(() => {
@@ -376,7 +380,7 @@ export function ZaalCameraWerkruimte() {
             <div className="field">
               <label>Cijferset</label>
               <select className="select" value={effectieveSet} onChange={(e) => setSetId(e.target.value)}>
-                {stand.cijfers.sets.map((s) => (
+                {zaalSets.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
@@ -420,7 +424,7 @@ export function ZaalCameraWerkruimte() {
                 )}
               </label>
               <div className="partij-grid">
-                {stand.cijfers.partijen.map((p) => {
+                {stand.cijfers.partijen.filter((p) => doetMee(p, kamer)).map((p) => {
                   const aan = gekozenPartijen.includes(p.sleutel);
                   return (
                     <button
