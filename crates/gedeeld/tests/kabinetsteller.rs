@@ -234,3 +234,39 @@ fn een_los_geplaatste_kabinetsteller_werkt_ook_in_een_eigen_sjabloon() {
     assert_eq!(kort(&t[0].1), [kamer("Eerste Kamer", 27, 38)]);
     assert_eq!(t[0].1[0].verschilregel().as_deref(), Some("+3 tegenover 2023"));
 }
+
+#[test]
+fn de_meldingen_van_de_doorrekening_schuiven_onder_een_logo_rechtsboven() {
+    use gedeeld::doorrekening::{DoorrekeningDetails, OnbeslisteZetels};
+    use gedeeld::sjabloon::{Blok, Bloksoort, Kleurkeuze, Letterkeuze, Stijlkleur, Stijlletter, plek};
+
+    // een omroep zet zijn logo rechtsboven in de Zetelverdeling, de Kabinetsteller staat uit
+    let mut s = proef();
+    let mut sjabloon = s.sjabloon("zetelverdeling").unwrap().into_owned();
+    let logo = plek(1448, 46, 400, 131);
+    sjabloon.blokken.push(Blok {
+        plek: logo,
+        soort: Bloksoort::Programmalogo { letter: Letterkeuze::Stijl(Stijlletter::Kop), dekking: 100 },
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Hoofd),
+        animatie: gedeeld::sjabloon::animatie(gedeeld::sjabloon::Erin::Vervagen, gedeeld::sjabloon::Eruit::Vervagen, 0),
+    });
+    doe(&mut s, Opdracht::ZetSjabloon { sjabloon }, 4);
+    doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Zetelverdeling","set":"ek","namen":true,"zetels":true}}"#), 5);
+    let g = &s.klaar.as_ref().unwrap().graphic;
+    let i = g.invulling();
+    let mut cijfers = g.cijfers().unwrap();
+    for set in &mut cijfers.sets {
+        set.doorrekening = Some(DoorrekeningDetails {
+            onbeslist: Some(OnbeslisteZetels { aantal: 1, partijen: vec!["vvd".into(), "bbb".into()] }),
+            ..Default::default()
+        });
+    }
+    let blokken = s.sjabloon(&i.sjabloon).unwrap().vul_in_voor(&i, &cijfers, &s.stijl, &s.zaalprofiel);
+    let meldingen: Vec<_> = blokken.iter()
+        .filter(|b| b.plek.x >= 1000 && matches!(&b.inhoud, Inhoud::Tekst { tekst, .. } if !tekst.is_empty()))
+        .collect();
+    assert!(!meldingen.is_empty());
+    for m in meldingen {
+        assert!(m.plek.y >= logo.y + logo.hoogte as i32, "{:?} staat over het logo {logo:?}", m.plek);
+    }
+}

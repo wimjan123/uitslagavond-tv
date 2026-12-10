@@ -531,6 +531,21 @@ pub struct Plek {
     pub hoogte: u32,
 }
 
+impl Plek {
+    /// Of deze Plek `ander` raakt, met `marge` pixels ruimte ertussen.
+    pub fn raakt(&self, ander: &Plek, marge: i32) -> bool {
+        self.x < ander.x + ander.breedte as i32 + marge
+            && ander.x < self.x + self.breedte as i32 + marge
+            && self.y < ander.y + ander.hoogte as i32 + marge
+            && ander.y < self.y + self.hoogte as i32 + marge
+    }
+
+    /// De onderkant: `y` plus de hoogte.
+    pub fn onder(&self) -> i32 {
+        self.y + self.hoogte as i32
+    }
+}
+
 /// Een onderdeel van een Sjabloon met een eigen plek, grootte, bron en animatie.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
 #[ts(export)]
@@ -1199,7 +1214,15 @@ pub struct IngevuldBlok {
     pub inhoud: Inhoud,
 }
 
+/// Waar de regels van de Doorrekening rechtsboven beginnen als daar niets staat.
+const MELDING_BOVEN: i32 = 52;
+
 impl IngevuldBlok {
+    /// Een waas: een Vlak met een verloop, waar tekst gewoon op mag staan.
+    pub fn is_waas(&self) -> bool {
+        matches!(&self.inhoud, Inhoud::Vlak { verloop: Some(_), .. })
+    }
+
     /// Of het Blok iets in beeld zet: een lege tekst, een lege Kabinetsteller en een Vlak zonder
     /// dekking, verloop en rand (zoals de waas bij een Kabinetsteller die uit staat) niet.
     pub fn is_zichtbaar(&self) -> bool {
@@ -1684,19 +1707,27 @@ impl Sjabloon {
                 .chain(i.restzetel_voetnoot.then(|| details.restzetelregel()).flatten());
             let regels: Vec<_> = regels.collect();
             if !regels.is_empty() {
-                // rechtsboven staat misschien al de kleine Kabinetsteller: de regels komen eronder
-                let onder_teller = blokken.iter()
-                    .filter(|b| matches!(&b.inhoud, Inhoud::Kabinetsteller { kamers, .. } if !kamers.is_empty()))
-                    .map(|b| b.plek.y + b.plek.hoogte as i32 + 10)
-                    .filter(|&onder| onder < 540)
-                    .max();
-                let boven = onder_teller.unwrap_or(52);
+                // rechtsboven staat misschien al iets (de kleine Kabinetsteller, het logo van de
+                // omroep, een naambalk): de regels komen eronder, net als de legenda op de Kaart
+                let hoogte = 39 * regels.len() as u32;
+                let mut boven = MELDING_BOVEN;
+                while let Some(onder) = blokken
+                    .iter()
+                    .filter(|b| b.is_zichtbaar() && !b.is_waas())
+                    .filter(|b| plek(1000, boven, 824, hoogte).raakt(&b.plek, 0))
+                    .map(|b| b.plek.onder() + 10)
+                    .max()
+                    .filter(|&onder| onder > boven && onder < 540)
+                {
+                    boven = onder;
+                }
                 let mut toevoegingen = Vec::new();
                 if self.achtergrond == Achtergrond::Zaal && !i.meerderheidsbouwer {
-                    toevoegingen.push(match onder_teller {
-                        // de teller heeft al een waas: deze reikt alleen verder omlaag
-                        Some(_) => waas_boven(boven as u32 + 160, 50),
-                        None => waas_boven(210, 78),
+                    toevoegingen.push(if boven > MELDING_BOVEN {
+                        // wat erboven staat heeft meestal al een waas: deze reikt verder omlaag
+                        waas_boven(boven as u32 + 160, 50)
+                    } else {
+                        waas_boven(210, 78)
                     });
                 }
                 for (n, tekst) in regels.into_iter().enumerate() {

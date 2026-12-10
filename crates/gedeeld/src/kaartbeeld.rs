@@ -457,10 +457,7 @@ impl Legenda {
 }
 
 fn overlapt(a: &Plek, b: &Plek, marge: i32) -> bool {
-    a.x < b.x + b.breedte as i32 + marge
-        && b.x < a.x + a.breedte as i32 + marge
-        && a.y < b.y + b.hoogte as i32 + marge
-        && b.y < a.y + a.hoogte as i32 + marge
+    a.raakt(b, marge)
 }
 
 /// Bij een opgetilde Provincie: bovenin als dat vrij is, anders rechtsonder of linksonder in
