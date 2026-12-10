@@ -64,8 +64,16 @@ pub struct Stoelbeeld {
 }
 
 impl Stoelbeeld {
+    pub(crate) fn controleer_doorrekening(&self, stand: &Stand) -> Result<(), Weigering> {
+        if let Stoelbron::Set { set, .. } | Stoelbron::Partijen { set, .. } | Stoelbron::Coalitie { set, .. } = &self.bron {
+            stand.cijfers.controleer_doorrekening_set(set)?;
+        }
+        Ok(())
+    }
+
     /// Controleert de velden en berekent de 150 stoelkleuren (of leeg bij [`Stoelbron::Uit`]).
     pub fn bereken_kleuren(&self, stand: &Stand) -> Result<Vec<Kleur>, Weigering> {
+        self.controleer_doorrekening(stand)?;
         if let Some(k) = self.kleurkracht
             && k > 100
         {

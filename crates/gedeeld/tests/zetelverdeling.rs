@@ -58,7 +58,7 @@ impl Proef {
 }
 
 fn zetelverdeling(set: &str) -> Graphic {
-    Graphic::Zetelverdeling { set: set.into(), namen: true, zetels: true, indeling: Indeling::Uitslagindeling, cijfers: None }
+    Graphic::Zetelverdeling { set: set.into(), namen: true, zetels: true, indeling: Indeling::Uitslagindeling, restzetel_voetnoot: false, cijfers: None }
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn labels(graphic: &Graphic, stand: &Stand) -> Vec<(Option<String>, Option<u16>)
 #[test]
 fn de_labels_voor_naam_en_zetels_staan_aan_of_uit_van_groot_naar_klein() {
     let mut p = Proef::new();
-    let met = |namen, zetels| Graphic::Zetelverdeling { set: "prognose".into(), namen, zetels, indeling: Indeling::Uitslagindeling, cijfers: None };
+    let met = |namen, zetels| Graphic::Zetelverdeling { set: "prognose".into(), namen, zetels, indeling: Indeling::Uitslagindeling, restzetel_voetnoot: false, cijfers: None };
     p.doe(Opdracht::ZetKlaar { graphic: met(true, true), standpunt: None }).unwrap();
     let g = p.stand.klaar.clone().unwrap().graphic;
     assert_eq!(

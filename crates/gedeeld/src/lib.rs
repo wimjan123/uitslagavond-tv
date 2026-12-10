@@ -13,6 +13,7 @@ use ts_rs::TS;
 pub mod camera;
 pub mod camerarit;
 pub mod cijfers;
+pub mod doorrekening;
 pub mod onderdeel;
 pub mod coalitie;
 mod graphic;
@@ -391,6 +392,8 @@ pub enum Opdracht {
     },
 
     // Partijen en cijfersets (zie de module `cijfers`).
+    ZetStemwaarde { provincie: Onderdeel, stemwaarde: u16 },
+    ZetKcniUitslag { uitslag: Option<doorrekening::KcniUitslag> },
     /// Leest het invoerbestand in. De server stuurt deze zelf als het bestand verandert.
     LeesInvoer {
         bestand: String,
@@ -801,6 +804,12 @@ impl Stand {
                 self.zet_standpunt_van_sjabloon();
             }
             Opdracht::Toon { versie } => {
+                if let Some(klaar) = &self.klaar {
+                    self.controleer_doorrekening_graphic(&klaar.graphic)?;
+                }
+                if let Some(stoelbeeld) = &self.klaar_stoelbeeld {
+                    stoelbeeld.controleer_doorrekening(self)?;
+                }
                 let heeft_graphic = self.klaar.is_some();
                 let heeft_stoelen = self.klaar_stoelbeeld.is_some();
                 let heeft_camera = self.camera.klaar_standpunt.is_some();
@@ -852,6 +861,7 @@ impl Stand {
                     return Err(Weigering::EtherNietLeeg);
                 }
                 graphic.controleer()?;
+                self.controleer_doorrekening_graphic(graphic)?;
                 self.controleer_sjabloon_van(graphic)?;
                 self.controleer_zetelstand(graphic.zetelstand())?;
                 self.controleer_standpunt_voor(self.camera_profiel(graphic), standpunt.as_deref())?;
@@ -861,6 +871,9 @@ impl Stand {
                 self.zet_in_ether(ether, h);
             }
             Opdracht::Bijwerken => {
+                if let Some(klaar) = &self.klaar {
+                    self.controleer_doorrekening_graphic(&klaar.graphic)?;
+                }
                 self.ververs_cijfers_van_klaar(h);
                 if !self.kan_bijwerken() {
                     return Err(match self.ether {
@@ -967,6 +980,12 @@ impl Stand {
             }
             Opdracht::LeesInvoer { bestand, ontvangen, invoer } => {
                 self.cijfers.lees_invoer(bestand, ontvangen, invoer)
+            }
+            Opdracht::ZetStemwaarde { provincie, stemwaarde } => {
+                self.cijfers.zet_stemwaarde(*provincie, *stemwaarde)?;
+            }
+            Opdracht::ZetKcniUitslag { uitslag } => {
+                self.cijfers.zet_kcni_uitslag(uitslag.as_ref())?;
             }
             Opdracht::ZetZetels { set, partij, zetels } => {
                 self.cijfers.zet_zetels(set, partij, *zetels)?
@@ -1085,10 +1104,15 @@ impl Stand {
                 }
             }
             Opdracht::ZetPresetKlaar { nummer } => {
-                let p = self.preset(*nummer)?.clone();
-                if !p.zonder_graphic && self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
-                    self.controleer_sjabloon_van(&p.graphic)?;
-                    self.controleer_zetelstand(p.graphic.zetelstand())?;
+                let mut p = self.preset(*nummer)?.clone();
+                if !p.zonder_graphic {
+                    if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
+                        self.controleer_sjabloon_van(&p.graphic)?;
+                        self.controleer_zetelstand(p.graphic.zetelstand())?;
+                    }
+                    if p.graphic.gebruikt_doorrekening() {
+                        p.graphic = self.vul_cijfers_in(&p.graphic, h.tijd_ms)?;
+                    }
                 }
                 let stoelkleuren = p.stoelbeeld.as_ref()
                     .map(|sb| sb.bereken_kleuren(self)).transpose()?;
@@ -1316,15 +1340,46 @@ impl Stand {
                 }
             }
         }
+        if matches!(opdracht,
+            Opdracht::LeesInvoer { .. } | Opdracht::ZetZetels { .. } | Opdracht::ZetUitzendmodus { .. }
+            | Opdracht::ZetStemwaarde { .. } | Opdracht::ZetKcniUitslag { .. }
+            | Opdracht::VulPartijAan { .. } | Opdracht::VoegPartijToe { .. }
+        ) {
+            self.herbereken_doorrekening(h.volgnummer);
+        }
         self.uitslagindeling = self.uitslagvolgorde.bepaal(&self.cijfers);
         self.zaalmelding = self.stoelenplan.melding(&self.kamer);
         self.stemmingen.reken_controle(&self.kamer);
         Ok(())
     }
 
+    pub fn herbereken_doorrekening(&mut self, versie: u64) {
+        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten
+            || self.cijfers.sets.iter().any(|set| set.onderdeel.is_provincie())
+        {
+            self.cijfers.herbereken_doorrekening(versie);
+        }
+    }
+
+    pub fn controleer_doorrekening_graphic(&self, graphic: &Graphic) -> Result<(), Weigering> {
+        if graphic.gebruikt_doorrekening() {
+            self.cijfers.beschikbare_doorrekening()?;
+        }
+        Ok(())
+    }
+
+    pub fn graphic_voor_voorbeeld(&self) -> Option<&KlaargezetteGraphic> {
+        self.klaar.as_ref().filter(|k| self.controleer_doorrekening_graphic(&k.graphic).is_ok())
+    }
+
+    pub fn stoelbeeld_voor_voorbeeld(&self) -> Option<&Stoelbeeld> {
+        self.klaar_stoelbeeld.as_ref().filter(|s| s.controleer_doorrekening(self).is_ok())
+    }
+
     /// De Graphic met de cijfers van nu erin, voor een Sjabloon dat zijn cijfers vasthoudt, of
     /// met de gegevens van de persoon op de dag van `tijd_ms` (Persoonskaart).
     fn vul_cijfers_in(&self, graphic: &Graphic, tijd_ms: u64) -> Result<Graphic, Weigering> {
+        self.controleer_doorrekening_graphic(graphic)?;
         let mut g = graphic.clone();
         if let Graphic::Persoonskaart { wie, gegevens, .. } = &mut g {
             *gegevens = Some(self.persoonsgegevens(wie, tijd_ms)?);
@@ -1414,6 +1469,9 @@ impl Stand {
     }
 
     pub(crate) fn controleer_zetelstand(&self, cijfers: Option<&Zetelstand>) -> Result<(), Weigering> {
+        for set in cijfers.into_iter().flat_map(|z| std::iter::once(&z.set).chain(z.vorige.iter())) {
+            self.cijfers.controleer_doorrekening_set(&set.id)?;
+        }
         if self.uitzendmodus == Uitzendmodus::ProvincialeStaten && let Some(cijfers) = cijfers {
             for set in std::iter::once(&cijfers.set).chain(cijfers.vorige.iter()) {
                 let zetels = set.zetels.values().copied().map(u32::from).sum::<u32>();

@@ -163,6 +163,7 @@ impl Server {
         );
         begin.stand.zaalprofielen = profielen;
         begin.stand.gebruik_zaalprofiel(profiel);
+        begin.stand.herbereken_doorrekening(begin.volgnummer);
         let (uitzending, _) = watch::channel(begin.clone());
         // de camera staat er al voor de eerste tik, zodat "Bewaar als Standpunt" meteen kan
         let regie = Cameraregie::nieuw(&begin.stand, 0, Ruimte::van_profiel(&begin.stand.zaalprofiel));
@@ -628,7 +629,7 @@ async fn conceptbeeld(
         }
     }
     let blokken = if let Some(graphic) = &vraag.graphic {
-        if let Err(e) = graphic.controleer() {
+        if let Err(e) = graphic.controleer().and_then(|()| stand.controleer_doorrekening_graphic(graphic)) {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(serde_json::json!({ "fout": e.to_string() })),

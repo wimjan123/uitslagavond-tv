@@ -23,6 +23,8 @@ export const onderdelen = {
 
 export const provincies = Object.keys(onderdelen).filter((o): o is Onderdeel => o.startsWith("PV"));
 
+export const DOORREKENING = "doorrekening";
+
 export const bronsoorten = {
   peiling: { naam: "Peiling", rang: 0 },
   exitpoll: { naam: "Exitpoll", rang: 1 },
@@ -30,6 +32,7 @@ export const bronsoorten = {
   tussenstand: { naam: "Tussenstand", rang: 2 },
   voorlopige_uitslag: { naam: "Voorlopige uitslag", rang: 3 },
   uitslag: { naam: "Uitslag", rang: 4 },
+  doorrekening: { naam: "Doorrekening", rang: 3 },
 } satisfies Record<Soort, { naam: string; rang: number }>;
 
 export function onderdeelVan(set?: Cijferset): Onderdeel {
@@ -74,4 +77,25 @@ export function vergelijkingsset(cijfers: Cijfers, onderdeel: Onderdeel): Cijfer
   const id = cijfers.onderdelen?.[onderdeel]?.vergelijk_met
     ?? (onderdeel === "TweedeKamer" ? cijfers.vergelijk_met : null);
   return id ? sets.find((s) => s.id === id) : sets.reverse().find((s) => s.jaar === 2023 && s.soort === "uitslag");
+}
+
+export function doorrekeningMelding(cijfers: Cijfers): string {
+  const ontbrekend = cijfers.doorrekening ? Object.keys(cijfers.doorrekening.ontbrekend).length : provincies.length;
+  if (ontbrekend > 0) return `Nog ${ontbrekend} provincies zonder cijfers`;
+  const prognose = cijfers.sets.find((s) => s.soort === "doorrekening");
+  const onbeslist = prognose?.doorrekening?.onbeslist;
+  if (onbeslist) {
+    const namen = onbeslist.partijen.map((p) => prognose?.doorrekening?.namen[p] ?? p);
+    const partijen = new Intl.ListFormat("nl").format(namen);
+    return `${onbeslist.aantal} ${onbeslist.aantal === 1 ? "zetel" : "zetels"} onbeslist: gelijk tussen ${partijen}`;
+  }
+  return "Prognose Eerste Kamer beschikbaar";
+}
+
+export function provincialeDoorrekenbron(cijfers: Cijfers, provincie: Onderdeel) {
+  const bron = cijfers.doorrekening?.bronnen[provincie];
+  return {
+    naam: bron ? bronsoorten[bron.soort].naam : cijfers.doorrekening?.ontbrekend[provincie] ?? "Geen actuele bron",
+    set: bron?.set,
+  };
 }
