@@ -64,7 +64,7 @@ function cameraLabelKort(stand: Stand, letter: string | undefined): string {
   if (!letter) return "";
   if (letter === BLIJF) return "Loopt door";
   if (letter === BOVEN_HET_PANEEL) return BOVEN_HET_PANEEL_NAAM;
-  const gericht = gerichteBewegingNaam(letter);
+  const gericht = gerichteBewegingNaam(letter, stand.uitzendmodus === "ProvincialeStaten");
   if (gericht) return gericht;
   const sp = stand.standpunten.find((p) => p.letter === letter);
   if (sp) return sp.toets ?? sp.letter;

@@ -15,6 +15,8 @@ import type { Partij } from "../typen/Partij";
 import type { Stemmingsuitslag } from "../typen/Stemmingsuitslag";
 import type { Stijlkleuren } from "../typen/Stijlkleuren";
 import { coalitieTekst } from "../coalitie/coalitie";
+import type { Coalitiegraphic } from "../coalitie/coalitie";
+import { EK_MEERDERHEID, TK_MEERDERHEID, kamerTelling } from "../coalitie/meerderheid";
 
 /** De stemkleuren, gelijk aan `STEM_VOOR` en `STEM_TEGEN` (geen Stijlkleur). */
 const VOOR = "#29B894";
@@ -91,6 +93,13 @@ const STOELEN = [70, 88, 106, 124].flatMap((r, rij) => {
 /** De stippen van links naar rechts, zoals de Uitslagindeling de Stoelen vult. */
 const LINKS_NAAR_RECHTS = STOELEN.map((_, i) => i).sort((a, b) => STOELEN[a].hoek - STOELEN[b].hoek);
 
+function gekozenPartijen(g: Coalitiegraphic, partijen: Partij[]): string[] {
+  const koppelingen = g.cijfers?.coalitiecontext?.koppelingen;
+  const sleutel = (p: string) => koppelingen?.[p] ?? p;
+  const keuze = new Set(g.partijen.map(sleutel));
+  return partijen.filter((p) => keuze.has(sleutel(p.sleutel))).map((p) => p.sleutel);
+}
+
 /** De kleur van elke stip in de vulvolgorde van de Zaal. */
 function stipkleuren(g: Graphic, plattegrond?: Zaalplattegrond): string[] {
   const volgorde = plattegrond?.stoelvolgorde ?? LINKS_NAAR_RECHTS;
@@ -99,7 +108,7 @@ function stipkleuren(g: Graphic, plattegrond?: Zaalplattegrond): string[] {
   if (!("cijfers" in g) || !g.cijfers) return kleuren;
   const zetels: string[] = [];
   // In de Coalitiebouwer staat de coalitie links als één blok en is de rest donker.
-  const coalitie = "partijen" in g ? g.partijen : null;
+  const coalitie = g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk" ? gekozenPartijen(g, g.cijfers.partijen) : null;
   const partijen = coalitie
     ? [...g.cijfers.partijen.filter((p) => coalitie.includes(p.sleutel)), ...g.cijfers.partijen.filter((p) => !coalitie.includes(p.sleutel))]
     : g.cijfers.partijen;
@@ -158,17 +167,22 @@ function verschillen(partijen: Partij[], set: Cijferset, vorige: Cijferset): { k
     .sort((a, b) => b.verschil - a.verschil);
 }
 
-function Balk({ x, y, breedte, partijen, set, zetelaantal }: { x: number; y: number; breedte: number; partijen: Partij[]; set: Cijferset; zetelaantal: number }) {
+function Balk({ x, y, breedte, partijen, set, zetelaantal, hoogte = 7, meerderheid }: {
+  x: number; y: number; breedte: number; partijen: Partij[]; set: Cijferset; zetelaantal: number;
+  hoogte?: number; meerderheid?: number;
+}) {
   let links = x;
+  const marker = meerderheid === undefined ? undefined : x + meerderheid / zetelaantal * breedte;
   return (
     <>
-      <rect x={x} y={y} width={breedte} height="7" fill="#ffd166" fillOpacity="0.2" />
+      <rect x={x} y={y} width={breedte} height={hoogte} fill="#ffd166" fillOpacity="0.2" />
       {delen(partijen, set).map((d, i) => {
         const w = (d.zetels / zetelaantal) * breedte;
-        const r = <rect key={i} x={links} y={y} width={Math.max(w - 0.6, 0.3)} height="7" fill={d.kleur} />;
+        const r = <rect key={i} x={links} y={y} width={Math.max(w - 0.6, 0.3)} height={hoogte} fill={d.kleur} />;
         links += w;
         return r;
       })}
+      {marker !== undefined && <path d={`M ${marker} ${y - 1} v ${hoogte + 2}`} stroke="white" strokeWidth="0.7" />}
     </>
   );
 }
@@ -190,6 +204,11 @@ export function Schets({ graphic, kleuren: k, plattegrond }: {
     graphic.sjabloon === "Zetelverdeling" || graphic.sjabloon === "PartijUitgelicht" || graphic.sjabloon === "Coalitie";
   if (graphic.sjabloon === "Persoonskaart") return <PersoonskaartSchets graphic={graphic} kleuren={k} zaal={zaal} />;
   const c = "cijfers" in graphic ? graphic.cijfers : undefined;
+  const context = c?.coalitiecontext;
+  const coalitie = graphic.sjabloon === "Coalitie" || graphic.sjabloon === "Coalitiebalk" ? graphic : undefined;
+  const tk = coalitie?.zonder_tk_context ? undefined : context?.tweede_kamer;
+  const tkTekst = tk && coalitie && `TK ${kamerTelling(tk.set.zetels, coalitie.partijen, context?.koppelingen)} / ${TK_MEERDERHEID}`;
+  const ekTekst = context && c && coalitie && `EK ${kamerTelling(c.set.zetels, coalitie.partijen, context.koppelingen)} / ${EK_MEERDERHEID}`;
   const paneel = (x: number, y: number, w: number, h: number) => (
     <>
       <rect x={x} y={y} width={w} height={h} fill={k.achtergrond} fillOpacity="0.95" />
@@ -201,7 +220,7 @@ export function Schets({ graphic, kleuren: k, plattegrond }: {
             : graphic.sjabloon === "TweeSets"
               ? "VERGELIJKING"
               : graphic.sjabloon === "Coalitiebalk"
-                ? "COALITIE"
+                ? context ? "MEERDERHEID" : "COALITIE"
                 : "ZETELS"}
       </text>
       <text x={x + 8} y={y + 23} fontSize="10" fontWeight="700" fontFamily="serif" fill={k.hoofd}>
@@ -253,15 +272,24 @@ export function Schets({ graphic, kleuren: k, plattegrond }: {
         {graphic.sjabloon === "Coalitiebalk" && (
           <>
             {paneel(16, 113, 288, 55)}
+            {ekTekst && <text x="296" y="136" textAnchor="end" fontSize="7" fill={k.hoofd}>{ekTekst}</text>}
             {c && (
               <Balk
                 x={24}
                 y={145}
                 breedte={272}
                 zetelaantal={zetelaantal}
-                partijen={c.partijen.filter((p) => graphic.partijen.includes(p.sleutel))}
+                meerderheid={context ? EK_MEERDERHEID : undefined}
+                partijen={c.partijen.filter((p) => gekozenPartijen(graphic, c.partijen).includes(p.sleutel))}
                 set={c.set}
               />
+            )}
+            {tk && (
+              <>
+                <Balk x={24} y={158} breedte={220} hoogte={4} zetelaantal={150} meerderheid={TK_MEERDERHEID}
+                  partijen={tk.partijen.filter((p) => gekozenPartijen(graphic, tk.partijen).includes(p.sleutel))} set={tk.set} />
+                <text x="296" y="163" textAnchor="end" fontSize="6" fill={k.tekst}>{tkTekst}</text>
+              </>
             )}
           </>
         )}
@@ -303,12 +331,14 @@ export function Schets({ graphic, kleuren: k, plattegrond }: {
             {graphic.sjabloon === "PartijUitgelicht"
               ? kort(regel, 30)
               : graphic.sjabloon === "Coalitie"
-                ? "COALITIE"
+                ? context ? "MEERDERHEID" : "COALITIE"
                 : "ZETELVERDELING"}
           </text>
           <text x="23" y="31" fontSize="10" fontWeight="700" fontFamily="serif" fill={k.hoofd}>
             {kort(kop, 22)}
           </text>
+          {ekTekst && <text x="296" y="19" textAnchor="end" fontSize="8" fill={k.hoofd}>{ekTekst}</text>}
+          {tkTekst && <text x="296" y="31" textAnchor="end" fontSize="6" fill={k.tekst}>{tkTekst}</text>}
         </>
       ) : (
         <>
