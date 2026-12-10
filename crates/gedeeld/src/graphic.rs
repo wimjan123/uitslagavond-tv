@@ -151,13 +151,18 @@ pub enum Graphic {
         cijfers: Option<Zetelstand>,
     },
     /// Partij uitgelicht: een set en een Partij. Haar Stoelen staan in haar kleur, de andere
-    /// Stoelen worden grijs. `cijfers` vult de server bij klaarzetten in.
+    /// Stoelen worden grijs; bij een Provincie kleurt de Kaart op haar sterkte
+    /// ([`Graphic::kaartbeeld_in`]). De Verloopgrafiek staat erbij tenzij
+    /// `zonder_verloopgrafiek`. `cijfers` vult de server bij klaarzetten in.
     PartijUitgelicht {
         set: String,
         partij: String,
         #[serde(default)]
         #[ts(optional)]
         cijfers: Option<Zetelstand>,
+        #[serde(default, skip_serializing_if = "is_onwaar")]
+        #[ts(as = "Option<_>", optional)]
+        zonder_verloopgrafiek: bool,
     },
     /// Een Graphic van een eigen Sjabloon (`id`, zie [`crate::sjabloon::EIGEN`]): de invulvelden
     /// die het Sjabloon vraagt, en een set en een Partij als zijn Blokken die nodig hebben.
@@ -228,6 +233,15 @@ pub const VELD_VRIJE_REGEL: &str = "regel";
 impl Graphic {
     /// Het vaste Sjabloon van deze Graphic en wat de Graphic erin invult.
     pub fn invulling(&self) -> crate::sjabloon::Invulling {
+        let mut i = self.invulling_zonder_verloop();
+        if let Some(z) = self.zetelstand() {
+            i.historie = z.historie.clone();
+        }
+        i.zonder_verloopgrafiek = matches!(self, Graphic::PartijUitgelicht { zonder_verloopgrafiek: true, .. });
+        i
+    }
+
+    fn invulling_zonder_verloop(&self) -> crate::sjabloon::Invulling {
         let (kop, regel) = match self {
             Graphic::Titelkaart { kop, regel } => (kop.clone(), regel.clone()),
             Graphic::UitslagStemming { uitslag }
@@ -480,6 +494,10 @@ impl Graphic {
     }
 
     pub fn stoelkleuren_voor(&self, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
+        // de Zetels van een Provincie horen niet op de Stoelen van de Zaal
+        if self.provincie().is_some() {
+            return None;
+        }
         match self {
             Graphic::UitslagStemming { uitslag }
             | Graphic::HoofdelijkeStemming { uitslag }
@@ -547,6 +565,40 @@ impl Graphic {
         })
     }
 
+    /// Het onderdeel van de set waarmee deze Graphic is ingevuld.
+    pub fn onderdeel(&self) -> Option<crate::onderdeel::Onderdeel> {
+        self.zetelstand().map(|z| z.set.onderdeel)
+    }
+
+    /// De Provincie van een uitslag-Sjabloon (de vijf, en een eigen Sjabloon) met een set van een
+    /// Provincie: die Graphic staat over de Kaart, ingezoomd op haar Provincie, en kleurt de
+    /// Stoelen van de Zaal niet. De Zetelverdeling en de Coalitiebouwer horen bij de Zaal.
+    pub fn provincie(&self) -> Option<crate::onderdeel::Onderdeel> {
+        match self {
+            Graphic::Zetelbalk { .. }
+            | Graphic::TweeSets { .. }
+            | Graphic::UitslagPerPartij { .. }
+            | Graphic::WinstEnVerlies { .. }
+            | Graphic::PartijUitgelicht { .. }
+            | Graphic::Eigen { .. } => self.onderdeel().filter(|o| o.is_provincie()),
+            _ => None,
+        }
+    }
+
+    /// Het Kaartbeeld bij deze Graphic: bij een uitgelichte Partij op een Provincie haar
+    /// sterkte (per Provincie en per gemeente zodra die cijfers er zijn). `None`: de Kaart houdt
+    /// het Kaartbeeld dat er was, zoals de Stoelen bij [`crate::sjabloon::Stoelen::Houden`].
+    pub fn kaartbeeld_in(&self, stoelen: crate::sjabloon::Stoelen) -> Option<crate::Kaartbeeld> {
+        self.provincie()?;
+        let uitgelicht = matches!(self, Graphic::PartijUitgelicht { .. }) || stoelen == crate::sjabloon::Stoelen::PartijUitgelicht;
+        let partij = self.partij().filter(|_| uitgelicht)?;
+        Some(crate::Kaartbeeld {
+            modus: crate::Kaartmodus::Partijsterkte,
+            partij: Some(partij.into()),
+            ..Default::default()
+        })
+    }
+
     /// De gekozen Partij van deze Graphic, als ze er een heeft.
     pub fn partij(&self) -> Option<&str> {
         match self {
@@ -560,6 +612,9 @@ impl Graphic {
     /// `None`: de Zaal houdt de kleuren van de vorige Graphic.
     pub fn stoelkleuren_in(&self, stoelen: crate::sjabloon::Stoelen, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
         use crate::sjabloon::Stoelen;
+        if self.provincie().is_some() {
+            return None;
+        }
         match stoelen {
             Stoelen::Gegevens => self.stoelkleuren_voor(profiel),
             Stoelen::Houden => None,
@@ -607,6 +662,9 @@ impl Graphic {
     /// (zie [`KlaargezetteGraphic::standpunt`]). Een Persoonskaart van een Kamerlid met een Stoel
     /// kiest het shot van die Stoel ([`crate::camera::stoelsleutel`]).
     pub fn standaard_standpunt(&self) -> Cow<'static, str> {
+        if let Some(p) = self.provincie() {
+            return Cow::Owned(crate::kaart::provinciesleutel(p));
+        }
         match self {
             Graphic::Titelkaart { .. }
             | Graphic::UitslagStemming { .. }
@@ -771,16 +829,24 @@ pub struct GraphicInBeeld {
 
 impl KlaargezetteGraphic {
     /// De letter van het Standpunt: de keuze voor deze Graphic, anders die van het Sjabloon.
+    /// Bij een Provincie geldt het Standpunt van het Sjabloon niet: dat staat in de Zaal.
     pub fn standpunt(&self) -> Cow<'_, str> {
-        self.graphic.standpunt_bij(self.standpunt.as_deref().or(self.standpunt_van_sjabloon.as_deref()))
+        let van_sjabloon = self.standpunt_van_sjabloon.as_deref().filter(|_| self.graphic.provincie().is_none());
+        self.graphic.standpunt_bij(self.standpunt.as_deref().or(van_sjabloon))
     }
 }
 
 impl GraphicInBeeld {
     /// De letter van het Standpunt: de keuze voor deze Graphic, anders die van het Sjabloon.
     pub fn standpunt(&self) -> Cow<'_, str> {
-        let van_sjabloon = self.sjabloon.as_ref().and_then(|s| s.standpunt.as_deref());
+        let van_sjabloon = self.sjabloon.as_ref().and_then(|s| s.standpunt.as_deref())
+            .filter(|_| self.graphic.provincie().is_none());
         self.graphic.standpunt_bij(self.standpunt.as_deref().or(van_sjabloon))
+    }
+
+    /// Het Kaartbeeld bij deze Graphic, zoals het Sjabloon zegt ([`Graphic::kaartbeeld_in`]).
+    pub fn kaartbeeld(&self) -> Option<crate::Kaartbeeld> {
+        self.graphic.kaartbeeld_in(self.sjabloon.as_ref().map(|s| s.stoelen).unwrap_or_default())
     }
 
     /// De kleuren van de Stoelen zoals het Sjabloon van deze Graphic zegt. `None`: de Zaal houdt

@@ -417,6 +417,7 @@ fn maak_onscherp(
     mut lagen: Query<(Entity, &Laag, &UiTargetCamera, Option<&Children>, Option<&mut Onscherp>)>,
     kaarten: Query<&Kaart>,
     mut kleur: Query<&mut bevy::render::view::ColorGrading>,
+    kaartsets: Query<&crate::kaart::Kaartset>,
 ) {
     for (id, laag, camera, kinderen, onscherp) in &mut lagen {
         let donker: Vec<Fase> = kinderen
@@ -447,18 +448,26 @@ fn maak_onscherp(
         if let Ok(mut k) = kleur.get_mut(camera.entity()) {
             *k = kleurcorrectie_achter_donker(zacht_uit(nu.0));
         }
+        let onscherp = DepthOfField {
+            mode: DepthOfFieldMode::Gaussian,
+            focal_distance: 0.2,
+            aperture_f_stops: 0.5,
+            max_circle_of_confusion_diameter: ONSCHERP_PX * zacht_uit(nu.0),
+            ..default()
+        };
+        // Zaal donker geldt voor de wereld die in beeld is: ook de Kaart van dit beeld wordt
+        // onscherp (donker wordt hij al door het vlak van de achtergrond)
+        for set in kaartsets.iter().filter(|s| s.bron == laag.bron) {
+            let Ok(mut kaartcamera) = commands.get_entity(set.camera()) else { continue };
+            if nu.0 > 0.0 {
+                kaartcamera.insert(onscherp.clone());
+            } else {
+                kaartcamera.remove::<DepthOfField>();
+            }
+        }
         let Ok(mut camera) = commands.get_entity(camera.entity()) else { continue };
         if nu.0 > 0.0 {
-            camera.insert((
-                DepthOfField {
-                    mode: DepthOfFieldMode::Gaussian,
-                    focal_distance: 0.2,
-                    aperture_f_stops: 0.5,
-                    max_circle_of_confusion_diameter: ONSCHERP_PX * zacht_uit(nu.0),
-                    ..default()
-                },
-                crate::lens::ZaalOnscherp,
-            ));
+            camera.insert((onscherp, crate::lens::ZaalOnscherp));
         } else {
             camera.remove::<(DepthOfField, crate::lens::ZaalOnscherp)>();
         }

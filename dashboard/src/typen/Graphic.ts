@@ -21,4 +21,4 @@ kabinetsteller?: boolean, set: string, grootste?: number, cijfers?: Zetelstand, 
 /**
  * Sleutels van de gekozen Partijen.
  */
-partijen: Array<string>, cijfers?: Zetelstand, } | { "sjabloon": "PartijUitgelicht", set: string, partij: string, cijfers?: Zetelstand, } | { "sjabloon": "Eigen", id: string, velden: { [key in string]: string }, set?: string, partij?: string, cijfers?: Zetelstand, } | { "sjabloon": "Coalitiebalk", set: string, zonder_tk_context?: boolean, partijen: Array<string>, cijfers?: Zetelstand, } | { "sjabloon": "Kabinetsstand", set: string, cijfers?: Zetelstand, };
+partijen: Array<string>, cijfers?: Zetelstand, } | { "sjabloon": "PartijUitgelicht", set: string, partij: string, cijfers?: Zetelstand, zonder_verloopgrafiek?: boolean, } | { "sjabloon": "Eigen", id: string, velden: { [key in string]: string }, set?: string, partij?: string, cijfers?: Zetelstand, } | { "sjabloon": "Coalitiebalk", set: string, zonder_tk_context?: boolean, partijen: Array<string>, cijfers?: Zetelstand, } | { "sjabloon": "Kabinetsstand", set: string, cijfers?: Zetelstand, };

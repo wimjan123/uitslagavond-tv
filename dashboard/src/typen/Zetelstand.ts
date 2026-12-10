@@ -28,6 +28,11 @@ vorige?: Cijferset,
  */
 coalitiecontext?: Coalitiecontext, 
 /**
+ * Voor de Verloopgrafiek: de laatste historische uitslagen van het onderdeel van `set`, van
+ * oud naar nieuw, alleen met hun Zetels ([`crate::cijfers::Cijfers::historie_van`]).
+ */
+historie?: Array<Cijferset>, 
+/**
  * Het Kabinet bij klaarzetten, voor een Kabinetsteller. De koppelingen en de Tweede Kamer
  * staan in `coalitiecontext`.
  */

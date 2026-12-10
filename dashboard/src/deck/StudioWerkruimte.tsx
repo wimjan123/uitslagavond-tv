@@ -934,20 +934,20 @@ function SjabloonEditor() {
                       style={{ width: 42, height: 26, border: 0, background: "transparent" }}
                     />
                   )}
-                  {actiefBlok.soort.blok === "Vlak" && (
+                  {(actiefBlok.soort.blok === "Vlak" || actiefBlok.soort.blok === "Verloopgrafiek") && (
                     <div className="field">
                       <label>
-                        <span>Dekking</span>
+                        <span>{actiefBlok.soort.blok === "Verloopgrafiek" ? "Dekking van het vlak" : "Dekking"}</span>
                         <span className="mono">{actiefBlok.soort.dekking}%</span>
                       </label>
                       <input
                         type="range"
-                        min={10}
+                        min={actiefBlok.soort.blok === "Verloopgrafiek" ? 0 : 10}
                         max={100}
                         value={actiefBlok.soort.dekking}
                         onChange={(e) =>
                           wijzigBlok(gekozenBlok, (b) => {
-                            if (b.soort.blok === "Vlak") b.soort.dekking = Number(e.target.value);
+                            if (b.soort.blok === "Vlak" || b.soort.blok === "Verloopgrafiek") b.soort.dekking = Number(e.target.value);
                           })
                         }
                       />

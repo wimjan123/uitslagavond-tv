@@ -44,6 +44,8 @@ mod proef_beeld;
 mod proef_gpu;
 #[cfg(test)]
 mod proef_kaart;
+#[cfg(test)]
+mod proef_provincie;
 
 use std::path::PathBuf;
 use std::time::Duration;

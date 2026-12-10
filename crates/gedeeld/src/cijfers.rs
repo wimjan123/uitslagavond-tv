@@ -111,6 +111,9 @@ fn doet_mee(deelname: Option<&[Onderdeel]>, onderdeel: Onderdeel) -> bool {
     deelname.map_or(onderdeel == Onderdeel::TweedeKamer, |lijst| lijst.contains(&onderdeel))
 }
 
+/// Hoeveel historische verkiezingen de Verloopgrafiek toont, naast de gekozen set.
+pub const VERLOOP_JAREN: usize = 3;
+
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -268,6 +271,25 @@ impl Cijfers {
 
     pub fn vergelijkingsset_voor(&self, set: &str) -> Option<&Cijferset> {
         self.vergelijkingsset(self.set(set)?.onderdeel).filter(|s| s.id != set)
+    }
+
+    /// De laatste [`VERLOOP_JAREN`] historische uitslagen van het onderdeel van `set` van vóór
+    /// die set, van oud naar nieuw (per jaar de laatste in de lijst), alleen met hun Zetels: voor
+    /// de Verloopgrafiek.
+    pub fn historie_van(&self, set: &Cijferset) -> Vec<Cijferset> {
+        let mut per_jaar: BTreeMap<u16, &Cijferset> = BTreeMap::new();
+        for s in self.sets_in(set.onderdeel) {
+            let Some(jaar) = s.jaar else { continue };
+            if s.historisch && s.soort == Soort::Uitslag && s.id != set.id && set.jaar.is_none_or(|nu| jaar < nu) {
+                per_jaar.insert(jaar, s);
+            }
+        }
+        let n = per_jaar.len().saturating_sub(VERLOOP_JAREN);
+        per_jaar
+            .into_values()
+            .skip(n)
+            .map(|s| Cijferset { gemeenten: BTreeMap::new(), stemmen: None, doorrekening: None, ..s.clone() })
+            .collect()
     }
 
     pub fn opvolger_in(&self, voorganger: &str, onderdeel: Onderdeel) -> Option<&Partij> {

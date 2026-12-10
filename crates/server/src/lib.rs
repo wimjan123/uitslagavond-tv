@@ -699,6 +699,10 @@ async fn conceptbeeld(
                 gedeeld::sjabloon::Inhoud::Namenlijst { .. } => ("Namenlijst", String::new()),
                 gedeeld::sjabloon::Inhoud::Zetelstrook { .. } => ("Zetelstrook", String::new()),
                 gedeeld::sjabloon::Inhoud::Kolommengrafiek { .. } => ("Kolommengrafiek", String::new()),
+                gedeeld::sjabloon::Inhoud::Verloopgrafiek { kolommen, .. } => (
+                    "Verloopgrafiek",
+                    kolommen.iter().map(|k| format!("{} {}", k.jaar, k.zetels)).collect::<Vec<_>>().join(" · "),
+                ),
                 gedeeld::sjabloon::Inhoud::Kabinetsteller { kamers, .. } => (
                     "Kabinetsteller",
                     kamers.iter().map(|k| format!("{} {} / {}", k.naam, k.zetels, k.drempel)).collect::<Vec<_>>().join(" · "),

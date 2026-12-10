@@ -1423,6 +1423,37 @@ pub fn bouw_inhoud(
             h,
             dekking,
         ),
+        Inhoud::Verloopgrafiek {
+            kolommen,
+            partijkleur,
+            letter,
+            naamletter,
+            tekstkleur,
+            naamkleur,
+            vlakkleur,
+            dekking: vlakdekking,
+        } => {
+            if kolommen.is_empty() {
+                return;
+            }
+            let vk = kleur(*vlakkleur).with_alpha(f32::from(*vlakdekking) / 100.0);
+            commands.entity(binnen).insert((
+                BackgroundColor(vk.with_alpha(vk.alpha() * dekking)),
+                Deel { kleur: vk },
+                Node { border_radius: BorderRadius::all(Val::Px(VERLOOP_HOEK)), ..vol.clone() },
+            ));
+            bouw_verloop(
+                commands,
+                bestanden,
+                binnen,
+                Strookletters { cijfers: letter, naam: naamletter, tekst: kleur(*tekstkleur), naam_kleur: kleur(*naamkleur), vlak: k },
+                kolommen,
+                kleur(*partijkleur),
+                b,
+                h,
+                dekking,
+            );
+        }
         Inhoud::Kabinetsteller { formaat, kamers, letter, naamletter, tekstkleur, accentkleur } => crate::kabinetsteller::bouw(
             commands,
             bestanden,
@@ -1498,6 +1529,110 @@ pub fn bouw_inhoud(
                 beeld_deel(commands, binnen, beeld, beelden, b, h, true, dekking, f32::from(*d) / 100.0);
             }
         }
+    }
+}
+
+/// Maten van de Verloopgrafiek binnen haar Plek, in pixels van het 1080p-beeld.
+const VERLOOP_HOEK: f32 = 14.0;
+const VERLOOP_RAND: f32 = 24.0;
+const VERLOOP_KOP: f32 = 22.0;
+const VERLOOP_GETAL: f32 = 34.0;
+const VERLOOP_JAAR: f32 = 24.0;
+/// Hoe zichtbaar een historische kolom is tegen de gekozen set (1).
+pub(crate) const VERLOOP_GEDIMD: f32 = 0.5;
+
+/// De Verloopgrafiek: een kop, per verkiezing een compacte kolom in de partijkleur die vanaf de
+/// basislijn groeit met de Zetels erboven en het jaartal eronder; de historische kolommen gedimd,
+/// de gekozen set rechts vol. De kleur van het Blok is die van de basislijn.
+#[allow(clippy::too_many_arguments)]
+fn bouw_verloop(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    binnen: Entity,
+    l: Strookletters,
+    kolommen: &[gedeeld::sjabloon::Verloopkolom],
+    partijkleur: Color,
+    b: f32,
+    h: f32,
+    dekking: f32,
+) {
+    let kop = tekst_deel(commands, bestanden, binnen, "Zetels per verkiezing", l.naam, VERLOOP_KOP, l.naam_kleur, Uitlijning::Links, dekking);
+    commands.entity(kop).insert((
+        TextLayout::no_wrap(),
+        Node { position_type: PositionType::Absolute, left: Val::Px(VERLOOP_RAND), top: Val::Px(18.0), ..default() },
+    ));
+    let breedte = b - 2.0 * VERLOOP_RAND;
+    let basis = h - VERLOOP_RAND - VERLOOP_JAAR - 10.0;
+    let boven = 18.0 + VERLOOP_KOP + 14.0;
+    let hoogste = kolommen.iter().map(|k| f32::from(k.zetels)).fold(1.0, f32::max);
+    let schaal = ((basis - boven - VERLOOP_GETAL - 8.0) / hoogste).max(0.0);
+    let cw = breedte / kolommen.len() as f32;
+    let bw = (cw * 0.56).min(64.0).round();
+    let lijn = l.vlak.with_alpha(0.35);
+    commands.spawn((
+        ChildOf(binnen),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(VERLOOP_RAND),
+            top: Val::Px(basis),
+            width: Val::Px(breedte),
+            height: Val::Px(2.0),
+            ..default()
+        },
+        BackgroundColor(lijn.with_alpha(lijn.alpha() * dekking)),
+        Deel { kleur: lijn },
+    ));
+    for (i, k) in kolommen.iter().enumerate() {
+        let links = (VERLOOP_RAND + i as f32 * cw).round();
+        let pk = if k.nu { partijkleur } else { partijkleur.with_alpha(partijkleur.alpha() * VERLOOP_GEDIMD) };
+        let getalkleur = if k.nu { l.tekst } else { l.naam_kleur };
+        let stapel = commands
+            .spawn((
+                ChildOf(binnen),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(links),
+                    width: Val::Px(cw.round()),
+                    bottom: Val::Px(h - basis),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::FlexEnd,
+                    ..default()
+                },
+            ))
+            .id();
+        let getal = tekst_deel(commands, bestanden, stapel, "0", l.cijfers, VERLOOP_GETAL, getalkleur, Uitlijning::Midden, dekking);
+        commands.entity(getal).insert((TextLayout::no_wrap(), Node { margin: UiRect::bottom(Val::Px(4.0)), ..default() }));
+        commands.spawn((
+            ChildOf(stapel),
+            Node {
+                width: Val::Px(bw),
+                height: Val::Px(0.0),
+                border_radius: BorderRadius::top(Val::Px(3.0)),
+                ..default()
+            },
+            BackgroundColor(pk.with_alpha(pk.alpha() * dekking)),
+            Deel { kleur: pk },
+            Groei {
+                doel: (f32::from(k.zetels) * schaal).round(),
+                start: 0.45 + i as f32 * 0.08,
+                duur: 0.9,
+                zetels: k.zetels,
+                getal: Some(getal),
+            },
+        ));
+        let jaarkleur = if k.nu { l.tekst } else { l.naam_kleur };
+        let jaar = tekst_deel(commands, bestanden, binnen, &k.jaar, l.naam, VERLOOP_JAAR, jaarkleur, Uitlijning::Midden, dekking);
+        commands.entity(jaar).insert((
+            TextLayout::no_wrap().with_justify(Justify::Center),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(links),
+                top: Val::Px(basis + 8.0),
+                width: Val::Px(cw.round()),
+                ..default()
+            },
+        ));
     }
 }
 

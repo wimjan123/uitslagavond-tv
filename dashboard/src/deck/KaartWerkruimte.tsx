@@ -23,10 +23,8 @@ import type { Kaartmodus } from "../typen/Kaartmodus";
 import type { Onderdeel } from "../typen/Onderdeel";
 
 /** Korte codes op de kaart en de tegels, zoals de provinciebalk in Regie. */
-export const PROVINCIECODE: Record<string, string> = {
-  PV20: "GR", PV21: "FR", PV22: "DR", PV23: "OV", PV24: "FL", PV25: "GE",
-  PV26: "UT", PV27: "NH", PV28: "ZH", PV29: "ZE", PV30: "NB", PV31: "LI",
-};
+import { PROVINCIECODE } from "../regie/provinciebalk";
+export { PROVINCIECODE };
 
 export function KaartWerkruimte() {
   const regie = useRegie();

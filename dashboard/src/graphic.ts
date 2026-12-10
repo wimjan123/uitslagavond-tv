@@ -4,6 +4,8 @@ import type { Graphic } from "./typen/Graphic";
 import type { Stand } from "./typen/Stand";
 import type { Stemmingsuitslag } from "./typen/Stemmingsuitslag";
 import { coalitieTekst } from "./coalitie/coalitie.ts";
+import { provincieVanGraphic } from "./regie/provinciebalk.ts";
+import type { Cijfers } from "./typen/Cijfers";
 
 /** De naam van het Sjabloon. Een eigen Sjabloon heet zoals in `sjablonen` (de bewerkte Sjablonen van de Stand). */
 export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] = []): string {
@@ -79,8 +81,12 @@ export function stemmingVan(g: Graphic | undefined): string | null {
   return g && "uitslag" in g ? g.uitslag.stemming : null;
 }
 
-/** De letter van het standaard Standpunt van het Sjabloon (gelijk aan `Graphic::standaard_standpunt`). */
-export function standaardStandpunt(g: Graphic): string {
+/** De letter van het standaard Standpunt van het Sjabloon (gelijk aan `Graphic::standaard_standpunt`).
+ * Met `cijfers`: een Graphic met een set van een Provincie staat op het Kaart-Standpunt van die
+ * Provincie. */
+export function standaardStandpunt(g: Graphic, cijfers?: Pick<Cijfers, "sets">): string {
+  const provincie = provincieVanGraphic(g, cijfers ?? { sets: [] });
+  if (provincie) return `kaart-${provincie}`;
   switch (g.sjabloon) {
     case "Titelkaart":
     case "UitslagStemming":

@@ -75,6 +75,13 @@ const LABEL_NAAM: f32 = 24.0;
 const LABEL_WAARDE: f32 = 22.0;
 /// Hoe dicht de achtergrond van de legenda is.
 const LEGENDA_DEKKING: f32 = 0.86;
+/// Een label staat op een plaatje in Vlak, zodat Accent ook leesbaar is op een lichte Provincie
+/// (Binnen, of een lichte partijkleur): zo dicht, met deze ruimte rond de tekst en deze hoek. De
+/// Renderer mengt lineair: bij 0,82 bleef op Binnen een middengrijs plaatje over waarop Accent
+/// net onder 4:1 kwam; bij 0,92 is dat ruim 6:1 (en Hoofd bijna 10:1).
+pub(crate) const LABEL_DEKKING: f32 = 0.92;
+const LABEL_RUIMTE: (f32, f32) = (12.0, 4.0);
+const LABEL_HOEK: f32 = 8.0;
 
 pub struct KaartPlugin;
 
@@ -316,10 +323,19 @@ pub struct Kaartset {
     pub labels: Vec<Label>,
 }
 
+impl Kaartset {
+    /// De camera die de Kaart van dit beeld tekent.
+    pub fn camera(&self) -> Entity {
+        self.camera
+    }
+}
+
 /// Het label van een Provincie: naam en waarde, boven haar labelpunt.
 pub struct Label {
     pub provincie: Onderdeel,
     knoop: Entity,
+    /// Het plaatje in Vlak achter naam en waarde.
+    plaatje: Entity,
     naam: Entity,
     waarde: Entity,
     /// Het labelpunt op de Kaart (`[x, z]`).
@@ -580,12 +596,31 @@ fn maak_label(commands: &mut Commands, bestanden: &mut Bestanden, knoop: Entity,
             Visibility::Hidden,
         ))
         .id();
-    let naam = tekst(commands, bestanden, label, &stijl.lettertypes.kop, LABEL_NAAM, srgb(stijl.kleuren.hoofd));
-    let waarde = tekst(commands, bestanden, label, &stijl.lettertypes.cijfers, LABEL_WAARDE, srgb(stijl.kleuren.accent));
+    let plaatje = commands
+        .spawn((
+            ChildOf(label),
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.0,
+                padding: UiRect::axes(Val::Px(LABEL_RUIMTE.0), Val::Px(LABEL_RUIMTE.1)),
+                border_radius: BorderRadius::all(Val::Px(LABEL_HOEK)),
+                ..default()
+            },
+            BackgroundColor(labelvlak(stijl)),
+        ))
+        .id();
+    let naam = tekst(commands, bestanden, plaatje, &stijl.lettertypes.kop, LABEL_NAAM, srgb(stijl.kleuren.hoofd));
+    let waarde = tekst(commands, bestanden, plaatje, &stijl.lettertypes.cijfers, LABEL_WAARDE, srgb(stijl.kleuren.accent));
     if let Some(k) = kader {
         commands.entity(naam).insert(Text::new(k.naam.clone()));
     }
-    Label { provincie: p, knoop: label, naam, waarde, punt, tekst: None, zichtbaar: false, plek: None }
+    Label { provincie: p, knoop: label, plaatje, naam, waarde, punt, tekst: None, zichtbaar: false, plek: None }
+}
+
+/// De kleur van het plaatje achter een label: Vlak uit de Stijl.
+pub(crate) fn labelvlak(stijl: &Stijl) -> Color {
+    srgb(stijl.kleuren.vlak).with_alpha(LABEL_DEKKING)
 }
 
 /// Vult de balk van de legenda opnieuw.
@@ -649,11 +684,11 @@ fn projectie(beeldhoek: f32) -> Projection {
 }
 
 /// Het Kaartbeeld dat een beeld toont: in de Ether dat van de Ether, in het Voorbeeld wat na Toon
-/// in de Ether zou staan.
-fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<&gedeeld::Kaartbeeld> {
+/// in de Ether zou staan (ook dat van een klaargezette Partij uitgelicht op een Provincie).
+fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<gedeeld::Kaartbeeld> {
     match bron {
-        Bron::Ether => stand.ether_kaartbeeld.as_ref(),
-        Bron::Klaar => stand.klaar_kaartbeeld.as_ref().or(stand.ether_kaartbeeld.as_ref()),
+        Bron::Ether => stand.ether_kaartbeeld.clone(),
+        Bron::Klaar => stand.kaartbeeld_voor_voorbeeld(),
     }
 }
 
@@ -720,6 +755,7 @@ fn werk_kaart_bij(
         let focus = if punt.wereld == Wereld::Kaart { punt.provincie } else { set.focus };
         if standen.is_changed() || focus != set.focus || snap {
             let kb = kaartbeeld_voor(stand, set.bron);
+            let kb = kb.as_ref();
             let kleuren = kb.map(|kb| kb.kleuren(&stand.cijfers)).unwrap_or_default();
             set.doel = doelkleuren(&v.gemeenten, &kleuren, focus, stijl);
             set.gewenste_legenda = kb.filter(|kb| kb.legenda).and_then(|kb| kb.legenda(&stand.cijfers, focus));
@@ -791,6 +827,7 @@ fn werk_legenda_en_labels_bij(
     mut sets: Query<&mut Kaartset>,
     mut knopen: Query<(&mut Node, &mut Visibility), Without<Text>>,
     mut teksten: Query<(&mut Text, &mut TextColor, &mut TextFont, &mut Letter)>,
+    mut vlakken: Query<&mut BackgroundColor>,
 ) {
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
     for mut set in &mut sets {
@@ -801,6 +838,9 @@ fn werk_legenda_en_labels_bij(
         if nieuwe_stijl {
             set.stijl = Some(stand.stijl.clone());
             for label in &set.labels {
+                if let Ok(mut v) = vlakken.get_mut(label.plaatje) {
+                    v.0 = labelvlak(&stand.stijl);
+                }
                 for (e, letter, kleur) in [
                     (label.naam, &stand.stijl.lettertypes.kop, stand.stijl.kleuren.hoofd),
                     (label.waarde, &stand.stijl.lettertypes.cijfers, stand.stijl.kleuren.accent),

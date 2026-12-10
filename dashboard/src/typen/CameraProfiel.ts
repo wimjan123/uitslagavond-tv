@@ -5,4 +5,4 @@
  * nooit per ongeluk een standpunt kiest dat achter een paneel valt of een uitgelichte Partij of
  * persoon mist.
  */
-export type CameraProfiel = "Partij" | "PersoonMetStoel" | "PersoonZonderStoel" | "PersoonSjabloon" | "HeleZaal" | "CoalitieZaal" | "BovenPaneel" | "GrootPaneel" | "Algemeen" | "AlgemeenMetPartij";
+export type CameraProfiel = "Partij" | "PersoonMetStoel" | "PersoonZonderStoel" | "PersoonSjabloon" | "HeleZaal" | "CoalitieZaal" | "BovenPaneel" | "GrootPaneel" | "Algemeen" | "AlgemeenMetPartij" | "Kaart";

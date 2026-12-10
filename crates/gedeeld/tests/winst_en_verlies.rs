@@ -81,7 +81,7 @@ fn kleur(hex: &str) -> Kleur {
 #[test]
 fn partij_uitgelicht_kleurt_alleen_de_stoelen_van_die_partij_en_de_rest_grijs() {
     let mut p = Proef::new();
-    p.toon(Graphic::PartijUitgelicht { set: "uitslag".into(), partij: "blauw".into(), cijfers: None });
+    p.toon(Graphic::PartijUitgelicht { set: "uitslag".into(), partij: "blauw".into(), cijfers: None, zonder_verloopgrafiek: false });
     let blauw = kleur("#12357a");
     let zaal = p.zaal("uitslag");
     let kleuren = &p.stand.stoelkleuren;
@@ -187,7 +187,7 @@ fn winst_en_verlies_zonder_vergelijkingsset_of_tegen_zichzelf_wordt_geweigerd() 
 #[test]
 fn partij_uitgelicht_schuift_aan_naar_het_blok_van_die_partij() {
     let mut p = Proef::new();
-    p.toon(Graphic::PartijUitgelicht { set: "uitslag".into(), partij: "blauw".into(), cijfers: None });
+    p.toon(Graphic::PartijUitgelicht { set: "uitslag".into(), partij: "blauw".into(), cijfers: None, zonder_verloopgrafiek: false });
     let (van, tot) = gedeeld::camera::aanschuif_uit_sleutel(&p.stand.camera.standpunt).expect("Aanschuiven");
     // de Stoelen van links naar rechts in dat blok zijn precies de gekleurde
     let volgorde = gedeeld::uitslagindeling::stoelen_van_links_naar_rechts();

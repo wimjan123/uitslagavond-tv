@@ -4,7 +4,7 @@
 // Rechts: Directe Inspector — direct gekoppeld aan Preview (geen verwarrend 3e minischermpje):
 //        standaard "Camera blijft lopen" zodat je een Graphic direct over een lopend pannetje legt.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { DOORREKENING, doorrekeningMelding, hoogsteSet, setsIn } from "../cijfers/onderdelen";
+import { DOORREKENING, doorrekeningMelding, hoogsteSet, onderdelen, provincies, setsIn } from "../cijfers/onderdelen";
 import { createPortal } from "react-dom";
 import {
   Camera,
@@ -40,6 +40,17 @@ import type { Camerakeus } from "../regie/camerarit";
 import { biedHerstel } from "../regie/herstel";
 import { useRegie } from "../regie/regie";
 import { PRESETS } from "../regie/take";
+import {
+  PROVINCIEBALK,
+  filterOpOnderdeel,
+  onderdeelPillen,
+  onderdeelVanGraphic,
+  provincieKlik,
+  provincieStatus,
+  provincieVanGraphic,
+} from "../regie/provinciebalk";
+import type { Onderdeelfilter } from "../regie/provinciebalk";
+import type { Onderdeel } from "../typen/Onderdeel";
 import { benodigd, geldendSjabloon, lijst as sjablonenLijst } from "../vormgeving/sjablonen";
 import type { Graphic } from "../typen/Graphic";
 import type { Indeling } from "../typen/Indeling";
@@ -110,13 +121,17 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const stand = regie.stand?.stand;
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
   const kamer = ps ? "EersteKamer" : "TweedeKamer";
-  const grafiekSets = useMemo(() => stand ? setsIn(stand.cijfers, kamer) : [], [stand?.cijfers, kamer]);
+  // in Provinciale Staten kiest de Regie het onderdeel van de set: de Eerste Kamer of een Provincie
+  const [onderdeelKeuze, setOnderdeelKeuze] = useState<Onderdeel>("EersteKamer");
+  const setOnderdeel = ps ? onderdeelKeuze : kamer;
+  const grafiekSets = useMemo(() => stand ? setsIn(stand.cijfers, setOnderdeel) : [], [stand?.cijfers, setOnderdeel]);
 
   // Media Pool UI state
   const [weergave, setWeergave] = useState<"kaarten" | "lijst">(() =>
     localStorage.getItem("deck-pool-view") === "lijst" ? "lijst" : "kaarten",
   );
   const [groep, setGroep] = useState<Groep | null>(null);
+  const [onderdeelFilter, setOnderdeelFilter] = useState<Onderdeelfilter>(null);
   const [alleenTablet, setAlleenTablet] = useState(false);
   const [zoek, setZoek] = useState("");
   const [menuPos, setMenuPos] = useState<MenuPositie | null>(null);
@@ -135,6 +150,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const [tweedeSetId, setTweedeSetId] = useState("");
   const [partijSleutel, setPartijSleutel] = useState("");
   const [restzetelVoetnoot, zetRestzetelVoetnoot] = useState(false);
+  const [zonderVerloop, zetZonderVerloop] = useState(false);
   const [kabinetstellerAan, zetKabinetstellerAan] = useState(false);
   const [indeling, setIndeling] = useState<Indeling>("Uitslagindeling");
   const [wieId, setWieId] = useState("");
@@ -185,7 +201,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   const zichtbarePresets = useMemo(() => {
     if (!stand) return [];
-    const basis = filterPresets(stand.presets, groep, alleenTablet);
+    const basis = ps
+      ? filterOpOnderdeel(filterPresets(stand.presets, null, alleenTablet), stand, onderdeelFilter)
+      : filterPresets(stand.presets, groep, alleenTablet);
     const q = zoek.trim().toLowerCase();
     if (!q) return basis;
     return basis.filter(
@@ -194,13 +212,18 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         String(p.nummer) === q ||
         (!p.zonder_graphic && sjabloonNaam(p.graphic, stand.sjablonen).toLowerCase().includes(q)),
     );
-  }, [stand?.presets, stand?.sjablonen, groep, alleenTablet, zoek]);
+  }, [stand?.presets, stand?.sjablonen, stand?.cijfers, stand?.standpunten, groep, onderdeelFilter, alleenTablet, zoek, ps]);
+
+  const pillen = useMemo(
+    () => (stand && ps ? onderdeelPillen(stand.presets, stand) : []),
+    [stand?.presets, stand?.cijfers, stand?.standpunten, ps],
+  );
 
   const persoonOnvolledig = ps && sjabloonKeuze === "Persoonskaart" && !zonderGraphic
     && !stand?.personen.some((persoon) => persoon.id === wieId);
 
   const standaardSet = (ps ? hoogsteSet(grafiekSets) : undefined) ?? grafiekSets[0];
-  const gekozenSet = (ps && setId === DOORREKENING ? setId : grafiekSets.find((s) => s.id === setId)?.id)
+  const gekozenSet = (ps && setOnderdeel === "EersteKamer" && setId === DOORREKENING ? setId : grafiekSets.find((s) => s.id === setId)?.id)
     ?? (setId === "huidige-kamer" && !ps && sjabloonKeuze === "Zetelverdeling" ? setId : standaardSet?.id ?? "");
   const gebruiktDoorrekening = gekozenSet === DOORREKENING;
   const doorrekeningGeblokkeerd = gebruiktDoorrekening && !grafiekSets.some((s) => s.id === DOORREKENING);
@@ -241,7 +264,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       case "TweeSets":
         return { sjabloon: "TweeSets", set: gekozenSet, tweede: gekozenTweede };
       case "PartijUitgelicht":
-        return { sjabloon: "PartijUitgelicht", set: gekozenSet, partij: gekozenPartij };
+        return { sjabloon: "PartijUitgelicht", set: gekozenSet, partij: gekozenPartij, zonder_verloopgrafiek: zonderVerloop || undefined };
       case "Persoonskaart":
         return {
           sjabloon: "Persoonskaart",
@@ -250,7 +273,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           extra: stand?.persoonskaart_extra ?? { leeftijd: false, woonplaats: false, geboorteplaats: false, in_de_kamer_sinds: false },
         };
     }
-  }, [zonderGraphic, sjabloonKeuze, kop, regel, gekozenSet, gekozenTweede, gekozenVergelijking, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps, restzetel_voetnoot, kabinetsteller]);
+  }, [zonderGraphic, sjabloonKeuze, kop, regel, gekozenSet, gekozenTweede, gekozenVergelijking, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps, restzetel_voetnoot, kabinetsteller, zonderVerloop]);
 
   const persoonHeeftStoel = useMemo(() => {
     if (!stand || sjabloonKeuze !== "Persoonskaart" || wieSoort !== "Kamerlid" || !wieId) return false;
@@ -259,8 +282,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   const cameraProfiel = useMemo(() => {
     if (!conceptGraphic) return "Algemeen" as const;
-    return cameraProfielVanGraphic(conceptGraphic, stand?.sjablonen ?? [], persoonHeeftStoel);
-  }, [conceptGraphic, stand?.sjablonen, persoonHeeftStoel]);
+    return cameraProfielVanGraphic(conceptGraphic, stand?.sjablonen ?? [], persoonHeeftStoel, stand?.cijfers);
+  }, [conceptGraphic, stand?.sjablonen, persoonHeeftStoel, stand?.cijfers]);
 
   const passendeOpties = useMemo(() => {
     if (!stand) return [];
@@ -269,9 +292,12 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   const standaardVoorConcept = useMemo(() => {
     if (!stand || !conceptGraphic) return passendeOpties[0]?.letter ?? "A";
-    const sj = geldendSjabloon(stand.sjablonen, sjabloonId(conceptGraphic))?.standpunt;
+    // bij een Provincie geldt het Standpunt van het Sjabloon niet: dat staat in de Zaal
+    const sj = provincieVanGraphic(conceptGraphic, stand.cijfers)
+      ? undefined
+      : geldendSjabloon(stand.sjablonen, sjabloonId(conceptGraphic))?.standpunt;
     if (sj && passendeOpties.some((o) => o.letter === sj)) return sj;
-    const basis = standaardStandpunt(conceptGraphic);
+    const basis = standaardStandpunt(conceptGraphic, stand.cijfers);
     if (basis.startsWith("stoel-")) return "stoel-shot";
     if (passendeOpties.some((o) => o.letter === basis)) return basis;
     return passendeOpties[0]?.letter ?? "A";
@@ -332,6 +358,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   function laadGraphicInVelden(g: Graphic) {
     setZonderGraphic(false);
+    const o = stand && ps ? onderdeelVanGraphic(g, stand.cijfers) : null;
+    if (o && o !== "TweedeKamer") setOnderdeelKeuze(o);
     zetRestzetelVoetnoot("restzetel_voetnoot" in g && !!g.restzetel_voetnoot);
     zetKabinetstellerAan("kabinetsteller" in g && !!g.kabinetsteller);
     switch (g.sjabloon) {
@@ -371,6 +399,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         setSjabloonKeuze("PartijUitgelicht");
         setSetId(g.set);
         setPartijSleutel(g.partij);
+        zetZonderVerloop(!!g.zonder_verloopgrafiek);
         break;
       case "Persoonskaart":
         setSjabloonKeuze("Persoonskaart");
@@ -404,6 +433,32 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     setRegel("");
     setCameraModus("blijf");
     setOvergangKeuze("");
+  }
+
+  /** Eén klik op de provinciebalk: de betrouwbaarste set als Zetelbalk op het Kaart-Standpunt in
+   * Preview en open in de Inspector; zonder cijfers van 2027 (en bij NL) een neutrale zoom. */
+  async function klikProvincie(o: Onderdeel | null) {
+    if (!stand) return;
+    const klik = provincieKlik(stand, o);
+    setBewerkPresetNr(null);
+    setPresetNaam("");
+    setStoelbeeldDraft(undefined);
+    setCameraModus("kies");
+    setStandpuntKeuze(klik.standpunt);
+    if (o) setOnderdeelKeuze(o);
+    if (klik.graphic && klik.graphic.sjabloon === "Zetelbalk") {
+      setZonderGraphic(false);
+      setSjabloonKeuze("Zetelbalk");
+      setSetId(klik.graphic.set);
+      zetRestzetelVoetnoot(false);
+      await regie.stuur({ soort: "ZetCameraKlaar", letter: klik.standpunt }, KLAAR_BIJ);
+      await regie.stuur({ soort: "ZetKlaar", graphic: klik.graphic, standpunt: klik.standpunt }, KLAAR_BIJ);
+    } else {
+      setZonderGraphic(true);
+      // neutraal: geen Graphic van een eerder onderdeel over deze zoom
+      await regie.stuur({ soort: "WisKlaar" }, KLAAR_BIJ);
+      await regie.stuur({ soort: "ZetCameraKlaar", letter: klik.standpunt }, KLAAR_BIJ);
+    }
   }
 
   async function klikPreset(p: Preset) {
@@ -607,7 +662,57 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           </div>
         </div>
 
+        {ps && (
+          <div className="provinciebalk" role="toolbar" aria-label="Provinciebalk: één klik zet een Provincie klaar in Preview">
+            {PROVINCIEBALK.map((v) => {
+              const st = provincieStatus(stand, v.onderdeel);
+              const stip = st.stip === "uitslag" ? " ok" : st.stip === "voorlopig" ? " warn" : "";
+              const uitleg = v.onderdeel
+                ? `${v.naam} · ${st.soort ?? "nog geen cijfers van 2027: neutrale zoom"}`
+                : "Heel Nederland · neutrale zoom";
+              return (
+                <button
+                  key={v.code}
+                  type="button"
+                  className={`provinciebalk-vak${v.onderdeel ? "" : " nl"}${st.live ? " is-live" : ""}${st.klaar ? " is-preview" : ""}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void klikProvincie(v.onderdeel)}
+                  title={uitleg}
+                  aria-label={uitleg}
+                >
+                  <span className="provinciebalk-code">{v.code}</span>
+                  {st.stip !== null && <span className={`dot${stip}`} aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="pool-toolbar">
+          {ps ? (
+          <div className="filter-pills" role="group" aria-label="Presets per onderdeel">
+            <button
+              type="button"
+              className={`filter-pill${onderdeelFilter === null ? " active" : ""}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setOnderdeelFilter(null)}
+            >
+              Alle
+            </button>
+            {pillen.map((p) => (
+              <button
+                key={p.filter}
+                type="button"
+                className={`filter-pill${onderdeelFilter === p.filter ? " active" : ""}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setOnderdeelFilter(p.filter)}
+                title={p.titel}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          ) : (
           <div className="filter-pills">
             <button
               type="button"
@@ -629,6 +734,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               </button>
             ))}
           </div>
+          )}
           <button
             type="button"
             className={`btn sm${alleenTablet ? " active" : " ghost"}`}
@@ -931,6 +1037,28 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               sjabloonKeuze === "PartijUitgelicht" ||
               sjabloonKeuze === "Kabinetsstand" ||
               eigenNodig?.set) && (
+              <>
+              {ps && (
+                <div className="field">
+                  <label htmlFor="insp-onderdeel">Onderdeel</label>
+                  <select
+                    id="insp-onderdeel"
+                    className="select"
+                    value={onderdeelKeuze}
+                    onChange={(e) => {
+                      setOnderdeelKeuze(e.target.value as Onderdeel);
+                      setSetId("");
+                      setTweedeSetId("");
+                    }}
+                  >
+                    {(["EersteKamer", ...provincies] as Onderdeel[]).map((o) => (
+                      <option key={o} value={o}>
+                        {onderdelen[o].naam}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="field">
                 <label htmlFor="insp-set">Cijferset</label>
                 <select id="insp-set" className="select" value={gekozenSet} onChange={(e) => setSetId(e.target.value)}>
@@ -943,7 +1071,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   {sjabloonKeuze === "Zetelverdeling" && !ps && <option value="huidige-kamer">Huidige Kamer</option>}
                 </select>
                 {doorrekeningGeblokkeerd && stand && <small className="muted">{doorrekeningMelding(stand.cijfers)}</small>}
+                {ps && grafiekSets.length === 0 && <small className="muted">Nog geen cijfers voor {onderdelen[onderdeelKeuze].naam}</small>}
               </div>
+              </>
             )}
 
           {!zonderGraphic && gebruiktDoorrekening &&
@@ -1029,6 +1159,13 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 ))}
               </select>
             </div>
+          )}
+
+          {!zonderGraphic && sjabloonKeuze === "PartijUitgelicht" && (
+            <label className="cijfers-restzetelkeuze" title="Compacte kolommen voor de laatste drie verkiezingen en nu; verbergt zich zonder historische sets">
+              <input type="checkbox" checked={!zonderVerloop} onChange={(e) => zetZonderVerloop(!e.target.checked)} />
+              Verloopgrafiek linksonder
+            </label>
           )}
 
           {!zonderGraphic && sjabloonKeuze === "Persoonskaart" && (
