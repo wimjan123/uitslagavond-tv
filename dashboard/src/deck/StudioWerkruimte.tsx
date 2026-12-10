@@ -1144,6 +1144,20 @@ function StijlEditor() {
                 onChange={(e) => setStijl((s) => ({ ...s, kleurkracht: Number(e.target.value) }))}
               />
             </div>
+            <div className="field">
+              <label title="Kleine tekst in de Kabinetsteller en de Verloopgrafiek groeit naar verhouding mee">
+                <span>Kleinste letter</span>
+                <span className="mono">{stijl.kleinste_letter ?? 22} px</span>
+              </label>
+              <input
+                type="range"
+                min={22}
+                max={40}
+                step={1}
+                value={stijl.kleinste_letter ?? 22}
+                onChange={(e) => setStijl((s) => ({ ...s, kleinste_letter: Number(e.target.value) }))}
+              />
+            </div>
           </div>
         </div>
       </div>
