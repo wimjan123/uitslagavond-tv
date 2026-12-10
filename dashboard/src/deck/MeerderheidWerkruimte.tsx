@@ -116,10 +116,11 @@ export function MeerderheidWerkruimte() {
   const telling = totalen(tegels, selectie);
   const doorrekening = sets.find((s) => s.soort === "doorrekening");
 
-  function zetKlaar() {
+  async function zetKlaar() {
     if (!set) return;
     const graphic: Coalitiegraphic = { sjabloon: vorm, set: set.id, partijen: selectie, zonder_tk_context: !tkAan };
-    void regie.stuur({ soort: "ZetKlaar", graphic }, BIJ);
+    const antwoord = await regie.stuur({ soort: "ZetKlaar", graphic }, BIJ);
+    if (antwoord.uitgevoerd) zetTkVoorNieuweGraphic(true);
   }
 
   return (
