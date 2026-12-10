@@ -7,8 +7,8 @@ use futures_util::{SinkExt, StreamExt};
 use gedeeld::cijfers::{Bewerking, Soort};
 use gedeeld::volger::{Gebeurtenis, Volger, volg, volg_als};
 use gedeeld::{
-    Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Graphic, Opdracht, RendererOpMachine,
-    Rol, Stand,
+    Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Graphic, Kaartbeeld, Kaartmodus, Opdracht,
+    RendererOpMachine, Rol, Stand, Uitzendmodus,
 };
 use server::{Instellingen, Server};
 use tokio_tungstenite::tungstenite::{self, Message};
@@ -396,6 +396,53 @@ async fn de_tablet_zet_alleen_klaar_en_toon_van_de_regie_weigert_daarna_met_gewi
     // Het logboek noemt de tablet als afzender, ook van de weigering.
     let logboek = std::fs::read_to_string(map.path().join("logboek.jsonl")).unwrap();
     assert!(logboek.lines().any(|r| r.contains(r#""soort":"Tablet""#) && r.contains("de tablet zet alleen klaar")), "{logboek}");
+}
+
+#[tokio::test]
+async fn de_tablet_zet_in_provinciale_staten_de_kaart_klaar_maar_toont_niets() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let mut regie = dashboard(&server, "Regie").await;
+    let mut tablet = tablet(&server).await;
+    stuur(&mut regie, &BerichtAanServer::Opdracht {
+        opdracht: Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten },
+    })
+    .await;
+    assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Uitgevoerd { .. }), "Regie geweigerd");
+    let voor = huidige_stand(&server).await;
+
+    // Utrecht met de Provincies die binnen zijn: alleen het Voorbeeld verandert.
+    let binnen = Kaartbeeld { modus: Kaartmodus::Binnen, ..Default::default() };
+    let kaart = Opdracht::ZetKaartKlaar { standpunt: "kaart-PV26".into(), kaartbeeld: binnen.clone() };
+    stuur(&mut tablet, &BerichtAanServer::Opdracht { opdracht: kaart }).await;
+    assert!(matches!(antwoord(&mut tablet).await, BerichtVanServer::Uitgevoerd { .. }), "tablet kon de Kaart niet klaarzetten");
+    let nu = huidige_stand(&server).await;
+    assert_eq!(nu.camera.klaar_standpunt.as_deref(), Some("kaart-PV26"));
+    assert_eq!(nu.klaar_kaartbeeld, Some(binnen.clone()));
+    assert_eq!((nu.ether, nu.ether_kaartbeeld, nu.camera.standpunt), (voor.ether, voor.ether_kaartbeeld, voor.camera.standpunt));
+
+    // Take en de losse opdrachten van de Regie blijven geweigerd.
+    for opdracht in [
+        Opdracht::Toon { versie: None },
+        Opdracht::ZetCameraKlaar { letter: Some("kaart-NL".into()) },
+        Opdracht::ZetKaartbeeldDirect { kaartbeeld: Some(binnen.clone()) },
+    ] {
+        stuur(&mut tablet, &BerichtAanServer::Opdracht { opdracht }).await;
+        assert_eq!(
+            antwoord(&mut tablet).await,
+            BerichtVanServer::Geweigerd { reden: "de tablet zet alleen klaar: de Regie zet het in de Ether".into() }
+        );
+    }
+    // Herstel Kabinet in de Meerderheidsbouwer mag wel.
+    stuur(&mut tablet, &BerichtAanServer::Opdracht { opdracht: Opdracht::HerstelKabinet }).await;
+    assert!(matches!(antwoord(&mut tablet).await, BerichtVanServer::Uitgevoerd { .. }), "Herstel Kabinet geweigerd");
+
+    // De Regie drukt op Take: de Kaart gaat de Ether in.
+    stuur(&mut regie, &BerichtAanServer::Opdracht { opdracht: Opdracht::Toon { versie: None } }).await;
+    assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Uitgevoerd { .. }), "Take van de Regie geweigerd");
+    let na = huidige_stand(&server).await;
+    assert_eq!(na.ether_kaartbeeld, Some(binnen));
+    assert_eq!(na.camera.standpunt, "kaart-PV26");
 }
 
 /// Verbindt zoals de Renderer met rol Voorbeeld.

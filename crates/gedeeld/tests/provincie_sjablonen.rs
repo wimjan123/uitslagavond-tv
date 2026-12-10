@@ -80,7 +80,7 @@ impl Proef {
 }
 
 fn zetelbalk(set: &str) -> Graphic {
-    Graphic::Zetelbalk { set: set.into(), grootste: None, cijfers: None, restzetel_voetnoot: false }
+    Graphic::Zetelbalk { set: set.into(), grootste: None, cijfers: None, restzetel_voetnoot: false, kabinetsteller: false }
 }
 
 fn de_vijf(set: &str) -> [Graphic; 5] {

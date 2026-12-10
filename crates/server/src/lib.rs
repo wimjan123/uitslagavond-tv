@@ -703,6 +703,10 @@ async fn conceptbeeld(
                     "Verloopgrafiek",
                     kolommen.iter().map(|k| format!("{} {}", k.jaar, k.zetels)).collect::<Vec<_>>().join(" · "),
                 ),
+                gedeeld::sjabloon::Inhoud::Kabinetsteller { kamers, .. } => (
+                    "Kabinetsteller",
+                    kamers.iter().map(|k| format!("{} {} / {}", k.naam, k.zetels, k.drempel)).collect::<Vec<_>>().join(" · "),
+                ),
             };
             serde_json::json!({
                 "plek": b.plek,

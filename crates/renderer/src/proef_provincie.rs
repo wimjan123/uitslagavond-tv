@@ -151,7 +151,7 @@ impl Proef {
     /// Toont de Graphic en neemt het beeld als alles is opgebouwd.
     fn bekijk(&mut self, graphic: Graphic, naam: &str) -> Rgb {
         self.toon(graphic);
-        self.stappen(220);
+        self.stappen(150);
         let b = self.beeld();
         bewaar(&b, naam);
         b
@@ -199,7 +199,7 @@ fn helderheid_in(b: &Rgb, (x0, y0, breed, hoog): (u32, u32, u32, u32)) -> f32 {
 }
 
 fn zetelbalk(set: &str) -> Graphic {
-    Graphic::Zetelbalk { set: set.into(), grootste: None, cijfers: None, restzetel_voetnoot: false }
+    Graphic::Zetelbalk { set: set.into(), grootste: None, cijfers: None, restzetel_voetnoot: false, kabinetsteller: false }
 }
 
 fn partij_uitgelicht(zonder_verloopgrafiek: bool) -> Graphic {

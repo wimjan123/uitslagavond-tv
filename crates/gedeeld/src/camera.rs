@@ -1437,6 +1437,7 @@ fn graphic_naam(g: &Graphic) -> String {
         Graphic::PartijUitgelicht { .. } => "Partij uitgelicht",
         Graphic::Coalitie { .. } => "Coalitie in de Zaal",
         Graphic::Coalitiebalk { .. } => "Coalitiebalk",
+        Graphic::Kabinetsstand { .. } => "Kabinetsstand",
         Graphic::Eigen { id, .. } => id,
     };
     let kop = match g {
@@ -1451,7 +1452,8 @@ fn graphic_naam(g: &Graphic) -> String {
         | Graphic::WinstEnVerlies { set, cijfers, .. }
         | Graphic::PartijUitgelicht { set, cijfers, .. }
         | Graphic::Coalitie { set, cijfers, .. }
-        | Graphic::Coalitiebalk { set, cijfers, .. } => {
+        | Graphic::Coalitiebalk { set, cijfers, .. }
+        | Graphic::Kabinetsstand { set, cijfers } => {
             cijfers.as_ref().map_or(set.clone(), |c| c.set.label.clone())
         }
         Graphic::Persoonskaart { wie, gegevens, .. } => gegevens.as_ref().map_or_else(

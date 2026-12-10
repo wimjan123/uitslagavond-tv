@@ -2647,6 +2647,353 @@ input[type="checkbox"] {
   box-shadow: 0 0 0 1px var(--live-bright);
 }
 
+/* Provinciale Staten (#72): drie grote tabs Presets, Kaart en Meerderheid. Aanraakvlakken zijn
+   minstens 56px hoog; een tik geeft direct een ingedrukte staat. */
+
+.tablet-tabs.groot {
+  gap: 8px;
+}
+
+.tablet-tabs.groot .tablet-tab {
+  height: 52px;
+  min-width: 150px;
+  padding: 0 26px;
+  font-size: 17px;
+}
+
+.tablet-shell button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.aanraak-knop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 0 18px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-tile);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.aanraak-knop:active:not(:disabled),
+.aanraak-tegel:active {
+  transform: scale(0.97);
+  background: var(--bg-tile-hover);
+}
+
+.aanraak-knop.active {
+  border-color: var(--amber);
+  background: var(--amber-dim);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+
+.aanraak-knop.is-preview {
+  border-color: var(--preview-bright);
+  background: var(--preview-dim);
+  box-shadow: inset 0 0 0 1px var(--preview-bright);
+}
+
+.aanraak-knop.is-live {
+  border-color: var(--live-bright);
+  background: var(--live-dim);
+  box-shadow: inset 0 0 0 1px var(--live-bright);
+}
+
+.aanraak-knop:disabled {
+  opacity: 0.45;
+}
+
+.aanraak-groep {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aanraak-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.aanraak-leeg {
+  padding: 40px 0;
+  text-align: center;
+  color: var(--text-3);
+}
+
+/* Kaart */
+
+.tablet-kaart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+}
+
+.tablet-kaart-kaart {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 12px;
+  background: var(--bg-well);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+
+.aanraakkaart {
+  width: 100%;
+  height: 100%;
+  max-height: calc(100vh - 120px);
+  overflow: visible;
+}
+
+.aanraak-provincie {
+  stroke-width: 2px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.aanraak-provincie:active {
+  fill: var(--bg-tile-hover);
+}
+
+.aanraak-provincie.is-preview,
+.aanraak-provincie.is-live {
+  stroke-width: 3px;
+}
+
+.aanraakkaart .kaart-code {
+  fill: var(--text);
+  opacity: 0.8;
+}
+
+.tablet-kaart-paneel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.aanraak-nl {
+  min-height: 64px;
+  font-size: 18px;
+}
+
+.aanraak-modi {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.aanraak-partijen {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.aanraak-partij {
+  justify-content: flex-start;
+  min-height: 52px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+.aanraak-partij .partij-swatch {
+  width: 14px;
+  height: 14px;
+}
+
+.tablet-kaart-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: auto;
+  padding: 12px;
+  font-size: 15px;
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+
+.tablet-kaart-take {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* Meerderheid */
+
+.tablet-meerderheid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.tablet-meerderheid-kop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tablet-meerderheid-bron {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tablet-meerderheid-uitleg {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.tablet-meerderheid-kamers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+}
+
+.aanraak-kamer {
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+
+.aanraak-kamer-kop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.aanraak-kamer-naam {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.aanraak-kamer-marge {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.aanraak-kamer-getal {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 18px;
+}
+
+.aanraak-kamer-getal strong {
+  font-size: 44px;
+  line-height: 1.05;
+  color: var(--text);
+}
+
+.aanraak-kamer.gehaald .aanraak-kamer-getal strong,
+.aanraak-kamer.gehaald .aanraak-kamer-marge {
+  color: var(--amber);
+}
+
+.aanraak-spoor {
+  height: 12px;
+  margin-top: 10px;
+}
+
+.aanraak-tegels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 10px;
+}
+
+.aanraak-tegel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 84px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-tile);
+  color: var(--text);
+  text-align: left;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.aanraak-tegel.active {
+  border-color: var(--amber);
+  background: var(--amber-dim);
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+
+.aanraak-tegel-kop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aanraak-tegel-kop .partij-swatch {
+  width: 14px;
+  height: 14px;
+}
+
+.aanraak-tegel-naam {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.aanraak-vinkje {
+  color: var(--amber);
+  flex-shrink: 0;
+}
+
+.aanraak-tegel-zetels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.aanraak-tegel-zetels small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+@media (max-width: 900px) {
+  .tablet-kaart {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .aanraakkaart {
+    max-height: 60vh;
+  }
+}
+
 /* ==========================================================================
    Pop-out Monitor Window (/monitors)
    ========================================================================== */

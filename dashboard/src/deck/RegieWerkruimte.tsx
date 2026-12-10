@@ -24,6 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
+import { kabinetsregel, kabinetstelling, kanKabinetsteller } from "../kabinet/kabinetsteller";
 import { stoelVan } from "../persoonskaart/persoonskaart";
 import { filterPresets, GROEPEN, presetTitel, statusVan } from "../presets/presets";
 import type { Groep } from "../presets/presets";
@@ -93,6 +94,7 @@ type TemplateKeuze =
   | "TweeSets"
   | "PartijUitgelicht"
   | "Persoonskaart"
+  | "Kabinetsstand"
   | `eigen:${string}`;
 
 const VASTE_TEMPLATES: { id: TemplateKeuze; naam: string; groep: string }[] = [
@@ -104,6 +106,7 @@ const VASTE_TEMPLATES: { id: TemplateKeuze; naam: string; groep: string }[] = [
   { id: "TweeSets", naam: "Twee sets", groep: "Vergelijking" },
   { id: "PartijUitgelicht", naam: "Partij uitgelicht", groep: "Focus partij" },
   { id: "Persoonskaart", naam: "Persoonskaart", groep: "Kamerlid" },
+  { id: "Kabinetsstand", naam: "Kabinetsstand", groep: "Kabinet in beide Kamers" },
 ];
 
 interface MenuPositie {
@@ -148,6 +151,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const [partijSleutel, setPartijSleutel] = useState("");
   const [restzetelVoetnoot, zetRestzetelVoetnoot] = useState(false);
   const [zonderVerloop, zetZonderVerloop] = useState(false);
+  const [kabinetstellerAan, zetKabinetstellerAan] = useState(false);
   const [indeling, setIndeling] = useState<Indeling>("Uitslagindeling");
   const [wieId, setWieId] = useState("");
   const [nieuwePersoon, setNieuwePersoon] = useState("");
@@ -224,6 +228,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const gebruiktDoorrekening = gekozenSet === DOORREKENING;
   const doorrekeningGeblokkeerd = gebruiktDoorrekening && !grafiekSets.some((s) => s.id === DOORREKENING);
   const restzetel_voetnoot = gebruiktDoorrekening && restzetelVoetnoot ? true : undefined;
+  const tellerMogelijk = !!stand && kanKabinetsteller(stand, gekozenSet);
+  const kabinetsteller = tellerMogelijk && kabinetstellerAan ? true : undefined;
+  const kabinetstand = stand && tellerMogelijk ? kabinetstelling(stand, gekozenSet) : null;
   const vergelijkbareSets = grafiekSets.filter((s) => s.id !== gekozenSet);
   const gekozenVergelijking = vergelijkbareSets.find((s) => s.id === tweedeSetId)?.id;
   const gekozenTweede = gekozenVergelijking ?? vergelijkbareSets[0]?.id ?? gekozenSet;
@@ -245,9 +252,11 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       case "Titelkaart":
         return { sjabloon: "Titelkaart", kop: kop.trim() || "Titelkaart", regel };
       case "Zetelverdeling":
-        return { sjabloon: "Zetelverdeling", set: gekozenSet, indeling, namen: true, zetels: true, restzetel_voetnoot };
+        return { sjabloon: "Zetelverdeling", set: gekozenSet, indeling, namen: true, zetels: true, restzetel_voetnoot, kabinetsteller };
       case "Zetelbalk":
-        return { sjabloon: "Zetelbalk", set: gekozenSet, restzetel_voetnoot };
+        return { sjabloon: "Zetelbalk", set: gekozenSet, restzetel_voetnoot, kabinetsteller };
+      case "Kabinetsstand":
+        return { sjabloon: "Kabinetsstand", set: gekozenSet };
       case "UitslagPerPartij":
         return { sjabloon: "UitslagPerPartij", set: gekozenSet, restzetel_voetnoot };
       case "WinstEnVerlies":
@@ -264,7 +273,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           extra: stand?.persoonskaart_extra ?? { leeftijd: false, woonplaats: false, geboorteplaats: false, in_de_kamer_sinds: false },
         };
     }
-  }, [zonderGraphic, sjabloonKeuze, kop, regel, gekozenSet, gekozenTweede, gekozenVergelijking, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps, restzetel_voetnoot, zonderVerloop]);
+  }, [zonderGraphic, sjabloonKeuze, kop, regel, gekozenSet, gekozenTweede, gekozenVergelijking, partijSleutel, indeling, wieId, wieSoort, eigenVelden, stand?.cijfers, stand?.persoonskaart_extra, ps, restzetel_voetnoot, kabinetsteller, zonderVerloop]);
 
   const persoonHeeftStoel = useMemo(() => {
     if (!stand || sjabloonKeuze !== "Persoonskaart" || wieSoort !== "Kamerlid" || !wieId) return false;
@@ -352,6 +361,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     const o = stand && ps ? onderdeelVanGraphic(g, stand.cijfers) : null;
     if (o && o !== "TweedeKamer") setOnderdeelKeuze(o);
     zetRestzetelVoetnoot("restzetel_voetnoot" in g && !!g.restzetel_voetnoot);
+    zetKabinetstellerAan("kabinetsteller" in g && !!g.kabinetsteller);
     switch (g.sjabloon) {
       case "Titelkaart":
         setSjabloonKeuze("Titelkaart");
@@ -365,6 +375,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         break;
       case "Zetelbalk":
         setSjabloonKeuze("Zetelbalk");
+        setSetId(g.set);
+        break;
+      case "Kabinetsstand":
+        setSjabloonKeuze("Kabinetsstand");
         setSetId(g.set);
         break;
       case "UitslagPerPartij":
@@ -949,7 +963,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             <div className="field">
               <label>Sjabloon</label>
               <div className="tpl-grid">
-                {VASTE_TEMPLATES.map((t) => (
+                {VASTE_TEMPLATES.filter((t) => ps || t.id !== "Kabinetsstand").map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -1021,6 +1035,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               sjabloonKeuze === "WinstEnVerlies" ||
               sjabloonKeuze === "TweeSets" ||
               sjabloonKeuze === "PartijUitgelicht" ||
+              sjabloonKeuze === "Kabinetsstand" ||
               eigenNodig?.set) && (
               <>
               {ps && (
@@ -1069,6 +1084,25 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 Toon de laatste restzetel
               </label>
             )}
+
+          {!zonderGraphic && tellerMogelijk && (sjabloonKeuze === "Zetelverdeling" || sjabloonKeuze === "Zetelbalk") && (
+            <>
+              <label className="cijfers-restzetelkeuze">
+                <input type="checkbox" checked={kabinetstellerAan}
+                  onChange={(e) => zetKabinetstellerAan(e.target.checked)} />
+                Kabinetsteller rechtsboven
+              </label>
+              {kabinetstellerAan && <small className="muted">{kabinetstand ? kabinetsregel(kabinetstand) : "Leg eerst het Kabinet vast onder Meerderheid"}</small>}
+            </>
+          )}
+
+          {!zonderGraphic && sjabloonKeuze === "Kabinetsstand" && (
+            <div className="field">
+              <small className="muted">
+                {kabinetstand ? `${kabinetsregel(kabinetstand)} · verschil tegen de vergelijkingsset` : "Leg eerst het Kabinet vast onder Meerderheid"}
+              </small>
+            </div>
+          )}
 
           {!zonderGraphic && sjabloonKeuze === "Zetelverdeling" && (
             <div className="field">
