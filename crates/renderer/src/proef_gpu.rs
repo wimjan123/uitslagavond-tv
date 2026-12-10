@@ -375,6 +375,10 @@ fn standpunten_bewijs() {
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .collect();
+    assert!(
+        !namen.is_empty(),
+        "UITSLAGAVOND_STANDPUNTEN bevat geen geldige standpuntnamen"
+    );
     let voorvoegsel =
         std::env::var("UITSLAGAVOND_VOORVOEGSEL").unwrap_or_else(|_| "bevy".to_string());
     let kleurkracht: Option<u8> = std::env::var("UITSLAGAVOND_KLEURKRACHT")
