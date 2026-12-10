@@ -297,10 +297,36 @@ fn maak_wandlaag(mut commands: Commands, cameras: Query<(Entity, &Bron), Added<B
     }
 }
 
-/// Hoe sterk een knop te zien is: vergrendeld trekken de knoppen zich terug.
+/// Hoe sterk een knop te zien is: vergrendeld trekken de knoppen zich terug, en hun tekst ook.
 const KNOP_DEKKING: f32 = 0.62;
 const KNOP_VERGRENDELD: f32 = 0.22;
+const TEKST_VERGRENDELD: f32 = 0.4;
 const PANEEL_DEKKING: f32 = 0.9;
+/// Een tegel, zijn streep in de partijkleur, zijn naam en zijn Zetels: gekozen en niet gekozen.
+const TEGEL_DEKKING: (f32, f32) = (0.98, 0.55);
+const STREEP_DEKKING: (f32, f32) = (1.0, 0.6);
+const NAAM_DEKKING: (f32, f32) = (1.0, 0.7);
+const ZETELS_DEKKING: (f32, f32) = (0.95, 0.65);
+/// Herstel Kabinet: het vlak en de rand in Hoofd.
+const HERSTEL_DEKKING: f32 = 0.95;
+const HERSTEL_RAND: f32 = 0.35;
+
+/// Kiest de dekking bij gekozen of niet.
+fn naar(gekozen: bool, (ja, nee): (f32, f32)) -> f32 {
+    if gekozen { ja } else { nee }
+}
+
+/// Een knoop op deze plek in beeld, zonder ronding (`docs/vormgeving.md`).
+fn plek(v: Vak) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(v.x),
+        top: Val::Px(v.y),
+        width: Val::Px(v.b),
+        height: Val::Px(v.h),
+        ..default()
+    }
+}
 
 fn werk_wandlaag_bij(
     mut commands: Commands,
@@ -333,23 +359,20 @@ struct Tekenaar<'a, 'w, 's> {
 }
 
 impl Tekenaar<'_, '_, '_> {
-    fn vak(&mut self, ouder: Entity, v: Vak, kleur: Color, rand: Option<Color>, hoek: f32) -> Entity {
-        let mut e = self.commands.spawn((
-            ChildOf(ouder),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(v.x),
-                top: Val::Px(v.y),
-                width: Val::Px(v.b),
-                height: Val::Px(v.h),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                border: UiRect::all(Val::Px(if rand.is_some() { 3.0 } else { 0.0 })),
-                border_radius: BorderRadius::all(Val::Px(hoek)),
-                ..default()
-            },
-            BackgroundColor(kleur),
-        ));
+    /// Een knop of vlak op `v` met de tekst in het midden, en een rand van 3 px.
+    fn vak(&mut self, ouder: Entity, v: Vak, kleur: Color, rand: Option<Color>) -> Entity {
+        let node = Node {
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border: UiRect::all(Val::Px(if rand.is_some() { 3.0 } else { 0.0 })),
+            ..plek(v)
+        };
+        self.vlak(ouder, node, kleur, rand)
+    }
+
+    /// Een vlak met deze opbouw, kleur en eventueel een rand.
+    fn vlak(&mut self, ouder: Entity, node: Node, kleur: Color, rand: Option<Color>) -> Entity {
+        let mut e = self.commands.spawn((ChildOf(ouder), node, BackgroundColor(kleur)));
         if let Some(r) = rand {
             e.insert(BorderColor::all(r));
         }
@@ -370,16 +393,17 @@ impl Tekenaar<'_, '_, '_> {
     fn kaartknoppen(&mut self, laag: Entity, b: &Wandbeeld) {
         let dekking = if b.vergrendeld { KNOP_VERGRENDELD } else { KNOP_DEKKING };
         let vlak = self.kleur(self.stijl.kleuren.vlak, dekking);
-        let hoofd = self.kleur(self.stijl.kleuren.hoofd, if b.vergrendeld { 0.4 } else { 1.0 });
-        let accent = self.kleur(self.stijl.kleuren.accent, if b.vergrendeld { 0.4 } else { 1.0 });
+        let tekst_dekking = if b.vergrendeld { TEKST_VERGRENDELD } else { 1.0 };
+        let hoofd = self.kleur(self.stijl.kleuren.hoofd, tekst_dekking);
+        let accent = self.kleur(self.stijl.kleuren.accent, tekst_dekking);
         let (kop, tekst) = (self.stijl.lettertypes.kop.clone(), self.stijl.lettertypes.tekst.clone());
         if b.ingezoomd {
-            let k = self.vak(laag, NL_KNOP, vlak, None, 12.0);
+            let k = self.vak(laag, NL_KNOP, vlak, None);
             self.tekst(k, &kop, 34.0, hoofd, "NL".into());
         }
         for (i, modus) in Kaartmodus::ALLE.into_iter().enumerate() {
             let actief = modus == b.modus;
-            let k = self.vak(laag, modusknop(i), vlak, actief.then_some(accent), 10.0);
+            let k = self.vak(laag, modusknop(i), vlak, actief.then_some(accent));
             self.tekst(k, &tekst, 24.0, if actief { accent } else { hoofd }, MODUS_NAMEN[i].into());
         }
     }
@@ -389,32 +413,26 @@ impl Tekenaar<'_, '_, '_> {
         let Some((m, ek_totaal, tk_totaal)) = &b.meerderheid else { return };
         let stijl: &Stijl = self.stijl;
         let k = &stijl.kleuren;
-        let paneel = self.vak(laag, Vak::nieuw(0.0, 0.0, BREEDTE as f32, HOOGTE as f32), self.kleur(k.achtergrond, PANEEL_DEKKING), None, 0.0);
+        let paneel = self.vak(laag, Vak::nieuw(0.0, 0.0, BREEDTE as f32, HOOGTE as f32), self.kleur(k.achtergrond, PANEEL_DEKKING), None);
         self.teller(paneel, TELLER_EK, "Eerste Kamer", m.ek, m.ek_drempel, *ek_totaal);
         if let Some(tk) = m.tk {
             self.teller(paneel, TELLER_TK, "Tweede Kamer", tk, m.tk_drempel, *tk_totaal);
         }
         let (kop, letters) = (self.stijl.lettertypes.kop.clone(), self.stijl.lettertypes.tekst.clone());
         for (i, t) in m.tegels.iter().take(MAX_TEGELS).enumerate() {
-            let v = tegel(i);
-            let vlak = self.kleur(k.vlak, if t.gekozen { 0.98 } else { 0.55 });
+            let vlak = self.kleur(k.vlak, naar(t.gekozen, TEGEL_DEKKING));
             let rand = t.gekozen.then(|| srgb(k.accent));
-            let e = self.vak(paneel, v, vlak, rand, 12.0);
-            self.commands.entity(e).insert(Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(v.x),
-                top: Val::Px(v.y),
-                width: Val::Px(v.b),
-                height: Val::Px(v.h),
+            let node = Node {
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 padding: UiRect::left(Val::Px(36.0)),
                 border: UiRect::all(Val::Px(if t.gekozen { 4.0 } else { 0.0 })),
-                border_radius: BorderRadius::all(Val::Px(12.0)),
-                ..default()
-            });
-            let partijkleur = t.kleur.parse::<Kleur>().map(srgb).unwrap_or(Color::WHITE);
-            let streep = self.commands.spawn((
+                ..plek(tegel(i))
+            };
+            let e = self.vlak(paneel, node, vlak, rand);
+            // zonder partijkleur in de partijlijst: Hoofd uit de Stijl
+            let partijkleur = t.kleur.parse::<Kleur>().map_or_else(|_| srgb(k.hoofd), srgb);
+            self.commands.spawn((
                 ChildOf(e),
                 Node {
                     position_type: PositionType::Absolute,
@@ -422,23 +440,22 @@ impl Tekenaar<'_, '_, '_> {
                     top: Val::Px(0.0),
                     width: Val::Px(16.0),
                     height: Val::Percent(100.0),
-                    border_radius: BorderRadius::left(Val::Px(10.0)),
                     ..default()
                 },
-                BackgroundColor(partijkleur.with_alpha(if t.gekozen { 1.0 } else { 0.6 })),
+                BackgroundColor(partijkleur.with_alpha(naar(t.gekozen, STREEP_DEKKING))),
             ));
-            let _ = streep;
-            let tekstkleur = srgb(k.hoofd).with_alpha(if t.gekozen { 1.0 } else { 0.7 });
+            let tekstkleur = srgb(k.hoofd).with_alpha(naar(t.gekozen, NAAM_DEKKING));
             self.tekst(e, &kop, 46.0, tekstkleur, t.kort.clone());
             let zetels = match m.tk {
                 Some(_) => format!("EK {}  ·  TK {}", t.ek, t.tk),
                 None => format!("EK {}", t.ek),
             };
-            self.tekst(e, &letters, 26.0, srgb(k.tekst).with_alpha(if t.gekozen { 0.95 } else { 0.65 }), zetels);
+            self.tekst(e, &letters, 26.0, srgb(k.tekst).with_alpha(naar(t.gekozen, ZETELS_DEKKING)), zetels);
         }
-        let dekking = if b.vergrendeld { KNOP_VERGRENDELD } else { 0.95 };
-        let herstel = self.vak(paneel, HERSTEL_KNOP, self.kleur(k.vlak, dekking), Some(srgb(k.hoofd).with_alpha(0.35)), 42.0);
-        self.tekst(herstel, &letters, 32.0, srgb(k.hoofd).with_alpha(if b.vergrendeld { 0.4 } else { 1.0 }), "Herstel Kabinet".into());
+        let dekking = if b.vergrendeld { KNOP_VERGRENDELD } else { HERSTEL_DEKKING };
+        let herstel = self.vak(paneel, HERSTEL_KNOP, self.kleur(k.vlak, dekking), Some(srgb(k.hoofd).with_alpha(HERSTEL_RAND)));
+        let tekst_dekking = if b.vergrendeld { TEKST_VERGRENDELD } else { 1.0 };
+        self.tekst(herstel, &letters, 32.0, srgb(k.hoofd).with_alpha(tekst_dekking), "Herstel Kabinet".into());
     }
 
     /// Een teller: de naam van de Kamer, het aantal Zetels groot tegen de drempel, en een balk met
@@ -448,18 +465,8 @@ impl Tekenaar<'_, '_, '_> {
         let k = &stijl.kleuren;
         let (kop, letters, cijfers) =
             (self.stijl.lettertypes.kop.clone(), self.stijl.lettertypes.tekst.clone(), self.stijl.lettertypes.cijfers.clone());
-        let blok = self.vak(ouder, v, Color::NONE, None, 0.0);
-        self.commands.entity(blok).insert(Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(v.x),
-            top: Val::Px(v.y),
-            width: Val::Px(v.b),
-            height: Val::Px(v.h),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::FlexStart,
-            row_gap: Val::Px(6.0),
-            ..default()
-        });
+        let node = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, row_gap: Val::Px(6.0), ..plek(v) };
+        let blok = self.vlak(ouder, node, Color::NONE, None);
         self.tekst(blok, &letters, 30.0, srgb(k.tekst), naam.into());
         let rij = self.commands.spawn((ChildOf(blok), Node { align_items: AlignItems::Baseline, column_gap: Val::Px(16.0), ..default() })).id();
         let meerderheid = zetels >= drempel;
@@ -471,14 +478,14 @@ impl Tekenaar<'_, '_, '_> {
             .commands
             .spawn((
                 ChildOf(blok),
-                Node { width: Val::Px(v.b), height: Val::Px(14.0), border_radius: BorderRadius::all(Val::Px(7.0)), ..default() },
+                Node { width: Val::Px(v.b), height: Val::Px(14.0), ..default() },
                 BackgroundColor(srgb(k.vlak)),
             ))
             .id();
         let deel = |n: u32| (n as f32 / totaal.max(1) as f32).min(1.0) * 100.0;
         self.commands.spawn((
             ChildOf(balk),
-            Node { width: Val::Percent(deel(zetels)), height: Val::Percent(100.0), border_radius: BorderRadius::all(Val::Px(7.0)), ..default() },
+            Node { width: Val::Percent(deel(zetels)), height: Val::Percent(100.0), ..default() },
             BackgroundColor(srgb(if meerderheid { k.accent } else { k.hoofd })),
         ));
         self.commands.spawn((

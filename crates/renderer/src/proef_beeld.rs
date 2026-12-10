@@ -1287,3 +1287,28 @@ fn de_kabinetsstand_toont_de_grote_kabinetsteller_onderin() {
     // de titel met de Partijen van het Kabinet op de waas
     assert!(licht_in(&plaat, 96, 640, 400, 80) > 800, "de kop Kabinet");
 }
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn met_een_grotere_kleinste_letter_groeit_de_kleine_kabinetsteller_mee() {
+    let mut app = app(kopie("kabinetsteller-letter-30"));
+    let (mut stand, mut doe) = stand_met_kabinet(&mut app);
+    let mut stijl = stand.stijl.clone();
+    stijl.kleinste_letter = 30;
+    doe(&mut stand, Opdracht::ZetStijl { stijl });
+    let balk = Graphic::Zetelbalk { set: "ek".into(), grootste: None, restzetel_voetnoot: false, kabinetsteller: true, cijfers: None };
+    doe(&mut stand, Opdracht::ZetKlaar { graphic: balk, standpunt: None });
+    let live = doe(&mut stand, Opdracht::Toon { versie: None });
+    app.world_mut().resource_mut::<Standen>().huidig = Some(live);
+    for _ in 0..130 {
+        stap(&mut app);
+    }
+    let plaat = opname(&mut app);
+    if let Some(map) = bewijs() {
+        std::fs::create_dir_all(&map).unwrap();
+        plaat.save(map.join("kabinetsteller-klein-kleinste-letter-30.png")).unwrap();
+    }
+    // 30 / 22 groter: de tweede balk ligt niet meer op y 54 + 126, maar op 54 + 126 * 30 / 22
+    assert!(licht_in(&plaat, 1404 + 20, 54 + 168, 120, 8) > 100, "de balk van de Tweede Kamer schoof mee omlaag");
+    assert!(licht_in(&plaat, 1404, 54, 420, 180) > 600, "de teller staat er groter");
+}

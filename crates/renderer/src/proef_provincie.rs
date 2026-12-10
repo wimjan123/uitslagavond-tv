@@ -222,6 +222,9 @@ fn proef_provincie_de_zetelbalk_staat_als_ps_zetelbalk_onderin_over_de_kaart() {
     assert_eq!(set.dekking, 1.0, "de Kaart is in beeld");
     let zichtbaar: Vec<_> = set.labels.iter().filter(|l| l.zichtbaar).map(|l| l.provincie).collect();
     assert_eq!(zichtbaar, [Onderdeel::PV26], "ingezoomd op Utrecht");
+    // de Kabinetsteller staat uit: de legenda staat bovenin, niet over het label van Utrecht
+    let legenda = set.legenda.as_ref().map(|(_, plek)| plek.y);
+    assert_eq!(legenda, Some(gedeeld::kaartbeeld::LEGENDA_BOVEN), "de legenda bovenin");
     // de balk onderin in de partijkleuren: GL-PvdA vooraan
     let balk = pixels_als(&b, (96, 838, 1728, 52), hex(GLPVDA), 18);
     assert!(balk > 3000, "GL-PvdA in de Zetelbalk: {balk} pixels");
@@ -259,6 +262,9 @@ fn proef_provincie_partij_uitgelicht_met_en_zonder_verloopgrafiek() {
         VERLOOPGRAFIEK_PLEK.hoogte,
     );
     let met = p.bekijk(partij_uitgelicht(false), "provincie-partij-uitgelicht-met-verloop.png");
+    // de legenda gaat niet onder de naambalk over de opgetilde Provincie, maar rechtsonder
+    let legenda = p.kaartset().legenda.as_ref().map(|(_, plek)| *plek).expect("legenda");
+    assert!(legenda.y >= 700 && legenda.x > 960, "de legenda naast de Provincie: {legenda:?}");
     // de Kaart kleurt op de sterkte van GL-PvdA
     assert_eq!(
         p.stand.ether_kaartbeeld.as_ref().map(|kb| (kb.modus, kb.partij.clone())),
@@ -357,4 +363,21 @@ fn proef_provincie_de_zetelbalk_van_de_eerste_kamer_staat_over_de_zaal() {
     assert_eq!(p.stand.stoelkleuren.len(), 75);
     let balk = pixels_als(&b, (96, 838, 1728, 52), hex(GLPVDA), 18);
     assert!(balk > 3000, "GL-PvdA in de Zetelbalk: {balk} pixels");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn proef_provincie_de_verloopgrafiek_groeit_mee_met_de_kleinste_letter() {
+    let mut p = Proef::nieuw(None);
+    let mut stijl = p.stand.stijl.clone();
+    stijl.kleinste_letter = 30;
+    p.doe(Opdracht::ZetStijl { stijl });
+    let b = p.bekijk(partij_uitgelicht(false), "provincie-partij-uitgelicht-kleinste-letter-30.png");
+    let vak = (
+        VERLOOPGRAFIEK_PLEK.x as u32,
+        VERLOOPGRAFIEK_PLEK.y as u32,
+        VERLOOPGRAFIEK_PLEK.breedte,
+        VERLOOPGRAFIEK_PLEK.hoogte,
+    );
+    assert!(pixels_als(&b, vak, hex(GLPVDA), 18) > 800, "de kolommen staan er nog, kleiner");
 }

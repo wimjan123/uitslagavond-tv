@@ -1466,9 +1466,9 @@ pub fn bouw_inhoud(
                 tekst: kleur(*tekstkleur),
                 accent: kleur(*accentkleur),
                 kleinste: f32::from(*kleinste_letter),
+                dekking,
             },
             b,
-            dekking,
         ),
         Inhoud::Stemmingsbalk { .. }
         | Inhoud::Uitkomst { .. }

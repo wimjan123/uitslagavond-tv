@@ -21,6 +21,19 @@ pub struct Tellerletters<'a> {
     pub accent: Color,
     /// De kleinste letter uit de Stijl ([`gedeeld::sjabloon::Stijl::kleinste_letter`]).
     pub kleinste: f32,
+    /// Hoe ver de animatie erin of eruit is (0 tot 1).
+    pub dekking: f32,
+}
+
+/// Plek en maten van een balk met de streep bij de Meerderheid, in pixels.
+struct Balkmaat {
+    left: f32,
+    top: f32,
+    breedte: f32,
+    dik: f32,
+    /// Hoe ver de streep boven en onder de balk uitsteekt.
+    uitsteek: f32,
+    streepdikte: f32,
 }
 
 /// De kleinste letter van het ontwerp in Inkt (`/ 38` in de kleine teller).
@@ -41,8 +54,7 @@ pub fn balkmaten(k: &Kamerteller, breedte: f32) -> (f32, f32) {
     (vul.round(), streep.round())
 }
 
-/// Tekent de Kabinetsteller in `binnen` (`b` bij `h` pixels). Leeg: niets.
-#[allow(clippy::too_many_arguments)]
+/// Tekent de Kabinetsteller in `binnen` (`b` pixels breed). Leeg: niets.
 pub fn bouw(
     commands: &mut Commands,
     bestanden: &mut Bestanden,
@@ -51,11 +63,10 @@ pub fn bouw(
     kamers: &[Kamerteller],
     l: &Tellerletters,
     b: f32,
-    dekking: f32,
 ) {
     match formaat {
-        Tellerformaat::Klein => klein(commands, bestanden, binnen, kamers, l, b, dekking),
-        Tellerformaat::Groot => groot(commands, bestanden, binnen, kamers, l, b, dekking),
+        Tellerformaat::Klein => klein(commands, bestanden, binnen, kamers, l, b),
+        Tellerformaat::Groot => groot(commands, bestanden, binnen, kamers, l, b),
     }
 }
 
@@ -79,8 +90,8 @@ fn vlak(commands: &mut Commands, ouder: Entity, node: Node, kl: Color, dekking: 
 }
 
 /// Het getal van een Kamer: telt op met de animatie erin.
-fn getal(commands: &mut Commands, bestanden: &mut Bestanden, ouder: Entity, k: &Kamerteller, l: &Tellerletters, grootte: f32, dekking: f32) {
-    let t = tekst_deel(commands, bestanden, ouder, &k.zetels.to_string(), l.cijfers, grootte, l.hoofd, Uitlijning::Rechts, dekking);
+fn getal(commands: &mut Commands, bestanden: &mut Bestanden, ouder: Entity, k: &Kamerteller, l: &Tellerletters, grootte: f32) {
+    let t = tekst_deel(commands, bestanden, ouder, &k.zetels.to_string(), l.cijfers, grootte, l.hoofd, Uitlijning::Rechts, l.dekking);
     commands.entity(t).insert((
         TextLayout::no_wrap(),
         Teller {
@@ -91,10 +102,10 @@ fn getal(commands: &mut Commands, bestanden: &mut Bestanden, ouder: Entity, k: &
     ));
 }
 
-/// De balk van een Kamer op `top`, `breedte` breed en `dik` hoog, met de streep bij de
-/// Meerderheid die `uitsteek` pixels boven en onder de balk uitsteekt.
-#[allow(clippy::too_many_arguments)]
-fn balk(commands: &mut Commands, ouder: Entity, k: &Kamerteller, l: &Tellerletters, left: f32, top: f32, breedte: f32, dik: f32, uitsteek: f32, streepdikte: f32, dekking: f32) {
+/// De balk van een Kamer, met de streep bij de Meerderheid.
+fn balk(commands: &mut Commands, ouder: Entity, k: &Kamerteller, l: &Tellerletters, m: Balkmaat) {
+    let Balkmaat { left, top, breedte, dik, uitsteek, streepdikte } = m;
+    let dekking = l.dekking;
     let (vul, streep) = balkmaten(k, breedte);
     let rest = l.tekst.with_alpha(f32::from(RESTDEKKING) / 100.0);
     vlak(commands, ouder, op(left, top, breedte, dik), rest, dekking);
@@ -108,7 +119,8 @@ fn balk(commands: &mut Commands, ouder: Entity, k: &Kamerteller, l: &Tellerlette
 /// Twee regels rechtsboven: per Kamer de naam links, rechts het getal met "/ 38" erachter, en
 /// daaronder een balk van 4 px met de streep bij de Meerderheid. Bovenaan "Kabinet". Met een
 /// grotere kleinste letter in de Stijl groeit alles naar verhouding mee ([`schaal`]).
-fn klein(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kamers: &[Kamerteller], l: &Tellerletters, b: f32, dekking: f32) {
+fn klein(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kamers: &[Kamerteller], l: &Tellerletters, b: f32) {
+    let dekking = l.dekking;
     if kamers.is_empty() {
         return;
     }
@@ -133,10 +145,10 @@ fn klein(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kam
                 },
             ))
             .id();
-        getal(commands, bestanden, cijfers, k, l, 38.0 * s, dekking);
+        getal(commands, bestanden, cijfers, k, l, 38.0 * s);
         let t = tekst_deel(commands, bestanden, cijfers, &format!("/ {}", k.drempel), l.cijfers, 22.0 * s, l.tekst, Uitlijning::Rechts, dekking);
         commands.entity(t).insert(TextLayout::no_wrap());
-        balk(commands, binnen, k, l, 0.0, top + 42.0 * s, b, 4.0 * s, 6.0 * s, 3.0 * s, dekking);
+        balk(commands, binnen, k, l, Balkmaat { left: 0.0, top: top + 42.0 * s, breedte: b, dik: 4.0 * s, uitsteek: 6.0 * s, streepdikte: 3.0 * s });
     }
 }
 
@@ -144,7 +156,8 @@ fn klein(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kam
 /// Accent) en bij de Eerste Kamer het verschil met de vergelijkingsset, en onderin een balk van
 /// 10 px met de streep bij de Meerderheid en het getal van de Meerderheid erboven. Een tekst
 /// kleiner dan de kleinste letter van de Stijl krijgt die letter; de opbouw blijft.
-fn groot(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kamers: &[Kamerteller], l: &Tellerletters, b: f32, dekking: f32) {
+fn groot(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kamers: &[Kamerteller], l: &Tellerletters, b: f32) {
+    let dekking = l.dekking;
     if kamers.is_empty() {
         return;
     }
@@ -168,7 +181,7 @@ fn groot(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kam
                 },
             ))
             .id();
-        getal(commands, bestanden, rij, k, l, 112.0, dekking);
+        getal(commands, bestanden, rij, k, l, 112.0);
         let regels = commands
             .spawn((ChildOf(rij), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }))
             .id();
@@ -186,7 +199,7 @@ fn groot(commands: &mut Commands, bestanden: &mut Bestanden, binnen: Entity, kam
             .id();
         let t = tekst_deel(commands, bestanden, label, &k.drempel.to_string(), l.cijfers, l.kleinste.max(24.0), l.accent, Uitlijning::Midden, dekking);
         commands.entity(t).insert(TextLayout::no_wrap());
-        balk(commands, binnen, k, l, x, 200.0, kolom, 10.0, 8.0, 4.0, dekking);
+        balk(commands, binnen, k, l, Balkmaat { left: x, top: 200.0, breedte: kolom, dik: 10.0, uitsteek: 8.0, streepdikte: 4.0 });
     }
 }
 

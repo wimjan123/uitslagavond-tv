@@ -371,7 +371,7 @@ fn grensbeeld(ringen: &[Vec<Vec3>], kleur: Kleur, dekking: f32) -> GizmoAsset {
     g
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
 fn bouw_kaart(
     mut commands: Commands,
     standen: Res<Standen>,
@@ -696,7 +696,7 @@ fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<gedeeld::Kaartbeeld> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
 fn werk_kaart_bij(
     tijd: Res<Time>,
     standen: Res<Standen>,
@@ -837,11 +837,15 @@ fn vervaag_legenda_en_labels(
         for e in wortels.flat_map(|w| std::iter::once(w).chain(kinderen.iter_descendants(w))) {
             let Ok((deel, achter, tekst)) = delen.get_mut(e) else { continue };
             let kleur = deel.0.with_alpha(deel.0.alpha() * set.dekking);
-            if let Some(mut a) = achter {
-                a.set_if_neq(BackgroundColor(kleur));
-            }
-            if let Some(mut t) = tekst {
-                t.set_if_neq(TextColor(kleur));
+            // een tekst heeft als knoop ook een (lege) achtergrond: alleen de letters vervagen
+            match (tekst, achter) {
+                (Some(mut t), _) => {
+                    t.set_if_neq(TextColor(kleur));
+                }
+                (None, Some(mut a)) => {
+                    a.set_if_neq(BackgroundColor(kleur));
+                }
+                (None, None) => {}
             }
         }
     }
@@ -850,7 +854,7 @@ fn vervaag_legenda_en_labels(
 /// Legenda en labels: bouwt de legenda opnieuw als hij verandert, laat hem uitwijken voor de
 /// Graphic in hetzelfde beeld, en zet de labels boven hun labelpunt. Ze staan er zolang de Kaart
 /// in beeld is, ook tijdens een overvloeier.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
 fn werk_legenda_en_labels_bij(
     mut commands: Commands,
     standen: Res<Standen>,
