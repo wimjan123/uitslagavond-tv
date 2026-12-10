@@ -11,7 +11,8 @@ import {
   provincieStatus,
 } from "./provinciebalk.ts";
 import { cameraProfielVanGraphic, passendeCameraKeuzes } from "./camerarit.ts";
-import { standaardStandpunt } from "../graphic.ts";
+import { standaardStandpunt, takeStandpunt } from "../graphic.ts";
+import { takeWordtFade } from "./kaart.ts";
 import type { Cijferset } from "../typen/Cijferset";
 import type { Graphic } from "../typen/Graphic";
 import type { Preset } from "../typen/Preset";
@@ -146,4 +147,19 @@ test("de Zetelverdeling en de Kabinetsstand kennen alleen de Eerste Kamer: Provi
   equal(zetelbalk.length, 13);
   equal(zetelbalk[0], "EersteKamer");
   equal(zetelbalk[1], "PV20");
+});
+
+test("Take gaat naar het Standpunt van wat klaarstaat, ook als alleen een Graphic of Preset klaarstaat", () => {
+  const klaar = (graphic: Graphic, eigen: Partial<NonNullable<Stand["klaar"]>> = {}) =>
+    ({ klaar: { id: 1, versie: 1, graphic, klaargezet_door: "Regie", gewijzigd_door: "Regie", ...eigen }, sjablonen: [] }) as Partial<Stand>;
+  equal(takeStandpunt(stand()), "blijf", "niets klaar: de camera blijft");
+  equal(takeStandpunt(stand({ camera: { standpunt: "A", klaar_standpunt: "kaart-NL" } } as Partial<Stand>)), "kaart-NL");
+  // een Zetelbalk van Utrecht gaat naar de Kaart van Utrecht: Take wisselt van wereld, dus Fade
+  const utrecht = stand(klaar({ sjabloon: "Zetelbalk", set: "prognose-PV26", restzetel_voetnoot: false, kabinetsteller: false } as Graphic));
+  equal(takeStandpunt(utrecht), "kaart-PV26");
+  equal(takeWordtFade(utrecht, takeStandpunt(utrecht)), true);
+  // een eigen keuze van de Graphic gaat voor
+  equal(takeStandpunt(stand(klaar({ sjabloon: "Titelkaart", kop: "x", regel: "" }, { standpunt: "E2" }))), "E2");
+  // een Titelkaart zonder keuze: het Standpunt van het Sjabloon
+  equal(takeStandpunt(stand(klaar({ sjabloon: "Titelkaart", kop: "x", regel: "" }))), "A");
 });

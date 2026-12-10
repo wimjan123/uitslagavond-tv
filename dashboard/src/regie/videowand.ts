@@ -2,6 +2,7 @@
 // heeft een eigen onderdeel in de Stand (ADR 0001); de Regie kijkt mee, kiest Kaart of
 // Meerderheid, stuurt Preview naar de wand en vergrendelt de aanraking.
 import { onderdelen } from "../cijfers/onderdelen.ts";
+import { klaarGraphicStandpunt } from "../graphic.ts";
 import type { Opdracht } from "../typen/Opdracht";
 import type { Stand } from "../typen/Stand";
 import type { Videowand } from "../typen/Videowand";
@@ -80,19 +81,9 @@ export function kanStuurPreview(stand: Pick<Stand, "uitzendmodus" | "klaar" | "k
   if (g && (g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk")) return true;
   const kaart = (l: string | null | undefined) => !!l && stand.standpunten.some((s) => s.letter === l && s.wereld === "Kaart");
   if (kaart(stand.camera.klaar_standpunt)) return true;
-  const letter = klaarLetter(stand);
+  const letter = klaarGraphicStandpunt(stand);
   if (letter && wereldVan(stand, letter) === "Kaart") return true;
   return !!stand.klaar_kaartbeeld;
-}
-
-/** Het Standpunt van de klaargezette Graphic: eigen keuze, anders de Provincie van haar set. */
-function klaarLetter(stand: Pick<Stand, "klaar" | "cijfers">): string | null {
-  const k = stand.klaar;
-  if (!k) return null;
-  if (k.standpunt) return k.standpunt;
-  const g = k.graphic;
-  const set = "set" in g && g.set ? stand.cijfers.sets.find((s) => s.id === g.set) : undefined;
-  return set?.onderdeel?.startsWith("PV") ? `kaart-${set.onderdeel}` : null;
 }
 
 export const zetStand = (stand: Wandstand): Opdracht => ({ soort: "ZetVideowandStand", stand });

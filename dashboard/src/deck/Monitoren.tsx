@@ -5,15 +5,13 @@
 // - 1-klik vergroten, pop-out (/monitors), ▶ Test rit en versleepbare hoogte
 import { useEffect, useRef, useState } from "react";
 import { Camera, ExternalLink, Layers, Map as KaartIcoon, Maximize2, Minimize2, Play, Sparkles } from "lucide-react";
-import { graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
+import { graphicTekst, sjabloonNaam, takeStandpunt } from "../graphic";
 import { BOVEN_HET_PANEEL, BOVEN_HET_PANEEL_NAAM, gerichteBewegingNaam, isGerichteRit } from "../regie/camerarit";
 import { CAMERA, heeftIetsKlaar, klaarStaatInBeeld } from "../regie/take";
 import { kaartbeeldNaam, middelsteLaag } from "../regie/kaart";
 import { useRegie } from "../regie/regie";
-import { geldendSjabloon } from "../vormgeving/sjablonen";
 import type { Stand } from "../typen/Stand";
 import { Schets } from "../presets/Schets";
-import { provincieVanGraphic } from "../regie/provinciebalk";
 
 const BLIJF = "blijf";
 
@@ -101,16 +99,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
   const graphicVerandert = !!(stand?.klaar && !klaarStaatInBeeld(stand));
   const stoelenVeranderen = !!stand?.klaar_stoelbeeld;
 
-  const pCamLetter =
-    stand?.camera.klaar_standpunt ??
-    stand?.klaar?.standpunt ??
-    (stand?.klaar && provincieVanGraphic(stand.klaar.graphic, stand.cijfers)
-      ? standaardStandpunt(stand.klaar.graphic, stand.cijfers)
-      : undefined) ??
-    stand?.klaar?.standpunt_van_sjabloon ??
-    (stand?.klaar
-      ? geldendSjabloon(stand.sjablonen, sjabloonId(stand.klaar.graphic))?.standpunt ?? standaardStandpunt(stand.klaar.graphic)
-      : BLIJF);
+  const pCamLetter = stand ? takeStandpunt(stand) : BLIJF;
   const cameraVerandert =
     !!stand &&
     ((!!stand.camera.klaar_standpunt && stand.camera.klaar_standpunt !== BLIJF) ||
