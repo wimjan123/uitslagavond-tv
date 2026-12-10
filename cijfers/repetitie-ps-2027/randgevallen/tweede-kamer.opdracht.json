@@ -1,0 +1,98 @@
+{
+  "soort": "LeesKamer",
+  "opgehaald": "2027-03-17T20:00:00+01:00",
+  "peildatum": "2027-03-17",
+  "kamerleden": [],
+  "fracties": [
+    {
+      "id": "pvv",
+      "naam": "PVV (Partij voor de Vrijheid)",
+      "afkorting": "PVV",
+      "zetels": 26
+    },
+    {
+      "id": "gl-pvda",
+      "naam": "GROENLINKS / Partij van de Arbeid (PvdA)",
+      "afkorting": "GL-PvdA",
+      "zetels": 20
+    },
+    {
+      "id": "vvd",
+      "naam": "VVD",
+      "afkorting": "VVD",
+      "zetels": 22
+    },
+    {
+      "id": "d66",
+      "naam": "D66",
+      "afkorting": "D66",
+      "zetels": 26
+    },
+    {
+      "id": "bbb",
+      "naam": "BBB",
+      "afkorting": "BBB",
+      "zetels": 4
+    },
+    {
+      "id": "cda",
+      "naam": "CDA",
+      "afkorting": "CDA",
+      "zetels": 18
+    },
+    {
+      "id": "sp",
+      "naam": "SP (Socialistische Partij)",
+      "afkorting": "SP",
+      "zetels": 3
+    },
+    {
+      "id": "denk",
+      "naam": "DENK",
+      "afkorting": "DENK",
+      "zetels": 3
+    },
+    {
+      "id": "pvdd",
+      "naam": "Partij voor de Dieren",
+      "afkorting": "PvdD",
+      "zetels": 3
+    },
+    {
+      "id": "fvd",
+      "naam": "Forum voor Democratie",
+      "afkorting": "FvD",
+      "zetels": 7
+    },
+    {
+      "id": "sgp",
+      "naam": "Staatkundig Gereformeerde Partij (SGP)",
+      "afkorting": "SGP",
+      "zetels": 3
+    },
+    {
+      "id": "cu",
+      "naam": "ChristenUnie",
+      "afkorting": "CU",
+      "zetels": 3
+    },
+    {
+      "id": "volt",
+      "naam": "Volt",
+      "afkorting": "Volt",
+      "zetels": 1
+    },
+    {
+      "id": "ja21",
+      "naam": "JA21",
+      "afkorting": "JA21",
+      "zetels": 9
+    },
+    {
+      "id": "50plus",
+      "naam": "50PLUS",
+      "afkorting": "50PLUS",
+      "zetels": 2
+    }
+  ]
+}
