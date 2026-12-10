@@ -40,7 +40,7 @@ impl Proef {
 }
 
 fn binnen() -> Kaartbeeld {
-    Kaartbeeld { modus: Kaartmodus::Binnen, label: Some("Binnen".into()) }
+    Kaartbeeld { modus: Kaartmodus::Binnen, label: Some("Binnen".into()), ..Default::default() }
 }
 
 #[test]
@@ -230,13 +230,99 @@ fn een_eigen_standpunt_op_de_kaart_hoort_bij_de_kaart_en_vaste_kaart_standpunten
 }
 
 #[test]
-fn een_uitzendmodus_wissel_haalt_beide_kaartbeelden_weg() {
+fn een_kaartbeeld_in_de_ether_blokkeert_de_uitzendmodus_tot_alles_uit() {
     let mut p = Proef::ps();
     p.doe(Opdracht::ZetKaartbeeldKlaar { kaartbeeld: Some(binnen()) }).unwrap();
     p.doe(Opdracht::ZetKaartbeeldDirect { kaartbeeld: Some(binnen()) }).unwrap();
-    p.doe(Opdracht::ZetUitzendmodus { modus: Uitzendmodus::TweedeKamer }).unwrap();
-    assert_eq!(p.stand.klaar_kaartbeeld, None);
+    assert!(!p.stand.ether_is_leeg());
+    assert_eq!(
+        p.doe(Opdracht::ZetUitzendmodus { modus: Uitzendmodus::TweedeKamer }),
+        Err(Weigering::UitzendmodusEtherNietLeeg),
+    );
+    assert_eq!(p.stand.uitzendmodus, Uitzendmodus::ProvincialeStaten);
+
+    // Kleur uit laat het Kaartbeeld staan; Alles uit (Take out van alles) haalt het weg
+    p.doe(Opdracht::AllesUit).unwrap();
     assert_eq!(p.stand.ether_kaartbeeld, None);
+    assert!(p.stand.ether_is_leeg());
+    p.doe(Opdracht::ZetUitzendmodus { modus: Uitzendmodus::TweedeKamer }).unwrap();
+    assert_eq!(p.stand.klaar_kaartbeeld, None, "de wissel wist ook wat klaarstond");
+    assert_eq!(p.stand.ether_kaartbeeld, None);
+}
+
+#[test]
+fn alleen_een_kaartbeeld_in_de_ether_is_genoeg_voor_alles_uit() {
+    let mut p = Proef::ps();
+    assert_eq!(p.doe(Opdracht::AllesUit), Err(Weigering::NietsInBeeld));
+    p.doe(Opdracht::ZetKaartbeeldDirect { kaartbeeld: Some(binnen()) }).unwrap();
+    p.doe(Opdracht::AllesUit).unwrap();
+    assert_eq!(p.stand.ether_kaartbeeld, None);
+}
+
+fn partijen() -> Vec<gedeeld::cijfers::Partij> {
+    ["bbb", "gl"]
+        .map(|s| gedeeld::cijfers::Partij { sleutel: s.into(), naam: s.into(), kort: s.into(), kleur: "#94c11f".into(), ..Default::default() })
+        .into()
+}
+
+#[test]
+fn partijsterkte_en_winst_en_verlies_vragen_een_bekende_partij() {
+    let mut p = Proef::ps();
+    p.stand.cijfers.partijen = partijen();
+    for modus in [Kaartmodus::Partijsterkte, Kaartmodus::WinstEnVerlies] {
+        let zonder = Kaartbeeld { modus, ..Default::default() };
+        assert_eq!(p.doe(Opdracht::ZetKaartbeeldKlaar { kaartbeeld: Some(zonder.clone()) }), Err(Weigering::KaartbeeldZonderPartij));
+        assert_eq!(p.doe(Opdracht::ZetKaartbeeldDirect { kaartbeeld: Some(zonder.clone()) }), Err(Weigering::KaartbeeldZonderPartij));
+        let onbekend = Kaartbeeld { partij: Some("xyz".into()), ..zonder.clone() };
+        assert_eq!(
+            p.doe(Opdracht::ZetKaartbeeldKlaar { kaartbeeld: Some(onbekend) }),
+            Err(Weigering::KaartbeeldOnbekendePartij("xyz".into())),
+        );
+        assert_eq!(
+            p.doe(Opdracht::BewaarPresetUitgebreid {
+                naam: Some("Sterkte".into()),
+                graphic: None,
+                standpunt: None,
+                stoelbeeld: None,
+                kaartbeeld: Some(zonder.clone()),
+                overgang: None,
+                overvloei_ms: None,
+            }),
+            Err(Weigering::KaartbeeldZonderPartij),
+        );
+        let goed = Kaartbeeld { partij: Some("gl".into()), legenda: false, ..zonder };
+        p.doe(Opdracht::ZetKaartbeeldKlaar { kaartbeeld: Some(goed.clone()) }).unwrap();
+        p.doe(Opdracht::Toon { versie: None }).unwrap();
+        assert_eq!(p.stand.ether_kaartbeeld, Some(goed));
+    }
+    // Grootste Partij en Binnen hebben geen Partij nodig
+    p.doe(Opdracht::ZetKaartbeeldKlaar { kaartbeeld: Some(binnen()) }).unwrap();
+}
+
+#[test]
+fn het_kaartbeeld_rekent_alle_vier_de_kleurmodi_uit_de_stand() {
+    let mut p = Proef::ps();
+    p.stand.cijfers.partijen = partijen();
+    let mut set = gedeeld::cijfers::Cijferset {
+        id: "ps2027-PV26".into(),
+        onderdeel: gedeeld::onderdeel::Onderdeel::PV26,
+        soort: gedeeld::cijfers::Soort::Uitslag,
+        zetels: [("gl".to_string(), 12), ("bbb".to_string(), 8)].into(),
+        ..Default::default()
+    };
+    set.gemeenten.insert("GM0344".into(), [("gl".to_string(), 10), ("bbb".to_string(), 30)].into());
+    p.stand.cijfers.sets.push(set);
+    for modus in Kaartmodus::ALLE {
+        let kb = Kaartbeeld { modus, partij: Some("bbb".into()), vergelijk_jaar: Some(2023), ..Default::default() };
+        let kk = kb.kleuren(&p.stand.cijfers);
+        if modus == Kaartmodus::WinstEnVerlies {
+            assert!(kk.provincies.is_empty(), "geen uitslag van 2023: neutraal");
+            continue;
+        }
+        assert!(kk.provincies.contains_key(&gedeeld::onderdeel::Onderdeel::PV26), "{modus:?}");
+        assert!(kk.gemeenten.contains_key("GM0344"), "{modus:?}");
+        assert!(kb.legenda(&p.stand.cijfers, Some(gedeeld::onderdeel::Onderdeel::PV26)).is_some(), "{modus:?}");
+    }
 }
 
 #[test]
@@ -245,4 +331,20 @@ fn een_stand_zonder_wereld_is_de_zaal() {
     let s: gedeeld::camera::Standpunt = serde_json::from_str(json).unwrap();
     assert_eq!(s.wereld, Wereld::Zaal);
     assert_eq!(s.provincie, None);
+}
+
+#[test]
+fn de_svg_kaart_heeft_de_twaalf_provincies_met_naam_pad_en_labelpunt_in_de_viewbox() {
+    let svg = kaart::svgkaart();
+    assert_eq!(svg.provincies.len(), 12);
+    let [x, y, b, h] = svg.view_box;
+    for p in &svg.provincies {
+        assert!(p.pad.starts_with('M'), "{:?}", p.code);
+        let [lx, ly] = p.labelpunt;
+        assert!(lx > x && lx < x + b && ly > y && ly < y + h, "{:?} {:?}", p.code, p.labelpunt);
+    }
+    assert_eq!(svg.provincies[6].naam, "Utrecht");
+    assert_eq!(svg.provincies[6].code, gedeeld::onderdeel::Onderdeel::PV26);
+    // het labelpunt staat ook in de indeling, in RD
+    assert_eq!(kaart::indeling().provincies[6].labelpunt[1], -svg.provincies[6].labelpunt[1]);
 }

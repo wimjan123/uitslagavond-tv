@@ -6,6 +6,23 @@ import type { Kaartmodus } from "./Kaartmodus";
  */
 export type Kaartbeeld = { modus: Kaartmodus, 
 /**
+ * De Partij (sleutel) bij [`Kaartmodus::Partijsterkte`] en [`Kaartmodus::WinstEnVerlies`].
+ */
+partij?: string, 
+/**
+ * Bij [`Kaartmodus::WinstEnVerlies`]: vergelijk met de uitslag van dit jaar in elk onderdeel.
+ * Zonder: de Vergelijkingsset van elk onderdeel.
+ */
+vergelijk_jaar?: number, 
+/**
+ * De kaartlegenda bovenin.
+ */
+legenda: boolean, 
+/**
+ * De labels met naam en waarde per Provincie.
+ */
+labels: boolean, 
+/**
  * Korte naam voor de laag-chip.
  */
 label?: string, };
