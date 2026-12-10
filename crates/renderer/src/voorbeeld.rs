@@ -1,6 +1,7 @@
 //! De rol Voorbeeld: draait op de regie-pc zonder venster en stuurt kleine beelden naar het
-//! dashboard. Hij tekent twee beelden: de klaargezette Graphic (het Voorbeeld) en de Graphic
-//! in de Ether, zoals de Ether hem tekent. Een beeld gaat alleen weg als het veranderd is.
+//! dashboard. Hij tekent drie beelden: de klaargezette Graphic (het Voorbeeld), de Graphic
+//! in de Ether zoals de Ether hem tekent, en het eigen beeld van de Videowand (voor de
+//! Videowand-lade, #74). Een beeld gaat alleen weg als het veranderd is.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex};
@@ -36,9 +37,11 @@ impl Plugin for VoorbeeldPlugin {
         // De Graphics zijn ontworpen voor 1080p; zo passen ze precies in het kleine beeld.
         app.insert_resource(UiScale(KLEIN.0 as f32 / crate::BREEDTE as f32));
         let ether = maak_doel(app, KLEIN);
+        let wand = maak_doel(app, KLEIN);
         app.insert_resource(EtherDoel(ether))
+            .insert_resource(WandDoel(wand))
             .init_resource::<Vangsten>()
-            .add_systems(Startup, maak_ether_camera)
+            .add_systems(Startup, (maak_ether_camera, maak_wand_camera))
             .add_systems(Update, vang.run_if(on_timer(ELKE)));
     }
 }
@@ -46,13 +49,16 @@ impl Plugin for VoorbeeldPlugin {
 #[derive(Resource)]
 struct EtherDoel(Doel);
 
+#[derive(Resource)]
+struct WandDoel(Doel);
+
 /// Per Monitor: hoeveel vangsten onderweg zijn, het nummer van de laatste vangst, en wat er
 /// verstuurd is. JPEG maken gebeurt naast het tekenen, dus dat deel is gedeeld.
 #[derive(Resource, Default)]
 struct Vangsten {
-    onderweg: [u8; 2],
-    nummer: [u64; 2],
-    verstuurd: [Arc<Mutex<Verstuurd>>; 2],
+    onderweg: [u8; 3],
+    nummer: [u64; 3],
+    verstuurd: [Arc<Mutex<Verstuurd>>; 3],
 }
 
 /// Het laatst verstuurde beeld van één Monitor.
@@ -88,17 +94,26 @@ fn maak_ether_camera(mut commands: Commands, doel: Res<EtherDoel>) {
     ));
 }
 
+/// De camera van de Videowand: geen Zaal, alleen de eigen Kaart en de laag van de wand.
+fn maak_wand_camera(mut commands: Commands, doel: Res<WandDoel>) {
+    commands.spawn((
+        Camera3d::default(),
+        Camera { order: 2, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
+        doel.0.0.clone(),
+        bevy::camera::visibility::RenderLayers::layer(31),
+        Bron::Videowand,
+    ));
+}
 
 fn vang(
     mut commands: Commands,
     voorbeeld: Res<Doel>,
     ether: Res<EtherDoel>,
+    wand: Res<WandDoel>,
     mut vangsten: ResMut<Vangsten>,
 ) {
-    for (i, (monitor, doel)) in [(Monitor::Voorbeeld, &voorbeeld.0), (Monitor::Ether, &ether.0.0)]
-        .into_iter()
-        .enumerate()
-    {
+    let doelen = [(Monitor::Voorbeeld, &voorbeeld.0), (Monitor::Ether, &ether.0.0), (Monitor::Videowand, &wand.0.0)];
+    for (i, (monitor, doel)) in doelen.into_iter().enumerate() {
         if vangsten.onderweg[i] >= ONDERWEG {
             continue;
         }

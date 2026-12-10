@@ -50,6 +50,8 @@ pub struct EtherCamera;
 pub struct Cameraplekken {
     pub ether: Option<Camerapunt>,
     pub voorbeeld: Option<Camerapunt>,
+    /// De eigen camera van de Videowand, die de Renderer zelf uitrekent ([`crate::videowand`]).
+    pub videowand: Option<Camerapunt>,
 }
 
 impl Cameraplekken {
@@ -58,6 +60,7 @@ impl Cameraplekken {
         match bron {
             crate::graphic::Bron::Ether => self.ether,
             crate::graphic::Bron::Klaar => self.voorbeeld,
+            crate::graphic::Bron::Videowand => self.videowand,
         }
     }
 }
@@ -199,7 +202,7 @@ fn zet(stand: &Camerastand, t: &mut Transform, p: &mut Projection) {
     }
 }
 
-fn zet_camera(
+pub(crate) fn zet_camera(
     profiel: Res<crate::zaal::Profiel>,
     beelden: Res<Camerabeelden>,
     standen: Res<Standen>,
@@ -214,7 +217,8 @@ fn zet_camera(
             zonder_server(&standen, Rol::Voorbeeld, &profiel.0),
         )
     });
-    plekken.set_if_neq(Cameraplekken { ether: Some(e), voorbeeld: Some(v) });
+    let videowand = plekken.videowand;
+    plekken.set_if_neq(Cameraplekken { ether: Some(e), voorbeeld: Some(v), videowand });
     let eigen = if rolinfo.rol == Rol::Voorbeeld { v } else { e };
     // op de Kaart blijft de camera van de Zaal staan waar hij was; de Kaart tekent zijn eigen
     for (mut t, mut p) in &mut hoofd {

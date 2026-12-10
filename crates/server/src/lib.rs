@@ -280,7 +280,7 @@ struct Gedeeld {
     /// De map van de server, met de foto's.
     map: PathBuf,
     /// Het laatste kleine beeld per [`Monitor`], in de volgorde van [`Monitor::ALLE`].
-    beelden: [watch::Sender<Bytes>; 2],
+    beelden: [watch::Sender<Bytes>; 3],
     /// De verbonden en de net geweigerde Renderers, voor de Werkplekken.
     renderers: watch::Sender<Renderers>,
     /// De verbonden Renderers, per verbinding.
@@ -1020,7 +1020,7 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
 
     let mut standen = g.uitzending.subscribe();
     let mut renderers = g.renderers.subscribe();
-    let [mut voorbeeld, mut ether] = g.beelden.each_ref().map(|b| b.subscribe());
+    let [mut voorbeeld, mut ether, mut wand] = g.beelden.each_ref().map(|b| b.subscribe());
     let mut camera = g.camera.subscribe();
     let mut gestopt = g.gestopt.clone();
     let eerste = standen.borrow_and_update().clone();
@@ -1028,7 +1028,7 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
     if werkplek {
         let r = renderers.borrow_and_update().clone();
         stuur(&mut ws, &r.bericht()).await?;
-        for b in [&mut voorbeeld, &mut ether] {
+        for b in [&mut voorbeeld, &mut ether, &mut wand] {
             let beeld = b.borrow_and_update().clone();
             if beeld.len() > 1 {
                 ws.send(Message::Binary(beeld)).await?;
@@ -1080,6 +1080,10 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
             }
             Ok(()) = ether.changed(), if werkplek => {
                 let beeld = ether.borrow_and_update().clone();
+                ws.send(Message::Binary(beeld)).await?;
+            }
+            Ok(()) = wand.changed(), if werkplek => {
+                let beeld = wand.borrow_and_update().clone();
                 ws.send(Message::Binary(beeld)).await?;
             }
             bericht = lees(&mut ws) => {

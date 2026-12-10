@@ -49,6 +49,7 @@ use crate::volging::Standen;
 /// De lagen van de Kaartsets: een voor de Ether en een voor het Voorbeeld.
 const LAAG_ETHER: usize = 10;
 const LAAG_KLAAR: usize = 11;
+const LAAG_VIDEOWAND: usize = 12;
 /// Variant B: de andere Provincies 80% naar de zee en grijs, de grenzen van de gekozen Provincie
 /// dikker.
 const DIMMEN: f32 = 0.8;
@@ -403,7 +404,11 @@ fn bouw_kaart(
         if rolinfo.rol == Rol::Voorbeeld { crate::voorbeeld::KLEIN } else { (crate::BREEDTE, crate::HOOGTE) };
     for (bron_camera, &bron) in &cameras {
         commands.entity(bron_camera).insert(HeeftKaart);
-        let laag = RenderLayers::layer(if bron == Bron::Ether { LAAG_ETHER } else { LAAG_KLAAR });
+        let laag = RenderLayers::layer(match bron {
+            Bron::Ether => LAAG_ETHER,
+            Bron::Klaar => LAAG_KLAAR,
+            Bron::Videowand => LAAG_VIDEOWAND,
+        });
         let mut beeld = Image::new_target_texture(breedte, hoogte, TextureFormat::Rgba8UnormSrgb, None);
         beeld.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let beeld = beelden.add(beeld);
@@ -412,7 +417,11 @@ fn bouw_kaart(
             .spawn((
                 Camera3d::default(),
                 Camera {
-                    order: if bron == Bron::Ether { -2 } else { -1 },
+                    order: match bron {
+                        Bron::Videowand => -3,
+                        Bron::Ether => -2,
+                        Bron::Klaar => -1,
+                    },
                     clear_color: ClearColorConfig::Custom(zee.into()),
                     ..default()
                 },
@@ -516,7 +525,7 @@ fn bouw_kaart(
 
 // ======================= legenda en labels =======================
 
-fn srgb(k: Kleur) -> Color {
+pub(crate) fn srgb(k: Kleur) -> Color {
     Color::srgb_u8(k.r, k.g, k.b)
 }
 
@@ -553,7 +562,7 @@ fn maak_legenda(commands: &mut Commands, knoop: Entity) -> (Entity, Entity) {
     (rij, balk)
 }
 
-fn tekst(
+pub(crate) fn tekst(
     commands: &mut Commands,
     bestanden: &mut Bestanden,
     ouder: Entity,
@@ -666,10 +675,21 @@ fn bezet(stand: &Stand, bron: Bron) -> Vec<Plek> {
             .as_ref()
             .map(|k| (None, k.graphic.sjabloon_id().into_owned()))
             .or_else(|| stand.ether.as_ref().map(|e| (e.sjabloon.clone(), e.graphic.sjabloon_id().into_owned()))),
+        Bron::Videowand => crate::videowand::zetelbalk(stand).map(|g| (None, g.sjabloon_id().into_owned())),
     };
     let Some((kopie, id)) = graphic else { return Vec::new() };
     let sjabloon = kopie.or_else(|| stand.sjabloon(&id).map(|s| s.into_owned()));
-    sjabloon.map(|s| s.blokken.iter().map(|b| b.plek).collect()).unwrap_or_default()
+    // De PS-zetelbalk van de Videowand heeft nooit een Kabinetsteller: die en zijn waas bovenin
+    // staan er dan niet, dus de legenda hoeft er niet voor uit te wijken.
+    let onzichtbaar = |b: &&gedeeld::sjabloon::Blok| {
+        bron == Bron::Videowand
+            && matches!(
+                b.soort,
+                gedeeld::sjabloon::Bloksoort::Kabinetsteller { .. }
+                    | gedeeld::sjabloon::Bloksoort::Vlak { bij_tekst: Some(_), .. }
+            )
+    };
+    sjabloon.map(|s| s.blokken.iter().filter(|b| !onzichtbaar(b)).map(|b| b.plek).collect()).unwrap_or_default()
 }
 
 /// Waar een punt van de Kaart in beeld komt, in pixels van 1920 × 1080.
@@ -689,6 +709,9 @@ fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<gedeeld::Kaartbeeld> {
     match bron {
         Bron::Ether => stand.ether_kaartbeeld.clone(),
         Bron::Klaar => stand.kaartbeeld_voor_voorbeeld(),
+        // in Meerderheid ligt de Kaart neutraal en donker achter de tegels
+        Bron::Videowand => (stand.videowand.stand == gedeeld::videowand::Wandstand::Kaart)
+            .then(|| stand.videowand.kaartbeeld.clone()),
     }
 }
 

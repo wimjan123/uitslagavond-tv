@@ -17,6 +17,9 @@ pub struct VolgingPlugin {
 impl Plugin for VolgingPlugin {
     fn build(&self, app: &mut App) {
         let volger = volg(&self.server, &self.sleutel, self.rol);
+        if self.rol == Rol::Videowand {
+            app.insert_resource(crate::videowand::Wanduitgang::naar(volger.opdrachtzender()));
+        }
         app.insert_resource(Zender(volger.beeldzender()))
             .insert_resource(Volging(Mutex::new(volger)))
             .add_systems(PreUpdate, ontvang);
@@ -90,6 +93,8 @@ fn ontvang(
                 error!("de server weigert: {r}");
                 *verbinding = Verbinding::Geweigerd(r);
             }
+            Gebeurtenis::Uitgevoerd(_) => {}
+            Gebeurtenis::Weigering(r) => warn!("de server voert een Opdracht van deze Renderer niet uit: {r}"),
             Gebeurtenis::Verbroken(r) => {
                 if *verbinding != Verbinding::Verbroken(r.clone()) {
                     warn!("geen verbinding met de server: {r}");

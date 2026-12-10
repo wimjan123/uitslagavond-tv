@@ -93,7 +93,7 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
   const [stand, setStand] = useState<GenummerdeStand | null>(null);
   const [rendererstatus, setRendererstatus] = useState<Renderermelding>(GEEN_RENDERERS);
   const [bewerkingen, setBewerkingen] = useState<Bewerking[]>([]);
-  const [beelden, setBeelden] = useState<Record<Monitor, string | null>>({ Voorbeeld: null, Ether: null });
+  const [beelden, setBeelden] = useState<Record<Monitor, string | null>>({ Voorbeeld: null, Ether: null, Videowand: null });
   const [melding, setMelding] = useState<Melding | null>(null);
   const [camera, setCamera] = useState<Camerabeeld | null>(null);
   const [breakModus, setBreakModus] = useState<BreakUiModus | null>(() => leesBreakUiModus());

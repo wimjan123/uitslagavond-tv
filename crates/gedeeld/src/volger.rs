@@ -4,7 +4,8 @@
 //! seconde opnieuw; de Renderer houdt intussen het laatste beeld vast (ADR 0001). Weigert de
 //! server hem (een andere versie), dan blijft hij het ook elke seconde proberen: zo ziet de Regie
 //! in het onderdeel Systeem welke machine het is, en verbindt hij vanzelf na een update van de server.
-//! Via [`Volger::beeldzender`] stuurt de Renderer met rol Voorbeeld kleine beelden terug.
+//! Via [`Volger::beeldzender`] stuurt de Renderer met rol Voorbeeld kleine beelden terug, en via
+//! [`Volger::opdrachtzender`] stuurt de Videowand elke tik als Opdracht (ADR 0001, #74).
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
@@ -20,10 +21,13 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
 use crate::camera::Camerabeeld;
-use crate::{Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Monitor, Rol, VERSIE};
+use crate::{Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Monitor, Opdracht, Rol, VERSIE};
 
 /// Hoe lang de volger hooguit op de server wacht voordat hij kijkt of er beelden weg moeten.
 const WACHTEN: Duration = Duration::from_millis(20);
+/// Hoe lang een Opdracht mag wachten op een verbinding. Een tik van een paar seconden geleden
+/// hoort niet alsnog in beeld te komen.
+const OPDRACHT_GELDIG: Duration = Duration::from_secs(2);
 
 /// Wat de volger meldt.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,9 +37,14 @@ pub enum Gebeurtenis {
     Stand(GenummerdeStand),
     /// Waar de camera's staan, 100 keer per seconde, met het moment van binnenkomen.
     Camera { beeld: Camerabeeld, ontvangen: Instant },
-    /// De server weigert de Renderer, of een bericht van hem.
+    /// De server weigert de Renderer, of een bericht van hem voordat hij is aangenomen.
     Geweigerd(String),
     Verbroken(String),
+    /// Een Opdracht van deze Renderer is uitgevoerd; de Stand met dit volgnummer volgt.
+    Uitgevoerd(u64),
+    /// De server voert een Opdracht van deze Renderer niet uit, zoals een tik op een vergrendelde
+    /// Videowand. De verbinding blijft staan.
+    Weigering(String),
 }
 
 /// Waarom een verbinding eindigde.
@@ -69,6 +78,18 @@ pub struct Volger {
     pub gebeurtenissen: Receiver<Gebeurtenis>,
     stop: Arc<AtomicBool>,
     beelden: Sender<(Monitor, Vec<u8>)>,
+    opdrachten: Sender<(Instant, Opdracht)>,
+}
+
+/// Stuurt Opdrachten naar de server, zoals de tikken van de Videowand. Zonder verbinding
+/// vervalt een Opdracht na een paar seconden.
+#[derive(Clone)]
+pub struct Opdrachtzender(Sender<(Instant, Opdracht)>);
+
+impl Opdrachtzender {
+    pub fn stuur(&self, opdracht: Opdracht) {
+        let _ = self.0.send((Instant::now(), opdracht));
+    }
 }
 
 /// Stuurt kleine beelden (JPEG) naar de server, voor de multiviewer van het dashboard.
@@ -86,6 +107,10 @@ impl Beeldzender {
 impl Volger {
     pub fn beeldzender(&self) -> Beeldzender {
         Beeldzender(self.beelden.clone())
+    }
+
+    pub fn opdrachtzender(&self) -> Opdrachtzender {
+        Opdrachtzender(self.opdrachten.clone())
     }
 }
 
@@ -105,6 +130,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
     let afzender = Afzender::Renderer { rol, versie: versie.into(), machine: machine.into() };
     let (zender, gebeurtenissen) = channel();
     let (beelden, te_sturen) = channel();
+    let (opdrachten, opdrachten_uit) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let url = format!("ws://{server}/ws");
     let sleutel = sleutel.to_owned();
@@ -112,7 +138,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
     thread::Builder::new()
         .name("stand-volger".into())
         .spawn(move || {
-            let mut uit = Uitgaand { te_sturen, laatste: BTreeMap::new() };
+            let mut uit = Uitgaand { te_sturen, laatste: BTreeMap::new(), opdrachten: opdrachten_uit };
             while !stop_thread.load(Ordering::Relaxed) {
                 match verbind_en_volg(&url, &sleutel, &afzender, &zender, &mut uit, &stop_thread) {
                     Einde::Klaar => return,
@@ -131,6 +157,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
         gebeurtenissen,
         stop,
         beelden,
+        opdrachten,
     }
 }
 
@@ -139,6 +166,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
 struct Uitgaand {
     te_sturen: Receiver<(Monitor, Vec<u8>)>,
     laatste: BTreeMap<u8, Vec<u8>>,
+    opdrachten: Receiver<(Instant, Opdracht)>,
 }
 
 impl Uitgaand {
@@ -156,6 +184,14 @@ impl Uitgaand {
             self.laatste.insert(*m, b.clone());
         }
         nieuw.into_values().collect()
+    }
+
+    /// De Opdrachten die nog weg moeten, zonder de verlopen.
+    fn opdrachten(&mut self) -> Vec<Opdracht> {
+        std::iter::from_fn(|| self.opdrachten.try_recv().ok())
+            .filter(|(moment, _)| moment.elapsed() < OPDRACHT_GELDIG)
+            .map(|(_, o)| o)
+            .collect()
     }
 }
 
@@ -205,6 +241,9 @@ fn verbinding(
             for bericht in uit.nieuw() {
                 ws.send(Message::binary(bericht)).map_err(|e| e.to_string())?;
             }
+            for opdracht in uit.opdrachten() {
+                stuur(&mut ws, &BerichtAanServer::Opdracht { opdracht })?;
+            }
         }
         let bericht = match ws.read() {
             Ok(Message::Text(t)) => t,
@@ -237,10 +276,10 @@ fn verbinding(
                 return Ok(Einde::Geweigerd);
             }
             Ok(BerichtVanServer::Camera(beeld)) => Gebeurtenis::Camera { beeld, ontvangen: Instant::now() },
-            Ok(BerichtVanServer::Geweigerd { reden }) => Gebeurtenis::Geweigerd(reden),
+            Ok(BerichtVanServer::Geweigerd { reden }) => Gebeurtenis::Weigering(reden),
+            Ok(BerichtVanServer::Uitgevoerd { volgnummer }) => Gebeurtenis::Uitgevoerd(volgnummer),
             Ok(
-                BerichtVanServer::Uitgevoerd { .. }
-                | BerichtVanServer::Renderers { .. }
+                BerichtVanServer::Renderers { .. }
                 | BerichtVanServer::Bewerkingen { .. },
             ) => continue,
             Err(e) => return Err(Einde::Verbroken(format!("onbekend bericht van de server: {e}"))),

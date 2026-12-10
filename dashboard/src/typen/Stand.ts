@@ -19,6 +19,7 @@ import type { Stoelbeeld } from "./Stoelbeeld";
 import type { Stoelenplan } from "./Stoelenplan";
 import type { Uitslagvolgorde } from "./Uitslagvolgorde";
 import type { Uitzendmodus } from "./Uitzendmodus";
+import type { Videowand } from "./Videowand";
 import type { Volgorde } from "./Volgorde";
 import type { Zaalmelding } from "./Zaalmelding";
 import type { Zaalplattegrond } from "./Zaalplattegrond";
@@ -150,4 +151,8 @@ klaar_kaartbeeld?: Kaartbeeld,
  * Het Kaartbeeld in de Ether. Zonder Kaartbeeld is de Kaart neutraal. Blijft staan bij een
  * wissel tussen Zaal en Kaart en bij Kleur uit.
  */
-ether_kaartbeeld?: Kaartbeeld, };
+ether_kaartbeeld?: Kaartbeeld, 
+/**
+ * Het eigen beeld van de Videowand, los van Ether en Voorbeeld (ADR 0001, #74).
+ */
+videowand?: Videowand, };

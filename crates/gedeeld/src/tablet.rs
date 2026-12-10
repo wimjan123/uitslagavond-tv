@@ -13,6 +13,7 @@ impl Stand {
     /// Meerderheidsbouwer: [`Opdracht::ZetCoalitie`], [`Opdracht::WisselCoalitiePartij`] en
     /// [`Opdracht::HerstelKabinet`] (een Coalitie in beeld werkt direct bij, besluit #6).
     pub fn controleer_afzender(&self, afzender: &Afzender, opdracht: &Opdracht) -> Result<(), Weigering> {
+        self.controleer_videowand(afzender, opdracht)?;
         if !matches!(afzender, Afzender::Tablet { .. }) {
             return Ok(());
         }

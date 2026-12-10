@@ -34,11 +34,13 @@ target/debug/uitslagavond-server --map data            # luistert op 0.0.0.0:740
 ZAAL_MODEL=/pad/naar/model zaal/maak.sh /pad/naar/zaal  # eenmalig, zie zaal/README.md
 target/debug/uitslagavond-renderer --rol ether --server 127.0.0.1:7400 --zaal /pad/naar/zaal
 target/debug/uitslagavond-renderer --rol voorbeeld --server 127.0.0.1:7400 --zaal /pad/naar/zaal   # op de regie-pc
+target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --volledig-scherm      # aan het aanraakscherm
 ```
 
 - Zonder `--zaal` (of `UITSLAGAVOND_ZAAL`) tekent de Renderer alleen de graphics op een effen achtergrond.
 - Open `http://<server>:7400/` en kies bij de eerste keer een naam voor de Werkplek (zonder inlog) en de sleutel. Onder Maken zet je een Titelkaart klaar; spatie of TOON zet hem in de Ether, B werkt bij, X haalt uit beeld, Enter toont nooit iets.
 - De Renderer met rol Voorbeeld draait zonder venster en stuurt kleine beelden van het Voorbeeld en de Ether naar het dashboard (de multiviewer): 640 bij 360, tot 50 per seconde, en alleen als het beeld verandert. Een bewegend beeld kost ongeveer 3 MB per seconde per beeld en per Werkplek.
+- De Renderer met rol Videowand tekent in Provinciale Staten het eigen beeld van de Videowand (Kaart of Meerderheid, los van de Ether) en stuurt elke tik als Opdracht naar de server. De Regie stuurt en vergrendelt de wand via de Videowand-pil rechts in de transportbalk; het live voorbeeld in die lade komt van de Renderer Voorbeeld.
 - Zonder sleutel start de server niet, en zonder de juiste sleutel weigert hij elke verbinding (401).
 - De server bewaart de Stand in `data/stand.json`, elke Opdracht met tijd en afzender in `data/logboek.jsonl` en de portretfoto's in `data/fotos/`.
 - Een knop of Stream Deck stuurt dezelfde Opdrachten over HTTP:
