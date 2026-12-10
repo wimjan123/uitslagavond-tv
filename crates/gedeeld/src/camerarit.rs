@@ -102,6 +102,10 @@ pub struct Camerarit {
     #[ts(type = "Array<[number, number, number, number, number, number]>")]
     pub opname: Vec<[f32; 6]>,
     pub bijschaving: Bijschaving,
+    /// De wereld waarin de Camerarit rijdt: de Zaal of de Kaart.
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub wereld: crate::kaart::Wereld,
 }
 
 /// Wat een camera afspeelt: een stand per tik.
@@ -156,7 +160,7 @@ impl Camerarit {
     pub(crate) fn zonder_opname(&self) -> Self {
         Self {
             letter: self.letter.clone(), naam: self.naam.clone(), toets: self.toets.clone(),
-            vast: self.vast, opname: Vec::new(), bijschaving: self.bijschaving,
+            vast: self.vast, opname: Vec::new(), bijschaving: self.bijschaving, wereld: self.wereld,
         }
     }
 
@@ -402,6 +406,8 @@ impl Stand {
                     vast: false,
                     opname,
                     bijschaving: Bijschaving::nieuw(lengte),
+                    // Oefenen begint waar de camera van de Ether staat
+                    wereld: self.wereld_van(&self.camera.standpunt.clone()),
                 });
                 letter
             }

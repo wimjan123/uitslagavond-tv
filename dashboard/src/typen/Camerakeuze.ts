@@ -55,4 +55,14 @@ overvloei_ms: number,
 /**
  * Het volgnummer waarop voor het laatst een Overvloeien (Fade) op de Ether is gestart.
  */
-overvloei_sinds: number, };
+overvloei_sinds: number, 
+/**
+ * De duur van de overvloeier die op `overvloei_sinds` begon, als die niet `overvloei_ms`
+ * is: zoals bij een wereldwissel ([`crate::kaart::WERELDWISSEL_OVERVLOEI_MS`]).
+ */
+overvloei_nu_ms?: number, 
+/**
+ * Het volgnummer waarop de camera voor het laatst tussen Zaal en Kaart wisselde met een
+ * automatische Overvloeien (Fade) in plaats van Bewegen: het dashboard meldt dat kort.
+ */
+wereldwissel_sinds: number, };

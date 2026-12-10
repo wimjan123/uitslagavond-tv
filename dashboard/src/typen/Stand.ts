@@ -6,6 +6,7 @@ import type { Cijfers } from "./Cijfers";
 import type { EigenPersoon } from "./EigenPersoon";
 import type { Extra } from "./Extra";
 import type { GraphicInBeeld } from "./GraphicInBeeld";
+import type { Kaartbeeld } from "./Kaartbeeld";
 import type { Kamer } from "./Kamer";
 import type { KlaargezetteGraphic } from "./KlaargezetteGraphic";
 import type { Kleurovergang } from "./Kleurovergang";
@@ -127,4 +128,13 @@ ether_stoelbeeld?: Stoelbeeld,
 /**
  * Eventuele eigen Kleurkracht van het actieve Stoelbeeld in de Ether (0..=100).
  */
-ether_kleurkracht?: number, };
+ether_kleurkracht?: number, 
+/**
+ * Een los klaargezet Kaartbeeld in het Voorbeeld (ADR 0005).
+ */
+klaar_kaartbeeld?: Kaartbeeld, 
+/**
+ * Het Kaartbeeld in de Ether. Zonder Kaartbeeld is de Kaart neutraal. Blijft staan bij een
+ * wissel tussen Zaal en Kaart en bij Kleur uit.
+ */
+ether_kaartbeeld?: Kaartbeeld, };

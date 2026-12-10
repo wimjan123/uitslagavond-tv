@@ -35,6 +35,10 @@ pub struct Preset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stoelbeeld: Option<Stoelbeeld>,
+    /// Een los Kaartbeeld dat deze Preset klaarzet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kaartbeeld: Option<crate::kaartbeeld::Kaartbeeld>,
     /// Gewenste overgang (Bewegen, Overvloeien/Fade of Knippen) bij deze Preset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
