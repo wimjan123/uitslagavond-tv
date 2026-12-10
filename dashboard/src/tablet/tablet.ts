@@ -90,13 +90,13 @@ export function standaardKaartpartij(cijfers: Pick<Cijfers, "partijen" | "sets">
 
 export type Kaartkeuze = { standpunt: string; modus: Kaartmodus; partij: string | null };
 
-type Kaartstand = Pick<Stand, "standpunten" | "cameraritten" | "camera" | "klaar_kaartbeeld" | "ether_kaartbeeld">;
+type Kaartkeuzebron = Pick<Stand, "standpunten" | "cameraritten" | "camera" | "klaar_kaartbeeld" | "ether_kaartbeeld">;
 
 /**
  * Waar de Kaart-tab mee begint: het Kaart-Standpunt dat klaarstaat, anders dat van Live, anders
  * Heel Nederland; de kleurmodus van het Kaartbeeld dat klaarstaat, anders dat van Live.
  */
-export function tabletKaartkeuze(stand: Kaartstand): Kaartkeuze {
+export function tabletKaartkeuze(stand: Kaartkeuzebron): Kaartkeuze {
   const opKaart = (l: string | null | undefined) => !!l && l !== "blijf" && wereldVan(stand, l) === "Kaart";
   const klaar = stand.camera.klaar_standpunt;
   const live = stand.camera.vrij ? null : stand.camera.standpunt;
