@@ -337,3 +337,62 @@ fn bij_partij_uitgelicht_op_een_provincie_staat_de_legenda_naast_de_provincie() 
     let [_, boven, _, hoogte] = gedeeld::kaart::VAK_PROVINCIE;
     assert!(plek.y as f32 >= (boven + hoogte) * 1080.0, "{plek:?}");
 }
+
+/// Het vaste Kaart-Standpunt van Utrecht en dat wat de server voor dit beeld rekent, en waar
+/// Utrecht dan in beeld staat.
+fn utrecht_in_beeld(stand: &Stand, voorbeeld: bool) -> (gedeeld::sjabloon::Plek, gedeeld::sjabloon::Plek) {
+    let vast = stand.standpunt("kaart-PV26").unwrap().clone();
+    let vrij = stand.vrij_kaartstandpunt(vast.clone(), voorbeeld);
+    let in_beeld = |s: &gedeeld::camera::Camerastand| gedeeld::kaart::provincie_in_beeld(s, Onderdeel::PV26).unwrap();
+    (in_beeld(&vast.stand), in_beeld(&vrij.stand))
+}
+
+#[test]
+fn partij_uitgelicht_op_een_provincie_staat_vrij_van_de_blokken_bovenin() {
+    let mut p = Proef::ps();
+    // de standaard-Stijl: de naam van de Partij en de set staan bovenin
+    p.toon(partij_uitgelicht("ps2027-PV26", "glpvda"));
+    let bezet = p.stand.bezet_bij_provincie(false, Onderdeel::PV26);
+    let (vast, vrij) = utrecht_in_beeld(&p.stand, false);
+    assert!(bezet.iter().any(|b| vast.raakt(b, 0)), "het vaste Standpunt ligt onder de naam: {vast:?}");
+    for b in &bezet {
+        assert!(!vrij.raakt(b, 0), "{vrij:?} raakt {b:?}");
+    }
+    assert!(vrij.y >= 0 && vrij.onder() <= 1080, "{vrij:?}");
+
+    // een Stijl met grotere Plekken (zoals NvdD): een naambalk van 1300 bij 212 bovenin
+    let mut sjabloon = vast_sjabloon(PARTIJ_UITGELICHT).unwrap();
+    let naambalk: gedeeld::sjabloon::Blok = serde_json::from_str(
+        r#"{"plek": {"x": 96, "y": 54, "breedte": 1300, "hoogte": 212},
+            "soort": {"blok": "Vlak", "hoek": 0, "dekking": 93, "verloop": null, "draaiing": 0, "rand": null, "om_tekst": null},
+            "kleur": {"Stijl": "Vlak"}, "animatie": {"erin": "OpenenVanuitLijn", "eruit": "SluitenNaarLijn", "start_na_ms": 0}}"#,
+    )
+    .unwrap();
+    sjabloon.blokken.insert(0, naambalk);
+    p.doe(Opdracht::ZetSjabloon { sjabloon }).unwrap();
+    p.klaar(partij_uitgelicht("ps2027-PV26", "glpvda")).unwrap();
+    let bezet = p.stand.bezet_bij_provincie(true, Onderdeel::PV26);
+    let balk = gedeeld::sjabloon::Plek { x: 96, y: 54, breedte: 1300, hoogte: 212 };
+    assert!(bezet.contains(&balk), "{bezet:?}");
+    let (vast, vrij) = utrecht_in_beeld(&p.stand, true);
+    assert!(vast.raakt(&balk, 0), "het vaste Standpunt ligt onder de naambalk: {vast:?}");
+    for b in &bezet {
+        assert!(!vrij.raakt(b, 0), "{vrij:?} raakt {b:?}");
+    }
+}
+
+#[test]
+fn een_legenda_bovenin_telt_ook_als_bezet() {
+    let mut p = Proef::ps();
+    p.toon(zetelbalk("ps2027-PV26"));
+    p.doe(Opdracht::ZetKaartbeeldDirect { kaartbeeld: Some(Kaartbeeld::default()) }).unwrap();
+    let bezet = p.stand.bezet_bij_provincie(false, Onderdeel::PV26);
+    let legenda = bezet.iter().find(|b| b.y == gedeeld::kaartbeeld::LEGENDA_BOVEN).expect("legenda bovenin");
+    let (_, vrij) = utrecht_in_beeld(&p.stand, false);
+    assert!(!vrij.raakt(legenda, 0), "{vrij:?} onder de legenda {legenda:?}");
+    // zonder Graphic en Kaartbeeld geldt het vaste Standpunt
+    p.doe(Opdracht::AllesUit).unwrap();
+    assert!(p.stand.bezet_bij_provincie(false, Onderdeel::PV26).is_empty());
+    let (vast, vrij) = utrecht_in_beeld(&p.stand, false);
+    assert_eq!(vast, vrij);
+}

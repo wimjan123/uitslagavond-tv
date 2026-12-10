@@ -1590,6 +1590,49 @@ impl Stand {
         van_graphic.or_else(|| self.ether_kaartbeeld.clone())
     }
 
+    /// De ingevulde Blokken van de Graphic in de Ether, of met `voorbeeld` die van de
+    /// klaargezette Graphic, zoals de Renderer ze tekent: in de Ether met de Stijl en het Sjabloon
+    /// van het moment van Toon. Zonder de achtergrond van het Sjabloon.
+    pub fn blokken_in_beeld(&self, voorbeeld: bool, profiel: &zaalprofiel::Zaalprofiel) -> Vec<sjabloon::IngevuldBlok> {
+        let (graphic, sjabloon, stijl) = if voorbeeld {
+            let Some(k) = self.graphic_voor_voorbeeld() else { return Vec::new() };
+            (&k.graphic, self.sjabloon(&k.graphic.sjabloon_id()), &self.stijl)
+        } else {
+            let Some(e) = &self.ether else { return Vec::new() };
+            let sjabloon = e.sjabloon.as_ref().map(Cow::Borrowed).or_else(|| self.sjabloon(&e.graphic.sjabloon_id()));
+            (&e.graphic, sjabloon, &e.stijl)
+        };
+        let Some(sjabloon) = sjabloon else { return Vec::new() };
+        let cijfers = graphic.cijfers();
+        sjabloon.vul_in_voor(&graphic.invulling(), cijfers.as_ref().unwrap_or(&self.cijfers), stijl, profiel)
+    }
+
+    /// Wat er bij een opgetilde Provincie in de Ether (of met `voorbeeld` in het Voorbeeld) over
+    /// de Kaart ligt, in pixels bij 1080p: de Blokken van de Graphic die iets tonen (een waas
+    /// niet: daar mag de Kaart doorheen schijnen) en de legenda van het Kaartbeeld.
+    pub fn bezet_bij_provincie(&self, voorbeeld: bool, provincie: onderdeel::Onderdeel) -> Vec<sjabloon::Plek> {
+        let blokken = self.blokken_in_beeld(voorbeeld, &self.zaalprofiel);
+        let mut bezet: Vec<sjabloon::Plek> =
+            blokken.iter().filter(|b| b.is_zichtbaar() && !b.is_waas()).map(|b| b.plek).collect();
+        let kaartbeeld = if voorbeeld { self.kaartbeeld_voor_voorbeeld() } else { self.ether_kaartbeeld.clone() };
+        let legenda = kaartbeeld
+            .filter(|kb| kb.legenda)
+            .and_then(|kb| kb.legenda(&self.cijfers, Some(provincie), &self.stijl.kaart))
+            .and_then(|l| kaartbeeld::legendaplek_bij_provincie(l.breedte(), &sjabloon::zichtbare_plekken(&blokken)));
+        bezet.extend(legenda);
+        bezet
+    }
+
+    /// Een vast Kaart-Standpunt van een Provincie, gekadreerd vrij van wat er in de Ether (of met
+    /// `voorbeeld` in het Voorbeeld) over de Kaart ligt ([`Stand::bezet_bij_provincie`],
+    /// [`kaart::provinciestand`]). Andere Standpunten blijven zoals ze zijn.
+    pub fn vrij_kaartstandpunt(&self, mut standpunt: Standpunt, voorbeeld: bool) -> Standpunt {
+        if let (true, kaart::Wereld::Kaart, Some(code)) = (standpunt.vast, standpunt.wereld, standpunt.provincie) {
+            standpunt.stand = kaart::provinciestand(code, &self.bezet_bij_provincie(voorbeeld, code));
+        }
+        standpunt
+    }
+
     pub fn stoelbeeld_voor_voorbeeld(&self) -> Option<&Stoelbeeld> {
         self.klaar_stoelbeeld.as_ref().filter(|s| s.controleer_doorrekening(self).is_ok())
     }

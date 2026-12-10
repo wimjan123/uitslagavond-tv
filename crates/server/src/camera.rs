@@ -688,6 +688,17 @@ impl Doel {
         Doel::van_voor(stand, letter, false)
     }
 
+    /// Het Doel voor het beeld van de Ether, of met `voorbeeld` het Voorbeeld: een vast
+    /// Kaart-Standpunt van een Provincie staat daar vrij van de Graphic en de legenda in dat
+    /// beeld ([`Stand::vrij_kaartstandpunt`]). De Videowand heeft geen Graphic en gebruikt
+    /// [`Doel::van`].
+    fn in_beeld(stand: &Stand, letter: &str, voorbeeld: bool) -> Option<Doel> {
+        Doel::van_voor(stand, letter, voorbeeld).map(|d| match d {
+            Doel::Standpunt(s) => Doel::Standpunt(stand.vrij_kaartstandpunt(s, voorbeeld)),
+            d => d,
+        })
+    }
+
     /// De wereld van het doel en op de Kaart de opgetilde Provincie.
     fn wereld(&self) -> (Wereld, Option<Onderdeel>) {
         match self {
@@ -697,9 +708,10 @@ impl Doel {
         }
     }
 
-    /// Het Doel met deze sleutel, of anders Standpunt A (dat is er altijd, tenzij de Stand stuk is).
+    /// Het Doel met deze sleutel voor het beeld van de Ether of het Voorbeeld ([`Doel::in_beeld`]),
+    /// of anders Standpunt A (dat is er altijd, tenzij de Stand stuk is).
     fn of_a_voor(stand: &Stand, letter: &str, voorbeeld: bool) -> Doel {
-        Doel::van_voor(stand, letter, voorbeeld)
+        Doel::in_beeld(stand, letter, voorbeeld)
             .unwrap_or_else(|| Doel::Standpunt(standpunt_of_a(stand, "A")))
     }
 
@@ -957,7 +969,7 @@ impl Cameraregie {
             (&oud.standpunt, oud.knip, oud.sinds) != (&nieuw.standpunt, nieuw.knip, nieuw.sinds);
         let vrij_anders = oud.vrij != nieuw.vrij;
         self.keuze = nieuw.clone();
-        if ander_standpunt && let Some(doel) = Doel::van(stand, &stand.camera.standpunt) {
+        if ander_standpunt && let Some(doel) = Doel::in_beeld(stand, &stand.camera.standpunt, false) {
             let van = self.ether.stand(tik, &self.ruimte);
             self.ether.ga_naar(tik, van, &doel, stand.camera.knip, &self.ruimte);
         }
@@ -1002,7 +1014,7 @@ impl Cameraregie {
         }
         if let Some(p) = c.proef.as_ref().filter(|p| self.laatste_proef != Some(p.sinds)) {
             self.laatste_proef = Some(p.sinds);
-            if let Some(doel) = Doel::van_voor(stand, &p.letter, true) {
+            if let Some(doel) = Doel::in_beeld(stand, &p.letter, true) {
                 let van = self.ether.stand(tik, &self.ruimte);
                 // het Voorbeeld springt naar waar de Ether staat
                 self.voorbeeld.snede = self.voorbeeld.snede.wrapping_add(1);
@@ -2597,6 +2609,49 @@ mod tests {
         assert_eq!(b.voorbeeld.wereld, Wereld::Kaart);
         assert_eq!(b.voorbeeld.provincie, Some(Onderdeel::PV26));
         assert!(ongeveer(b.voorbeeld.stand, standpunt(&stand, "kaart-PV26")));
+    }
+
+    /// VOORBEELDGEGEVENS: een verzonnen prognose voor Utrecht.
+    const UTRECHT: &str = r##"{
+      "partijen": [
+        {"sleutel":"glpvda","naam":"GroenLinks-PvdA","kort":"GL-PvdA","kleur":"#d0302b","doet_mee_in":["PV26"]},
+        {"sleutel":"vvd","naam":"VVD","kort":"VVD","kleur":"#1f3c88","doet_mee_in":["PV26"]}
+      ],
+      "sets": [
+        {"id":"ps2027-PV26","onderdeel":"PV26","jaar":2027,"soort":"prognose","label":"Utrecht prognose","zetels":{"glpvda":14,"vvd":8}}
+      ]
+    }"##;
+
+    #[test]
+    fn bij_partij_uitgelicht_staat_de_provincie_vrij_van_de_naam_bovenin() {
+        let (mut stand, mut v, mut regie) = ps();
+        let invoer = gedeeld::cijfers::Invoer::uit_json(UTRECHT);
+        doe(&mut stand, &mut v, Opdracht::LeesInvoer { bestand: "proef.json".into(), ontvangen: "21.00".into(), invoer });
+        let graphic = Graphic::PartijUitgelicht {
+            set: "ps2027-PV26".into(),
+            partij: "glpvda".into(),
+            cijfers: None,
+            zonder_verloopgrafiek: false,
+        };
+        doe(&mut stand, &mut v, Opdracht::ZetKlaar { graphic, standpunt: None });
+        regie.volg(&stand, 10);
+        let vast = stand.standpunt("kaart-PV26").unwrap().clone();
+        let voorbeeld = stand.vrij_kaartstandpunt(vast.clone(), true).stand;
+        assert!(!ongeveer(voorbeeld, vast.stand), "de naam bovenin telt mee");
+        assert!(ongeveer(regie.beeld(10).voorbeeld.stand, voorbeeld));
+
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 20);
+        let ether = stand.vrij_kaartstandpunt(vast.clone(), false).stand;
+        assert!(ongeveer(ether, voorbeeld), "de Ether toont wat het Voorbeeld liet zien");
+        let b = regie.beeld(20 + 2 * T);
+        assert_eq!(b.ether.provincie, Some(Onderdeel::PV26));
+        assert!(ongeveer(b.ether.stand, ether));
+
+        // de Videowand heeft geen naam bovenin: die blijft op het vaste Standpunt
+        doe(&mut stand, &mut v, Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV26) });
+        regie.volg(&stand, 3 * T);
+        assert!(ongeveer(regie.beeld(5 * T).videowand.unwrap().stand, vast.stand));
     }
 
     #[test]

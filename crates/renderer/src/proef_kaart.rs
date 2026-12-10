@@ -529,6 +529,33 @@ fn labels_met_naam_en_waarde_en_een_legenda_bovenin() {
 
 #[test]
 #[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_labels_raken_elkaar_niet_ook_met_kleinste_letter_30() {
+    let mut p = Proef::nieuw();
+    let mut stand = ps_stand_met(Kaartbeeld { modus: Kaartmodus::Binnen, ..Default::default() });
+    stand.stijl.kleinste_letter = 30;
+    // de helft van de Provincies binnen: labels van één en van twee regels door elkaar
+    stand.cijfers.sets.retain(|s| matches!(s.onderdeel, Onderdeel::PV20 | Onderdeel::PV27 | Onderdeel::PV26));
+    p.stand(1, stand);
+    p.camera(kaartpunt(kaart::NEDERLAND, 1));
+    p.stappen(120);
+    let b = p.beeld();
+    bewaar(&b, "kaart-binnen-kleinste-letter-30.png");
+    let set = kaartset(&mut p);
+    let labels: Vec<_> = set.labels.iter().filter(|l| l.zichtbaar).collect();
+    assert_eq!(labels.len(), 12, "alle twaalf Provincies");
+    let groningen = labels.iter().find(|l| l.provincie == Onderdeel::PV20).unwrap();
+    assert!(groningen.maat[1] > 2.0 * 30.0, "naam en waarde van minstens 30 px: {:?}", groningen.maat);
+    for (i, a) in labels.iter().enumerate() {
+        for c in &labels[i + 1..] {
+            let (pa, pc) = (a.plek.unwrap(), c.plek.unwrap());
+            let los = (pa[0] - pc[0]).abs() >= (a.maat[0] + c.maat[0]) / 2.0 || (pa[1] - pc[1]).abs() >= (a.maat[1] + c.maat[1]) / 2.0;
+            assert!(los, "{:?} {pa:?} {:?} raakt {:?} {pc:?} {:?}", a.provincie, a.maat, c.provincie, c.maat);
+        }
+    }
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
 fn de_legenda_wijkt_uit_voor_een_graphic_bovenin() {
     let mut p = Proef::nieuw();
     let mut stand = ps_stand_met(Kaartbeeld { labels: false, ..Default::default() });

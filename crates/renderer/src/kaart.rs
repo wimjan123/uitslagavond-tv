@@ -74,6 +74,7 @@ const GRENS_HOOGTE: f32 = DIKTE + 0.08;
 const LEGENDA_TITEL: f32 = 24.0;
 const LEGENDA_TEKST: f32 = 21.0;
 const LEGENDA_VAK: f32 = 22.0;
+/// De letters van een label; nooit kleiner dan [`Stijl::kleinste_letter`] ([`labelletters`]).
 const LABEL_NAAM: f32 = 24.0;
 const LABEL_WAARDE: f32 = 22.0;
 /// Hoe dicht de achtergrond van de legenda is.
@@ -349,8 +350,11 @@ pub struct Label {
     /// De waarde die nu in beeld staat, en of het label te zien is.
     pub tekst: Option<String>,
     pub zichtbaar: bool,
-    /// Waar het midden van het label staat, in pixels van 1920 × 1080.
+    /// Waar het midden van het label staat, in pixels van 1920 × 1080: op het labelpunt, of
+    /// ernaast als het anders een ander label raakt ([`kaartbeeld::schik_labels`]).
     pub plek: Option<[f32; 2]>,
+    /// Hoe groot het plaatje is, in pixels van 1920 × 1080 (na de eerste layout).
+    pub maat: [f32; 2],
 }
 
 fn standaard_materiaal(materialen: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
@@ -625,12 +629,20 @@ fn maak_label(commands: &mut Commands, bestanden: &mut Bestanden, knoop: Entity,
             Kaartdeel(labelvlak(stijl)),
         ))
         .id();
-    let naam = tekst(commands, bestanden, plaatje, &stijl.lettertypes.kop, LABEL_NAAM, srgb(stijl.kleuren.hoofd));
-    let waarde = tekst(commands, bestanden, plaatje, &stijl.lettertypes.cijfers, LABEL_WAARDE, srgb(stijl.kleuren.accent));
+    let [naam_letter, waarde_letter] = labelletters(stijl);
+    let naam = tekst(commands, bestanden, plaatje, &stijl.lettertypes.kop, naam_letter, srgb(stijl.kleuren.hoofd));
+    let waarde = tekst(commands, bestanden, plaatje, &stijl.lettertypes.cijfers, waarde_letter, srgb(stijl.kleuren.accent));
     if let Some(k) = kader {
         commands.entity(naam).insert(Text::new(k.naam.clone()));
     }
-    Label { provincie: p, knoop: label, plaatje, naam, waarde, punt, tekst: None, zichtbaar: false, plek: None }
+    Label { provincie: p, knoop: label, plaatje, naam, waarde, punt, tekst: None, zichtbaar: false, plek: None, maat: [0.0; 2] }
+}
+
+/// De grootte van naam en waarde in een label: de vaste maat, of de kleinste letter van de Stijl
+/// als die groter is.
+fn labelletters(stijl: &Stijl) -> [f32; 2] {
+    let kleinste = f32::from(stijl.kleinste_letter);
+    [LABEL_NAAM.max(kleinste), LABEL_WAARDE.max(kleinste)]
 }
 
 /// De kleur van het plaatje achter een label: Vlak uit de Stijl.
@@ -865,6 +877,7 @@ fn werk_legenda_en_labels_bij(
     mut knopen: Query<(&mut Node, &mut Visibility), Without<Text>>,
     mut teksten: Query<(&mut Text, &mut TextFont, &mut Letter)>,
     mut delen: Query<&mut Kaartdeel>,
+    maten: Query<&ComputedNode>,
 ) {
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
     for mut set in &mut sets {
@@ -883,14 +896,19 @@ fn werk_legenda_en_labels_bij(
                 if let Ok(mut v) = delen.get_mut(label.plaatje) {
                     v.0 = labelvlak(&stand.stijl);
                 }
-                for (e, letter, kleur) in [
-                    (label.naam, &stand.stijl.lettertypes.kop, stand.stijl.kleuren.hoofd),
-                    (label.waarde, &stand.stijl.lettertypes.cijfers, stand.stijl.kleuren.accent),
+                let [naam_letter, waarde_letter] = labelletters(&stand.stijl);
+                for (e, letter, grootte, kleur) in [
+                    (label.naam, &stand.stijl.lettertypes.kop, naam_letter, stand.stijl.kleuren.hoofd),
+                    (label.waarde, &stand.stijl.lettertypes.cijfers, waarde_letter, stand.stijl.kleuren.accent),
                 ] {
                     if let Ok(mut c) = delen.get_mut(e) {
                         c.0 = srgb(kleur);
                     }
                     if let Ok((_, mut f, mut l)) = teksten.get_mut(e) {
+                        let grootte = bevy::text::FontSize::Px(grootte);
+                        if f.font_size != grootte {
+                            f.font_size = grootte;
+                        }
                         if l.0 != *letter {
                             bestanden.vraag(letter);
                             l.0 = letter.clone();
@@ -930,14 +948,36 @@ fn werk_legenda_en_labels_bij(
         }
         set.legenda = plek;
 
-        // de labels: alleen de opgetilde Provincie, of alle twaalf bij heel Nederland
-        for (i, label) in set.labels.iter_mut().enumerate() {
+        // de labels: alleen de opgetilde Provincie, of alle twaalf bij heel Nederland, en waar ze
+        // elkaar zouden raken iets uit elkaar
+        let ankers: Vec<Option<[f32; 2]>> = set
+            .labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let gekozen = set.focus.is_none_or(|f| f == label.provincie);
+                let lift = set.lift.get(i).copied().unwrap_or(0.0);
+                kaartstand
+                    .filter(|_| set.labels_aan && gekozen)
+                    .and_then(|stand| in_beeld(&stand, label.punt, DIKTE + lift))
+            })
+            .collect();
+        for label in &mut set.labels {
+            if let Ok(n) = maten.get(label.plaatje) {
+                label.maat = (n.size * n.inverse_scale_factor).to_array();
+            }
+        }
+        let zichtbaar: Vec<usize> = (0..ankers.len()).filter(|&i| ankers[i].is_some()).collect();
+        let vakken: Vec<kaartbeeld::Labelvak> = zichtbaar
+            .iter()
+            .filter_map(|&i| Some(kaartbeeld::Labelvak { anker: ankers[i]?, maat: set.labels[i].maat }))
+            .collect();
+        let mut plekken = ankers;
+        for (&i, plek) in zichtbaar.iter().zip(kaartbeeld::schik_labels(&vakken)) {
+            plekken[i] = Some(plek);
+        }
+        for (label, plek) in set.labels.iter_mut().zip(plekken) {
             let p = label.provincie;
-            let gekozen = set.focus.is_none_or(|f| f == p);
-            let lift = set.lift.get(i).copied().unwrap_or(0.0);
-            let plek = kaartstand
-                .filter(|_| set.labels_aan && gekozen)
-                .and_then(|stand| in_beeld(&stand, label.punt, DIKTE + lift));
             label.zichtbaar = plek.is_some();
             label.plek = plek;
             if let Ok((mut node, mut z)) = knopen.get_mut(label.knoop) {

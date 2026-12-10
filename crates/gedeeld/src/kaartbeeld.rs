@@ -499,6 +499,50 @@ pub fn legendaplek(breedte: u32, bezet: &[Plek]) -> Option<Plek> {
     None
 }
 
+/// Eén label op de Kaart: waar zijn midden hoort (het labelpunt in beeld) en hoe groot het is,
+/// in pixels bij 1080p.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Labelvak {
+    pub anker: [f32; 2],
+    pub maat: [f32; 2],
+}
+
+/// Hoeveel ruimte er minstens tussen twee labels blijft, in pixels bij 1080p.
+pub const LABEL_TUSSENRUIMTE: f32 = 6.0;
+/// Zo vaak schuift [`schik_labels`] hooguit; twaalf labels liggen na een paar rondes los.
+const SCHIK_RONDES: usize = 200;
+
+/// Waar de middens van de labels komen zodat ze elkaar niet raken: labels die vrij staan blijven
+/// op hun anker; twee die elkaar raken schuiven elk de helft uit elkaar, langs de as waarlangs
+/// dat het minst hoeft (meestal boven elkaar). Dezelfde ankers geven altijd dezelfde plekken.
+pub fn schik_labels(labels: &[Labelvak]) -> Vec<[f32; 2]> {
+    let mut plek: Vec<[f32; 2]> = labels.iter().map(|l| l.anker).collect();
+    for _ in 0..SCHIK_RONDES {
+        let mut geschoven = false;
+        for i in 0..labels.len() {
+            for j in i + 1..labels.len() {
+                let (a, b) = (labels[i].maat, labels[j].maat);
+                let d = [plek[j][0] - plek[i][0], plek[j][1] - plek[i][1]];
+                let te_dicht = [0, 1].map(|as_i| (a[as_i] + b[as_i]) / 2.0 + LABEL_TUSSENRUIMTE - d[as_i].abs());
+                if te_dicht[0] <= 0.0 || te_dicht[1] <= 0.0 {
+                    continue;
+                }
+                let as_i = usize::from(te_dicht[1] <= te_dicht[0]);
+                // j schuift weg van i; liggen ze gelijk, dan gaat i omhoog of naar links
+                let richting = if d[as_i] < 0.0 { -1.0 } else { 1.0 };
+                let stap = te_dicht[as_i] / 2.0 * richting;
+                plek[i][as_i] -= stap;
+                plek[j][as_i] += stap;
+                geschoven = true;
+            }
+        }
+        if !geschoven {
+            break;
+        }
+    }
+    plek
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -734,5 +778,70 @@ mod tests {
         // nergens plek: liever geen legenda dan een over de Provincie
         let vol = [plek(0, 0, 1920, 380), plek(0, 700, 1920, 380)];
         assert_eq!(legendaplek_bij_provincie(800, &vol), None);
+    }
+
+    /// Een ruime schatting van een label met naam en waarde, zoals de Renderer het tekent.
+    fn labelvak(anker: [f32; 2], naam: &str, waarde: Option<&str>, letter: f32) -> Labelvak {
+        let breed = |t: &str| t.chars().count() as f32 * letter * 0.6;
+        let regels = if waarde.is_some() { 2.0 } else { 1.0 };
+        let tekst = breed(naam).max(waarde.map_or(0.0, breed));
+        Labelvak { anker, maat: [tekst + 24.0, regels * letter * 1.25 + 8.0] }
+    }
+
+    fn raken(a: &Labelvak, pa: [f32; 2], b: &Labelvak, pb: [f32; 2]) -> bool {
+        (pa[0] - pb[0]).abs() < (a.maat[0] + b.maat[0]) / 2.0 && (pa[1] - pb[1]).abs() < (a.maat[1] + b.maat[1]) / 2.0
+    }
+
+    fn geen_overlap(labels: &[Labelvak], plekken: &[[f32; 2]]) {
+        for i in 0..labels.len() {
+            for j in i + 1..labels.len() {
+                assert!(!raken(&labels[i], plekken[i], &labels[j], plekken[j]), "label {i} {:?} raakt {j} {:?}", plekken[i], plekken[j]);
+            }
+        }
+    }
+
+    /// De twaalf labels op heel Nederland, met waarde, bij deze lettergrootte.
+    fn labels_op_nederland(letter: f32) -> Vec<Labelvak> {
+        let nl = &crate::kaart::standpunten()[0].stand;
+        crate::kaart::indeling()
+            .provincies
+            .iter()
+            .map(|p| {
+                let [x, z] = crate::kaart::naar_kaart(p.labelpunt);
+                let [nx, ny] = nl.in_beeld([x, crate::kaart::DIKTE, z]).unwrap();
+                let anker = [(nx + 1.0) / 2.0 * 1920.0, (1.0 - ny) / 2.0 * 1080.0];
+                labelvak(anker, &p.naam, Some("binnen"), letter)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn labels_die_vrij_staan_blijven_op_hun_labelpunt() {
+        let labels = [labelvak([400.0, 300.0], "Zeeland", None, 24.0), labelvak([900.0, 300.0], "Limburg", None, 24.0)];
+        assert_eq!(schik_labels(&labels), [[400.0, 300.0], [900.0, 300.0]]);
+    }
+
+    #[test]
+    fn op_heel_nederland_raken_de_labels_elkaar_niet() {
+        for letter in [24.0, 30.0, 36.0] {
+            let labels = labels_op_nederland(letter);
+            let plekken = schik_labels(&labels);
+            geen_overlap(&labels, &plekken);
+            // ze blijven bij hun Provincie
+            for (l, p) in labels.iter().zip(&plekken) {
+                let weg = ((p[0] - l.anker[0]).powi(2) + (p[1] - l.anker[1]).powi(2)).sqrt();
+                assert!(weg < 1.5 * l.maat[1].max(l.maat[0] / 2.0), "{letter}: {weg} px van {:?}", l.anker);
+            }
+        }
+        // zonder schikken raken Groningen en Drenthe elkaar bij letter 30
+        let labels = labels_op_nederland(30.0);
+        let (gr, dr) = (&labels[0], &labels[2]);
+        assert!(raken(gr, gr.anker, dr, dr.anker));
+    }
+
+    #[test]
+    fn ook_twaalf_labels_op_een_punt_komen_los_van_elkaar() {
+        let labels: Vec<_> = (0..12).map(|_| labelvak([960.0, 540.0], "Noord-Holland", Some("binnen"), 30.0)).collect();
+        geen_overlap(&labels, &schik_labels(&labels));
     }
 }
