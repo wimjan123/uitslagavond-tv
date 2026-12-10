@@ -294,8 +294,13 @@ pub fn bouw(
     let gewoon = fonts.add(Font::from_bytes(
         include_bytes!("../assets/fonts/DejaVuSans.ttf").to_vec(),
     ));
-    // Het Voorbeeld toont de klaargezette Graphic, de andere rollen de Ether.
-    let bron = if rolinfo.rol == gedeeld::Rol::Voorbeeld { Bron::Klaar } else { Bron::Ether };
+    // Het Voorbeeld toont de klaargezette Graphic, de Videowand haar eigen beeld, de andere rollen
+    // de Ether.
+    let bron = match rolinfo.rol {
+        gedeeld::Rol::Voorbeeld => Bron::Klaar,
+        gedeeld::Rol::Videowand => Bron::Videowand,
+        gedeeld::Rol::Ether | gedeeld::Rol::Reserve => Bron::Ether,
+    };
     // tot de eerste stand van de server: Totaal vanaf voorzitter
     let a = gedeeld::camera::Standpunt::vaste()[0].stand;
     let mut camera = commands.spawn((

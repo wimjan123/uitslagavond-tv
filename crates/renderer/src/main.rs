@@ -12,6 +12,9 @@
 //! zoals een camera-overgang (zie `scripts/camera-reeks.sh`). Met `--meet` meet hij de tijd per beeld.
 //! De map van `--zaal` maakt `zaal/maak.sh`; zonder `--zaal` is er geen Zaal in beeld.
 //! De rol Voorbeeld draait altijd zonder venster en stuurt kleine beelden naar het dashboard.
+//! De rol Videowand tekent het eigen beeld van de Videowand en stuurt elke tik als Opdracht:
+//!
+//!     uitslagavond-renderer --rol videowand --volledig-scherm --monitor HDMI-A-2
 
 mod afwerking;
 mod animatie;
@@ -33,6 +36,7 @@ mod schil;
 mod scherm;
 mod stemmingsblokken;
 mod studio;
+mod videowand;
 mod volging;
 mod voorbeeld;
 mod vrijstaand;
@@ -198,6 +202,7 @@ pub fn maak_app(i: &Instelling) -> App {
         graphic::GraphicPlugin,
         zaal::ZaalPlugin { map: zaal },
         kaart::KaartPlugin,
+        videowand::VideowandPlugin { aanraking: i.rol == Rol::Videowand },
     ));
     app
 }
@@ -215,10 +220,7 @@ fn main() -> AppExit {
         RolKeuze::Ether => Rol::Ether,
         RolKeuze::Reserve => Rol::Reserve,
         RolKeuze::Voorbeeld => Rol::Voorbeeld,
-        RolKeuze::Videowand => {
-            eprintln!("De rol Videowand bestaat, maar wordt nog niet gebouwd.");
-            return AppExit::from_code(2);
-        }
+        RolKeuze::Videowand => Rol::Videowand,
     };
 
     let zonder_venster = o.zonder_venster || rol == Rol::Voorbeeld;

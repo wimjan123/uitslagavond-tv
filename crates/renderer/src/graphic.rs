@@ -82,6 +82,8 @@ pub enum Bron {
     Klaar,
     /// De Graphic in de Ether.
     Ether,
+    /// Het eigen beeld van de Videowand: de PS-zetelbalk van de opgetilde Provincie (#74).
+    Videowand,
 }
 
 /// Wat een laag hoort te tonen.
@@ -239,6 +241,14 @@ fn volg_stand(standen: Res<Standen>, mut lagen: Query<&mut Laag, Without<HandGes
                 cijfers: k.graphic.cijfers(),
                 stijl: stand.stijl.clone(),
                 sjabloon: stand.sjabloon(&k.graphic.sjabloon_id()).map(|s| s.met_achtergrond()),
+            }),
+            Bron::Videowand => crate::videowand::zetelbalk(stand).map(|g| Wens {
+                toon: stand.videowand.sinds,
+                versie: stand.videowand.sinds,
+                invulling: g.invulling(),
+                cijfers: g.cijfers(),
+                stijl: stand.stijl.clone(),
+                sjabloon: stand.sjabloon(&g.sjabloon_id()).map(|s| s.met_achtergrond()),
             }),
         };
         laag.gewenst = wens;

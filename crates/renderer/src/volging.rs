@@ -17,6 +17,9 @@ pub struct VolgingPlugin {
 impl Plugin for VolgingPlugin {
     fn build(&self, app: &mut App) {
         let volger = volg(&self.server, &self.sleutel, self.rol);
+        if self.rol == Rol::Videowand {
+            app.insert_resource(crate::videowand::Wanduitgang::naar(volger.opdrachtzender()));
+        }
         app.insert_resource(Zender(volger.beeldzender()))
             .insert_resource(Volging(Mutex::new(volger)))
             .add_systems(PreUpdate, ontvang);
