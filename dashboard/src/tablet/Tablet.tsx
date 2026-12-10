@@ -2,6 +2,7 @@
 // Behoudt de T2 2-tab indeling (Presets + Coalitiebouwer) met ondersteuning voor Stoelbeeld-presets.
 // De tablet zet alleen klaar in Preview; de Regie drukt op Take.
 import { useMemo, useState } from "react";
+import { hoogsteSet, setsIn } from "../cijfers/onderdelen";
 import { Check, LogOut, Sparkles } from "lucide-react";
 import { RegieBron, useRegie } from "../regie/regie";
 import type { Toegang } from "../regie/regie";
@@ -53,7 +54,9 @@ function TabletScherm() {
     [stand?.presets],
   );
 
-  const coalitieSet = stand?.cijfers.sets[0];
+  const ps = stand?.uitzendmodus === "ProvincialeStaten";
+  const kamerSets = stand ? setsIn(stand.cijfers, ps ? "EersteKamer" : "TweedeKamer") : [];
+  const coalitieSet = (ps ? hoogsteSet(kamerSets) : undefined) ?? kamerSets[0];
   const gekozen = useMemo(() => {
     const g = stand?.klaar?.graphic;
     if (g && (g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk")) return g.partijen;

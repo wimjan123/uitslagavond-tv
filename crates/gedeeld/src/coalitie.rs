@@ -105,6 +105,7 @@ mod tests {
             stemmen: None,
             vergrendeld: false,
             versie: 1,
+            ..Cijferset::default()
         }
     }
 

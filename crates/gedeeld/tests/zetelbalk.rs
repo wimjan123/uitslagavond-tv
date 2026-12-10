@@ -18,6 +18,7 @@ fn set(zetels: &[(&str, u16)]) -> Cijferset {
         stemmen: None,
         vergrendeld: false,
         versie: 1,
+        ..Cijferset::default()
     }
 }
 

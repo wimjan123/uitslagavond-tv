@@ -1924,6 +1924,156 @@ input[type="checkbox"] {
   font-weight: 600;
 }
 
+.cijfers-werkruimte {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.cijfers-werkvlak {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cijfers-zijbalk {
+  flex: 0 0 286px;
+  overflow: auto;
+  padding: 6px;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--hairline);
+}
+
+.cijfers-onderdeel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 53px 12px;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 23px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.cijfers-onderdeel:hover {
+  background: var(--bg-tile-hover);
+}
+
+.cijfers-onderdeel[aria-current="true"] {
+  border-color: var(--amber);
+  background: var(--amber-dim);
+}
+
+.cijfers-onderdeel-naam {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cijfers-onderdeel-bron,
+.cijfers-open-slot,
+.cijfers-gemeenten,
+.cijfers-instellingen,
+.cijfers-doorrekening,
+.cijfers-leeg {
+  color: var(--text-2);
+}
+
+.cijfers-onderdeel-bron {
+  font-size: 11px;
+  line-height: 1.1;
+}
+
+.cijfers-onderdeel-som {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  font-size: 10px;
+}
+
+.cijfers-onderdeel-som.klopt { color: var(--preview-bright); }
+.cijfers-onderdeel-som.wijkt-af { color: var(--amber); }
+
+.cijfers-doorrekening {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px 7px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.cijfers-kamerregel {
+  border-top: 1px solid var(--hairline);
+  padding-top: 4px;
+  margin-top: 4px;
+}
+
+.cijfers-kiescollege { margin-top: 4px; }
+.cijfers-kiescollege > summary { justify-content: flex-start; padding: 4px 6px; }
+.cijfers-kiescollege[open] > summary svg { transform: rotate(180deg); }
+
+.cijfers-kop,
+.cijfers-instellingen,
+.cijfers-instellingen label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.cijfers-kop {
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.cijfers-kop h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.cijfers-gemeenten,
+.cijfers-instellingen {
+  font-size: 12px;
+}
+
+.cijfers-instellingen {
+  padding: 5px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.cijfers-instellingen select {
+  width: auto;
+  max-width: 100%;
+}
+
+.cijfers-acties {
+  flex-wrap: wrap;
+}
+
+.cijfers-leeg {
+  margin: 6px 0;
+}
+
+@media (max-width: 680px) {
+  .cijfers-werkruimte.ps {
+    flex-direction: column;
+  }
+
+  .cijfers-zijbalk {
+    flex: 0 0 auto;
+    max-height: 115px;
+    border-right: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+}
+
 /* ==========================================================================
    Studio Mode: Sjabloon Canvas Editor, Stijl & Camera-werkbank
    ========================================================================== */

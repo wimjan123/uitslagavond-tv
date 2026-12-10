@@ -2,6 +2,7 @@
 // Interactieve partijtegels + 150-zetels meerderheidsboog + live-omslagwaarschuwing + direct klaarzetten
 // als Coalitie in de Zaal, Coalitiebalk of alleen Stoelen (Stoelbeeld).
 import { useMemo, useState } from "react";
+import { setsIn } from "../cijfers/onderdelen";
 import { AlertTriangle, Check, Save, Send, Sparkles } from "lucide-react";
 import { meerderheidSlaatOm } from "../coalitie/coalitie";
 import { BOVEN_HET_PANEEL, passendeCameraKeuzes } from "../regie/camerarit";
@@ -19,10 +20,8 @@ export function CoalitieWerkruimte() {
   const [cameraBlijft, setCameraBlijft] = useState<boolean>(false);
   const [cameraKeuze, setCameraKeuze] = useState<string>("coalitie-grens");
 
-  const gekozenSet = useMemo(() => {
-    if (!stand) return undefined;
-    return stand.cijfers.sets.find((s) => s.id === setId) ?? stand.cijfers.sets[0];
-  }, [stand?.cijfers.sets, setId]);
+  const sets = stand ? setsIn(stand.cijfers, "TweedeKamer") : [];
+  const gekozenSet = sets.find((s) => s.id === setId) ?? sets[0];
 
   const gekozen = useMemo(() => {
     const g = stand?.klaar?.graphic;
@@ -72,7 +71,7 @@ export function CoalitieWerkruimte() {
             value={gekozenSet?.id ?? ""}
             onChange={(e) => setSetId(e.target.value)}
           >
-            {stand.cijfers.sets.map((s) => (
+            {sets.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
               </option>

@@ -177,7 +177,7 @@ fn winst_en_verlies_tegen_een_andere_set_die_de_regie_kiest() {
 #[test]
 fn winst_en_verlies_zonder_vergelijkingsset_of_tegen_zichzelf_wordt_geweigerd() {
     let mut p = Proef::new();
-    p.doe(Opdracht::KiesVergelijkingsset { set: None }).unwrap();
+    p.doe(Opdracht::KiesVergelijkingsset { set: None, onderdeel: None }).unwrap();
     let g = Graphic::WinstEnVerlies { set: "uitslag".into(), vergelijk_met: None, cijfers: None };
     assert_eq!(p.doe(Opdracht::ZetKlaar { graphic: g, standpunt: None }), Err(Weigering::GeenVergelijkingsset));
     let g = Graphic::WinstEnVerlies { set: "uitslag".into(), vergelijk_met: Some("uitslag".into()), cijfers: None };

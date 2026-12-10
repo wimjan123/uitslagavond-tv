@@ -13,6 +13,7 @@ use ts_rs::TS;
 pub mod camera;
 pub mod camerarit;
 pub mod cijfers;
+pub mod onderdeel;
 pub mod coalitie;
 mod graphic;
 pub mod kamer;
@@ -39,7 +40,7 @@ use crate::camera::{
     OVERVLOEI_MAX_MS, OVERVLOEI_MIN_MS, OvergangSoort, Standpunt,
 };
 use crate::camerarit::{Bijschaving, Camerarit, RIT_MIN_S};
-use crate::cijfers::{Aanvulling, Bewerking, CijferWeigering, Cijfers, Invoer, Soort};
+use crate::cijfers::{Aanvulling, Bewerking, CijferWeigering, Cijfers, Invoer, Onderdeel, Soort, Uitslagsortering};
 pub use graphic::{
     Graphic, GraphicInBeeld, Indeling, KlaargezetteGraphic, MAX_KOP, MAX_REGEL, Overgang, VELD_FUNCTIE,
     VELD_GEGEVENS, VELD_NAMEN, VELD_VRIJE_REGEL, VELD_ZETELS,
@@ -416,17 +417,30 @@ pub enum Opdracht {
         logo: Option<String>,
         #[serde(default)]
         fractie_zonder_lijst: bool,
+        #[serde(default)]
+        #[ts(optional)]
+        doet_mee_in: Option<Vec<Onderdeel>>,
     },
     /// Vult een Partij aan: alleen de velden die meegaan veranderen.
     VulPartijAan { partij: String, aanvulling: Aanvulling },
     /// Maakt een nieuwe, lege set van deze soort (peiling, exitpoll enz.).
-    MaakSet { setsoort: Soort, label: String },
-    /// Kiest de set waartegen winst en verlies wordt berekend. Zonder `set`: geen.
+    MaakSet {
+        setsoort: Soort,
+        label: String,
+        #[serde(default)]
+        #[ts(optional)]
+        onderdeel: Option<Onderdeel>,
+    },
+    /// Kiest de set waartegen winst en verlies wordt berekend. Zonder set geldt de standaard.
     KiesVergelijkingsset {
         #[serde(default)]
         #[ts(optional)]
         set: Option<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        onderdeel: Option<Onderdeel>,
     },
+    ZetCijfersSortering { onderdeel: Onderdeel, sortering: Uitslagsortering },
 
     // De Kamer die zit (zie de module `kamer`).
     /// Neemt de Kamer over zoals de server die uit de open data haalde. De server stuurt deze zelf.
@@ -740,6 +754,10 @@ impl Stand {
         }
         self.zaalplattegrond = (self.uitzendmodus == Uitzendmodus::ProvincialeStaten)
             .then(|| uitzendmodus::Zaalplattegrond::from(profiel.as_ref()));
+        if self.uitzendmodus == Uitzendmodus::TweedeKamer {
+            self.cijfers.zaalzetels_tk = u16::try_from(profiel.stoelaantal).ok()
+                .filter(|&n| n != Onderdeel::TweedeKamer.standaard_zetelaantal());
+        }
         self.zaalprofiel = profiel;
         self.vul_vaste_ritten_aan();
     }
@@ -948,10 +966,10 @@ impl Stand {
                 self.kleurovergang = self.stijl_van_ether().kleurovergang;
             }
             Opdracht::LeesInvoer { bestand, ontvangen, invoer } => {
-                self.cijfers.lees_invoer_voor(bestand, ontvangen, invoer, self.zaalprofiel.stoelaantal as u32)
+                self.cijfers.lees_invoer(bestand, ontvangen, invoer)
             }
             Opdracht::ZetZetels { set, partij, zetels } => {
-                self.cijfers.zet_zetels_voor(set, partij, *zetels, self.zaalprofiel.stoelaantal as u32)?
+                self.cijfers.zet_zetels(set, partij, *zetels)?
             }
             Opdracht::VergrendelSet { set } => self.cijfers.vergrendel(set, true)?,
             Opdracht::OntgrendelSet { set } => self.cijfers.vergrendel(set, false)?,
@@ -961,23 +979,27 @@ impl Stand {
             Opdracht::OntkoppelVoorganger { partij, voorganger } => {
                 self.cijfers.ontkoppel_voorganger(partij, voorganger)?
             }
-            Opdracht::VoegPartijToe { naam, kort, kleur, logo, fractie_zonder_lijst } => {
+            Opdracht::VoegPartijToe { naam, kort, kleur, logo, fractie_zonder_lijst, doet_mee_in } => {
                 self.cijfers.voeg_partij_toe(
                     naam,
                     kort,
                     kleur.as_deref(),
                     logo.as_deref(),
                     *fractie_zonder_lijst,
+                    doet_mee_in.clone(),
                 )?;
             }
             Opdracht::VulPartijAan { partij, aanvulling } => {
                 self.cijfers.vul_partij_aan(partij, aanvulling)?
             }
-            Opdracht::MaakSet { setsoort, label } => {
-                self.cijfers.maak_set(*setsoort, label)?;
+            Opdracht::MaakSet { setsoort, label, onderdeel } => {
+                self.cijfers.maak_set_in(onderdeel.unwrap_or_default(), *setsoort, label)?;
             }
-            Opdracht::KiesVergelijkingsset { set } => {
-                self.cijfers.kies_vergelijkingsset(set.as_deref())?
+            Opdracht::KiesVergelijkingsset { set, onderdeel } => {
+                self.cijfers.kies_vergelijkingsset_in(onderdeel.unwrap_or_default(), set.as_deref())?
+            }
+            Opdracht::ZetCijfersSortering { onderdeel, sortering } => {
+                self.cijfers.onderdelen.entry(*onderdeel).or_default().sortering = Some(*sortering);
             }
             Opdracht::LeesKamer { opgehaald, peildatum, kamerleden, fracties } => {
                 self.kamer.lees(&mut self.cijfers, opgehaald, peildatum, kamerleden, fracties);
@@ -1311,10 +1333,10 @@ impl Stand {
         if let Graphic::Zetelverdeling { set, indeling, cijfers, .. } = &mut g {
             *cijfers = Some(match indeling {
                 // van groot naar klein, anders dan de vaste volgorde van de andere Graphics
-                Indeling::Uitslagindeling => Zetelstand::van(&volgorde, &self.cijfers, set)
+                Indeling::Uitslagindeling => Zetelstand::van_in_vaste_volgorde(&volgorde, &self.cijfers, set)
                     .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?
                     .op_grootte(),
-                Indeling::VasteUitslagvolgorde => Zetelstand::van(&volgorde, &self.cijfers, set)
+                Indeling::VasteUitslagvolgorde => Zetelstand::van_in_vaste_volgorde(&volgorde, &self.cijfers, set)
                     .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?,
                 Indeling::Stoelenplan => {
                     Zetelstand::van_zaal(&volgorde, &self.cijfers, &self.kamer, &self.stoelenplan)
@@ -1328,8 +1350,8 @@ impl Stand {
             }
             // met de vergelijkingsset als `vorige`: de Kolommengrafiek toont die als omtrek
             Graphic::UitslagPerPartij { set, cijfers, .. } => {
-                let tegen = self.cijfers.vergelijk_met.as_deref().filter(|v| *v != set.as_str());
-                *cijfers = Some(match tegen.and_then(|v| Zetelstand::tegen(&volgorde, &self.cijfers, set, v)) {
+                let tegen = self.cijfers.vergelijkingsset_voor(set);
+                *cijfers = Some(match tegen.and_then(|v| Zetelstand::tegen(&volgorde, &self.cijfers, set, &v.id)) {
                     Some(stand) => stand,
                     None => Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?,
                 });
@@ -1344,17 +1366,16 @@ impl Stand {
                 *cijfers = Some(stand);
             }
             Graphic::WinstEnVerlies { set, vergelijk_met, cijfers } => {
-                let tegen = vergelijk_met
-                    .clone()
-                    .or_else(|| self.cijfers.vergelijk_met.clone())
-                    .ok_or(Weigering::GeenVergelijkingsset)?;
-                if tegen == *set {
+                let actueel = self.cijfers.set(set).ok_or_else(|| onbekend(set))?;
+                let tegen = match vergelijk_met {
+                    Some(id) => self.cijfers.controleer_onderdeel(id, actueel.onderdeel)?,
+                    None => self.cijfers.vergelijkingsset(actueel.onderdeel)
+                        .ok_or(Weigering::GeenVergelijkingsset)?,
+                };
+                if tegen.id == *set {
                     return Err(Weigering::TweeKeerDezelfdeSet);
                 }
-                for s in [&*set, &tegen] {
-                    self.cijfers.set(s).ok_or_else(|| onbekend(s))?;
-                }
-                *cijfers = Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen);
+                *cijfers = Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen.id);
             }
             Graphic::Coalitie { set, cijfers, .. } | Graphic::Coalitiebalk { set, cijfers, .. } => {
                 *cijfers = Some(if set == crate::uitslagindeling::HUIDIGE_KAMER {
@@ -1364,15 +1385,14 @@ impl Stand {
                 });
             }
             Graphic::TweeSets { set, tweede, cijfers, .. } => {
-                for s in [&*set, &*tweede] {
-                    self.cijfers.set(s).ok_or_else(|| onbekend(s))?;
-                }
+                let actueel = self.cijfers.set(set).ok_or_else(|| onbekend(set))?;
+                self.cijfers.controleer_onderdeel(tweede, actueel.onderdeel)?;
                 *cijfers = Zetelstand::van_twee(&volgorde, &self.cijfers, set, tweede);
             }
             Graphic::Eigen { set: Some(set), partij, cijfers, .. } => {
                 // met de vergelijkingsset, zodat een Getal met winst of verlies iets toont
-                let mut stand = match self.cijfers.vergelijk_met.as_deref().filter(|v| v != set) {
-                    Some(tegen) => Zetelstand::tegen(&volgorde, &self.cijfers, set, tegen),
+                let mut stand = match self.cijfers.vergelijkingsset_voor(set) {
+                    Some(tegen) => Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen.id),
                     None => Zetelstand::van(&volgorde, &self.cijfers, set),
                 }
                 .ok_or_else(|| onbekend(set))?;

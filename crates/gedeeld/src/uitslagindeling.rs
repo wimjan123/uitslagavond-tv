@@ -176,6 +176,10 @@ fn delen<'a>(
 pub struct Zetelstand {
     pub set: Cijferset,
     pub partijen: Vec<Partij>,
+    /// Zetelaantal uit de cijfers, indien het onderdeel van de Zaal kan afwijken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub zetelaantal: Option<u16>,
     /// Alleen in het Stoelenplan: per Stoel, in de volgorde van [`crate::Stoel::alle`], de
     /// Partij van de Fractie van wie er zit. Leeg: niemand, grijs.
     #[serde(default)]
@@ -191,9 +195,14 @@ pub struct Zetelstand {
 impl Zetelstand {
     /// De kopie van set `id` in deze volgorde. `None` als de set er niet is.
     pub fn van(volgorde: &Volgorde, cijfers: &Cijfers, id: &str) -> Option<Zetelstand> {
+        Self::van_in_vaste_volgorde(volgorde, cijfers, id).map(|stand| stand.gesorteerd(cijfers))
+    }
+
+    pub(crate) fn van_in_vaste_volgorde(volgorde: &Volgorde, cijfers: &Cijfers, id: &str) -> Option<Zetelstand> {
         let set = cijfers.set(id)?;
         Some(Zetelstand {
             set: set.clone(),
+            zetelaantal: cijfers.zetelaantal_voor_graphic(set.onderdeel),
             partijen: delen(volgorde, cijfers, set)
                 .map(|(p, _)| p.clone())
                 .collect(),
@@ -223,19 +232,34 @@ impl Zetelstand {
     /// De kopie van set `id` met set `vorige` ernaast (Winst en verlies, Twee sets naast elkaar):
     /// de Partijen met Zetels in een van beide. `None` als een van beide er niet is.
     pub fn tegen(volgorde: &Volgorde, cijfers: &Cijfers, id: &str, vorige: &str) -> Option<Zetelstand> {
-        let (oud, nieuw) = (cijfers.set(vorige)?, cijfers.set(id)?);
+        let nieuw = cijfers.set(id)?;
+        let oud = cijfers.controleer_onderdeel(vorige, nieuw.onderdeel).ok()?;
         let partijen = volgorde
             .partijen
             .iter()
-            .filter(|s| oud.zetels_van(s) > 0 || nieuw.zetels_van(s) > 0)
+            .filter(|s| {
+                oud.zetels_van(s) > 0 || nieuw.zetels_van(s) > 0
+                    || cijfers.partij(s).is_some_and(|p| {
+                        p.voorgangers_in(nieuw.onderdeel).iter().any(|v| oud.zetels_van(v) > 0)
+                    })
+            })
             .filter_map(|s| cijfers.partij(s).cloned())
             .collect();
         Some(Zetelstand {
             set: nieuw.clone(),
+            zetelaantal: cijfers.zetelaantal_voor_graphic(nieuw.onderdeel),
             partijen,
             stoelen: None,
             vorige: Some(oud.clone()),
-        })
+        }.gesorteerd(cijfers))
+    }
+
+    fn gesorteerd(self, cijfers: &Cijfers) -> Self {
+        if cijfers.sortering(self.set.onderdeel) == Some(crate::cijfers::Uitslagsortering::Grootte) {
+            self.op_grootte()
+        } else {
+            self
+        }
     }
 
     /// De Kamer die zit in het Stoelenplan: per Stoel de Partij van wie er zit, en een set met
@@ -267,8 +291,10 @@ impl Zetelstand {
                 stemmen: None,
                 vergrendeld: false,
                 versie: 0,
+                ..Cijferset::default()
             },
             partijen,
+            zetelaantal: None,
             stoelen: Some(stoelen),
             vorige: None,
         }
@@ -293,10 +319,12 @@ impl Zetelstand {
             stemmen: None,
             vergrendeld: false,
             versie: 0,
+            ..Cijferset::default()
         };
         Zetelstand {
             partijen: delen(volgorde, cijfers, &set).map(|(p, _)| p.clone()).collect(),
             set,
+            zetelaantal: None,
             stoelen: None,
             vorige: None,
         }
@@ -321,6 +349,12 @@ impl Zetelstand {
         Cijfers {
             partijen: self.partijen.clone(),
             sets: self.vorige.iter().chain([&self.set]).cloned().collect(),
+            onderdelen: self.zetelaantal
+                .map(|zetels| (self.set.onderdeel, crate::cijfers::OnderdeelInstellingen {
+                    zetelaantal: Some(zetels),
+                    ..Default::default()
+                }))
+                .into_iter().collect(),
             ..Cijfers::default()
         }
     }

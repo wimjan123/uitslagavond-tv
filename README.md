@@ -77,7 +77,7 @@ target/debug/uitslagavond-renderer --rol voorbeeld --server 127.0.0.1:7400 --zaa
 
 ## Cijfers: het invoerbestand
 
-Start de server met `--invoer <pad>` en hij leest dat JSON-bestand in zodra het verandert (binnen een halve seconde). Het dashboard meldt wat binnenkwam en welke sets zijn overgeslagen, met de reden.
+Geef een JSON-bestand of een map mee met `--invoer <pad>`. Bij het opstarten leest de server de JSON-bestanden direct in de map op alfabetische volgorde. Daarna leest hij alleen gewijzigde en nieuwe bestanden. Het dashboard meldt wat binnenkwam en welke sets zijn overgeslagen.
 
 ```json
 {
@@ -96,12 +96,21 @@ Start de server met `--invoer <pad>` en hij leest dat JSON-bestand in zodra het 
 
 (Voorbeeldgegevens.) Regels:
 
-- `soort` is `peiling`, `exitpoll`, `prognose`, `tussenstand` of `uitslag`. Een Partij die in `zetels` ontbreekt heeft nul Zetels; `overig` telt mee voor wat de set niet apart noemt.
+- `soort` is `peiling`, `exitpoll`, `prognose`, `tussenstand`, `voorlopige_uitslag` of `uitslag`. Een Partij die in `zetels` ontbreekt heeft nul Zetels. `overig` telt mee voor wat de set niet apart noemt.
 - Partijen en sets met een bekende `sleutel` of `id` worden bijgewerkt, nieuwe komen erbij. Wat niet in het bestand staat, blijft staan.
-- Een set met een Partij die niet in de partijlijst staat, of een fout veld, wordt overgeslagen. Een set die niet op 150 Zetels uitkomt komt wel binnen, met een waarschuwing.
-- Een vergrendelde set (Opdracht `VergrendelSet`) blijft gelijk tot `OntgrendelSet`, ook na een herstart.
+- Een set met een Partij die niet in de partijlijst staat, of een fout veld, wordt overgeslagen. Wijkt de som af van het zetelaantal van het onderdeel, dan leest de server de set in met een waarschuwing.
+- Zet `vergrendeld: true` in JSON of gebruik `VergrendelSet` om een set te vergrendelen. Het slot blijft na een herstart staan. De Regie kan het openen met `OntgrendelSet`.
 - Zonder geldige `kleur` (`#RRGGBB`) krijgt een Partij een tijdelijke kleur; zonder `logo` staat de korte naam op die plek.
-- Winst en verlies rekent het systeem uit tegen `vergelijk_met`, met de som van de Voorgangers. Een Voorganger hoort bij hooguit één Partij.
+- Winst en verlies rekent het systeem uit tegen `vergelijk_met`, met de som van de Voorgangers. Per onderdeel kan een Voorganger bij één deelnemende Partij horen.
+
+### Cijfers voor de Provinciale Staten en Eerste Kamer
+
+- Geef elke set een unieke `id` en een `onderdeel`. Gebruik `EersteKamer`, `TweedeKamer` of de CBS-provinciecode `PV20` tot en met `PV31`. Zonder `onderdeel` hoort een set bij de Tweede Kamer.
+- Gebruik één bestand voor de partijlijst, bijvoorbeeld `00-partijen.json`. Geef elke Partij een `doet_mee_in`-lijst van onderdelen. Zonder dit veld doet de Partij alleen in de Tweede Kamer mee. Geef gezamenlijke lijsten een eigen `sleutel`.
+- `voorgangers` geldt overal waar de Partij meedoet. Met `voorgangers_per_onderdeel` geef je voor een onderdeel een andere lijst, bijvoorbeeld `{"PV29":["pvda-gl"]}`. Voor regionale lijsten geeft `regionaal: true` de Eerste Kamer-koppeling `opnl`. Met `ek_koppeling` kan elke provinciale lijst per provincie van bestemming wisselen, bijvoorbeeld `{"PV30":"cu"}`.
+- Voeg voor een archiefset `jaar` en `historisch: true` toe. De set komt standaard vergrendeld binnen. Per onderdeel geldt de uitslag met `jaar: 2023` als standaard Vergelijkingsset, tenzij je een andere set kiest.
+- Met `onderdelen` overschrijf je instellingen per onderdeel. Bijvoorbeeld `{"PV29":{"zetelaantal":41,"vergelijk_met":"zeeland-2023","sortering":"grootte"}}`. Voor een vaste sorteervolgorde gebruik je `"vast"`.
+- Voor provinciale sets bevat `gemeenten` de stemmen per gemeentecode en Partij, bijvoorbeeld `{"GM0687":{"pro":8000}}`. Geef de provinciale Zetels apart op in `zetels`.
 
 `cijfers/uitslag-tk2025.json` is de uitslag van 29 oktober 2025 (Kiesraad, open data, CC0), zonder kleuren en logo's: die levert de omroep. Opnieuw maken uit "Verkiezingsuitslag Tweede Kamer 2025 (Deel 1)" op [data.overheid.nl](https://data.overheid.nl/dataset/verkiezingsuitslag-tweede-kamer-2025):
 

@@ -28,7 +28,7 @@ struct Opties {
     /// Map met het zaalprofiel van de Eerste Kamer. Zonder map geldt het synthetische proefprofiel.
     #[arg(long, env = "UITSLAGAVOND_EERSTE_KAMER_ZAAL")]
     eerste_kamer_zaal: Option<PathBuf>,
-    /// Het JSON-invoerbestand met partijlijst en sets, bijvoorbeeld `cijfers/uitslag-tk2025.json`.
+    /// Een JSON-invoerbestand of een map met JSON-bestanden voor partijlijst en sets.
     /// De server leest het bij elke wijziging opnieuw in.
     #[arg(long)]
     invoer: Option<PathBuf>,

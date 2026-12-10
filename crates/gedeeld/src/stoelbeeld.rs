@@ -73,11 +73,18 @@ impl Stoelbeeld {
         }
         let volgorde = stand.uitslagvolgorde.bepaal(&stand.cijfers);
         let onbekend = |set: &str| Weigering::from(CijferWeigering::OnbekendeSet(set.into()));
-        let zetelstand_voor = |set: &str| -> Result<Zetelstand, Weigering> {
+        let zetelstand_voor = |set: &str, vaste_volgorde: bool| -> Result<Zetelstand, Weigering> {
             let zetelstand = if set == HUIDIGE_KAMER {
                 Zetelstand::van_kamer(&volgorde, &stand.cijfers, &stand.kamer)
             } else {
-                Zetelstand::van(&volgorde, &stand.cijfers, set).ok_or_else(|| onbekend(set))?
+                let onderdeel = if stand.uitzendmodus == crate::Uitzendmodus::ProvincialeStaten {
+                    crate::cijfers::Onderdeel::EersteKamer
+                } else {
+                    crate::cijfers::Onderdeel::TweedeKamer
+                };
+                stand.cijfers.controleer_onderdeel(set, onderdeel)?;
+                let kopie = if vaste_volgorde { Zetelstand::van_in_vaste_volgorde } else { Zetelstand::van };
+                kopie(&volgorde, &stand.cijfers, set).ok_or_else(|| onbekend(set))?
             };
             stand.controleer_zetelstand(Some(&zetelstand))?;
             Ok(zetelstand)
@@ -90,16 +97,17 @@ impl Stoelbeeld {
                         stand.alleen_tweede_kamer()?;
                         Zetelstand::van_zaal(&volgorde, &stand.cijfers, &stand.kamer, &stand.stoelenplan)
                     }
-                    Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => zetelstand_voor(set)?,
+                    Indeling::Uitslagindeling => zetelstand_voor(set, false)?,
+                    Indeling::VasteUitslagvolgorde => zetelstand_voor(set, true)?,
                 };
                 Ok(zs.stoelkleuren_in(&stand.zaalprofiel))
             }
             Stoelbron::Partijen { set, partijen } => {
-                let zs = zetelstand_voor(set)?;
+                let zs = zetelstand_voor(set, false)?;
                 Ok(zs.stoelkleuren_van_partijen_in(partijen, &stand.zaalprofiel))
             }
             Stoelbron::Coalitie { set, partijen } => {
-                let zs = zetelstand_voor(set)?;
+                let zs = zetelstand_voor(set, false)?;
                 Ok(zs.coalitiekleuren_in(partijen, &stand.zaalprofiel))
             }
             Stoelbron::Stemming { stemming } => {

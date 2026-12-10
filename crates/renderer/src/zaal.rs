@@ -2900,7 +2900,7 @@ mod tests {
                 kleur_tijdelijk: false,
                 logo: None,
                 fractie_zonder_lijst: false,
-                voorgangers: vec![],
+                ..gedeeld::cijfers::Partij::default()
             });
         }
         let mut standen = app.world_mut().resource_mut::<Standen>();

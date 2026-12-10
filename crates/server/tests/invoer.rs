@@ -45,7 +45,7 @@ async fn wacht_op(server: &Server, past: impl Fn(&GenummerdeStand) -> bool) -> G
         }
         assert!(
             tokio::time::Instant::now() < tot,
-            "Stand niet binnen 10 s: {s:?}"
+            "Stand niet binnen 10 s. Laatste invoer: {:?}", s.stand.cijfers.laatste_invoer
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -161,5 +161,45 @@ async fn een_tweede_koppeling_van_een_voorganger_weigert_de_server_met_een_reden
         reden,
         "\"oud\" is al Voorganger van Nieuw: een Voorganger hoort bij hooguit één Partij"
     );
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn invoermap_verwerkt_alleen_gewijzigde_bestanden_en_bewaart_sets_en_slotjes() {
+    let map = tempfile::tempdir().unwrap();
+    let invoer = map.path().join("invoer");
+    let opslag = map.path().join("server");
+    std::fs::create_dir(&invoer).unwrap();
+    let laatste = invoer.join("20-live.json");
+    let eerste = invoer.join("10-partijen.json");
+    std::fs::write(&laatste, r#"{"sets":[
+        {"id":"exit","label":"Exitpoll","soort":"exitpoll","vergrendeld":true,"zetels":{"alfa":81,"beta":69}},
+        {"id":"open","label":"Open","soort":"prognose","zetels":{"alfa":85}}
+    ]}"#).unwrap();
+    std::fs::write(&eerste, bestand(80, 70).replace(r#""id": "exit""#, r#""id": "archief""#)).unwrap();
+    let server = start(&opslag, &invoer).await;
+    let s = wacht_op(&server, |s| alfa(s) == Some(81)).await;
+    assert_eq!(s.stand.cijfers.set("archief").unwrap().zetels_van("alfa"), 80);
+    assert!(s.stand.cijfers.set("exit").unwrap().vergrendeld);
+
+    opdracht(&server, &Opdracht::ZetZetels {
+        set: "archief".into(), partij: "alfa".into(), zetels: 78,
+    }).await;
+    std::fs::write(&laatste, bestand(90, 60)).unwrap();
+    let s = wacht_op(&server, |s| s.stand.cijfers.laatste_invoer.as_ref()
+        .is_some_and(|m| !m.overgeslagen.is_empty())).await;
+    assert_eq!(alfa(&s), Some(81));
+    assert_eq!(s.stand.cijfers.set("archief").unwrap().zetels_van("alfa"), 78);
+    assert!(s.stand.cijfers.set("open").is_some());
+    std::fs::remove_file(&eerste).unwrap();
+    let voor_herstart = s.volgnummer;
+    server.stop().await;
+
+    let server = start(&opslag, &invoer).await;
+    let s = wacht_op(&server, |s| s.volgnummer > voor_herstart).await;
+    assert_eq!(alfa(&s), Some(81));
+    assert!(s.stand.cijfers.set("exit").unwrap().vergrendeld);
+    assert_eq!(s.stand.cijfers.set("archief").unwrap().zetels_van("alfa"), 78);
+    assert!(s.stand.cijfers.set("open").is_some());
     server.stop().await;
 }

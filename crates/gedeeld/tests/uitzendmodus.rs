@@ -45,7 +45,7 @@ fn beide_partijvolgordes_vullen_de_u_boog_tot_en_met_de_voorzitter() {
             {"sleutel":"b","naam":"Partij B","kort":"B","kleur":"#0044cc"},
             {"sleutel":"c","naam":"Partij C","kort":"C","kleur":"#00cc00"}
           ],
-          "sets":[{"id":"ek","soort":"uitslag","label":"Eerste Kamer","zetels":{"a":1,"b":38,"c":36}}]
+          "sets":[{"id":"ek","onderdeel":"EersteKamer","soort":"uitslag","label":"Eerste Kamer","zetels":{"a":1,"b":38,"c":36}}]
         }"##),
     });
     let profiel = stand.zaalprofiel.clone();
