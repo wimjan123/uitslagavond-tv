@@ -68,7 +68,7 @@ fn beide_partijvolgordes_vullen_de_u_boog_tot_en_met_de_voorzitter() {
     ] {
         stand.voer_uit(&Opdracht::ZetKlaar {
             graphic: Graphic::Zetelverdeling {
-                set: "ek".into(), indeling, namen: true, zetels: true, restzetel_voetnoot: false, cijfers: None,
+                set: "ek".into(), indeling, namen: true, zetels: true, restzetel_voetnoot: false, kabinetsteller: false, cijfers: None,
             },
             standpunt: None,
         }, &HERKOMST).unwrap();

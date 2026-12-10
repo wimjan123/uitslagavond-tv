@@ -938,7 +938,7 @@ fn de_zetelstrook_eerste_kamer_toont_75_vakjes_en_bouwt_in_20_seconden_op() {
     let verdeel = Opdracht::ZetKlaar {
         graphic: Graphic::Zetelverdeling {
             set: "nu".into(), indeling: Indeling::VasteUitslagvolgorde,
-            namen: false, zetels: false, restzetel_voetnoot: false, cijfers: None,
+            namen: false, zetels: false, restzetel_voetnoot: false, kabinetsteller: false, cijfers: None,
         },
         standpunt: None,
     };
@@ -1029,7 +1029,7 @@ fn de_doorrekening_toont_een_neutrale_zetel_en_een_restzetelvoetnoot() {
     voer_uit(&mut stand, Opdracht::LeesInvoer { bestand: "voorbeeld.json".into(), ontvangen: "nu".into(), invoer });
     let balk = |restzetel_voetnoot| Opdracht::ZetKlaar {
         graphic: Graphic::Zetelbalk {
-            set: DOORREKENING.into(), grootste: None, restzetel_voetnoot, cijfers: None,
+            set: DOORREKENING.into(), grootste: None, restzetel_voetnoot, kabinetsteller: false, cijfers: None,
         },
         standpunt: None,
     };
@@ -1064,7 +1064,7 @@ fn de_doorrekening_toont_een_neutrale_zetel_en_een_restzetelvoetnoot() {
     let zaal = beeld(&mut stand, Opdracht::ZetKlaar {
         graphic: Graphic::Zetelverdeling {
             set: DOORREKENING.into(), indeling: gedeeld::Indeling::VasteUitslagvolgorde,
-            namen: false, zetels: false, restzetel_voetnoot: false, cijfers: None,
+            namen: false, zetels: false, restzetel_voetnoot: false, kabinetsteller: false, kabinetsteller: false, cijfers: None,
         },
         standpunt: None,
     });
