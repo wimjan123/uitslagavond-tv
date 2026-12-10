@@ -14,7 +14,10 @@ use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand};
 use gedeeld::cijfers::{Cijfers, Cijferset, Partij, Soort};
 use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::kaartbeeld::{BINNEN, VERLIES, WINST};
+use gedeeld::sjabloon::Kaartstijl;
+
+const BINNEN: gedeeld::Kleur = Kaartstijl::STANDAARD.binnen;
+const WINST: gedeeld::Kleur = Kaartstijl::STANDAARD.winst;
 use gedeeld::{GenummerdeStand, Herkomst, Kaartbeeld, Kaartmodus, Kleur, Opdracht, Rol, Stand, Uitzendmodus};
 
 use crate::camera::{CameraPlugin, Camerabeelden};
@@ -467,7 +470,6 @@ fn een_ingezoomde_provincie_kleurt_haar_gemeenten_in_elke_modus() {
     // de rest van het land blijft per Provincie, gedimd
     let gelderland = kleur_bij(&b, pixel(&utrecht, labelpunt("PV25"), DIKTE));
     assert!(verschil(gelderland, verwacht(Some(BINNEN), true)) < 4.0, "{gelderland:?}");
-    let _ = VERLIES;
 }
 
 fn kaartset(p: &mut Proef) -> &crate::kaart::Kaartset {
@@ -587,4 +589,52 @@ fn terug_van_de_kaart_naar_de_zaal_vloeit_echt_over() {
     let eind = p.beeld();
     assert!(kleur_bij(&eind, utrecht)[0] < rk * 0.3, "daarna alleen de Zaal");
     assert_eq!(kaartset(&mut p).dekking, 0.0);
+}
+
+/// De dekking van de naam in het eerste zichtbare label, en van de balk van de legenda.
+fn dekking_van_label_en_legenda(p: &mut Proef) -> (f32, f32) {
+    let set = kaartset(p);
+    let label = set.labels.iter().find(|l| l.zichtbaar).map(|l| l.naam).expect("een label in beeld");
+    let balk = set.legenda_balk;
+    let world = p.app.world_mut();
+    let naam = world.get::<TextColor>(label).unwrap().0.alpha();
+    let achter = world.get::<BackgroundColor>(balk).unwrap().0.alpha();
+    (naam, achter)
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn legenda_en_labels_vloeien_mee_met_de_kaart() {
+    let mut p = Proef::nieuw();
+    let mut stand = ps_stand_met(Kaartbeeld::default());
+    p.stand(1, stand.clone());
+    p.camera(zaalpunt(0));
+    p.stappen(5);
+
+    // van de Zaal naar heel Nederland: halverwege staan legenda en labels er half
+    stand.camera.standpunt = kaart::NEDERLAND.into();
+    stand.camera.overvloei_sinds = 2;
+    stand.camera.overvloei_nu_ms = Some(kaart::WERELDWISSEL_OVERVLOEI_MS);
+    p.stand(2, stand.clone());
+    p.camera(kaartpunt(kaart::NEDERLAND, 1));
+    p.stappen(19);
+    bewaar(&p.beeld(), "legenda-en-labels-overvloeien-halverwege.png");
+    let (naam, balk) = dekking_van_label_en_legenda(&mut p);
+    assert!(naam > 0.15 && naam < 0.85, "het label vloeit mee in: {naam}");
+    assert!(balk > 0.1 && balk < 0.75, "de legenda vloeit mee in: {balk}");
+    p.stappen(40);
+    let (naam, _) = dekking_van_label_en_legenda(&mut p);
+    assert_eq!(naam, 1.0);
+
+    // en terug naar de Zaal: ze vloeien mee weg in plaats van eruit te springen
+    stand.camera.standpunt = "A".into();
+    stand.camera.overvloei_sinds = 3;
+    p.stand(3, stand);
+    p.camera(zaalpunt(2));
+    p.stappen(19);
+    bewaar(&p.beeld(), "legenda-en-labels-terug-halverwege.png");
+    let (naam, _) = dekking_van_label_en_legenda(&mut p);
+    assert!(naam > 0.15 && naam < 0.85, "het label vloeit mee weg: {naam}");
+    p.stappen(40);
+    assert!(kaartset(&mut p).labels.iter().all(|l| !l.zichtbaar));
 }

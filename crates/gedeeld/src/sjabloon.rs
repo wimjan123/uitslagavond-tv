@@ -83,7 +83,8 @@ pub struct Stijl {
 }
 
 /// De kleuren van de Kaart (variant B van het kaartprototype): de zee eromheen, de
-/// provinciegrenzen en een gebied zonder cijfers.
+/// provinciegrenzen, een gebied zonder cijfers, en de schalen van het Kaartbeeld. Een Stijl van
+/// vóór de schaalkleuren krijgt de standaard.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
 #[ts(export)]
 pub struct Kaartstijl {
@@ -93,15 +94,56 @@ pub struct Kaartstijl {
     pub grens: Kleur,
     #[ts(type = "string")]
     pub neutraal: Kleur,
+    /// Een gebied waar de uitslag binnen is, en het lichte begin van de schalen van
+    /// Partijsterkte en Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_binnen")]
+    #[ts(as = "Option<String>", optional)]
+    pub binnen: Kleur,
+    /// Volle winst bij Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_winst")]
+    #[ts(as = "Option<String>", optional)]
+    pub winst: Kleur,
+    /// Vol verlies bij Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_verlies")]
+    #[ts(as = "Option<String>", optional)]
+    pub verlies: Kleur,
+    /// Bij Partijsterkte: hoeveel procent partijkleur een aandeel van nul al krijgt.
+    #[serde(default = "Kaartstijl::standaard_sterkte_vanaf")]
+    #[ts(as = "Option<u8>", optional)]
+    pub sterkte_vanaf: u8,
+}
+
+impl Kaartstijl {
+    pub const STANDAARD: Kaartstijl = Kaartstijl {
+        zee: Kleur { r: 0x0f, g: 0x27, b: 0x40 },
+        grens: Kleur { r: 0xff, g: 0xff, b: 0xff },
+        neutraal: Kleur { r: 0x3d, g: 0x46, b: 0x54 },
+        binnen: Kleur { r: 0xd9, g: 0xdc, b: 0xe3 },
+        winst: Kleur { r: 0x2f, g: 0xa8, b: 0x4f },
+        verlies: Kleur { r: 0xd8, g: 0x34, b: 0x3a },
+        sterkte_vanaf: 12,
+    };
+
+    fn standaard_binnen() -> Kleur {
+        Self::STANDAARD.binnen
+    }
+
+    fn standaard_winst() -> Kleur {
+        Self::STANDAARD.winst
+    }
+
+    fn standaard_verlies() -> Kleur {
+        Self::STANDAARD.verlies
+    }
+
+    fn standaard_sterkte_vanaf() -> u8 {
+        Self::STANDAARD.sterkte_vanaf
+    }
 }
 
 impl Default for Kaartstijl {
     fn default() -> Self {
-        Kaartstijl {
-            zee: Kleur { r: 0x0f, g: 0x27, b: 0x40 },
-            grens: Kleur { r: 0xff, g: 0xff, b: 0xff },
-            neutraal: Kleur { r: 0x3d, g: 0x46, b: 0x54 },
-        }
+        Self::STANDAARD
     }
 }
 
