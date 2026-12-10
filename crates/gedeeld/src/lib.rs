@@ -909,7 +909,7 @@ impl Stand {
                     let klaar = self.klaar.as_ref().expect("graphic_verandert");
                     let ether = self.in_beeld(klaar.id, klaar.versie, &klaar.graphic, &klaar.standpunt, h);
                     self.presets.iter_mut().for_each(|p| p.getoond(&ether));
-                    self.zet_in_ether_met_knip(ether, knip, !heeft_camera, !heeft_stoelen, h);
+                    self.zet_in_ether_met_knip(ether, knip, !heeft_camera, !heeft_stoelen, !heeft_kaart, h);
                 }
                 if let Some(sb) = self.klaar_stoelbeeld.take() {
                     let kleuren = if !self.klaar_stoelkleuren.is_empty() || matches!(sb.bron, Stoelbron::Uit) {
@@ -966,6 +966,9 @@ impl Stand {
                 if let Some(k) = ether.stoelkleuren_in(&self.zaalprofiel) {
                     self.stoelkleuren = k;
                     self.kleurovergang = ether.kleurovergang().bij_bijwerken();
+                }
+                if let Some(kb) = ether.kaartbeeld() {
+                    self.ether_kaartbeeld = Some(kb);
                 }
                 if ander_standpunt && klaar.standpunt() != camera::BLIJF {
                     let letter = klaar.standpunt().into_owned();
@@ -1502,6 +1505,20 @@ impl Stand {
         self.klaar.as_ref().filter(|k| self.controleer_doorrekening_graphic(&k.graphic).is_ok())
     }
 
+    /// Het Kaartbeeld dat het Voorbeeld toont: wat na Toon in de Ether zou staan. Een los
+    /// klaargezet Kaartbeeld, anders dat van de klaargezette Graphic ([`Graphic::kaartbeeld_in`]),
+    /// anders dat van de Ether.
+    pub fn kaartbeeld_voor_voorbeeld(&self) -> Option<Kaartbeeld> {
+        if let Some(kb) = &self.klaar_kaartbeeld {
+            return Some(kb.clone());
+        }
+        let van_graphic = self.graphic_voor_voorbeeld().and_then(|k| {
+            let stoelen = self.sjabloon(&k.graphic.sjabloon_id()).map(|s| s.stoelen).unwrap_or_default();
+            k.graphic.kaartbeeld_in(stoelen)
+        });
+        van_graphic.or_else(|| self.ether_kaartbeeld.clone())
+    }
+
     pub fn stoelbeeld_voor_voorbeeld(&self) -> Option<&Stoelbeeld> {
         self.klaar_stoelbeeld.as_ref().filter(|s| s.controleer_doorrekening(self).is_ok())
     }
@@ -1541,9 +1558,10 @@ impl Stand {
                     None => Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?,
                 });
             }
-            Graphic::PartijUitgelicht { set, partij, cijfers } => {
+            Graphic::PartijUitgelicht { set, partij, cijfers, .. } => {
                 let p = self.cijfers.partij(partij).ok_or_else(|| CijferWeigering::OnbekendePartij(partij.clone()))?;
                 let mut stand = Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?;
+                stand.historie = self.cijfers.historie_van(&stand.set);
                 // ook zonder Zetels in deze set: haar naam staat in beeld
                 if !stand.partijen.iter().any(|q| q.sleutel == p.sleutel) {
                     stand.partijen.push(p.clone());
@@ -1591,6 +1609,7 @@ impl Stand {
                     None => Zetelstand::van(&volgorde, &self.cijfers, set),
                 }
                 .ok_or_else(|| onbekend(set))?;
+                stand.historie = self.cijfers.historie_van(&stand.set);
                 if let Some(p) = partij.as_deref() {
                     let p = self.cijfers.partij(p).ok_or_else(|| CijferWeigering::OnbekendePartij(p.into()))?;
                     if !stand.partijen.iter().any(|q| q.sleutel == p.sleutel) {
@@ -1898,7 +1917,7 @@ impl Stand {
     /// Zet een Graphic in de Ether, als wissel: de camera gaat naar haar Standpunt (behalve als
     /// de camera blijft staan) en de Stoelen krijgen haar kleuren.
     fn zet_in_ether(&mut self, ether: GraphicInBeeld, h: &Herkomst) {
-        self.zet_in_ether_met_knip(ether, false, true, true, h);
+        self.zet_in_ether_met_knip(ether, false, true, true, true, h);
     }
 
     fn zet_in_ether_met_knip(
@@ -1907,8 +1926,14 @@ impl Stand {
         knip: bool,
         met_camera: bool,
         met_stoelen: bool,
+        met_kaart: bool,
         h: &Herkomst,
     ) {
+        // een Graphic die de Kaart kleurt (Partij uitgelicht op een Provincie), zoals de Stoelen;
+        // een los klaargezet Kaartbeeld gaat voor
+        if met_kaart && let Some(kb) = ether.kaartbeeld() {
+            self.ether_kaartbeeld = Some(kb);
+        }
         if met_camera {
             let letter = ether.standpunt();
             if letter != camera::BLIJF {
@@ -1970,6 +1995,9 @@ impl Stand {
     /// Het [`camera::CameraProfiel`] van een Graphic: welke Standpunten en bewegingen erbij passen.
     pub fn camera_profiel(&self, graphic: &Graphic) -> camera::CameraProfiel {
         use camera::CameraProfiel;
+        if graphic.provincie().is_some() {
+            return CameraProfiel::Kaart;
+        }
         match graphic {
             Graphic::PartijUitgelicht { .. } => CameraProfiel::Partij,
             Graphic::Persoonskaart { .. } => {
@@ -2027,11 +2055,13 @@ impl Stand {
         if camera::Paneelbeweging::uit_sleutel(letter).is_some() {
             return profiel.mag_paneelbeweging();
         }
+        // bij een Provincie alleen een eigen Standpunt of eigen Camerarit op de Kaart
+        let wereld_past = |w: kaart::Wereld| profiel != camera::CameraProfiel::Kaart || w == kaart::Wereld::Kaart;
         if let Some(s) = self.standpunt(letter) {
-            return if s.vast { profiel.vaste_standpunten().contains(&s.letter.as_str()) } else { profiel.mag_eigen() };
+            return if s.vast { profiel.vaste_standpunten().contains(&s.letter.as_str()) } else { profiel.mag_eigen() && wereld_past(s.wereld) };
         }
         if let Some(r) = self.camerarit(letter) {
-            return if r.vast { profiel.vaste_ritten().contains(&r.letter.as_str()) } else { profiel.mag_eigen() };
+            return if r.vast { profiel.vaste_ritten().contains(&r.letter.as_str()) } else { profiel.mag_eigen() && wereld_past(r.wereld) };
         }
         false
     }

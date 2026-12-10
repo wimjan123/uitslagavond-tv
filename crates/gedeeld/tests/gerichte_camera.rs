@@ -71,7 +71,7 @@ impl Proef {
 }
 
 fn partij_uitgelicht(partij: &str) -> Graphic {
-    Graphic::PartijUitgelicht { set: "exitpoll".into(), partij: partij.into(), cijfers: None }
+    Graphic::PartijUitgelicht { set: "exitpoll".into(), partij: partij.into(), cijfers: None, zonder_verloopgrafiek: false }
 }
 
 fn persoonskaart(id: &str) -> Graphic {

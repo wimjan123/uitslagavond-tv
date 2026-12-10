@@ -757,6 +757,36 @@ pub enum Bloksoort {
         letter: Letterkeuze,
         naamletter: Letterkeuze,
     },
+    /// Groot Blok met het verloop van de gekozen Partij: compacte kolommen voor de laatste drie
+    /// historische verkiezingen van het onderdeel van de set (met de Zetels van haar
+    /// Voorgangers erbij, iets gedimd) en rechts de gekozen set vol in de partijkleur, met de
+    /// Zetels erboven (in `letter` en Hoofd) en het jaartal eronder (in `naamletter` en Tekst),
+    /// op een vlak in Vlak met `dekking` procent. Zonder historische sets of zonder Partij is
+    /// het Blok niet te zien. De kleur van het Blok is die van de basislijn.
+    Verloopgrafiek {
+        letter: Letterkeuze,
+        naamletter: Letterkeuze,
+        #[serde(default = "verloopdekking")]
+        dekking: u8,
+    },
+}
+
+fn verloopdekking() -> u8 {
+    VERLOOPDEKKING
+}
+
+/// De standaard dekking van het vlak achter de Verloopgrafiek, in procent: leesbaar op een
+/// lichte Kaart en op een drukke Zaal.
+pub const VERLOOPDEKKING: u8 = 82;
+
+/// Een kolom van de Verloopgrafiek.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verloopkolom {
+    /// "2019", of het jaar van de gekozen set.
+    pub jaar: String,
+    pub zetels: u16,
+    /// De gekozen set (vol), anders een historische verkiezing (gedimd).
+    pub nu: bool,
 }
 
 /// Een kleurverloop op een Vlak: van de kleur van het Blok (met de dekking van het Vlak) naar
@@ -838,7 +868,8 @@ impl Bloksoort {
             | Bloksoort::Partijregel { letter, .. }
             | Bloksoort::WinstEnVerliesgrafiek { letter, .. }
             | Bloksoort::Zetelstrook { letter, .. }
-            | Bloksoort::Kolommengrafiek { letter, .. } => Some(letter),
+            | Bloksoort::Kolommengrafiek { letter, .. }
+            | Bloksoort::Verloopgrafiek { letter, .. } => Some(letter),
             Bloksoort::Vlak { .. }
             | Bloksoort::Partijlogo { .. }
             | Bloksoort::Lijn { .. }
@@ -1061,6 +1092,10 @@ pub struct Invulling {
     pub meerderheidsbouwer: bool,
     pub coalitie_namen: Option<String>,
     pub tk_coalitie: Option<TkCoalitie>,
+    /// De historische uitslagen voor de Verloopgrafiek, van oud naar nieuw.
+    pub historie: Vec<crate::cijfers::Cijferset>,
+    /// De Regie zette de Verloopgrafiek uit voor deze Graphic.
+    pub zonder_verloopgrafiek: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1265,6 +1300,20 @@ pub enum Inhoud {
         naamletter: String,
         tekstkleur: Kleur,
         naamkleur: Kleur,
+    },
+    /// Leeg: niets te tonen, ook geen vlak. De laatste kolom is de gekozen set.
+    Verloopgrafiek {
+        kolommen: Vec<Verloopkolom>,
+        partijkleur: Kleur,
+        letter: String,
+        naamletter: String,
+        /// De Zetels (Hoofd uit de Stijl).
+        tekstkleur: Kleur,
+        /// De jaartallen (Tekst uit de Stijl).
+        naamkleur: Kleur,
+        /// Het vlak erachter (Vlak uit de Stijl) met zijn dekking in procent.
+        vlakkleur: Kleur,
+        dekking: u8,
     },
     /// Leeg zonder Stemming.
     Namenlijst {
@@ -1633,6 +1682,37 @@ fn partijlabels(i: &Invulling, set: Option<&crate::cijfers::Cijferset>, cijfers:
         .collect()
 }
 
+/// De kolommen van de Verloopgrafiek: de historische uitslagen van het onderdeel van `set` van
+/// vóór die set (de laatste [`crate::cijfers::VERLOOP_JAREN`]) met de Zetels van `partij` en haar
+/// Voorgangers samen, en dan `set` zelf. Zonder historische uitslagen: geen kolommen.
+pub fn verloopkolommen(set: &crate::cijfers::Cijferset, partij: &crate::cijfers::Partij, historie: &[crate::cijfers::Cijferset]) -> Vec<Verloopkolom> {
+    let mut eerder: Vec<&crate::cijfers::Cijferset> = historie
+        .iter()
+        .filter(|h| h.onderdeel == set.onderdeel && h.id != set.id && h.jaar.is_some())
+        .filter(|h| set.jaar.is_none_or(|nu| h.jaar.is_some_and(|j| j < nu)))
+        .collect();
+    eerder.sort_by_key(|h| h.jaar);
+    let n = eerder.len().saturating_sub(crate::cijfers::VERLOOP_JAREN);
+    if eerder.is_empty() {
+        return Vec::new();
+    }
+    let voorgangers = partij.voorgangers_in(set.onderdeel);
+    let zetels = |s: &crate::cijfers::Cijferset| {
+        let samen = s.zetels_van(&partij.sleutel) + voorgangers.iter().map(|v| s.zetels_van(v)).sum::<u32>();
+        samen.min(u32::from(u16::MAX)) as u16
+    };
+    let jaar_nu = set
+        .jaar
+        .map(|j| j.to_string())
+        .or_else(|| set.tijd.as_deref().and_then(|t| t.get(..4)).filter(|j| j.chars().all(|c| c.is_ascii_digit())).map(str::to_owned))
+        .unwrap_or_else(|| "nu".into());
+    eerder[n..]
+        .iter()
+        .map(|h| Verloopkolom { jaar: h.jaar.map(|j| j.to_string()).unwrap_or_default(), zetels: zetels(h), nu: false })
+        .chain([Verloopkolom { jaar: jaar_nu, zetels: set.zetels_van(&partij.sleutel).min(u32::from(u16::MAX)) as u16, nu: true }])
+        .collect()
+}
+
 fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_regel: bool, profiel: &Zaalprofiel) -> Inhoud {
     let (soort, kleur) = (&blok.soort, &blok.kleur);
     let partij_van = |bron: Partijbron| {
@@ -1982,6 +2062,23 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 naamletter: naamletter.in_stijl(stijl),
                 tekstkleur: stijl.kleur(Stijlkleur::Hoofd),
                 naamkleur: stijl.kleur(Stijlkleur::Tekst),
+            }
+        }
+        Bloksoort::Verloopgrafiek { letter, naamletter, dekking } => {
+            let partij = partij_van(Partijbron::Partij);
+            let kolommen = match (set(), partij) {
+                (Some(s), Some(p)) if !i.zonder_verloopgrafiek => verloopkolommen(s, p, &i.historie),
+                _ => Vec::new(),
+            };
+            Inhoud::Verloopgrafiek {
+                kolommen,
+                partijkleur: partij.and_then(|p| p.kleur.parse().ok()).unwrap_or(GRIJS),
+                letter: letter.in_stijl(stijl),
+                naamletter: naamletter.in_stijl(stijl),
+                tekstkleur: stijl.kleur(Stijlkleur::Hoofd),
+                naamkleur: stijl.kleur(Stijlkleur::Tekst),
+                vlakkleur: stijl.kleur(Stijlkleur::Vlak),
+                dekking: *dekking,
             }
         }
         Bloksoort::Partijlogo { bron, hoek } => match partij_van(*bron) {
@@ -2840,9 +2937,10 @@ fn winst_en_verlies() -> Sjabloon {
     }
 }
 
-/// Partij uitgelicht: haar Stoelen in haar kleur, de rest grijs (dat doet de Zaal). Linksboven op
-/// een waas groot haar Zetels met "zetels" eronder, en rechts daarvan de naam van de Partij als
-/// kop met de naam van de set eronder.
+/// Partij uitgelicht: haar Stoelen in haar kleur, de rest grijs (dat doet de Zaal; bij een
+/// Provincie kleurt de Kaart op haar sterkte). Linksboven op een waas groot haar Zetels met
+/// "zetels" eronder, en rechts daarvan de naam van de Partij als kop met de naam van de set
+/// eronder. Linksonder de Verloopgrafiek.
 fn partij_uitgelicht() -> Sjabloon {
     Sjabloon {
         id: PARTIJ_UITGELICHT.into(),
@@ -2869,8 +2967,26 @@ fn partij_uitgelicht() -> Sjabloon {
             regel(plek(96, 170, 196, 42), Tekstbron::Vast("zetels".into()), 30, Stijlkleur::Tekst, Uitlijning::Rechts),
             kop(plek(332, 66, 1490, 92), Tekstbron::Partijnaam, 72),
             regel(plek(334, 160, 1490, 42), Tekstbron::Setnaam, 30, Stijlkleur::Tekst, Uitlijning::Links),
+            verloopgrafiek_blok(VERLOOPGRAFIEK_PLEK),
         ],
         kleurovergang: None,
+    }
+}
+
+/// De plek van de Verloopgrafiek in Partij uitgelicht: linksonder, binnen de titelveilige rand.
+pub const VERLOOPGRAFIEK_PLEK: Plek = Plek { x: 96, y: 724, breedte: 520, hoogte: 292 };
+
+/// De Verloopgrafiek: compacte kolommen op een vlak, die na de kop in beeld komen.
+pub fn verloopgrafiek_blok(p: Plek) -> Blok {
+    Blok {
+        plek: p,
+        soort: Bloksoort::Verloopgrafiek {
+            letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
+            naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
+            dekking: VERLOOPDEKKING,
+        },
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
+        animatie: vervaag(300),
     }
 }
 
@@ -3149,7 +3265,7 @@ impl Sjabloon {
     pub fn heeft_partij(&self) -> bool {
         self.stoelen == Stoelen::PartijUitgelicht
             || self.blokken.iter().any(|b| match &b.soort {
-                Bloksoort::Partijlogo { .. } | Bloksoort::Partijregel { .. } => true,
+                Bloksoort::Partijlogo { .. } | Bloksoort::Partijregel { .. } | Bloksoort::Verloopgrafiek { .. } => true,
                 Bloksoort::Tekst { bron: Tekstbron::Partijnaam, .. } => true,
                 Bloksoort::Getal { bron: Getalbron::Zetels | Getalbron::Winst, .. } => true,
                 _ => false,
@@ -3217,7 +3333,8 @@ fn tweede_letter(soort: &Bloksoort) -> Option<&Letterkeuze> {
         | Bloksoort::Fractielijst { tekstletter: l, .. }
         | Bloksoort::Partijregel { tekstletter: l, .. }
         | Bloksoort::Zetelstrook { naamletter: l, .. }
-        | Bloksoort::Kolommengrafiek { naamletter: l, .. } => Some(l),
+        | Bloksoort::Kolommengrafiek { naamletter: l, .. }
+        | Bloksoort::Verloopgrafiek { naamletter: l, .. } => Some(l),
         _ => None,
     }
 }

@@ -1058,10 +1058,19 @@ pub enum CameraProfiel {
     Algemeen,
     /// Eigen Sjabloon met een gekozen Partij: algemene Zaal-shots én partijbewegingen.
     AlgemeenMetPartij,
+    /// Een uitslag-Sjabloon met een set van een Provincie: over de Kaart, met de vaste
+    /// Kaart-Standpunten en eigen Standpunten en Cameraritten op de Kaart.
+    Kaart,
 }
 
+/// De sleutels van de 14 vaste Kaart-Standpunten ([`crate::kaart::vaste_standpunten`]).
+pub const KAART_STANDPUNTEN: [&str; 14] = [
+    "kaart-NL", "kaart-NL-paneel", "kaart-PV20", "kaart-PV21", "kaart-PV22", "kaart-PV23", "kaart-PV24",
+    "kaart-PV25", "kaart-PV26", "kaart-PV27", "kaart-PV28", "kaart-PV29", "kaart-PV30", "kaart-PV31",
+];
+
 impl CameraProfiel {
-    pub const ALLE: [CameraProfiel; 10] = [
+    pub const ALLE: [CameraProfiel; 11] = [
         CameraProfiel::Partij,
         CameraProfiel::PersoonMetStoel,
         CameraProfiel::PersoonZonderStoel,
@@ -1072,6 +1081,7 @@ impl CameraProfiel {
         CameraProfiel::GrootPaneel,
         CameraProfiel::Algemeen,
         CameraProfiel::AlgemeenMetPartij,
+        CameraProfiel::Kaart,
     ];
 
     /// De vaste Standpunten (uit A, S, D, F, G, H) die bij dit profiel passen.
@@ -1085,6 +1095,7 @@ impl CameraProfiel {
             CameraProfiel::BovenPaneel => &["G"],
             CameraProfiel::GrootPaneel => &["G", "A"],
             CameraProfiel::Algemeen | CameraProfiel::AlgemeenMetPartij => &["A", "S", "D", "F", "G", "H"],
+            CameraProfiel::Kaart => &KAART_STANDPUNTEN,
         }
     }
 
@@ -1097,6 +1108,7 @@ impl CameraProfiel {
             CameraProfiel::BovenPaneel => &[],
             CameraProfiel::GrootPaneel => &["E", "W", "T"],
             CameraProfiel::Algemeen | CameraProfiel::AlgemeenMetPartij => &["Q", "W", "E", "T", "Y", "U"],
+            CameraProfiel::Kaart => &[],
         }
     }
 
@@ -1143,6 +1155,7 @@ impl CameraProfiel {
             CameraProfiel::GrootPaneel => "kies een overzicht of rustige rit voor achter het paneel",
             CameraProfiel::Algemeen => "kies een algemeen Standpunt of een Camerarit",
             CameraProfiel::AlgemeenMetPartij => "kies een beweging naar de Partij, een Standpunt of een Camerarit",
+            CameraProfiel::Kaart => "kies een Standpunt op de Kaart",
         }
     }
 }

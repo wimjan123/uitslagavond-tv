@@ -26,4 +26,9 @@ vorige?: Cijferset,
 /**
  * Alleen voor de Coalitiebouwer in Uitzendmodus Provinciale Staten.
  */
-coalitiecontext?: Coalitiecontext, };
+coalitiecontext?: Coalitiecontext, 
+/**
+ * Voor de Verloopgrafiek: de laatste historische uitslagen van het onderdeel van `set`, van
+ * oud naar nieuw, alleen met hun Zetels ([`crate::cijfers::Cijfers::historie_van`]).
+ */
+historie?: Array<Cijferset>, };
