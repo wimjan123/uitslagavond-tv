@@ -194,6 +194,11 @@ pub struct Zetelstand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub coalitiecontext: Option<Box<crate::coalitie::Coalitiecontext>>,
+    /// Het Kabinet bij klaarzetten, voor een Kabinetsteller. De koppelingen en de Tweede Kamer
+    /// staan in `coalitiecontext`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kabinet: Option<Vec<String>>,
 }
 
 impl Zetelstand {
@@ -213,6 +218,7 @@ impl Zetelstand {
             stoelen: None,
             vorige: None,
             coalitiecontext: None,
+            kabinet: None,
         })
     }
 
@@ -257,6 +263,7 @@ impl Zetelstand {
             stoelen: None,
             vorige: Some(oud.clone()),
             coalitiecontext: None,
+            kabinet: None,
         }.gesorteerd(cijfers))
     }
 
@@ -304,6 +311,7 @@ impl Zetelstand {
             stoelen: Some(stoelen),
             vorige: None,
             coalitiecontext: None,
+            kabinet: None,
         }
     }
 
@@ -335,6 +343,7 @@ impl Zetelstand {
             stoelen: None,
             vorige: None,
             coalitiecontext: None,
+            kabinet: None,
         }
     }
 

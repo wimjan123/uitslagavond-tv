@@ -23,6 +23,7 @@ export function groepVan(g: Graphic): Groep {
       return "Uitslagavond";
     case "Coalitie":
     case "Coalitiebalk":
+    case "Kabinetsstand":
       return "Coalitiebouwer";
     case "UitslagStemming":
     case "HoofdelijkeStemming":

@@ -161,6 +161,7 @@ export function cameraProfielVanSjabloon(s: Sjabloon): CameraProfiel {
     case "zetelverdeling":
       return "HeleZaal";
     case "coalitie":
+    case "kabinetsstand":
       return "CoalitieZaal";
     case "zetelbalk":
     case "twee-sets":
@@ -197,6 +198,7 @@ export function cameraProfielVanGraphic(
     case "Zetelverdeling":
       return "HeleZaal";
     case "Coalitie":
+    case "Kabinetsstand":
       return "CoalitieZaal";
     case "Zetelbalk":
     case "TweeSets":

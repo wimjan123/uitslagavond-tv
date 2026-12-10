@@ -1423,6 +1423,22 @@ pub fn bouw_inhoud(
             h,
             dekking,
         ),
+        Inhoud::Kabinetsteller { formaat, kamers, letter, naamletter, tekstkleur, accentkleur } => crate::kabinetsteller::bouw(
+            commands,
+            bestanden,
+            binnen,
+            *formaat,
+            kamers,
+            &crate::kabinetsteller::Tellerletters {
+                cijfers: letter,
+                naam: naamletter,
+                hoofd: k,
+                tekst: kleur(*tekstkleur),
+                accent: kleur(*accentkleur),
+            },
+            b,
+            dekking,
+        ),
         Inhoud::Stemmingsbalk { .. }
         | Inhoud::Uitkomst { .. }
         | Inhoud::Fractielijst { .. }

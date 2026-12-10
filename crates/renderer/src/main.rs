@@ -20,6 +20,7 @@ mod bestanden;
 mod blokken;
 mod camera;
 mod graphic;
+mod kabinetsteller;
 mod kaart;
 mod kleurgolf;
 mod lens;
