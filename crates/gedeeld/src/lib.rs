@@ -623,7 +623,8 @@ pub enum Opdracht {
         kaartbeeld: Option<Kaartbeeld>,
     },
     /// Zet in één keer een Kaart-Standpunt (Heel Nederland of een Provincie) en een Kaartbeeld
-    /// klaar in het Voorbeeld, zoals de Presentator-tablet doet. De Ether blijft zoals hij is.
+    /// klaar in het Voorbeeld, zoals de Presentator-tablet doet. Het vervangt het hele
+    /// Voorbeeld (ook een klaargezette Graphic of Stoelbeeld); de Ether blijft zoals hij is.
     ZetKaartKlaar { standpunt: String, kaartbeeld: Kaartbeeld },
     /// Maakt het Voorbeeld leeg (Graphic, los Stoelbeeld en los klaargezette camera).
     WisKlaar,
@@ -743,6 +744,8 @@ pub enum Weigering {
     KabinetAlleenEersteKamer,
     #[error("er is geen Kabinet vastgelegd")]
     GeenKabinet,
+    #[error("de Zetelverdeling kleurt de Zaal: kies een Eerste Kamer-set of de Doorrekening, een Provincie staat op de Kaart")]
+    ZetelverdelingNietOpDeKaart,
     #[error("de server haalt Open Data niet op")]
     GeenOpenData,
     #[error("set {set} heeft {zetels} Zetels; de Eerste Kamer heeft {maximum} Stoelen")]
@@ -1189,6 +1192,7 @@ impl Stand {
                 let stoelen = stemmingen::Stoelbron {
                     zaal: &self.stoelenplan,
                     volgorde: &self.uitslagvolgorde.bepaal(&self.cijfers),
+                    profiel: &self.zaalprofiel,
                 };
                 let graphic = self.stemmingen.leg_vast(stemming, &self.kamer, &self.cijfers, &stoelen)?;
                 let zelfde = self.klaar.as_ref().filter(|k| k.graphic.stemming() == Some(stemming.as_str()));
@@ -1358,6 +1362,11 @@ impl Stand {
                     return Err(Weigering::GeenKaartstandpunt(standpunt.clone()));
                 }
                 self.controleer_kaartbeeld(Some(kaartbeeld))?;
+                // De tik vervangt het hele Voorbeeld: een eerder klaargezette Graphic of een
+                // Stoelbeeld mag bij Take niet ongezien met de kaartzoom mee de Ether in.
+                self.klaar = None;
+                self.klaar_stoelbeeld = None;
+                self.klaar_stoelkleuren.clear();
                 self.camera.klaar_standpunt = Some(standpunt.clone());
                 self.camera.proef = None;
                 self.klaar_kaartbeeld = Some(kaartbeeld.clone());
@@ -1768,6 +1777,15 @@ impl Stand {
             && zetels.set.onderdeel != Onderdeel::EersteKamer
         {
             return Err(Weigering::AlleenEersteKamerSet);
+        }
+        // Provinciale Staten hebben geen eigen Zaal: een Provincie hoort op de Kaart.
+        if let Graphic::Zetelverdeling { set, indeling, cijfers, .. } = graphic
+            && *indeling != Indeling::Stoelenplan
+            && cijfers.as_ref().map(|c| c.set.onderdeel)
+                .or_else(|| self.cijfers.set(set).map(|s| s.onderdeel))
+                .is_some_and(|o| o.is_provincie())
+        {
+            return Err(Weigering::ZetelverdelingNietOpDeKaart);
         }
         match self.sjabloon(&id) {
             Some(_) => Ok(()),

@@ -8,6 +8,7 @@ import { useRegie } from "../regie/regie";
 import { FADE_MELDING_MS, nieuweWereldwissel, takeWordtFade } from "../regie/kaart";
 import type { OvergangSoort } from "../typen/OvergangSoort";
 import { videowandStatus } from "../regie/videowand";
+import { takeStandpunt } from "../graphic";
 
 const FADE_DUREN = [300, 600, 1000, 1500, 2000];
 
@@ -54,7 +55,7 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
   const kanKleurUit = kan("KleurUit", stand);
   const kanOpbouwOver = kan("SlaOpbouwOver", stand);
   const kanVervers = kan("Ververs", stand);
-  const heeftKlaarIets = !!(stand?.klaar || stand?.klaar_stoelbeeld || stand?.camera.klaar_standpunt);
+  const heeftKlaarIets = !!(stand?.klaar || stand?.klaar_stoelbeeld || stand?.klaar_kaartbeeld || stand?.camera.klaar_standpunt);
 
   // Korte samenvatting op de Take-knop zodat de Regie direct ziet welke lagen veranderen
   const lagen: string[] = [];
@@ -64,7 +65,7 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
   if (stand?.camera.klaar_standpunt && stand.camera.klaar_standpunt !== "blijf") lagen.push("Camera");
   const takeSub = lagen.length > 0 ? lagen.join(" + ") : null;
   // vooraf: Take gaat straks van wereld wisselen terwijl de overgang op Beweeg staat
-  const wordtFade = !!stand && takeWordtFade(stand, stand.camera.klaar_standpunt);
+  const wordtFade = !!stand && takeWordtFade(stand, takeStandpunt(stand));
   const toonFade = fadeMelding || (wordtFade && kanTake);
 
   // Status pill indicators

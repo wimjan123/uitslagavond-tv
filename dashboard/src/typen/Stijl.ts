@@ -35,4 +35,11 @@ kleurkracht: number,
  * De kleuren van de Kaart in Provinciale Staten. Een Stand van vóór de Kaart krijgt de
  * standaard.
  */
-kaart?: Kaartstijl, };
+kaart?: Kaartstijl, 
+/**
+ * De kleinste letter in pixels van het 1080p-beeld voor de kleine tekst van de
+ * Kabinetsteller en de Verloopgrafiek (namen, jaartallen, "/ 38"). Is hij groter dan in
+ * Inkt (22), dan groeien hun letters en hun opbouw naar verhouding mee; maak de Plek van
+ * het Blok dan ook groter. Een Stijl van vóór dit veld krijgt de standaard.
+ */
+kleinste_letter?: number, };

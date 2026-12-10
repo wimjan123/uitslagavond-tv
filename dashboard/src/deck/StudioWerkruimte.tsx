@@ -27,7 +27,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { graphicTekst, sjabloonNaam } from "../graphic";
-import { cameraProfielVanSjabloon, passendeCameraKeuzes } from "../regie/camerarit";
+import { cameraProfielVanSjabloon, coalitieGroepNaam, passendeCameraKeuzes } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
 import { useRegie } from "../regie/regie";
 import { CAMERA, kan, voerUit } from "../regie/take";
@@ -649,7 +649,7 @@ function SjabloonEditor() {
                             : { soort: v },
                     };
                     if (nieuw.standpunt) {
-                      const opties = passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfielVanSjabloon(nieuw));
+                      const opties = passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfielVanSjabloon(nieuw), stand.zaalplattegrond);
                       if (!opties.some((o) => o.letter === nieuw.standpunt)) nieuw.standpunt = undefined;
                     }
                     return nieuw;
@@ -672,7 +672,7 @@ function SjabloonEditor() {
                   pasAan((s) => {
                     const nieuw: Sjabloon = { ...s, stoelen: e.target.value as Stoelen };
                     if (nieuw.standpunt) {
-                      const opties = passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfielVanSjabloon(nieuw));
+                      const opties = passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfielVanSjabloon(nieuw), stand.zaalplattegrond);
                       if (!opties.some((o) => o.letter === nieuw.standpunt)) nieuw.standpunt = undefined;
                     }
                     return nieuw;
@@ -701,7 +701,7 @@ function SjabloonEditor() {
                   { soort: "Partijbeweging", label: "Bewegingen naar de Partij" },
                   { soort: "Stoelbeweging", label: "Bewegingen naar de Stoel" },
                   { soort: "Zaalbeweging", label: "Zetelverdeling-bewegingen" },
-                  { soort: "Coalitiebeweging", label: stand.uitzendmodus === "ProvincialeStaten" ? "Meerderheidsgrens" : "Coalitie & 76-grens" },
+                  { soort: "Coalitiebeweging", label: coalitieGroepNaam(stand.zaalplattegrond) },
                   { soort: "Paneelbeweging", label: "Bewegingen boven het paneel" },
                   { soort: "Standpunt", label: "Standpunten" },
                   { soort: "Camerarit", label: "Cameraritten" },
@@ -711,6 +711,7 @@ function SjabloonEditor() {
                   stand.standpunten,
                   stand.cameraritten,
                   cameraProfielVanSjabloon(concept),
+                  stand.zaalplattegrond,
                 ).filter((k) => k.soort === g.soort);
                 if (keuzes.length === 0) return null;
                 return (
@@ -1113,7 +1114,7 @@ function StijlEditor() {
         </div>
 
         <div className="deck-card">
-          <div style={{ fontWeight: 600 }}>Animatie & Stoelen</div>
+          <div style={{ fontWeight: 600 }}>Animatie, Stoelen & letters</div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field">
               <label>
@@ -1141,6 +1142,20 @@ function StijlEditor() {
                 step={5}
                 value={stijl.kleurkracht}
                 onChange={(e) => setStijl((s) => ({ ...s, kleurkracht: Number(e.target.value) }))}
+              />
+            </div>
+            <div className="field">
+              <label title="Kleine tekst in de Kabinetsteller en de Verloopgrafiek groeit naar verhouding mee">
+                <span>Kleinste letter</span>
+                <span className="mono">{stijl.kleinste_letter ?? 22} px</span>
+              </label>
+              <input
+                type="range"
+                min={22}
+                max={40}
+                step={1}
+                value={stijl.kleinste_letter ?? 22}
+                onChange={(e) => setStijl((s) => ({ ...s, kleinste_letter: Number(e.target.value) }))}
               />
             </div>
           </div>

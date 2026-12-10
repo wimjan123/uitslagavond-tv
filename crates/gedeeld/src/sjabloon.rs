@@ -80,10 +80,25 @@ pub struct Stijl {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub kaart: Kaartstijl,
+    /// De kleinste letter in pixels van het 1080p-beeld voor de kleine tekst van de
+    /// Kabinetsteller en de Verloopgrafiek (namen, jaartallen, "/ 38"). Is hij groter dan in
+    /// Inkt (22), dan groeien hun letters en hun opbouw naar verhouding mee; maak de Plek van
+    /// het Blok dan ook groter. Een Stijl van vóór dit veld krijgt de standaard.
+    #[serde(default = "standaard_kleinste_letter")]
+    #[ts(as = "Option<u16>", optional)]
+    pub kleinste_letter: u16,
+}
+
+/// De kleinste letter van Inkt, in pixels van het 1080p-beeld.
+pub const KLEINSTE_LETTER: u16 = 22;
+
+fn standaard_kleinste_letter() -> u16 {
+    KLEINSTE_LETTER
 }
 
 /// De kleuren van de Kaart (variant B van het kaartprototype): de zee eromheen, de
-/// provinciegrenzen en een gebied zonder cijfers.
+/// provinciegrenzen, een gebied zonder cijfers, en de schalen van het Kaartbeeld. Een Stijl van
+/// vóór de schaalkleuren krijgt de standaard.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
 #[ts(export)]
 pub struct Kaartstijl {
@@ -93,15 +108,56 @@ pub struct Kaartstijl {
     pub grens: Kleur,
     #[ts(type = "string")]
     pub neutraal: Kleur,
+    /// Een gebied waar de uitslag binnen is, en het lichte begin van de schalen van
+    /// Partijsterkte en Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_binnen")]
+    #[ts(as = "Option<String>", optional)]
+    pub binnen: Kleur,
+    /// Volle winst bij Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_winst")]
+    #[ts(as = "Option<String>", optional)]
+    pub winst: Kleur,
+    /// Vol verlies bij Winst en verlies.
+    #[serde(default = "Kaartstijl::standaard_verlies")]
+    #[ts(as = "Option<String>", optional)]
+    pub verlies: Kleur,
+    /// Bij Partijsterkte: hoeveel procent partijkleur een aandeel van nul al krijgt.
+    #[serde(default = "Kaartstijl::standaard_sterkte_vanaf")]
+    #[ts(as = "Option<u8>", optional)]
+    pub sterkte_vanaf: u8,
+}
+
+impl Kaartstijl {
+    pub const STANDAARD: Kaartstijl = Kaartstijl {
+        zee: Kleur { r: 0x0f, g: 0x27, b: 0x40 },
+        grens: Kleur { r: 0xff, g: 0xff, b: 0xff },
+        neutraal: Kleur { r: 0x3d, g: 0x46, b: 0x54 },
+        binnen: Kleur { r: 0xd9, g: 0xdc, b: 0xe3 },
+        winst: Kleur { r: 0x2f, g: 0xa8, b: 0x4f },
+        verlies: Kleur { r: 0xd8, g: 0x34, b: 0x3a },
+        sterkte_vanaf: 12,
+    };
+
+    fn standaard_binnen() -> Kleur {
+        Self::STANDAARD.binnen
+    }
+
+    fn standaard_winst() -> Kleur {
+        Self::STANDAARD.winst
+    }
+
+    fn standaard_verlies() -> Kleur {
+        Self::STANDAARD.verlies
+    }
+
+    fn standaard_sterkte_vanaf() -> u8 {
+        Self::STANDAARD.sterkte_vanaf
+    }
 }
 
 impl Default for Kaartstijl {
     fn default() -> Self {
-        Kaartstijl {
-            zee: Kleur { r: 0x0f, g: 0x27, b: 0x40 },
-            grens: Kleur { r: 0xff, g: 0xff, b: 0xff },
-            neutraal: Kleur { r: 0x3d, g: 0x46, b: 0x54 },
-        }
+        Self::STANDAARD
     }
 }
 
@@ -310,6 +366,7 @@ impl Default for Stijl {
             kleurovergang: Kleurovergang::default(),
             kleurkracht: KLEURKRACHT,
             kaart: Kaartstijl::default(),
+            kleinste_letter: KLEINSTE_LETTER,
         }
     }
 }
@@ -361,6 +418,7 @@ fn oude_standaard() -> Stijl {
         kleurovergang: Kleurovergang::default(),
         kleurkracht: KLEURKRACHT,
         kaart: Kaartstijl::default(),
+        kleinste_letter: KLEINSTE_LETTER,
     }
 }
 
@@ -529,6 +587,21 @@ pub struct Plek {
     pub y: i32,
     pub breedte: u32,
     pub hoogte: u32,
+}
+
+impl Plek {
+    /// Of deze Plek `ander` raakt, met `marge` pixels ruimte ertussen.
+    pub fn raakt(&self, ander: &Plek, marge: i32) -> bool {
+        self.x < ander.x + ander.breedte as i32 + marge
+            && ander.x < self.x + self.breedte as i32 + marge
+            && self.y < ander.y + ander.hoogte as i32 + marge
+            && ander.y < self.y + self.hoogte as i32 + marge
+    }
+
+    /// De onderkant: `y` plus de hoogte.
+    pub fn onder(&self) -> i32 {
+        self.y + self.hoogte as i32
+    }
 }
 
 /// Een onderdeel van een Sjabloon met een eigen plek, grootte, bron en animatie.
@@ -1199,6 +1272,33 @@ pub struct IngevuldBlok {
     pub inhoud: Inhoud,
 }
 
+/// Waar de regels van de Doorrekening rechtsboven beginnen als daar niets staat.
+const MELDING_BOVEN: i32 = 52;
+
+impl IngevuldBlok {
+    /// Een waas: een Vlak met een verloop, waar tekst gewoon op mag staan.
+    pub fn is_waas(&self) -> bool {
+        matches!(&self.inhoud, Inhoud::Vlak { verloop: Some(_), .. })
+    }
+
+    /// Of het Blok iets in beeld zet: een lege tekst, een lege Kabinetsteller en een Vlak zonder
+    /// dekking, verloop en rand (zoals de waas bij een Kabinetsteller die uit staat) niet.
+    pub fn is_zichtbaar(&self) -> bool {
+        match &self.inhoud {
+            Inhoud::Tekst { tekst, .. } => !tekst.trim().is_empty(),
+            Inhoud::Kabinetsteller { kamers, .. } => !kamers.is_empty(),
+            Inhoud::Vlak { dekking, verloop, rand, .. } => *dekking > 0 || verloop.is_some() || rand.is_some(),
+            _ => true,
+        }
+    }
+}
+
+/// De plekken van de Blokken die iets in beeld zetten: daar wijkt bijvoorbeeld de legenda van
+/// de Kaart voor uit.
+pub fn zichtbare_plekken(blokken: &[IngevuldBlok]) -> Vec<Plek> {
+    blokken.iter().filter(|b| b.is_zichtbaar()).map(|b| b.plek).collect()
+}
+
 /// Wat een Blok toont. Lettertypes, logo's en foto's zijn bestandsnamen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Inhoud {
@@ -1388,6 +1488,8 @@ pub enum Inhoud {
         /// Het vlak erachter (Vlak uit de Stijl) met zijn dekking in procent.
         vlakkleur: Kleur,
         dekking: u8,
+        /// [`Stijl::kleinste_letter`].
+        kleinste_letter: u16,
     },
     /// Leeg: niets te tonen (geen Kabinet of geen Eerste Kamer-set).
     Kabinetsteller {
@@ -1399,6 +1501,8 @@ pub enum Inhoud {
         tekstkleur: Kleur,
         /// De kleur van de streep bij de Meerderheid en van "meerderheid" (Accent uit de Stijl).
         accentkleur: Kleur,
+        /// [`Stijl::kleinste_letter`].
+        kleinste_letter: u16,
     },
     /// Leeg zonder Stemming.
     Namenlijst {
@@ -1665,19 +1769,27 @@ impl Sjabloon {
                 .chain(i.restzetel_voetnoot.then(|| details.restzetelregel()).flatten());
             let regels: Vec<_> = regels.collect();
             if !regels.is_empty() {
-                // rechtsboven staat misschien al de kleine Kabinetsteller: de regels komen eronder
-                let onder_teller = blokken.iter()
-                    .filter(|b| matches!(&b.inhoud, Inhoud::Kabinetsteller { kamers, .. } if !kamers.is_empty()))
-                    .map(|b| b.plek.y + b.plek.hoogte as i32 + 10)
-                    .filter(|&onder| onder < 540)
-                    .max();
-                let boven = onder_teller.unwrap_or(52);
+                // rechtsboven staat misschien al iets (de kleine Kabinetsteller, het logo van de
+                // omroep, een naambalk): de regels komen eronder, net als de legenda op de Kaart
+                let hoogte = 39 * regels.len() as u32;
+                let mut boven = MELDING_BOVEN;
+                while let Some(onder) = blokken
+                    .iter()
+                    .filter(|b| b.is_zichtbaar() && !b.is_waas())
+                    .filter(|b| plek(1000, boven, 824, hoogte).raakt(&b.plek, 0))
+                    .map(|b| b.plek.onder() + 10)
+                    .max()
+                    .filter(|&onder| onder > boven && onder < 540)
+                {
+                    boven = onder;
+                }
                 let mut toevoegingen = Vec::new();
                 if self.achtergrond == Achtergrond::Zaal && !i.meerderheidsbouwer {
-                    toevoegingen.push(match onder_teller {
-                        // de teller heeft al een waas: deze reikt alleen verder omlaag
-                        Some(_) => waas_boven(boven as u32 + 160, 50),
-                        None => waas_boven(210, 78),
+                    toevoegingen.push(if boven > MELDING_BOVEN {
+                        // wat erboven staat heeft meestal al een waas: deze reikt verder omlaag
+                        waas_boven(boven as u32 + 160, 50)
+                    } else {
+                        waas_boven(210, 78)
                     });
                 }
                 for (n, tekst) in regels.into_iter().enumerate() {
@@ -2218,6 +2330,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 naamkleur: stijl.kleur(Stijlkleur::Tekst),
                 vlakkleur: stijl.kleur(Stijlkleur::Vlak),
                 dekking: *dekking,
+                kleinste_letter: stijl.kleinste_letter,
             }
         }
         Bloksoort::Kabinetsteller { formaat, letter, naamletter, tweede_kamer, verschil } => Inhoud::Kabinetsteller {
@@ -2227,6 +2340,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             naamletter: naamletter.in_stijl(stijl),
             tekstkleur: stijl.kleur(Stijlkleur::Tekst),
             accentkleur: stijl.kleur(Stijlkleur::Accent),
+            kleinste_letter: stijl.kleinste_letter,
         },
         Bloksoort::Partijlogo { bron, hoek } => match partij_van(*bron) {
             Some(p) => Inhoud::Partijlogo {

@@ -4,7 +4,7 @@
 // Rechts: Directe Inspector — direct gekoppeld aan Preview (geen verwarrend 3e minischermpje):
 //        standaard "Camera blijft lopen" zodat je een Graphic direct over een lopend pannetje legt.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { DOORREKENING, doorrekeningMelding, hoogsteSet, onderdelen, provincies, setsIn } from "../cijfers/onderdelen";
+import { DOORREKENING, doorrekeningMelding, hoogsteSet, onderdelen, setsIn } from "../cijfers/onderdelen";
 import { createPortal } from "react-dom";
 import {
   Camera,
@@ -26,23 +26,26 @@ import {
 import { graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
 import { kabinetsregel, kabinetstelling, kanKabinetsteller } from "../kabinet/kabinetsteller";
 import { stoelVan } from "../persoonskaart/persoonskaart";
-import { filterPresets, GROEPEN, presetTitel, statusVan } from "../presets/presets";
+import { filterPresets, GROEPEN, presetInhoud, presetTitel, statusVan } from "../presets/presets";
 import type { Groep } from "../presets/presets";
 import { Schets } from "../presets/Schets";
 import {
   BOVEN_HET_PANEEL,
   BOVEN_HET_PANEEL_NAAM,
   cameraProfielVanGraphic,
+  coalitieGroepNaam,
   gerichteBewegingNaam,
   passendeCameraKeuzes,
 } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
 import { biedHerstel } from "../regie/herstel";
+import { TK_MEERDERHEID } from "../coalitie/meerderheid";
 import { useRegie } from "../regie/regie";
 import { PRESETS } from "../regie/take";
 import {
   PROVINCIEBALK,
   filterOpOnderdeel,
+  onderdelenVoorSjabloon,
   onderdeelPillen,
   onderdeelVanGraphic,
   provincieKlik,
@@ -66,7 +69,7 @@ const CAMERA_GROEPEN: { soort: Camerakeus["soort"]; label: string }[] = [
   { soort: "Partijbeweging", label: "Bewegingen naar de Partij" },
   { soort: "Stoelbeweging", label: "Bewegingen naar de Stoel" },
   { soort: "Zaalbeweging", label: "Zetelverdeling-bewegingen" },
-  { soort: "Coalitiebeweging", label: "Coalitie & 76-grens" },
+  { soort: "Coalitiebeweging", label: "Coalitie & meerderheid" },
   { soort: "Paneelbeweging", label: "Bewegingen boven het paneel" },
   { soort: "Standpunt", label: "Standpunten" },
   { soort: "Camerarit", label: "Cameraritten" },
@@ -76,7 +79,7 @@ function cameraLabelKort(stand: Stand, letter: string | undefined): string {
   if (!letter) return "";
   if (letter === BLIJF) return "Loopt door";
   if (letter === BOVEN_HET_PANEEL) return BOVEN_HET_PANEEL_NAAM;
-  const gericht = gerichteBewegingNaam(letter, stand.uitzendmodus === "ProvincialeStaten");
+  const gericht = gerichteBewegingNaam(letter, stand.zaalplattegrond);
   if (gericht) return gericht;
   const sp = stand.standpunten.find((p) => p.letter === letter);
   if (sp) return sp.toets ?? sp.letter;
@@ -123,8 +126,6 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const kamer = ps ? "EersteKamer" : "TweedeKamer";
   // in Provinciale Staten kiest de Regie het onderdeel van de set: de Eerste Kamer of een Provincie
   const [onderdeelKeuze, setOnderdeelKeuze] = useState<Onderdeel>("EersteKamer");
-  const setOnderdeel = ps ? onderdeelKeuze : kamer;
-  const grafiekSets = useMemo(() => stand ? setsIn(stand.cijfers, setOnderdeel) : [], [stand?.cijfers, setOnderdeel]);
 
   // Media Pool UI state
   const [weergave, setWeergave] = useState<"kaarten" | "lijst">(() =>
@@ -144,6 +145,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const [bewerkPresetNr, setBewerkPresetNr] = useState<number | null>(null);
   const [presetNaam, setPresetNaam] = useState("");
   const [sjabloonKeuze, setSjabloonKeuze] = useState<TemplateKeuze>("Titelkaart");
+  const aangebodenOnderdelen = onderdelenVoorSjabloon(sjabloonKeuze);
+  const setOnderdeel = !ps ? kamer : aangebodenOnderdelen.includes(onderdeelKeuze) ? onderdeelKeuze : "EersteKamer";
+  const grafiekSets = useMemo(() => stand ? setsIn(stand.cijfers, setOnderdeel) : [], [stand?.cijfers, setOnderdeel]);
   const [kop, setKop] = useState("");
   const [regel, setRegel] = useState("");
   const [setId, setSetId] = useState("");
@@ -287,7 +291,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   const passendeOpties = useMemo(() => {
     if (!stand) return [];
-    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel).filter((k) => k.letter !== BLIJF);
+    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel, stand.zaalplattegrond).filter((k) => k.letter !== BLIJF);
   }, [stand?.standpunten, stand?.cameraritten, cameraProfiel]);
 
   const standaardVoorConcept = useMemo(() => {
@@ -523,6 +527,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         zonder_graphic: zonderGraphic,
         standpunt: effectiefStandpunt,
         stoelbeeld: stoelbeeldDraft,
+        // de Inspector bewerkt het Kaartbeeld niet: dat van de Preset blijft staan
+        kaartbeeld: stand?.presets.find((p) => p.nummer === bewerkPresetNr)?.kaartbeeld,
         overgang: overgangKeuze || undefined,
         overvloei_ms: overgangKeuze === "Overvloeien" ? fadeMs : undefined,
       },
@@ -544,11 +550,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           {
             soort: "BewaarPresetUitgebreid",
             naam: p.naam,
-            graphic: p.zonder_graphic ? undefined : p.graphic,
-            standpunt: p.standpunt,
-            stoelbeeld: p.stoelbeeld,
-            overgang: p.overgang,
-            overvloei_ms: p.overvloei_ms,
+            ...presetInhoud(p),
           },
           PRESETS,
         ),
@@ -560,11 +562,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       {
         soort: "BewaarPresetUitgebreid",
         naam: `${presetTitel(p, stand)} (kopie)`,
-        graphic: p.zonder_graphic ? undefined : p.graphic,
-        standpunt: p.standpunt,
-        stoelbeeld: p.stoelbeeld,
-        overgang: p.overgang,
-        overvloei_ms: p.overvloei_ms,
+        ...presetInhoud(p),
       },
       PRESETS,
     );
@@ -578,12 +576,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         soort: "BewerkPreset",
         nummer: p.nummer,
         naam: nieuw || undefined,
-        graphic: p.zonder_graphic ? undefined : p.graphic,
+        ...presetInhoud(p),
         zonder_graphic: !!p.zonder_graphic,
-        standpunt: p.standpunt,
-        stoelbeeld: p.stoelbeeld,
-        overgang: p.overgang,
-        overvloei_ms: p.overvloei_ms,
       },
       PRESETS,
     );
@@ -922,7 +916,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                     : cameraProfiel === "HeleZaal"
                       ? "Zetelverdeling"
                       : cameraProfiel === "CoalitieZaal"
-                        ? (ps ? "Meerderheidsgrens" : "Coalitie & 76")
+                        ? `Coalitie & ${stand.zaalplattegrond?.meerderheid ?? TK_MEERDERHEID}`
                         : cameraProfiel === "BovenPaneel"
                           ? "Boven paneel"
                           : "Wissel camera"}
@@ -937,7 +931,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   onChange={(e) => setStandpuntKeuze(e.target.value)}
                   aria-label="Kies passende camerabeweging of Standpunt"
                 >
-                  {CAMERA_GROEPEN.filter((g) => passendeOpties.some((o) => o.soort === g.soort)).map((g) => (
+                  {CAMERA_GROEPEN.filter((g) => passendeOpties.some((o) => o.soort === g.soort)).map((g) => ({
+                    ...g,
+                    label: g.soort === "Coalitiebeweging" ? coalitieGroepNaam(stand.zaalplattegrond) : g.label,
+                  })).map((g) => (
                     <optgroup key={g.soort} label={g.label}>
                       {passendeOpties
                         .filter((o) => o.soort === g.soort)
@@ -1044,14 +1041,14 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   <select
                     id="insp-onderdeel"
                     className="select"
-                    value={onderdeelKeuze}
+                    value={setOnderdeel}
                     onChange={(e) => {
                       setOnderdeelKeuze(e.target.value as Onderdeel);
                       setSetId("");
                       setTweedeSetId("");
                     }}
                   >
-                    {(["EersteKamer", ...provincies] as Onderdeel[]).map((o) => (
+                    {aangebodenOnderdelen.map((o) => (
                       <option key={o} value={o}>
                         {onderdelen[o].naam}
                       </option>
@@ -1071,7 +1068,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   {sjabloonKeuze === "Zetelverdeling" && !ps && <option value="huidige-kamer">Huidige Kamer</option>}
                 </select>
                 {doorrekeningGeblokkeerd && stand && <small className="muted">{doorrekeningMelding(stand.cijfers)}</small>}
-                {ps && grafiekSets.length === 0 && <small className="muted">Nog geen cijfers voor {onderdelen[onderdeelKeuze].naam}</small>}
+                {ps && grafiekSets.length === 0 && <small className="muted">Nog geen cijfers voor {onderdelen[setOnderdeel].naam}</small>}
               </div>
               </>
             )}

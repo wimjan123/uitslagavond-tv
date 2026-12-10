@@ -225,9 +225,10 @@ impl Cijfers {
         self.sets.iter().filter(move |s| s.onderdeel == onderdeel)
     }
 
+    /// De betrouwbaarste actuele set met cijfers: een net aangemaakte lege set telt niet mee.
     pub fn hoogste_set(&self, onderdeel: Onderdeel) -> Option<&Cijferset> {
         self.sets_in(onderdeel)
-            .filter(|s| !s.historisch)
+            .filter(|s| !s.historisch && s.totaal() > 0)
             .max_by_key(|s| (s.soort.bronrang(), &s.tijd))
     }
 

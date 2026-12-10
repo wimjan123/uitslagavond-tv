@@ -30,7 +30,13 @@ const ONDERWEG: u8 = 4;
 /// Kwaliteit van de JPEG (1 tot 100).
 const KWALITEIT: u8 = 84;
 
-pub struct VoorbeeldPlugin;
+pub struct VoorbeeldPlugin {
+    /// Of het Voorbeeld zijn kleine beelden naar de server stuurt. Niet met `--beeld` of
+    /// `--reeks`: die vangen zelf het beeld van het Voorbeeld, en twee vangsten van hetzelfde
+    /// beeld in één ronde laten Bevy er één weggooien ("Duplicate render target"), waarna de
+    /// Renderer bleef wachten.
+    pub stuur_beelden: bool,
+}
 
 impl Plugin for VoorbeeldPlugin {
     fn build(&self, app: &mut App) {
@@ -41,8 +47,10 @@ impl Plugin for VoorbeeldPlugin {
         app.insert_resource(EtherDoel(ether))
             .insert_resource(WandDoel(wand))
             .init_resource::<Vangsten>()
-            .add_systems(Startup, (maak_ether_camera, maak_wand_camera))
-            .add_systems(Update, vang.run_if(on_timer(ELKE)));
+            .add_systems(Startup, (maak_ether_camera, maak_wand_camera));
+        if self.stuur_beelden {
+            app.add_systems(Update, vang.run_if(on_timer(ELKE)));
+        }
     }
 }
 

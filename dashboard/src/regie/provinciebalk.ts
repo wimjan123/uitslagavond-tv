@@ -9,6 +9,7 @@ import type { Onderdeel } from "../typen/Onderdeel";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
 import { NEDERLAND, provinciesleutel } from "./kaart.ts";
+import { takeStandpunt } from "../graphic.ts";
 
 /** De korte codes van de Provincies op de balk en de Kaart. */
 export const PROVINCIECODE: Record<string, string> = {
@@ -55,15 +56,6 @@ export interface Provinciestatus {
 }
 
 /** Het Kaart-Standpunt dat in Preview klaarstaat: los, of dat van de klaargezette Graphic. */
-function klaarStandpunt(stand: Pick<Stand, "camera" | "klaar" | "cijfers">): string | null {
-  if (stand.camera.klaar_standpunt) return stand.camera.klaar_standpunt;
-  const k = stand.klaar;
-  if (!k) return null;
-  if (k.standpunt) return k.standpunt;
-  const o = provincieVanGraphic(k.graphic, stand.cijfers);
-  return o ? provinciesleutel(o) : null;
-}
-
 export function provincieStatus(
   stand: Pick<Stand, "cijfers" | "camera" | "klaar">,
   onderdeel: Onderdeel | null,
@@ -73,7 +65,7 @@ export function provincieStatus(
   return {
     stip: !onderdeel ? null : !set ? "geen" : set.soort === "uitslag" ? "uitslag" : "voorlopig",
     soort: set ? bronsoorten[set.soort].naam : null,
-    klaar: klaarStandpunt(stand) === sleutel,
+    klaar: takeStandpunt(stand) === sleutel,
     live: stand.camera.standpunt === sleutel,
   };
 }
@@ -147,4 +139,11 @@ export function filterOpOnderdeel<P extends Preset>(
 ): P[] {
   if (filter === null) return [...presets];
   return presets.filter((p) => (onderdeelVanPreset(p, stand) ?? "overig") === filter);
+}
+
+/** De onderdelen die de Inspector bij een Sjabloon aanbiedt (PS). De Zetelverdeling en de
+ *  Kabinetsstand kleuren de Zaal; Provinciale Staten hebben geen eigen Zaal. */
+export function onderdelenVoorSjabloon(sjabloon: string): Onderdeel[] {
+  if (sjabloon === "Zetelverdeling" || sjabloon === "Kabinetsstand") return ["EersteKamer"];
+  return ["EersteKamer", ...provincies];
 }

@@ -172,7 +172,7 @@ export function ZaalCameraWerkruimte() {
         <div className="zaal-scroll">
           {regie.melding?.bij === CAMERA && <div className="melding-balk">{regie.melding.tekst}</div>}
 
-          {/* Interactieve 150-stoelen Zaalplattegrond */}
+          {/* Interactieve Zaalplattegrond (Stoelen uit het zaalprofiel) */}
           <div className="plattegrond-wrap">
             <svg viewBox={ps ? boogWeergave : "-12 -14 24 22"} role="img" aria-label={ps ? "Plattegrond van de Eerste Kamer" : "Plattegrond van de Zaal"}>
               {/* Halve cirkel achtergrond */}

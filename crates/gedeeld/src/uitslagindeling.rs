@@ -410,6 +410,8 @@ impl Zetelstand {
     /// Zetels.
     pub fn plaatsen_van(&self, partij: &str) -> Option<(usize, usize)> {
         if let Some(stoelen) = &self.stoelen {
+            // Het Stoelenplan bestaat alleen in de Tweede Kamerzaal ([`crate::Stoel::alle`]); de
+            // server weigert het in Provinciale Staten (`Stand::alleen_tweede_kamer`, ADR 0006).
             let volgorde = stoelen_van_links_naar_rechts();
             let van_haar: Vec<usize> = (0..volgorde.len())
                 .filter(|&r| stoelen.get(volgorde[r]).and_then(|p| p.as_deref()) == Some(partij))

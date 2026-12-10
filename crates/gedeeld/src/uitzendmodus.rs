@@ -25,14 +25,35 @@ pub struct Zaalplattegrond {
     pub stoelen: Vec<[f32; 2]>,
     pub stoelvolgorde: Vec<usize>,
     pub meerderheid: u32,
+    /// Naam en toelichting van de gerichte bewegingen die van de Zaal afhangen (Zetelverdeling,
+    /// Coalitie en paneel), zoals "Coalitie richting de 38-grens". Het dashboard gebruikt die in
+    /// plaats van de vaste namen van de Tweede Kamer (ADR 0006).
+    #[serde(default)]
+    pub bewegingen: Vec<Bewegingsnaam>,
+}
+
+/// De naam van een gerichte beweging in één Zaal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Bewegingsnaam {
+    pub sleutel: String,
+    pub naam: String,
+    pub toelichting: String,
 }
 
 impl From<&Zaalprofiel> for Zaalplattegrond {
     fn from(profiel: &Zaalprofiel) -> Self {
+        use crate::camera::{Coalitiebeweging, Paneelbeweging, Zaalbeweging};
+        let naam = |sleutel: &str, naam: String, toelichting: String| Bewegingsnaam { sleutel: sleutel.into(), naam, toelichting };
+        let bewegingen = Zaalbeweging::ALLE.iter().map(|b| naam(b.sleutel(), b.naam().into(), b.toelichting(profiel)))
+            .chain(Coalitiebeweging::ALLE.iter().map(|b| naam(b.sleutel(), b.naam(profiel), b.toelichting(profiel))))
+            .chain(Paneelbeweging::ALLE.iter().map(|b| naam(b.sleutel(), b.naam().into(), b.toelichting(profiel))))
+            .collect();
         Self {
             stoelen: profiel.stoelen.iter().map(|plek| [plek.positie[0], plek.positie[2]]).collect(),
             stoelvolgorde: profiel.stoelvolgorde.clone(),
             meerderheid: profiel.meerderheid,
+            bewegingen,
         }
     }
 }

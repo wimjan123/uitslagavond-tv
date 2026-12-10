@@ -216,3 +216,20 @@ fn de_tablet_tikt_partijen_aan_in_de_meerderheidsbouwer_en_herstelt_het_kabinet(
     assert_eq!(p.stand.coalitie_keuze, None, "terug naar het Kabinet");
     assert!(p.stand.ether.is_none());
 }
+
+#[test]
+fn een_kaarttik_vervangt_een_klaargezette_graphic_zodat_take_alleen_de_kaart_toont() {
+    let mut p = ps();
+    let titel = Graphic::Titelkaart { kop: "Klaar bij de Regie".into(), regel: "Voorbeeldgegevens".into() };
+    p.doe(&regie(), Opdracht::ZetKlaar { graphic: titel, standpunt: None }).unwrap();
+    assert!(p.stand.klaar.is_some());
+
+    p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: "kaart-PV26".into(), kaartbeeld: sterkte("beta") }).unwrap();
+    assert!(p.stand.klaar.is_none(), "de tik vervangt het Voorbeeld, de oude Graphic gaat niet mee de Ether in");
+    assert!(p.stand.klaar_stoelbeeld.is_none());
+
+    p.doe(&regie(), Opdracht::Toon { versie: None }).unwrap();
+    assert!(p.stand.ether.is_none(), "Take zet alleen de kaartzoom in de Ether");
+    assert_eq!(p.stand.ether_kaartbeeld, Some(sterkte("beta")));
+    assert_eq!(p.stand.camera.standpunt, "kaart-PV26");
+}

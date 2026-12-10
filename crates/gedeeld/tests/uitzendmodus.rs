@@ -123,3 +123,18 @@ fn een_oude_stand_is_tweede_kamer_en_een_ronde_wisselen_bewaart_de_camera_en_pre
     assert_eq!(stand.standpunten[0].naam, naam);
     assert_eq!(stand.presets.len(), 1);
 }
+
+#[test]
+fn de_plattegrond_noemt_de_bewegingen_naar_de_meerderheid_van_de_zaal() {
+    let mut stand = Stand::default();
+    stand.voer_uit(&Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten }, &HERKOMST).unwrap();
+    let plattegrond = stand.zaalplattegrond.as_ref().expect("in PS staat de plattegrond op de draad");
+    let naam = |sleutel: &str| plattegrond.bewegingen.iter().find(|b| b.sleutel == sleutel).map(|b| b.naam.as_str());
+    assert_eq!(naam("coalitie-grens"), Some("Coalitie richting de 38-grens"));
+    assert_eq!(naam("coalitie-bovenaf"), Some("Hoog op coalitie en 38-lijn"));
+    assert!(plattegrond.bewegingen.iter().all(|b| !b.toelichting.contains("76") && !b.toelichting.contains("150")));
+    // oude JSON zonder bewegingen blijft leesbaar
+    let oud: gedeeld::uitzendmodus::Zaalplattegrond =
+        serde_json::from_str(r#"{"stoelen":[],"stoelvolgorde":[],"meerderheid":38}"#).unwrap();
+    assert!(oud.bewegingen.is_empty());
+}

@@ -3,21 +3,13 @@ import { Check, RotateCcw, Send, Settings2 } from "lucide-react";
 import { doetMee, doorrekeningMelding, hoogsteSet } from "../cijfers/onderdelen";
 import { wissel } from "../coalitie/coalitie";
 import type { Coalitiegraphic } from "../coalitie/coalitie";
-import { EK_MEERDERHEID, TK_MEERDERHEID, eersteKamerSets, kamerTegels, meerderheidskeuze, totalen } from "../coalitie/meerderheid";
+import { EK_MEERDERHEID, TK_MEERDERHEID, TK_ZETELS, eersteKamerSets, meerderheidGraphic, meerderheidskeuze, meerderheidTegels, totalen } from "../coalitie/meerderheid";
+import { Meerderheidsspoor } from "../coalitie/Meerderheidsspoor";
 import type { KamerTegel } from "../coalitie/meerderheid";
 import { useRegie } from "../regie/regie";
 import type { Partij } from "../typen/Partij";
-import type { Stand } from "../typen/Stand";
 
 const BIJ = "coalitie";
-
-function meerderheidGraphic(bron: Stand["klaar"] | Stand["ether"]): { id: number; graphic: Coalitiegraphic } | undefined {
-  if (!bron) return undefined;
-  const { graphic } = bron;
-  if (graphic.sjabloon === "Coalitie" || graphic.sjabloon === "Coalitiebalk") {
-    return { id: bron.id, graphic };
-  }
-}
 
 function Zetelschaal({ naam, aantal, grens, capaciteit, tegels, gekozen, kamer }: {
   naam: string;
@@ -39,12 +31,7 @@ function Zetelschaal({ naam, aantal, grens, capaciteit, tegels, gekozen, kamer }
             <span className="meerderheid-marge">{aantal >= grens ? "Meerderheid" : `${grens - aantal} tekort`}</span>
           </span>}
       </div>
-      <div className="meerderheid-spoor" aria-hidden="true">
-        {tegels.filter((t) => gekozen.has(t.partij.sleutel) && t[kamer] > 0).map((t) => (
-          <span key={t.partij.sleutel} style={{ backgroundColor: t.partij.kleur, width: `${t[kamer] / capaciteit * 100}%` }} />
-        ))}
-        <i style={{ left: `${grens / capaciteit * 100}%` }} />
-      </div>
+      <Meerderheidsspoor tegels={tegels} gekozen={gekozen} kamer={kamer} capaciteit={capaciteit} drempel={grens} />
     </div>
   );
 }
@@ -93,24 +80,13 @@ export function MeerderheidWerkruimte() {
   const sets = eersteKamerSets(stand.cijfers);
   const set = sets.find((s) => s.id === (setKeuze || actief?.graphic.set)) ?? hoogsteSet(sets) ?? sets[0];
   const vorm = vormKeuze ?? actief?.graphic.sjabloon ?? "Coalitie";
-  const zelfdeSet = actief?.graphic.set === set?.id;
-  const snapshot = zelfdeSet ? actief?.graphic.cijfers : undefined;
   const pastVorm = (bron: typeof actief) => bron?.graphic.set === set?.id && bron?.graphic.sjabloon === vorm;
   const previewDoel = pastVorm(preview) ? preview : undefined;
   const liveDoel = pastVorm(live) ? live : undefined;
   const beideDoelen = previewDoel && liveDoel && previewDoel.id !== liveDoel.id;
   const instellingenVoor = beideDoelen && tkDoel === "live" ? liveDoel : previewDoel ?? liveDoel;
   const tkAan = instellingenVoor ? !instellingenVoor.graphic.zonder_tk_context : tkVoorNieuweGraphic;
-  const context = snapshot?.coalitiecontext ?? stand.coalitiecontext;
-  const tk = context?.tweede_kamer;
-  const info = new Map(stand.cijfers.partijen.map((p) => [p.sleutel, p]));
-  for (const p of [...(snapshot?.partijen ?? []), ...(tk?.partijen ?? [])]) info.set(p.sleutel, p);
-  const tegels = kamerTegels({
-    partijen: [...info.values()],
-    ek: (snapshot?.set ?? set)?.zetels,
-    tk: tk?.set.zetels,
-    koppelingen: context?.koppelingen,
-  });
+  const { tegels, tk } = meerderheidTegels(stand, set, actief?.graphic);
   const selectie = meerderheidskeuze(stand, actief?.graphic);
   const gekozen = new Set(selectie);
   const telling = totalen(tegels, selectie);
@@ -181,7 +157,7 @@ export function MeerderheidWerkruimte() {
       <div className="meerderheid-schalen">
         <Zetelschaal naam="Eerste Kamer" aantal={set ? telling.ek : undefined} grens={EK_MEERDERHEID} capaciteit={75}
           tegels={tegels} gekozen={gekozen} kamer="ek" />
-        <Zetelschaal naam="Tweede Kamer" aantal={tk ? telling.tk : undefined} grens={TK_MEERDERHEID} capaciteit={150}
+        <Zetelschaal naam="Tweede Kamer" aantal={tk ? telling.tk : undefined} grens={TK_MEERDERHEID} capaciteit={TK_ZETELS}
           tegels={tegels} gekozen={gekozen} kamer="tk" />
       </div>
 

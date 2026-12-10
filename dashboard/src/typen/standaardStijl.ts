@@ -42,8 +42,13 @@ export const STANDAARD_STIJL: Stijl = {
   "kaart": {
     "zee": "#0f2740",
     "grens": "#ffffff",
-    "neutraal": "#3d4654"
-  }
+    "neutraal": "#3d4654",
+    "binnen": "#d9dce3",
+    "winst": "#2fa84f",
+    "verlies": "#d8343a",
+    "sterkte_vanaf": 12
+  },
+  "kleinste_letter": 22
 };
 
 /** De lettertypes die in elke Renderer zitten. */

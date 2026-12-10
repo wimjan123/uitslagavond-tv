@@ -18,7 +18,7 @@ use ts_rs::TS;
 
 use crate::cijfers::Cijfers;
 use crate::kamer::{Kamer, Kamerlid};
-use crate::uitslagindeling::{Volgorde, stoelen_van_links_naar_rechts};
+use crate::uitslagindeling::Volgorde;
 use crate::stoelenplan::Stoelenplan;
 use crate::{Graphic, Indeling};
 
@@ -62,6 +62,8 @@ pub struct Stoelbron<'a> {
     pub zaal: &'a Stoelenplan,
     /// De Uitslagindeling van nu.
     pub volgorde: &'a Volgorde,
+    /// De Zaal waarin de stemming kleurt (ADR 0006).
+    pub profiel: &'a crate::zaalprofiel::Zaalprofiel,
 }
 
 /// Eén punt op de Stemmingslijst zoals de open data het geeft (een `Zaak`).
@@ -233,13 +235,13 @@ impl Stemgedrag {
     /// van links naar rechts in de volgorde van de Uitslagindeling. Bij een hoofdelijke stemming
     /// krijgen de Kamerleden binnen hun blok op volgorde van de kieslijst een Stoel, met hun eigen
     /// stem; anders heeft niemand een Stoel en kleurt een afwijkende stem niets.
-    fn stoelen_in_uitslagindeling(&self, kamer: &Kamer, volgorde: &Volgorde) -> Vec<Option<Stem>> {
-        let mut uit = vec![None; crate::zaalprofiel::STANDAARD.stoelaantal];
+    fn stoelen_in_uitslagindeling(&self, kamer: &Kamer, volgorde: &Volgorde, profiel: &crate::zaalprofiel::Zaalprofiel) -> Vec<Option<Stem>> {
+        let mut uit = vec![None; profiel.stoelaantal];
         let mut fracties: Vec<_> = kamer.fracties.iter().collect();
         fracties.sort_by_key(|f| {
             kamer.partij_van.get(&f.id).map_or(usize::MAX, |p| volgorde.plaats(p))
         });
-        let mut stoelen = stoelen_van_links_naar_rechts().into_iter();
+        let mut stoelen = profiel.stoelvolgorde.iter().copied();
         for f in fracties {
             let leden = if self.hoofdelijk { op_kieslijst(kamer, &f.id) } else { Vec::new() };
             let fractie = self.stem_van(&f.id);
@@ -607,7 +609,7 @@ impl Stemmingsuitslag {
                 .into_iter()
                 .map(|k| k.and_then(|k| sg.stem_van_kamerlid(k)))
                 .collect(),
-            Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => sg.stoelen_in_uitslagindeling(kamer, bron.volgorde),
+            Indeling::Uitslagindeling | Indeling::VasteUitslagvolgorde => sg.stoelen_in_uitslagindeling(kamer, bron.volgorde, bron.profiel),
         };
         let kamerleden = kamer
             .fracties

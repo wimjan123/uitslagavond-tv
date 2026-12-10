@@ -2,6 +2,24 @@
 
 /**
  * De kleuren van de Kaart (variant B van het kaartprototype): de zee eromheen, de
- * provinciegrenzen en een gebied zonder cijfers.
+ * provinciegrenzen, een gebied zonder cijfers, en de schalen van het Kaartbeeld. Een Stijl van
+ * vóór de schaalkleuren krijgt de standaard.
  */
-export type Kaartstijl = { zee: string, grens: string, neutraal: string, };
+export type Kaartstijl = { zee: string, grens: string, neutraal: string, 
+/**
+ * Een gebied waar de uitslag binnen is, en het lichte begin van de schalen van
+ * Partijsterkte en Winst en verlies.
+ */
+binnen?: string, 
+/**
+ * Volle winst bij Winst en verlies.
+ */
+winst?: string, 
+/**
+ * Vol verlies bij Winst en verlies.
+ */
+verlies?: string, 
+/**
+ * Bij Partijsterkte: hoeveel procent partijkleur een aandeel van nul al krijgt.
+ */
+sterkte_vanaf?: number, };

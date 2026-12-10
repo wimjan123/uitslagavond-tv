@@ -314,14 +314,14 @@ fn het_kaartbeeld_rekent_alle_vier_de_kleurmodi_uit_de_stand() {
     p.stand.cijfers.sets.push(set);
     for modus in Kaartmodus::ALLE {
         let kb = Kaartbeeld { modus, partij: Some("bbb".into()), vergelijk_jaar: Some(2023), ..Default::default() };
-        let kk = kb.kleuren(&p.stand.cijfers);
+        let kk = kb.kleuren(&p.stand.cijfers, &p.stand.stijl.kaart);
         if modus == Kaartmodus::WinstEnVerlies {
             assert!(kk.provincies.is_empty(), "geen uitslag van 2023: neutraal");
             continue;
         }
         assert!(kk.provincies.contains_key(&gedeeld::onderdeel::Onderdeel::PV26), "{modus:?}");
         assert!(kk.gemeenten.contains_key("GM0344"), "{modus:?}");
-        assert!(kb.legenda(&p.stand.cijfers, Some(gedeeld::onderdeel::Onderdeel::PV26)).is_some(), "{modus:?}");
+        assert!(kb.legenda(&p.stand.cijfers, Some(gedeeld::onderdeel::Onderdeel::PV26), &p.stand.stijl.kaart).is_some(), "{modus:?}");
     }
 }
 

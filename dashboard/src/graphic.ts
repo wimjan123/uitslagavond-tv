@@ -5,6 +5,7 @@ import type { Stand } from "./typen/Stand";
 import type { Stemmingsuitslag } from "./typen/Stemmingsuitslag";
 import { coalitieTekst } from "./coalitie/coalitie.ts";
 import { provincieVanGraphic } from "./regie/provinciebalk.ts";
+import { geldendSjabloon } from "./vormgeving/sjablonen.ts";
 import type { Cijfers } from "./typen/Cijfers";
 
 /** De naam van het Sjabloon. Een eigen Sjabloon heet zoals in `sjablonen` (de bewerkte Sjablonen van de Stand). */
@@ -79,6 +80,27 @@ export function alsStemmingsjabloon(u: Stemmingsuitslag, sjabloon: Stemmingsjabl
 /** Het id van de Stemming waar de Graphic over gaat (gelijk aan `Graphic::stemming`). */
 export function stemmingVan(g: Graphic | undefined): string | null {
   return g && "uitslag" in g ? g.uitslag.stemming : null;
+}
+
+/** Het Standpunt van de klaargezette Graphic (`KlaargezetteGraphic::standpunt` op de server): de
+ * eigen keuze, bij een Provincie haar Kaart-Standpunt, anders dat van het (bewerkte) Sjabloon.
+ * `null` als er geen Graphic klaarstaat. */
+export function klaarGraphicStandpunt(stand: Pick<Stand, "klaar" | "cijfers"> & Partial<Pick<Stand, "sjablonen">>): string | null {
+  const k = stand.klaar;
+  if (!k) return null;
+  if (k.standpunt) return k.standpunt;
+  if (provincieVanGraphic(k.graphic, stand.cijfers)) return standaardStandpunt(k.graphic, stand.cijfers);
+  return (
+    k.standpunt_van_sjabloon ??
+    geldendSjabloon(stand.sjablonen ?? [], sjabloonId(k.graphic))?.standpunt ??
+    standaardStandpunt(k.graphic)
+  );
+}
+
+/** Waar de camera bij Take naartoe gaat: het klaargezette Standpunt, anders dat van de
+ * klaargezette Graphic of Preset, anders blijft hij staan (`blijf`). */
+export function takeStandpunt(stand: Pick<Stand, "camera" | "klaar" | "cijfers"> & Partial<Pick<Stand, "sjablonen">>): string {
+  return stand.camera.klaar_standpunt ?? klaarGraphicStandpunt(stand) ?? "blijf";
 }
 
 /** De letter van het standaard Standpunt van het Sjabloon (gelijk aan `Graphic::standaard_standpunt`).

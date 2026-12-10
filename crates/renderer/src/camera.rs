@@ -50,7 +50,7 @@ pub struct EtherCamera;
 pub struct Cameraplekken {
     pub ether: Option<Camerapunt>,
     pub voorbeeld: Option<Camerapunt>,
-    /// De eigen camera van de Videowand, die de Renderer zelf uitrekent ([`crate::videowand`]).
+    /// De camera van de Videowand, die de server uitrekent zoals die van de Ether (ADR 0002).
     pub videowand: Option<Camerapunt>,
 }
 
@@ -111,26 +111,32 @@ impl Camerabeelden {
         }
     }
 
+    /// De twee standen van de server rond dit moment en hoe ver het ertussen is (0 tot 1).
+    fn rond(&self, moment: Instant) -> Option<(&Camerabeeld, &Camerabeeld, f32)> {
+        let r = self.tikken(moment) + self.klok? - VERTRAGING;
+        match self.reeks.iter().position(|b| b.tik as f64 > r) {
+            None => self.reeks.back().map(|l| (l, l, 1.0)),
+            Some(0) => self.reeks.front().map(|e| (e, e, 0.0)),
+            Some(i) => {
+                let (a, b) = (&self.reeks[i - 1], &self.reeks[i]);
+                Some((a, b, ((r - a.tik as f64) / (b.tik - a.tik) as f64).clamp(0.0, 1.0) as f32))
+            }
+        }
+    }
+
     /// De camera's van de Ether en het Voorbeeld op dit moment, of `None` zonder standen.
     pub fn op(&self, moment: Instant) -> Option<(Camerapunt, Camerapunt)> {
-        let r = self.tikken(moment) + self.klok? - VERTRAGING;
-        let na = self.reeks.iter().position(|b| b.tik as f64 > r);
-        let (a, b) = match na {
-            None => {
-                let l = self.reeks.back()?;
-                return Some((l.ether, l.voorbeeld));
-            }
-            Some(0) => {
-                let e = self.reeks.front()?;
-                return Some((e.ether, e.voorbeeld));
-            }
-            Some(i) => (&self.reeks[i - 1], &self.reeks[i]),
-        };
-        let f = ((r - a.tik as f64) / (b.tik - a.tik) as f64).clamp(0.0, 1.0) as f32;
-        Some((
-            tussen(&a.ether, &b.ether, f),
-            tussen(&a.voorbeeld, &b.voorbeeld, f),
-        ))
+        let (a, b, f) = self.rond(moment)?;
+        Some((tussen(&a.ether, &b.ether, f), tussen(&a.voorbeeld, &b.voorbeeld, f)))
+    }
+
+    /// De camera van de Videowand op dit moment, zoals de server hem uitrekent (ADR 0002).
+    pub fn videowand(&self, moment: Instant) -> Option<Camerapunt> {
+        let (a, b, f) = self.rond(moment)?;
+        match (&a.videowand, &b.videowand) {
+            (Some(x), Some(y)) => Some(tussen(x, y, f)),
+            _ => b.videowand,
+        }
     }
 }
 
@@ -190,6 +196,19 @@ fn zonder_server(standen: &Standen, rol: Rol, profiel: &gedeeld::zaalprofiel::Za
     Camerapunt { wereld, provincie, ..punt(s.camerastand_van(&letter).unwrap_or_else(totaal)) }
 }
 
+/// Waar de camera van de Videowand staat zolang er nog geen stand van de server is: op zijn
+/// Kaart-Standpunt (in Meerderheid heel Nederland). Buiten Provinciale Staten geen.
+fn wand_zonder_server(standen: &Standen) -> Option<Camerapunt> {
+    let s = &standen.huidig.as_ref()?.stand;
+    if s.uitzendmodus != gedeeld::Uitzendmodus::ProvincialeStaten {
+        return None;
+    }
+    let w = &s.videowand;
+    let letter = if w.stand == gedeeld::videowand::Wandstand::Meerderheid { gedeeld::kaart::NEDERLAND } else { w.standpunt.as_str() };
+    let p = s.standpunt(letter).filter(|p| p.wereld == Wereld::Kaart).or_else(|| s.standpunt(gedeeld::kaart::NEDERLAND))?;
+    Some(Camerapunt { stand: p.stand, snede: 0, wereld: Wereld::Kaart, provincie: p.provincie })
+}
+
 fn zet(stand: &Camerastand, t: &mut Transform, p: &mut Projection) {
     let nieuw = transform(stand);
     if *t != nieuw {
@@ -211,13 +230,15 @@ pub(crate) fn zet_camera(
     mut hoofd: Query<(&mut Transform, &mut Projection), (With<HoofdCamera>, Without<EtherCamera>)>,
     mut ether: Query<(&mut Transform, &mut Projection), (With<EtherCamera>, Without<HoofdCamera>)>,
 ) {
-    let (e, v) = beelden.op(Instant::now()).unwrap_or_else(|| {
-        (
+    let nu = Instant::now();
+    let (e, v, videowand) = match beelden.op(nu) {
+        Some((e, v)) => (e, v, beelden.videowand(nu)),
+        None => (
             zonder_server(&standen, Rol::Ether, &profiel.0),
             zonder_server(&standen, Rol::Voorbeeld, &profiel.0),
-        )
-    });
-    let videowand = plekken.videowand;
+            wand_zonder_server(&standen),
+        ),
+    };
     plekken.set_if_neq(Cameraplekken { ether: Some(e), voorbeeld: Some(v), videowand });
     let eigen = if rolinfo.rol == Rol::Voorbeeld { v } else { e };
     // op de Kaart blijft de camera van de Zaal staan waar hij was; de Kaart tekent zijn eigen
@@ -259,7 +280,24 @@ mod tests {
             voorbeeld: punt(-x, 0),
             opname: None,
             voorbeeld_rit: None,
+            videowand: None,
         }
+    }
+
+    #[test]
+    fn de_videowand_volgt_de_camera_die_de_server_uitrekent() {
+        let mut c = Camerabeelden::default();
+        let t0 = c.begin;
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        for n in 0..10u64 {
+            c.neem(Camerabeeld { videowand: Some(punt(100.0 + n as f32, 3)), ..beeld(n, 0.0, 0) }, ms(n * 10));
+        }
+        // net als de Ether vier tikken terug, vloeiend ingevuld
+        let w = c.videowand(ms(95)).unwrap();
+        assert!((w.stand.positie[0] - 105.5).abs() < 1e-3, "{:?}", w.stand.positie);
+        // buiten Provinciale Staten stuurt de server geen wandcamera
+        c.neem(beeld(10, 0.0, 0), ms(100));
+        assert_eq!(c.videowand(ms(500)), None);
     }
 
     #[test]

@@ -5,15 +5,14 @@
 // - 1-klik vergroten, pop-out (/monitors), ▶ Test rit en versleepbare hoogte
 import { useEffect, useRef, useState } from "react";
 import { Camera, ExternalLink, Layers, Map as KaartIcoon, Maximize2, Minimize2, Play, Sparkles } from "lucide-react";
-import { graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
+import { graphicTekst, sjabloonNaam, takeStandpunt } from "../graphic";
 import { BOVEN_HET_PANEEL, BOVEN_HET_PANEEL_NAAM, gerichteBewegingNaam, isGerichteRit } from "../regie/camerarit";
 import { CAMERA, heeftIetsKlaar, klaarStaatInBeeld } from "../regie/take";
 import { kaartbeeldNaam, middelsteLaag } from "../regie/kaart";
 import { useRegie } from "../regie/regie";
-import { geldendSjabloon } from "../vormgeving/sjablonen";
 import type { Stand } from "../typen/Stand";
 import { Schets } from "../presets/Schets";
-import { provincieVanGraphic } from "../regie/provinciebalk";
+import { useSvgkaart } from "../regie/svgkaart";
 
 const BLIJF = "blijf";
 
@@ -21,7 +20,7 @@ function cameraNaam(stand: Stand, letter: string | undefined): { naam: string; i
   const l = letter || stand.camera.standpunt;
   if (l === BLIJF) return { naam: "Camera loopt door", isRit: false, letter: l };
   if (l === BOVEN_HET_PANEEL) return { naam: BOVEN_HET_PANEEL_NAAM, isRit: false, letter: l };
-  const gericht = gerichteBewegingNaam(l, stand.uitzendmodus === "ProvincialeStaten");
+  const gericht = gerichteBewegingNaam(l, stand.zaalplattegrond);
   if (gericht) return { naam: gericht, isRit: isGerichteRit(l), letter: l };
   const sp = stand.standpunten.find((p) => p.letter === l);
   if (sp) return { naam: `${sp.toets ?? sp.letter} · ${sp.naam}`, isRit: false, letter: l };
@@ -60,6 +59,7 @@ interface MonitorenProps {
 
 export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) {
   const regie = useRegie();
+  const svgkaart = useSvgkaart(regie.sleutel);
   const stand = regie.stand?.stand;
   const [focus, setFocus] = useState<"geen" | "Voorbeeld" | "Ether">("geen");
   const [sleept, setSleept] = useState(false);
@@ -101,16 +101,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
   const graphicVerandert = !!(stand?.klaar && !klaarStaatInBeeld(stand));
   const stoelenVeranderen = !!stand?.klaar_stoelbeeld;
 
-  const pCamLetter =
-    stand?.camera.klaar_standpunt ??
-    stand?.klaar?.standpunt ??
-    (stand?.klaar && provincieVanGraphic(stand.klaar.graphic, stand.cijfers)
-      ? standaardStandpunt(stand.klaar.graphic, stand.cijfers)
-      : undefined) ??
-    stand?.klaar?.standpunt_van_sjabloon ??
-    (stand?.klaar
-      ? geldendSjabloon(stand.sjablonen, sjabloonId(stand.klaar.graphic))?.standpunt ?? standaardStandpunt(stand.klaar.graphic)
-      : BLIJF);
+  const pCamLetter = stand ? takeStandpunt(stand) : BLIJF;
   const cameraVerandert =
     !!stand &&
     ((!!stand.camera.klaar_standpunt && stand.camera.klaar_standpunt !== BLIJF) ||
@@ -197,7 +188,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <img className="monitor-img" src={regie.beelden.Voorbeeld} alt="Preview 720p" draggable={false} />
                 ) : stand?.klaar ? (
                   <div className="monitor-schets-wrap">
-                    <Schets graphic={stand.klaar.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
+                    <Schets graphic={stand.klaar.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={svgkaart} />
                   </div>
                 ) : (
                   <div className="monitor-placeholder">
@@ -267,7 +258,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <img className="monitor-img" src={regie.beelden.Ether} alt="Live 720p" draggable={false} />
                 ) : stand?.ether ? (
                   <div className="monitor-schets-wrap">
-                    <Schets graphic={stand.ether.graphic} kleuren={stand.ether.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
+                    <Schets graphic={stand.ether.graphic} kleuren={stand.ether.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={svgkaart} />
                   </div>
                 ) : (
                   <div className="monitor-placeholder">

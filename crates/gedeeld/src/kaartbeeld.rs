@@ -14,7 +14,7 @@ use ts_rs::TS;
 use crate::Kleur;
 use crate::cijfers::{Cijfers, Cijferset, Partij, Soort};
 use crate::onderdeel::Onderdeel;
-use crate::sjabloon::Plek;
+use crate::sjabloon::{Kaartstijl, Plek};
 
 /// Hoe de Kaart kleurt.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -87,14 +87,6 @@ impl Default for Kaartbeeld {
     }
 }
 
-/// De kleur van een gebied waar de uitslag binnen is, in modus [`Kaartmodus::Binnen`], en het
-/// lichte begin van de schaal bij Partijsterkte en Winst en verlies (prototype, zee-achtergrond).
-pub const BINNEN: Kleur = Kleur { r: 0xd9, g: 0xdc, b: 0xe3 };
-/// Volle winst en vol verlies bij [`Kaartmodus::WinstEnVerlies`].
-pub const WINST: Kleur = Kleur { r: 0x2f, g: 0xa8, b: 0x4f };
-pub const VERLIES: Kleur = Kleur { r: 0xd8, g: 0x34, b: 0x3a };
-/// Bij Partijsterkte krijgt een aandeel van nul al een vleugje partijkleur.
-const STERKTE_MIN: f32 = 0.12;
 /// Hoeveel Partijen de legenda bij Grootste Partij hoogstens noemt.
 const LEGENDA_PARTIJEN: usize = 8;
 
@@ -162,17 +154,23 @@ fn partijkleur(cijfers: &Cijfers, sleutel: &str) -> Option<Kleur> {
     cijfers.partij(sleutel)?.kleur.parse().ok()
 }
 
-fn sterktekleur(kleur: Kleur, t: f64) -> Kleur {
-    meng(BINNEN, kleur, STERKTE_MIN + (1.0 - STERKTE_MIN) * t as f32)
+fn sterktekleur(stijl: &Kaartstijl, kleur: Kleur, t: f64) -> Kleur {
+    let vanaf = f32::from(stijl.sterkte_vanaf.min(100)) / 100.0;
+    meng(stijl.binnen, kleur, vanaf + (1.0 - vanaf) * t as f32)
 }
 
-fn verschilkleur(t: f64) -> Kleur {
-    if t >= 0.0 { meng(BINNEN, WINST, t as f32) } else { meng(BINNEN, VERLIES, -t as f32) }
+fn verschilkleur(stijl: &Kaartstijl, t: f64) -> Kleur {
+    if t >= 0.0 { meng(stijl.binnen, stijl.winst, t as f32) } else { meng(stijl.binnen, stijl.verlies, -t as f32) }
 }
 
+/// Een heel getal met "+" ervoor, of een echt minteken (`docs/vormgeving.md`).
 fn met_teken(v: f64) -> String {
     let n = v.round() as i64;
-    if n > 0 { format!("+{n}") } else { n.to_string() }
+    match n {
+        1.. => format!("+{n}"),
+        0 => "0".into(),
+        _ => format!("−{}", n.unsigned_abs()),
+    }
 }
 
 fn procent(aandeel: f64) -> String {
@@ -289,14 +287,14 @@ impl Kaartbeeld {
             .collect()
     }
 
-    fn kleur(&self, cijfers: &Cijfers, meting: &Meting, schaal: f64) -> Option<Kleur> {
+    fn kleur(&self, cijfers: &Cijfers, stijl: &Kaartstijl, meting: &Meting, schaal: f64) -> Option<Kleur> {
         match meting {
             Meting::Grootste { partij, .. } => partijkleur(cijfers, partij),
-            Meting::Binnen => Some(BINNEN),
+            Meting::Binnen => Some(stijl.binnen),
             Meting::Sterkte { aandeel, .. } => {
-                Some(sterktekleur(partijkleur(cijfers, &self.gekozen(cijfers)?.sleutel)?, (aandeel / schaal).min(1.0)))
+                Some(sterktekleur(stijl, partijkleur(cijfers, &self.gekozen(cijfers)?.sleutel)?, (aandeel / schaal).min(1.0)))
             }
-            Meting::Verschil(v) => Some(verschilkleur((v / schaal).clamp(-1.0, 1.0))),
+            Meting::Verschil(v) => Some(verschilkleur(stijl, (v / schaal).clamp(-1.0, 1.0))),
         }
     }
 
@@ -314,13 +312,14 @@ impl Kaartbeeld {
 
     /// De kleuren uit de beste actuele set van elke Provincie ([`Cijfers::hoogste_set`]) en de
     /// gemeentecijfers in die set. Bij Partijsterkte en Winst en verlies hebben de Provincies
-    /// samen één schaal, en de gemeenten van elke Provincie een eigen.
-    pub fn kleuren(&self, cijfers: &Cijfers) -> Kaartkleuren {
+    /// samen één schaal, en de gemeenten van elke Provincie een eigen. De schaalkleuren komen uit
+    /// de Stijl.
+    pub fn kleuren(&self, cijfers: &Cijfers, stijl: &Kaartstijl) -> Kaartkleuren {
         let mut uit = Kaartkleuren::default();
         let provincies = self.provinciemetingen(cijfers);
         let s = schaal(self.modus, provincies.values().filter_map(grootte));
         for (p, m) in &provincies {
-            if let Some(k) = self.kleur(cijfers, m, s) {
+            if let Some(k) = self.kleur(cijfers, stijl, m, s) {
                 uit.provincies.insert(*p, k);
             }
             uit.waarden.insert(*p, Self::waarde(cijfers, m));
@@ -329,7 +328,7 @@ impl Kaartbeeld {
             let gemeenten = self.gemeentemetingen(cijfers, p);
             let s = schaal(self.modus, gemeenten.values().filter_map(grootte));
             for (g, m) in gemeenten {
-                if let Some(k) = self.kleur(cijfers, &m, s) {
+                if let Some(k) = self.kleur(cijfers, stijl, &m, s) {
                     uit.gemeenten.insert(g, k);
                 }
             }
@@ -339,7 +338,7 @@ impl Kaartbeeld {
 
     /// De legenda bij heel Nederland (`focus` leeg), of bij de opgetilde Provincie: met
     /// gemeentecijfers gaat die over de gemeenten. `None` als er niets te tonen is.
-    pub fn legenda(&self, cijfers: &Cijfers, focus: Option<Onderdeel>) -> Option<Legenda> {
+    pub fn legenda(&self, cijfers: &Cijfers, focus: Option<Onderdeel>, stijl: &Kaartstijl) -> Option<Legenda> {
         let per_gemeente = focus.and_then(|p| {
             let m = self.gemeentemetingen(cijfers, p);
             (!m.is_empty()).then_some(m)
@@ -380,7 +379,7 @@ impl Kaartbeeld {
             Kaartmodus::Binnen => Some(Legenda {
                 titel: format!("{gebieden} binnen"),
                 vakken: vec![
-                    Legendavak { kleur: Some(BINNEN), tekst: "Binnen".into() },
+                    Legendavak { kleur: Some(stijl.binnen), tekst: "Binnen".into() },
                     Legendavak { kleur: None, tekst: "Nog niet binnen".into() },
                 ],
             }),
@@ -391,7 +390,7 @@ impl Kaartbeeld {
                 let vakken = [0.0, 0.25, 0.5, 0.75, 1.0]
                     .into_iter()
                     .map(|t| Legendavak {
-                        kleur: Some(sterktekleur(kleur, t)),
+                        kleur: Some(sterktekleur(stijl, kleur, t)),
                         tekst: if t == 0.0 || t == 1.0 { procent(t * s) } else { String::new() },
                     })
                     .collect();
@@ -406,7 +405,7 @@ impl Kaartbeeld {
                 let vakken = [-1.0, -0.5, 0.0, 0.5, 1.0]
                     .into_iter()
                     .map(|t: f64| Legendavak {
-                        kleur: Some(verschilkleur(t)),
+                        kleur: Some(verschilkleur(stijl, t)),
                         tekst: if t.abs() == 0.5 { String::new() } else { format!("{}{eenheid}", met_teken(t * s)) },
                     })
                     .collect();
@@ -457,11 +456,24 @@ impl Legenda {
 }
 
 fn overlapt(a: &Plek, b: &Plek, marge: i32) -> bool {
-    a.x < b.x + b.breedte as i32 + marge
-        && b.x < a.x + a.breedte as i32 + marge
-        && a.y < b.y + b.hoogte as i32 + marge
-        && b.y < a.y + a.hoogte as i32 + marge
+    a.raakt(b, marge)
 }
+
+/// Bij een opgetilde Provincie: bovenin als dat vrij is, anders rechtsonder of linksonder in
+/// de titelveilige rand, onder het vak van de Provincie ([`crate::kaart::VAK_PROVINCIE`]). Nooit
+/// eronder geschoven, want daar ligt de Provincie met haar label; dan liever geen legenda.
+pub fn legendaplek_bij_provincie(breedte: u32, bezet: &[Plek]) -> Option<Plek> {
+    let breedte = breedte.min(1920 - 2 * TITELVEILIG_OPZIJ as u32);
+    let y = 1080 - TITELVEILIG_ONDER - LEGENDA_HOOGTE as i32;
+    let boven = Plek { x: (1920 - breedte as i32) / 2, y: LEGENDA_BOVEN, breedte, hoogte: LEGENDA_HOOGTE };
+    let rechts = Plek { x: 1920 - TITELVEILIG_OPZIJ - breedte as i32, y, breedte, hoogte: LEGENDA_HOOGTE };
+    let links = Plek { x: TITELVEILIG_OPZIJ, ..rechts };
+    [boven, rechts, links].into_iter().find(|p| !bezet.iter().any(|b| overlapt(p, b, LEGENDA_MARGE)))
+}
+
+/// De titelveilige rand opzij en onderin (pixels bij 1080p), zoals de Blokken van de Sjablonen.
+const TITELVEILIG_OPZIJ: i32 = 96;
+const TITELVEILIG_ONDER: i32 = 54;
 
 /// Waar de legenda (zo breed) komt als de Blokken van een actieve Graphic op `bezet` staan:
 /// bovenin in het midden, en anders net onder de Blokken die hem daar raken. `None` als hij zo
@@ -490,6 +502,8 @@ pub fn legendaplek(breedte: u32, bezet: &[Plek]) -> Option<Plek> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const STIJL: Kaartstijl = Kaartstijl::STANDAARD;
     use crate::cijfers::{Cijferset, Partij, Soort};
 
     fn partij(sleutel: &str, kleur: &str) -> Partij {
@@ -553,7 +567,7 @@ mod tests {
 
     #[test]
     fn grootste_partij_kleurt_elke_provincie_en_de_gemeenten_met_cijfers() {
-        let kk = Kaartbeeld::default().kleuren(&cijfers());
+        let kk = Kaartbeeld::default().kleuren(&cijfers(), &STIJL);
         assert_eq!(kk.provincies.keys().copied().collect::<Vec<_>>(), [Onderdeel::PV26, Onderdeel::PV27]);
         assert_eq!(kk.provincies[&Onderdeel::PV26], k("#94c11f"));
         assert_eq!(kk.provincies[&Onderdeel::PV27], k("#1f4e9c"));
@@ -565,30 +579,30 @@ mod tests {
 
     #[test]
     fn binnen_kleurt_licht_waar_cijfers_zijn_en_laat_de_rest_neutraal() {
-        let kk = kaartbeeld(Kaartmodus::Binnen, None).kleuren(&cijfers());
+        let kk = kaartbeeld(Kaartmodus::Binnen, None).kleuren(&cijfers(), &STIJL);
         assert_eq!(kk.provincies.keys().copied().collect::<Vec<_>>(), [Onderdeel::PV26, Onderdeel::PV27]);
-        assert_eq!(kk.provincies[&Onderdeel::PV26], BINNEN);
+        assert_eq!(kk.provincies[&Onderdeel::PV26], STIJL.binnen);
         assert_eq!(kk.gemeenten.len(), 2);
-        assert!(kk.gemeenten.values().all(|&g| g == BINNEN));
+        assert!(kk.gemeenten.values().all(|&g| g == STIJL.binnen));
         assert_eq!(kk.waarden[&Onderdeel::PV27], "binnen");
         assert!(!kk.waarden.contains_key(&Onderdeel::PV31), "nog niet binnen: geen waarde");
     }
 
     #[test]
     fn partijsterkte_kleurt_naar_het_aandeel_van_een_partij() {
-        let kk = kaartbeeld(Kaartmodus::Partijsterkte, Some("gl")).kleuren(&cijfers());
+        let kk = kaartbeeld(Kaartmodus::Partijsterkte, Some("gl")).kleuren(&cijfers(), &STIJL);
         // Utrecht 10 van 22 (45%), Noord-Holland 7 van 29 (24%): schaal tot 50%
         let utrecht = kk.provincies[&Onderdeel::PV26];
         let nh = kk.provincies[&Onderdeel::PV27];
         let afstand = |a: Kleur, b: Kleur| (i32::from(a.r) - i32::from(b.r)).abs() + (i32::from(a.g) - i32::from(b.g)).abs() + (i32::from(a.b) - i32::from(b.b)).abs();
         assert!(afstand(utrecht, k("#c4122f")) < afstand(nh, k("#c4122f")), "Utrecht sterker: {utrecht:?} {nh:?}");
-        assert!(afstand(nh, BINNEN) > 30, "ook Noord-Holland heeft kleur");
+        assert!(afstand(nh, STIJL.binnen) > 30, "ook Noord-Holland heeft kleur");
         assert_eq!(kk.waarden[&Onderdeel::PV26], "10 zetels");
         // gemeenten met een eigen schaal tot 90%: Utrecht-stad 90%, Amersfoort 50%
-        assert_eq!(kk.gemeenten["GM0344"], sterktekleur(k("#c4122f"), 1.0));
-        assert_eq!(kk.gemeenten["GM0307"], sterktekleur(k("#c4122f"), 0.5 / 0.9));
+        assert_eq!(kk.gemeenten["GM0344"], sterktekleur(&STIJL, k("#c4122f"), 1.0));
+        assert_eq!(kk.gemeenten["GM0307"], sterktekleur(&STIJL, k("#c4122f"), 0.5 / 0.9));
         // een Partij die nergens meedoet laat de Provincie neutraal
-        let kk = kaartbeeld(Kaartmodus::Partijsterkte, Some("vvd")).kleuren(&cijfers());
+        let kk = kaartbeeld(Kaartmodus::Partijsterkte, Some("vvd")).kleuren(&cijfers(), &STIJL);
         assert!(!kk.provincies.contains_key(&Onderdeel::PV26), "vvd staat niet in Utrecht");
         assert!(kk.provincies.contains_key(&Onderdeel::PV27));
     }
@@ -596,23 +610,37 @@ mod tests {
     #[test]
     fn winst_en_verlies_kleurt_groen_en_rood_tegen_de_vergelijkingsset() {
         let kb = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("gl"));
-        let kk = kb.kleuren(&cijfers());
+        let kk = kb.kleuren(&cijfers(), &STIJL);
         // Utrecht +4 (6 -> 10), Noord-Holland +5 (2 -> 7): schaal 5
         assert_eq!(kk.waarden[&Onderdeel::PV26], "+4");
         assert_eq!(kk.waarden[&Onderdeel::PV27], "+5");
-        assert_eq!(kk.provincies[&Onderdeel::PV27], WINST);
-        assert_eq!(kk.provincies[&Onderdeel::PV26], verschilkleur(0.8));
+        assert_eq!(kk.provincies[&Onderdeel::PV27], STIJL.winst);
+        assert_eq!(kk.provincies[&Onderdeel::PV26], verschilkleur(&STIJL, 0.8));
         // Utrecht-stad: 90% tegen 50% is +40 pp; Amersfoort heeft geen cijfers van toen
-        assert_eq!(kk.gemeenten["GM0344"], WINST);
+        assert_eq!(kk.gemeenten["GM0344"], STIJL.winst);
         assert!(!kk.gemeenten.contains_key("GM0307"));
         // BBB verloor in Utrecht 2 Zetels
-        let kk = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("bbb")).kleuren(&cijfers());
-        assert_eq!(kk.waarden[&Onderdeel::PV26], "-2");
-        assert_eq!(kk.provincies[&Onderdeel::PV26], VERLIES);
+        let kk = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("bbb")).kleuren(&cijfers(), &STIJL);
+        assert_eq!(kk.waarden[&Onderdeel::PV26], "−2", "een echt minteken");
+        assert_eq!(kk.provincies[&Onderdeel::PV26], STIJL.verlies);
         // tegen 2019: in Noord-Holland -2 voor GL, en Utrecht heeft geen uitslag van 2019
-        let kk = Kaartbeeld { vergelijk_jaar: Some(2019), ..kb }.kleuren(&cijfers());
-        assert_eq!(kk.waarden[&Onderdeel::PV27], "-2");
+        let kk = Kaartbeeld { vergelijk_jaar: Some(2019), ..kb }.kleuren(&cijfers(), &STIJL);
+        assert_eq!(kk.waarden[&Onderdeel::PV27], "−2");
         assert!(!kk.provincies.contains_key(&Onderdeel::PV26));
+    }
+
+    #[test]
+    fn de_kleuren_van_winst_verlies_binnen_en_de_sterkteschaal_komen_uit_de_stijl() {
+        let eigen = Kaartstijl { winst: k("#00ff00"), verlies: k("#ff0000"), binnen: k("#ffffff"), sterkte_vanaf: 0, ..STIJL };
+        let kk = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("gl")).kleuren(&cijfers(), &eigen);
+        assert_eq!(kk.provincies[&Onderdeel::PV27], k("#00ff00"));
+        let kk = kaartbeeld(Kaartmodus::Binnen, None).kleuren(&cijfers(), &eigen);
+        assert_eq!(kk.provincies[&Onderdeel::PV26], k("#ffffff"));
+        // met sterkte vanaf 0% is een aandeel van nul precies Binnen
+        assert_eq!(sterktekleur(&eigen, k("#c4122f"), 0.0), k("#ffffff"));
+        // een Stijl van vóór deze velden krijgt de standaard
+        let oud: Kaartstijl = serde_json::from_str(r##"{"zee":"#0a1a33","grens":"#96dcfc","neutraal":"#33496b"}"##).unwrap();
+        assert_eq!((oud.winst, oud.verlies, oud.binnen, oud.sterkte_vanaf), (STIJL.winst, STIJL.verlies, STIJL.binnen, 12));
     }
 
     #[test]
@@ -622,42 +650,42 @@ mod tests {
         let nh = c.sets.iter_mut().find(|s| s.id == "ps2027-PV27").unwrap();
         nh.zetels.remove("gl");
         nh.zetels.insert("pro".into(), 6);
-        let kk = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("pro")).kleuren(&c);
+        let kk = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("pro")).kleuren(&c, &STIJL);
         assert_eq!(kk.waarden[&Onderdeel::PV27], "+4");
     }
 
     #[test]
     fn zonder_partij_of_cijfers_blijft_de_kaart_neutraal() {
-        assert_eq!(Kaartbeeld::default().kleuren(&Cijfers::default()), Kaartkleuren::default());
-        let kk = kaartbeeld(Kaartmodus::Partijsterkte, None).kleuren(&cijfers());
+        assert_eq!(Kaartbeeld::default().kleuren(&Cijfers::default(), &STIJL), Kaartkleuren::default());
+        let kk = kaartbeeld(Kaartmodus::Partijsterkte, None).kleuren(&cijfers(), &STIJL);
         assert!(kk.provincies.is_empty() && kk.gemeenten.is_empty());
-        assert_eq!(kaartbeeld(Kaartmodus::WinstEnVerlies, Some("onbekend")).legenda(&cijfers(), None), None);
+        assert_eq!(kaartbeeld(Kaartmodus::WinstEnVerlies, Some("onbekend")).legenda(&cijfers(), None, &STIJL), None);
     }
 
     #[test]
     fn de_legenda_volgt_de_modus_en_bij_een_zoom_de_gemeenten() {
         let c = cijfers();
-        let l = Kaartbeeld::default().legenda(&c, None).unwrap();
+        let l = Kaartbeeld::default().legenda(&c, None, &STIJL).unwrap();
         assert_eq!(l.titel, "Grootste partij");
         assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["BBB", "VVD"]);
         // ingezoomd op Utrecht met gemeentecijfers: de gemeenten
-        let l = Kaartbeeld::default().legenda(&c, Some(Onderdeel::PV26)).unwrap();
+        let l = Kaartbeeld::default().legenda(&c, Some(Onderdeel::PV26), &STIJL).unwrap();
         assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["BBB", "GL"]);
 
-        let l = kaartbeeld(Kaartmodus::Binnen, None).legenda(&c, Some(Onderdeel::PV27)).unwrap();
+        let l = kaartbeeld(Kaartmodus::Binnen, None).legenda(&c, Some(Onderdeel::PV27), &STIJL).unwrap();
         assert_eq!(l.titel, "Provincies binnen", "Noord-Holland heeft geen gemeentecijfers");
         assert_eq!(l.vakken[1].kleur, None, "nog niet binnen: neutraal");
 
-        let l = kaartbeeld(Kaartmodus::Partijsterkte, Some("gl")).legenda(&c, None).unwrap();
+        let l = kaartbeeld(Kaartmodus::Partijsterkte, Some("gl")).legenda(&c, None, &STIJL).unwrap();
         assert_eq!(l.titel, "GL: aandeel zetels");
         assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["0%", "", "", "", "50%"]);
 
-        let l = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("gl")).legenda(&c, None).unwrap();
+        let l = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("gl")).legenda(&c, None, &STIJL).unwrap();
         assert_eq!(l.titel, "GL: winst en verlies sinds 2023");
-        assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["-5", "", "0", "", "+5"]);
-        assert_eq!(l.vakken[0].kleur, Some(VERLIES));
-        assert_eq!(l.vakken[4].kleur, Some(WINST));
-        let l = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("gl")).legenda(&c, Some(Onderdeel::PV26)).unwrap();
+        assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["−5", "", "0", "", "+5"]);
+        assert_eq!(l.vakken[0].kleur, Some(STIJL.verlies));
+        assert_eq!(l.vakken[4].kleur, Some(STIJL.winst));
+        let l = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("gl")).legenda(&c, Some(Onderdeel::PV26), &STIJL).unwrap();
         assert_eq!(l.vakken[4].tekst, "+40 pp");
     }
 
@@ -688,5 +716,23 @@ mod tests {
         assert_eq!(legendaplek(800, &twee).unwrap().y, 150 + 60 + LEGENDA_MARGE);
         // een paneel van boven tot onder: geen plek meer boven de Kaart
         assert_eq!(legendaplek(800, &[plek(400, 0, 1100, 1080)]), None);
+    }
+
+    #[test]
+    fn bij_een_opgetilde_provincie_gaat_de_legenda_niet_over_de_provincie() {
+        // bovenin vrij: daar, net als bij heel Nederland
+        assert_eq!(legendaplek_bij_provincie(800, &[]), legendaplek(800, &[]));
+        // een naambalk bovenin (Partij uitgelicht): niet eronder over de Provincie, maar
+        // rechtsonder, waar de Kaart naast het vak van de Provincie vrij is
+        let naambalk = [plek(0, 0, 1920, 380), plek(96, 724, 520, 292)];
+        let p = legendaplek_bij_provincie(800, &naambalk).unwrap();
+        assert_eq!((p.x + p.breedte as i32, p.y + p.hoogte as i32), (1920 - 96, 1080 - 54));
+        assert!(p.y >= 700, "onder het vak van de Provincie: {p:?}");
+        // rechtsonder bezet: linksonder
+        let rechts = [plek(0, 0, 1920, 380), plek(1200, 724, 624, 292)];
+        assert_eq!(legendaplek_bij_provincie(800, &rechts).unwrap().x, 96);
+        // nergens plek: liever geen legenda dan een over de Provincie
+        let vol = [plek(0, 0, 1920, 380), plek(0, 700, 1920, 380)];
+        assert_eq!(legendaplek_bij_provincie(800, &vol), None);
     }
 }

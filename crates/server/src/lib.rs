@@ -672,7 +672,7 @@ async fn conceptbeeld(
     } else if let Some(s) = &vraag.sjabloon {
         let g = gedeeld::Graphic::Titelkaart { kop: s.naam.clone(), regel: "Voorbeeldtekst".into() };
         let invulling = g.invulling();
-        s.met_achtergrond().vul_in(&invulling, &stand.cijfers, &stijl)
+        s.met_achtergrond().vul_in_voor(&invulling, &stand.cijfers, &stijl, &stand.zaalprofiel)
     } else {
         Vec::new()
     };

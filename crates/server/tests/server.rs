@@ -957,3 +957,28 @@ async fn de_videowand_herstelt_na_een_herstart_meteen_naar_de_laatste_stand() {
     assert_eq!(eerste.stand.videowand, wand);
     assert_eq!(eerste.stand.videowand.kaartbeeld.modus, Kaartmodus::Binnen);
 }
+
+#[tokio::test]
+async fn het_conceptbeeld_van_een_los_sjabloon_volgt_de_zaal_van_de_uitzendmodus() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    let mut regie = dashboard(&server, "Regie").await;
+    stuur(&mut regie, &BerichtAanServer::Opdracht {
+        opdracht: Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten },
+    })
+    .await;
+    assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Uitgevoerd { .. }));
+    let sjabloon = gedeeld::sjabloon::vast_sjabloon(gedeeld::sjabloon::ZETELBALK).unwrap();
+    let antwoord: serde_json::Value = http()
+        .post(format!("http://{}/api/conceptbeeld", server.adres()))
+        .bearer_auth(SLEUTEL)
+        .json(&serde_json::json!({ "sjabloon": sjabloon }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let teksten: Vec<&str> = antwoord["blokken"].as_array().unwrap().iter().filter_map(|b| b["tekst"].as_str()).collect();
+    assert!(teksten.contains(&"75 zetels · meerderheid 38"), "{teksten:?}");
+}
