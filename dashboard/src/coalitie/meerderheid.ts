@@ -8,6 +8,8 @@ import type { Coalitiegraphic } from "./coalitie";
 
 export const EK_MEERDERHEID = 38;
 export const TK_MEERDERHEID = 76;
+/** De Zetels van de Tweede Kamer (Kieswet). */
+export const TK_ZETELS = 150;
 
 export function eersteKamerSets(cijfers: Pick<Cijfers, "sets">): Cijferset[] {
   return setsIn(cijfers, "EersteKamer");

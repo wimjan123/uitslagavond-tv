@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { doorrekeningMelding, hoogsteSet, setsIn } from "../cijfers/onderdelen";
 import { Check, LogOut, RotateCcw, Sparkles } from "lucide-react";
-import { EK_MEERDERHEID, TK_MEERDERHEID } from "../coalitie/meerderheid";
+import { EK_MEERDERHEID, TK_MEERDERHEID, TK_ZETELS } from "../coalitie/meerderheid";
 import { RegieBron, useRegie } from "../regie/regie";
 import type { Toegang } from "../regie/regie";
 import { KAARTMODI, NEDERLAND, kaartbeeldCompleet, kaartbeeldNaam, provincieVan, provinciesleutel, wereldVan } from "../regie/kaart";
@@ -168,11 +168,11 @@ function TabletScherm() {
             <div className="deck-card">
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                  <span className="mono" style={{ fontSize: 36, fontWeight: 700, color: totaal >= 76 ? "var(--preview-bright)" : "var(--text)" }}>
+                  <span className="mono" style={{ fontSize: 36, fontWeight: 700, color: totaal >= TK_MEERDERHEID ? "var(--preview-bright)" : "var(--text)" }}>
                     {totaal}
                   </span>
-                  <span style={{ color: "var(--text-2)" }}>/ 76 zetels</span>
-                  {totaal >= 76 && (
+                  <span style={{ color: "var(--text-2)" }}>/ {TK_MEERDERHEID} zetels</span>
+                  {totaal >= TK_MEERDERHEID && (
                     <span className="chip preview">
                       <Check size={12} /> Meerderheid
                     </span>
@@ -365,7 +365,7 @@ function MeerderheidTab({ stand }: { stand: Stand }) {
       <div className="tablet-meerderheid-kamers">
         <Kamerstand naam="Eerste Kamer" aantal={m.set ? m.telling.ek : undefined} drempel={EK_MEERDERHEID} capaciteit={75}
           tegels={m.tegels} gekozen={gekozen} kamer="ek" />
-        <Kamerstand naam="Tweede Kamer" aantal={m.tk ? m.telling.tk : undefined} drempel={TK_MEERDERHEID} capaciteit={150}
+        <Kamerstand naam="Tweede Kamer" aantal={m.tk ? m.telling.tk : undefined} drempel={TK_MEERDERHEID} capaciteit={TK_ZETELS}
           tegels={m.tegels} gekozen={gekozen} kamer="tk" />
       </div>
       {m.tegels.length === 0 ? (

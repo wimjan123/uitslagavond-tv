@@ -123,6 +123,7 @@ impl Stoelbeeld {
                 let stoelbron = crate::stemmingen::Stoelbron {
                     zaal: &stand.stoelenplan,
                     volgorde: &volgorde,
+                    profiel: &stand.zaalprofiel,
                 };
                 let s = stand
                     .stemmingen

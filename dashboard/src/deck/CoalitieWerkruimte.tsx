@@ -1,10 +1,11 @@
 // Coalitiebouwer-werkruimte (DaVinci Deck):
-// Interactieve partijtegels + 150-zetels meerderheidsboog + live-omslagwaarschuwing + direct klaarzetten
+// Interactieve partijtegels + meerderheidsboog van de Tweede Kamer + live-omslagwaarschuwing + direct klaarzetten
 // als Coalitie in de Zaal, Coalitiebalk of alleen Stoelen (Stoelbeeld).
 import { useMemo, useState } from "react";
 import { setsIn } from "../cijfers/onderdelen";
 import { AlertTriangle, Check, Save, Send, Sparkles } from "lucide-react";
 import { meerderheidSlaatOm } from "../coalitie/coalitie";
+import { TK_MEERDERHEID, TK_ZETELS } from "../coalitie/meerderheid";
 import { BOVEN_HET_PANEEL, passendeCameraKeuzes } from "../regie/camerarit";
 import { useRegie } from "../regie/regie";
 import { CAMERA, zetStoelbeeldKlaar } from "../regie/take";
@@ -35,7 +36,7 @@ export function CoalitieWerkruimte() {
   const cameraProfiel = vorm === "Coalitie" ? "CoalitieZaal" : "BovenPaneel";
   const passendeOpties = useMemo(() => {
     if (!stand) return [];
-    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel).filter((k) => k.letter !== "blijf");
+    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel, stand.zaalplattegrond).filter((k) => k.letter !== "blijf");
   }, [stand?.standpunten, stand?.cameraritten, cameraProfiel]);
   const standaardCamera = vorm === "Coalitie" ? "coalitie-grens" : BOVEN_HET_PANEEL;
   const geldigeCamera = passendeOpties.some((o) => o.letter === cameraKeuze) ? cameraKeuze : standaardCamera;
@@ -44,7 +45,7 @@ export function CoalitieWerkruimte() {
   if (!stand) return null;
 
   const totaal = partijen.reduce((s, k) => s + (gekozenSet?.zetels[k] ?? 0), 0);
-  const meerderheid = totaal >= 76;
+  const meerderheid = totaal >= TK_MEERDERHEID;
   const omslag = meerderheidSlaatOm(stand);
 
   function wissel(sleutel: string) {
@@ -100,7 +101,7 @@ export function CoalitieWerkruimte() {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setCameraBlijft(false)}
             >
-              {vorm === "Coalitie" ? "Coalitie & 76" : "Boven paneel"}
+              {vorm === "Coalitie" ? `Coalitie & ${TK_MEERDERHEID}` : "Boven paneel"}
             </button>
           </div>
           {!cameraBlijft && (
@@ -185,7 +186,7 @@ export function CoalitieWerkruimte() {
             <span className="mono" style={{ fontSize: 32, fontWeight: 700, color: meerderheid ? "var(--preview-bright)" : "var(--text)" }}>
               {totaal}
             </span>
-            <span style={{ fontSize: 13, color: "var(--text-2)" }}>/ 76 voor meerderheid</span>
+            <span style={{ fontSize: 13, color: "var(--text-2)" }}>/ {TK_MEERDERHEID} voor meerderheid</span>
             {meerderheid && (
               <span className="chip preview">
                 <Check size={12} /> Meerderheid (+{totaal - 75})
@@ -199,13 +200,13 @@ export function CoalitieWerkruimte() {
           )}
         </div>
 
-        {/* Gekleurde zetelbalk met 76-lijn (schaalt veilig mee als totaal > 150) */}
+        {/* Gekleurde zetelbalk met meerderheidslijn (schaalt veilig mee als totaal > TK_ZETELS) */}
         <div style={{ position: "relative", height: 18, borderRadius: 4, background: "var(--bg-input)", overflow: "hidden", display: "flex" }}>
           {partijen.map((sleutel) => {
             const p = stand.cijfers.partijen.find((x) => x.sleutel === sleutel);
             const z = gekozenSet?.zetels[sleutel] ?? 0;
             if (!p || z <= 0) return null;
-            const schaal = Math.max(150, totaal);
+            const schaal = Math.max(TK_ZETELS, totaal);
             return (
               <div
                 key={sleutel}
@@ -214,7 +215,7 @@ export function CoalitieWerkruimte() {
               />
             );
           })}
-          <div style={{ position: "absolute", left: `${(76 / Math.max(150, totaal)) * 100}%`, top: 0, bottom: 0, width: 2, background: "#fff", opacity: 0.85 }} />
+          <div style={{ position: "absolute", left: `${(TK_MEERDERHEID / Math.max(TK_ZETELS, totaal)) * 100}%`, top: 0, bottom: 0, width: 2, background: "#fff", opacity: 0.85 }} />
         </div>
       </div>
 

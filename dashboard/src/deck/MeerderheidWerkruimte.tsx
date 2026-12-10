@@ -3,7 +3,7 @@ import { Check, RotateCcw, Send, Settings2 } from "lucide-react";
 import { doetMee, doorrekeningMelding, hoogsteSet } from "../cijfers/onderdelen";
 import { wissel } from "../coalitie/coalitie";
 import type { Coalitiegraphic } from "../coalitie/coalitie";
-import { EK_MEERDERHEID, TK_MEERDERHEID, eersteKamerSets, kamerTegels, meerderheidskeuze, totalen } from "../coalitie/meerderheid";
+import { EK_MEERDERHEID, TK_MEERDERHEID, TK_ZETELS, eersteKamerSets, kamerTegels, meerderheidskeuze, totalen } from "../coalitie/meerderheid";
 import type { KamerTegel } from "../coalitie/meerderheid";
 import { useRegie } from "../regie/regie";
 import type { Partij } from "../typen/Partij";
@@ -181,7 +181,7 @@ export function MeerderheidWerkruimte() {
       <div className="meerderheid-schalen">
         <Zetelschaal naam="Eerste Kamer" aantal={set ? telling.ek : undefined} grens={EK_MEERDERHEID} capaciteit={75}
           tegels={tegels} gekozen={gekozen} kamer="ek" />
-        <Zetelschaal naam="Tweede Kamer" aantal={tk ? telling.tk : undefined} grens={TK_MEERDERHEID} capaciteit={150}
+        <Zetelschaal naam="Tweede Kamer" aantal={tk ? telling.tk : undefined} grens={TK_MEERDERHEID} capaciteit={TK_ZETELS}
           tegels={tegels} gekozen={gekozen} kamer="tk" />
       </div>
 

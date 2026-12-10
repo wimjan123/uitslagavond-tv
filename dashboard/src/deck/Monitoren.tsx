@@ -19,7 +19,7 @@ function cameraNaam(stand: Stand, letter: string | undefined): { naam: string; i
   const l = letter || stand.camera.standpunt;
   if (l === BLIJF) return { naam: "Camera loopt door", isRit: false, letter: l };
   if (l === BOVEN_HET_PANEEL) return { naam: BOVEN_HET_PANEEL_NAAM, isRit: false, letter: l };
-  const gericht = gerichteBewegingNaam(l, stand.uitzendmodus === "ProvincialeStaten");
+  const gericht = gerichteBewegingNaam(l, stand.zaalplattegrond);
   if (gericht) return { naam: gericht, isRit: isGerichteRit(l), letter: l };
   const sp = stand.standpunten.find((p) => p.letter === l);
   if (sp) return { naam: `${sp.toets ?? sp.letter} · ${sp.naam}`, isRit: false, letter: l };

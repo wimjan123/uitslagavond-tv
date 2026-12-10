@@ -1192,6 +1192,7 @@ impl Stand {
                 let stoelen = stemmingen::Stoelbron {
                     zaal: &self.stoelenplan,
                     volgorde: &self.uitslagvolgorde.bepaal(&self.cijfers),
+                    profiel: &self.zaalprofiel,
                 };
                 let graphic = self.stemmingen.leg_vast(stemming, &self.kamer, &self.cijfers, &stoelen)?;
                 let zelfde = self.klaar.as_ref().filter(|k| k.graphic.stemming() == Some(stemming.as_str()));

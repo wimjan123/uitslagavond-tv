@@ -33,11 +33,13 @@ import {
   BOVEN_HET_PANEEL,
   BOVEN_HET_PANEEL_NAAM,
   cameraProfielVanGraphic,
+  coalitieGroepNaam,
   gerichteBewegingNaam,
   passendeCameraKeuzes,
 } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
 import { biedHerstel } from "../regie/herstel";
+import { TK_MEERDERHEID } from "../coalitie/meerderheid";
 import { useRegie } from "../regie/regie";
 import { PRESETS } from "../regie/take";
 import {
@@ -67,7 +69,7 @@ const CAMERA_GROEPEN: { soort: Camerakeus["soort"]; label: string }[] = [
   { soort: "Partijbeweging", label: "Bewegingen naar de Partij" },
   { soort: "Stoelbeweging", label: "Bewegingen naar de Stoel" },
   { soort: "Zaalbeweging", label: "Zetelverdeling-bewegingen" },
-  { soort: "Coalitiebeweging", label: "Coalitie & 76-grens" },
+  { soort: "Coalitiebeweging", label: "Coalitie & meerderheid" },
   { soort: "Paneelbeweging", label: "Bewegingen boven het paneel" },
   { soort: "Standpunt", label: "Standpunten" },
   { soort: "Camerarit", label: "Cameraritten" },
@@ -77,7 +79,7 @@ function cameraLabelKort(stand: Stand, letter: string | undefined): string {
   if (!letter) return "";
   if (letter === BLIJF) return "Loopt door";
   if (letter === BOVEN_HET_PANEEL) return BOVEN_HET_PANEEL_NAAM;
-  const gericht = gerichteBewegingNaam(letter, stand.uitzendmodus === "ProvincialeStaten");
+  const gericht = gerichteBewegingNaam(letter, stand.zaalplattegrond);
   if (gericht) return gericht;
   const sp = stand.standpunten.find((p) => p.letter === letter);
   if (sp) return sp.toets ?? sp.letter;
@@ -289,7 +291,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   const passendeOpties = useMemo(() => {
     if (!stand) return [];
-    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel).filter((k) => k.letter !== BLIJF);
+    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel, stand.zaalplattegrond).filter((k) => k.letter !== BLIJF);
   }, [stand?.standpunten, stand?.cameraritten, cameraProfiel]);
 
   const standaardVoorConcept = useMemo(() => {
@@ -914,7 +916,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                     : cameraProfiel === "HeleZaal"
                       ? "Zetelverdeling"
                       : cameraProfiel === "CoalitieZaal"
-                        ? (ps ? "Meerderheidsgrens" : "Coalitie & 76")
+                        ? `Coalitie & ${stand.zaalplattegrond?.meerderheid ?? TK_MEERDERHEID}`
                         : cameraProfiel === "BovenPaneel"
                           ? "Boven paneel"
                           : "Wissel camera"}
@@ -929,7 +931,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   onChange={(e) => setStandpuntKeuze(e.target.value)}
                   aria-label="Kies passende camerabeweging of Standpunt"
                 >
-                  {CAMERA_GROEPEN.filter((g) => passendeOpties.some((o) => o.soort === g.soort)).map((g) => (
+                  {CAMERA_GROEPEN.filter((g) => passendeOpties.some((o) => o.soort === g.soort)).map((g) => ({
+                    ...g,
+                    label: g.soort === "Coalitiebeweging" ? coalitieGroepNaam(stand.zaalplattegrond) : g.label,
+                  })).map((g) => (
                     <optgroup key={g.soort} label={g.label}>
                       {passendeOpties
                         .filter((o) => o.soort === g.soort)

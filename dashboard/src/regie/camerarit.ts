@@ -9,6 +9,8 @@ import type { Sjabloon } from "../typen/Sjabloon";
 import type { Stand } from "../typen/Stand";
 import type { Standpunt } from "../typen/Standpunt";
 import type { Stoel } from "../typen/Stoel";
+import type { Zaalplattegrond } from "../typen/Zaalplattegrond";
+import type { GerichteBeweging } from "../typen/cameraBewegingen.ts";
 import {
   CAMERA_PROFIELEN,
   COALITIEBEWEGINGEN,
@@ -22,6 +24,7 @@ import { sjabloonId, standaardStandpunt } from "../graphic.ts";
 import { benodigd, geldendSjabloon } from "../vormgeving/sjablonen.ts";
 import { provincieVanGraphic } from "./provinciebalk.ts";
 import type { Cijfers } from "../typen/Cijfers";
+import { TK_MEERDERHEID } from "../coalitie/meerderheid.ts";
 
 /** Gelijk aan TIKKEN_PER_SECONDE, HERHAAL_AFSTAND, HERHAAL_HOEK, RIT_MIN_S en DUUR_FACTOR in crates/gedeeld. */
 export const TIKKEN = 100;
@@ -91,6 +94,7 @@ export function passendeCameraKeuzes(
   standpunten: Standpunt[],
   ritten: Camerarit[],
   profiel: CameraProfiel,
+  plattegrond?: Zaalplattegrond | null,
 ): Camerakeus[] {
   const r = CAMERA_PROFIELEN[profiel];
   const keus = (
@@ -120,18 +124,18 @@ export function passendeCameraKeuzes(
     }
   }
   if (r.zaal) {
-    for (const b of ZAALBEWEGINGEN) {
+    for (const b of inZaal(ZAALBEWEGINGEN, plattegrond)) {
       const tekst = b.sleutel === "zaal-opbouw" ? `${b.naam} · synchroon` : `${b.naam} · ${duur(b.duur_s)}`;
       uit.push(keus(b.sleutel, null, b.naam, "Zaalbeweging", b.toelichting, tekst));
     }
   }
   if (r.coalitie) {
-    for (const b of COALITIEBEWEGINGEN) {
+    for (const b of inZaal(COALITIEBEWEGINGEN, plattegrond)) {
       uit.push(keus(b.sleutel, null, b.naam, "Coalitiebeweging", b.toelichting, `${b.naam} · ${duur(b.duur_s)}`));
     }
   }
   if (r.paneel) {
-    for (const b of PANEELBEWEGINGEN) {
+    for (const b of inZaal(PANEELBEWEGINGEN, plattegrond)) {
       uit.push(keus(b.sleutel, null, b.naam, "Paneelbeweging", b.toelichting, `${b.naam} · ${duur(b.duur_s)}`));
     }
   }
@@ -229,14 +233,7 @@ export function cameraProfielVanGraphic(
 
 /** Leesbare naam van een gerichte partij- of stoelbeweging (zowel abstracte keuzesleutel zoals
  * `"partij-boog"` als uitgevulde doelsleutel zoals `"partij-boog-40-65"` of `"stoel-langs-2-3-1"`). */
-export function gerichteBewegingNaam(letter: string, eersteKamer = false): string | null {
-  if (eersteKamer) {
-    switch (letter) {
-      case "coalitie-grens": return "Richting de 38-grens";
-      case "coalitie-langs": return "Langs de gekozen Partijen naar totaal";
-      case "coalitie-bovenaf": return "Boven de 38-grens";
-    }
-  }
+export function gerichteBewegingNaam(letter: string, plattegrond?: Zaalplattegrond | null): string | null {
   for (const b of PARTIJBEWEGINGEN) {
     if (letter === b.sleutel || new RegExp(`^${b.sleutel}-\\d+-\\d+$`).test(letter)) {
       return b.naam;
@@ -249,10 +246,29 @@ export function gerichteBewegingNaam(letter: string, eersteKamer = false): strin
     const m = new RegExp(`^${b.sleutel}-(\\d+-\\d+-\\d+)$`).exec(letter);
     if (m) return `${b.naam} · Stoel ${m[1]}`;
   }
-  for (const b of [...ZAALBEWEGINGEN, ...COALITIEBEWEGINGEN, ...PANEELBEWEGINGEN]) {
+  for (const b of zaalbewegingen(plattegrond)) {
     if (letter === b.sleutel) return b.naam;
   }
   return null;
+}
+
+/** De bewegingen die van de Zaal afhangen (Zetelverdeling, Coalitie, paneel), met de namen van
+ * de Zaal van nu: in Provinciale Staten uit de plattegrond van de server (zoals "Coalitie richting
+ * de 38-grens"), anders die van de Tweede Kamer. */
+function inZaal(lijst: readonly GerichteBeweging[], plattegrond: Zaalplattegrond | null | undefined): GerichteBeweging[] {
+  return lijst.map((b) => {
+    const eigen = plattegrond?.bewegingen?.find((n) => n.sleutel === b.sleutel);
+    return eigen ? { ...b, naam: eigen.naam, toelichting: eigen.toelichting } : b;
+  });
+}
+
+function zaalbewegingen(plattegrond: Zaalplattegrond | null | undefined): GerichteBeweging[] {
+  return inZaal([...ZAALBEWEGINGEN, ...COALITIEBEWEGINGEN, ...PANEELBEWEGINGEN], plattegrond);
+}
+
+/** De kop van de groep Coalitiebewegingen in een keuzelijst: de meerderheid van de Zaal. */
+export function coalitieGroepNaam(plattegrond: Zaalplattegrond | null | undefined): string {
+  return `Coalitie & ${plattegrond?.meerderheid ?? TK_MEERDERHEID}-grens`;
 }
 
 /** Of deze sleutel een geanimeerde gerichte beweging is (zodat "Test rit" hem kan proefdraaien). */
@@ -294,7 +310,7 @@ export function standaardCameraTekst(s: Stand, g: Graphic, stoelOverride?: Stoel
   }
   const pb = PARTIJBEWEGINGEN.find((b) => b.sleutel === letter);
   if (pb) return `${pb.naam} · ${duur(pb.duur_s)}`;
-  const zb = [...ZAALBEWEGINGEN, ...COALITIEBEWEGINGEN, ...PANEELBEWEGINGEN].find((b) => b.sleutel === letter);
+  const zb = zaalbewegingen(s.zaalplattegrond).find((b) => b.sleutel === letter);
   if (zb) return zb.sleutel === "zaal-opbouw" ? `${zb.naam} · synchroon` : `${zb.naam} · ${duur(zb.duur_s)}`;
   if (letter === BOVEN_HET_PANEEL) return BOVEN_HET_PANEEL_NAAM;
   if (letter === BLIJF) return BLIJF_NAAM;
