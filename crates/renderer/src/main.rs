@@ -25,6 +25,7 @@ mod camera;
 mod graphic;
 mod kabinetsteller;
 mod kaart;
+mod kaartvlak;
 mod kleurgolf;
 mod lens;
 mod lichtkaart;
@@ -48,6 +49,8 @@ mod proef_beeld;
 mod proef_gpu;
 #[cfg(test)]
 mod proef_kaart;
+#[cfg(test)]
+mod proef_kaartontwerp;
 #[cfg(test)]
 mod proef_provincie;
 #[cfg(test)]

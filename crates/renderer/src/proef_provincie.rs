@@ -249,9 +249,15 @@ fn proef_provincie_de_zetelbalk_staat_als_ps_zetelbalk_onderin_over_de_kaart() {
     // de balk onderin in de partijkleuren: GL-PvdA vooraan
     let balk = pixels_als(&b, (96, 838, 1728, 52), hex(GLPVDA), 18);
     assert!(balk > 3000, "GL-PvdA in de Zetelbalk: {balk} pixels");
-    // boven de waas de opgetilde Provincie in de kleur van de grootste Partij
-    let provincie = pixels_als(&b, (0, 0, 1920, 640), hex(GLPVDA), 18);
-    assert!(provincie > 20_000, "Utrecht boven de waas: {provincie} pixels GL-PvdA");
+    // boven de waas de opgetilde Provincie in de kleur van de grootste Partij, met een sluier:
+    // de cijfers zijn een prognose
+    let k: gedeeld::Kleur = GLPVDA.parse().unwrap();
+    let ontwerp = crate::kaart::Kaartontwerp::default();
+    let s = crate::kaart::kleur_van(crate::kaart::eindkleur(Some(k), false, false, &Default::default(), &ontwerp)).to_srgba();
+    let besluierd = [s.red, s.green, s.blue].map(|c| (c * 255.0).round() as u8);
+    let provincie = pixels_als(&b, (0, 0, 1920, 640), besluierd, 18);
+    assert!(provincie > 20_000, "Utrecht boven de waas: {provincie} pixels GL-PvdA met sluier");
+    assert_eq!(pixels_als(&b, (0, 0, 1920, 640), hex(GLPVDA), 18), 0, "niet in de volle kleur van een uitslag");
 }
 
 #[test]
