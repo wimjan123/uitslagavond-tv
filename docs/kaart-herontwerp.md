@@ -140,6 +140,11 @@ Een bewegende ruis in de sluier (`ruis=0.4`) kostte na H.264 4:2:0 op 8 Mbit/s 1
 
 De eerste versie met een eigen bindgroep per vlak kostte 9,8 ms in rust en een p99 van 24 ms tijdens een overgang, boven de 20 ms van een beeld op 50 Hz. Het materiaal is daarom bindless (`Kaartvlak`): alle 682 vlakken van een Kaartset staan in één buffer.
 
+## Gevolgen elders
+
+- **Videowand.** Met de lange lens staat er rond een ingezoomde Provincie meer land en minder zee in beeld. Naast de Kaart tikken om terug te gaan naar Nederland lukt dus op minder plekken; de NL-knop linksboven blijft altijd werken.
+- **Beeldproeven.** De proeven met de verzonnen prognose voor Utrecht (`proef_provincie`, `proef_videowand`) verwachten nu de kleur met sluier.
+
 ## Open keuzes
 
 Deze keuzes kan geen proef beslissen. De standaard staat tussen haakjes.

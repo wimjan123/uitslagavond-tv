@@ -22,7 +22,7 @@ use crate::camera::{CameraPlugin, Camerabeelden, Cameraplekken};
 use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand};
 use crate::graphic::Bron;
 use crate::proef_gpu::{neem, stap};
-use crate::proef_provincie::{bewaar, hex, pixels_als, ps_stand};
+use crate::proef_provincie::{besluierd, bewaar, hex, pixels_als, ps_stand};
 use crate::videowand::{Wanduitgang, tegel};
 use crate::volging::Standen;
 use crate::{BREEDTE, HOOGTE, Instelling, maak_app};
@@ -161,7 +161,8 @@ fn proef_videowand_een_tik_op_utrecht_zoomt_in_met_de_ps_zetelbalk() {
     let nl = w.beeld("videowand-kaart-nederland.png");
     assert_eq!(w.kaartset().dekking, 1.0, "de wand toont de Kaart");
     assert_eq!(w.kaartset().labels.iter().filter(|l| l.zichtbaar).count(), 12, "heel Nederland met 12 labels");
-    assert!(pixels_als(&nl, (0, 0, 1920, 1080), hex(GLPVDA), 18) > 1_500, "Utrecht kleurt naar GL-PvdA");
+    // een prognose: GL-PvdA met de sluier van cijfers die nog niet zeker zijn
+    assert!(pixels_als(&nl, (0, 0, 1920, 1080), besluierd(GLPVDA), 18) > 1_500, "Utrecht kleurt naar GL-PvdA");
 
     // De Presentator tikt op Utrecht.
     let utrecht = w.punt_van(Onderdeel::PV26);
@@ -183,7 +184,7 @@ fn proef_videowand_een_tik_op_utrecht_zoomt_in_met_de_ps_zetelbalk() {
     assert_eq!(legenda, Some(gedeeld::kaartbeeld::LEGENDA_BOVEN), "de legenda staat bovenin, niet over Utrecht");
     let balk = pixels_als(&b, (96, 838, 1728, 52), hex(GLPVDA), 18);
     assert!(balk > 3000, "de PS-zetelbalk onderin met GL-PvdA vooraan: {balk} pixels");
-    let provincie = pixels_als(&b, (0, 0, 1920, 640), hex(GLPVDA), 18);
+    let provincie = pixels_als(&b, (0, 0, 1920, 640), besluierd(GLPVDA), 18);
     assert!(provincie > 20_000, "Utrecht groot in beeld: {provincie} pixels");
 
     // Hoekknop Sterkte: de grootste Partij van Utrecht (GL-PvdA) per gemeente.
@@ -193,8 +194,18 @@ fn proef_videowand_een_tik_op_utrecht_zoomt_in_met_de_ps_zetelbalk() {
     w.beeld("videowand-kaart-utrecht-sterkte.png");
     assert_eq!(w.stand.videowand.kaartbeeld.partij.as_deref(), Some("glpvda"));
 
-    // Naast de Kaart tikken: terug naar heel Nederland, zonder zetelbalk.
-    let zee = [300.0, 200.0];
+    // Naast de Kaart tikken: terug naar heel Nederland, zonder zetelbalk. Met de lange lens staat
+    // er rond Utrecht veel land in beeld: zoek een plek op zee, niet onder een knop.
+    let ingezoomd = w.camera().expect("camera van de wand");
+    let zee = (0..48 * 22)
+        .map(|i| [20.0 + (i % 48) as f32 * 40.0, 20.0 + (i / 48) as f32 * 30.0])
+        .find(|&p| {
+            crate::videowand::kaarttreffer(&ingezoomd, p, Some(Onderdeel::PV26)).is_none()
+                && !crate::videowand::NL_KNOP.bevat(p)
+                && !(0..4).any(|k| crate::videowand::modusknop(k).bevat(p))
+                && p[1] < 600.0
+        })
+        .expect("een plek naast de Kaart");
     assert_eq!(w.tik(zee), [Opdracht::TikVideowandProvincie { provincie: None }]);
     w.stappen(160);
     let terug = w.beeld("videowand-kaart-terug.png");
