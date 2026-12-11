@@ -579,9 +579,10 @@ mod tests {
             .find(|p| kaarttreffer(&ingezoomd, *p, Some(Onderdeel::PV26)).is_none() && !modusknop(0).bevat(*p) && !NL_KNOP.bevat(*p))
             .expect("een punt naast de Kaart");
         assert_eq!(tik(&s, Some(&ingezoomd), naast), Some(Opdracht::TikVideowandProvincie { provincie: None }));
-        // een buur-Provincie (Gelderland) in beeld: daarheen
+        // een buur-Provincie (Gelderland) in beeld en niet onder een knop: daarheen
         let buur = labelpunt(&ingezoomd, Onderdeel::PV25, DIKTE);
-        if (0.0..BREEDTE as f32).contains(&buur[0]) && (0.0..ZETELBALK_BOVEN).contains(&buur[1]) {
+        let onder_knop = (0..Kaartmodus::ALLE.len()).any(|i| modusknop(i).bevat(buur)) || NL_KNOP.bevat(buur);
+        if (0.0..BREEDTE as f32).contains(&buur[0]) && (0.0..ZETELBALK_BOVEN).contains(&buur[1]) && !onder_knop {
             assert_eq!(tik(&s, Some(&ingezoomd), buur), Some(Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV25) }));
         }
         // op de zetelbalk onderin gebeurt niets

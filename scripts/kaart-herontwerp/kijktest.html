@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><title>Kijktest kaart</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#eee;font:28px/1.4 system-ui,sans-serif}
+#beeld{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#000}
+#beeld img,#beeld video{max-width:100%;max-height:100%}
+main{max-width:1100px;margin:8vh auto;padding:0 32px}
+input,button{font:inherit;padding:8px 14px}
+input[type=text]{width:100%}
+pre{font-size:16px;white-space:pre-wrap;background:#111;padding:16px}
+</style></head><body>
+<div id="beeld"></div>
+<main id="scherm"></main>
+<script>
+const PROEVEN = __PROEVEN__;
+const TOON_MS = 3000;
+let tester = 0, i = 0, rijen = [];
+const scherm = document.getElementById('scherm'), beeld = document.getElementById('beeld');
+function begin() {
+  scherm.innerHTML = `<h1>Kijktest kaart</h1><p>Je ziet steeds 3 seconden een kaart, daarna een vraag.</p>
+  <p>Testernummer: <input id="nr" type="number" min="1" value="1" style="width:120px"></p>
+  <button id="start">Begin</button>`;
+  document.getElementById('start').onclick = () => { tester = +document.getElementById('nr').value || 1; volgende(); };
+}
+function versie(k) { return (k + tester) % 2 ? 'voor' : 'na'; }
+function volgende() {
+  if (i >= PROEVEN.length) return klaar();
+  const p = PROEVEN[i], v = versie(i), src = p.media[v];
+  scherm.innerHTML = '';
+  beeld.innerHTML = p.soort === 'clip' ? `<video src="${src}" autoplay muted playsinline></video>` : `<img src="${src}">`;
+  beeld.style.display = 'flex';
+  const duur = p.soort === 'clip' ? TOON_MS + 1000 : TOON_MS;
+  setTimeout(() => { beeld.style.display = 'none'; beeld.innerHTML = ''; vraag(p, v); }, duur);
+}
+function vraag(p, v) {
+  scherm.innerHTML = `<p>Vraag ${i + 1} van ${PROEVEN.length}</p><h2>${p.vraag}</h2>
+  <input id="a" type="text" autofocus placeholder="antwoord van de tester"><p><button id="ok">Volgende</button></p>`;
+  const a = document.getElementById('a'); a.focus();
+  const door = () => { rijen.push([tester, p.id, v, a.value.replaceAll('"', "'"), p.antwoord]); i++; volgende(); };
+  document.getElementById('ok').onclick = door;
+  a.onkeydown = e => { if (e.key === 'Enter') door(); };
+}
+function klaar() {
+  const csv = ['tester,vraag,kaart,antwoord,juist'].concat(rijen.map(r => r.map(x => `"${x}"`).join(','))).join('\n');
+  scherm.innerHTML = `<h2>Klaar, dank je wel</h2><p>Kopieer deze tabel:</p><pre>${csv}</pre><button onclick="location.reload()">Volgende tester</button>`;
+}
+begin();
+</script></body></html>

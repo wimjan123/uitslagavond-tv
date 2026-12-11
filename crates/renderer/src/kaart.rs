@@ -33,7 +33,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
 use gedeeld::camera::Camerastand;
-use gedeeld::kaartbeeld::{self, Kaartkleuren, Legenda};
+use gedeeld::kaartbeeld::{self, Kaartkleuren, Legenda, Legendavak};
 use gedeeld::onderdeel::Onderdeel;
 use gedeeld::sjabloon::{Kaartstijl, Plek, Stijl};
 use gedeeld::{Kleur, Rol, Stand, Uitzendmodus};
@@ -45,14 +45,16 @@ use crate::bestanden::Bestanden;
 use crate::blokken::Letter;
 use crate::camera::Cameraplekken;
 use crate::graphic::Bron;
+pub use crate::kaartvlak::{Grensstijl, Kaartontwerp};
+use crate::kaartvlak::{Kaartvlak, KaartvlakPlugin, Vlakgegevens};
 use crate::volging::Standen;
 
 /// De lagen van de Kaartsets: een voor de Ether en een voor het Voorbeeld.
 const LAAG_ETHER: usize = 10;
 const LAAG_KLAAR: usize = 11;
 const LAAG_VIDEOWAND: usize = 12;
-/// Variant B: de andere Provincies 80% naar de zee en grijs, de grenzen van de gekozen Provincie
-/// dikker.
+/// Dimmen zoals variant B ([`Kaartontwerp::dim_oud`]): de andere Provincies 80% naar de zee en
+/// grijs.
 const DIMMEN: f32 = 0.8;
 const GRIJS: f32 = 0.65;
 /// Een gebied zonder cijfers schuift een kwart naar de zee.
@@ -64,10 +66,15 @@ const GRENS: f32 = 2.4;
 const GRENS_GEKOZEN: f32 = 3.2;
 const GRENS_DEKKING: f32 = 0.92;
 const GRENS_GEDIMD: f32 = 0.25;
-/// Hoe vlot kleuren en lift naar hun doel gaan (per seconde bij snelheid 100, zoals het
-/// prototype); de snelheid van de Stijl maakt ze sneller of trager (`docs/vormgeving.md`).
-const KLEUR_TEMPO: f32 = 5.0;
+/// De grenzen tussen Provincies bij [`Grensstijl::Binnen`]: wat zachter dan de omlijning van de
+/// opgetilde Provincie.
+const BINNENGRENS_DEKKING: f32 = 0.7;
+/// Hoe vlot de lift naar zijn doel gaat (per seconde bij snelheid 100, zoals het prototype); de
+/// snelheid van de Stijl maakt hem sneller of trager (`docs/vormgeving.md`). De kleuren gaan over
+/// in [`Kaartontwerp::overgang_s`].
 const LIFT_TEMPO: f32 = 3.5;
+/// De letters van het voorbehoud onder de waarde van een label ("exitpoll").
+const LABEL_VOORBEHOUD: f32 = 19.0;
 /// De grenzen liggen net boven het bovenvlak.
 const GRENS_HOOGTE: f32 = DIKTE + 0.08;
 /// Letters van legenda en labels, in pixels bij 1080 beeldlijnen.
@@ -86,10 +93,14 @@ const LEGENDA_DEKKING: f32 = 0.86;
 pub(crate) const LABEL_DEKKING: f32 = 0.92;
 const LABEL_RUIMTE: (f32, f32) = (12.0, 4.0);
 
+
 pub struct KaartPlugin;
 
 impl Plugin for KaartPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<KaartvlakPlugin>() {
+            app.add_plugins(KaartvlakPlugin);
+        }
         app.init_resource::<Kaartvormen>()
             .init_resource::<crate::zaal::Profiel>()
             .init_resource::<Cameraplekken>()
@@ -144,6 +155,8 @@ pub struct Kaartgeometrie {
     pub gemeenten: Vec<Gemeentevorm>,
     /// Per Provincie de ringen van haar grens op hoogte 0.
     pub grenzen: Vec<(Onderdeel, Vec<Vec<Vec3>>)>,
+    /// De grenzen tussen twee Provincies, elk stuk één keer, zonder kust en zonder eilanden.
+    pub binnengrenzen: Vec<Vec<Vec3>>,
 }
 
 impl Kaartgeometrie {
@@ -181,8 +194,119 @@ impl Kaartgeometrie {
                 Some((code, ringen))
             })
             .collect();
-        Ok(Kaartgeometrie { gemeenten, grenzen })
+        let binnengrenzen = binnengrenzen(&b.provincies);
+        Ok(Kaartgeometrie { gemeenten, grenzen, binnengrenzen })
     }
+}
+
+/// De randstukken die twee Provincies delen, aan elkaar geregen tot lijnen tussen de punten
+/// waar drie gebieden (of de kust) samenkomen. De ringen van het kaartbestand delen hun punten
+/// exact, dus elk gedeeld stuk komt in twee ringen voor.
+fn binnengrenzen(provincies: &[Gebied]) -> Vec<Vec<Vec3>> {
+    use std::collections::{HashMap, HashSet};
+    type Punt = (i64, i64);
+    let punt = |rd: [f64; 2]| -> Punt { ((rd[0] * 1000.0).round() as i64, (rd[1] * 1000.0).round() as i64) };
+    let mut stukken: HashMap<(Punt, Punt), HashSet<usize>> = HashMap::new();
+    for (i, p) in provincies.iter().enumerate() {
+        for ring in p.polygonen.iter().flat_map(|v| &v.ringen) {
+            for k in 0..ring.len() {
+                let (a, b) = (punt(ring[k]), punt(ring[(k + 1) % ring.len()]));
+                if a != b {
+                    stukken.entry((a.min(b), a.max(b))).or_default().insert(i);
+                }
+            }
+        }
+    }
+    let gedeeld: Vec<(Punt, Punt)> = stukken.into_iter().filter(|(_, p)| p.len() > 1).map(|(s, _)| s).collect();
+    let mut buren: HashMap<Punt, Vec<Punt>> = HashMap::new();
+    for &(a, b) in &gedeeld {
+        buren.entry(a).or_default().push(b);
+        buren.entry(b).or_default().push(a);
+    }
+    let mut gelopen: HashSet<(Punt, Punt)> = HashSet::new();
+    let mut lijnen = Vec::new();
+    let loop_vanaf = |begin: Punt, eerste: Punt, gelopen: &mut HashSet<(Punt, Punt)>| -> Vec<Punt> {
+        let mut lijn = vec![begin];
+        let (mut vorige, mut nu) = (begin, eerste);
+        loop {
+            gelopen.insert((vorige.min(nu), vorige.max(nu)));
+            lijn.push(nu);
+            let b = &buren[&nu];
+            if b.len() != 2 || nu == begin {
+                break;
+            }
+            let volgende = if b[0] == vorige { b[1] } else { b[0] };
+            if gelopen.contains(&(nu.min(volgende), nu.max(volgende))) {
+                break;
+            }
+            (vorige, nu) = (nu, volgende);
+        }
+        lijn
+    };
+    let mut knopen: Vec<&Punt> = buren.iter().filter(|(_, b)| b.len() != 2).map(|(p, _)| p).collect();
+    knopen.sort();
+    for &k in knopen {
+        let mut volgende = buren[&k].clone();
+        volgende.sort();
+        for n in volgende {
+            if !gelopen.contains(&(k.min(n), k.max(n))) {
+                lijnen.push(loop_vanaf(k, n, &mut gelopen));
+            }
+        }
+    }
+    // wat overblijft zijn gesloten lussen (een Provincie die helemaal binnen een andere ligt)
+    let mut rest: Vec<(Punt, Punt)> = gedeeld.into_iter().filter(|s| !gelopen.contains(s)).collect();
+    rest.sort();
+    for (a, b) in rest {
+        if !gelopen.contains(&(a, b)) {
+            lijnen.push(loop_vanaf(a, b, &mut gelopen));
+        }
+    }
+    lijnen
+        .into_iter()
+        .map(|l| {
+            l.into_iter()
+                .map(|(x, y)| {
+                    let [x, z] = kaart::naar_kaart([x as f64 / 1000.0, y as f64 / 1000.0]);
+                    Vec3::new(x, 0.0, z)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Een lijn vereenvoudigd (Douglas-Peucker) tot hooguit `afwijking` km van het origineel, met
+/// begin en eind op hun plek: zo sluiten de lijnen in een knooppunt aan.
+pub fn vereenvoudig(lijn: &[Vec3], afwijking: f32) -> Vec<Vec3> {
+    if afwijking <= 0.0 || lijn.len() < 3 {
+        return lijn.to_vec();
+    }
+    let mut houd = vec![false; lijn.len()];
+    let (eerste, laatste) = (0, lijn.len() - 1);
+    houd[eerste] = true;
+    houd[laatste] = true;
+    let mut stapel = vec![(eerste, laatste)];
+    while let Some((a, b)) = stapel.pop() {
+        let (p, q) = (lijn[a].xz(), lijn[b].xz());
+        let d = q - p;
+        let lengte = d.length();
+        let (mut verst, mut i_verst) = (0.0f32, None);
+        for i in a + 1..b {
+            let r = lijn[i].xz() - p;
+            let afstand = if lengte < 1e-6 { r.length() } else { (d.x * r.y - d.y * r.x).abs() / lengte };
+            if afstand > verst {
+                (verst, i_verst) = (afstand, Some(i));
+            }
+        }
+        if let Some(i) = i_verst
+            && verst > afwijking
+        {
+            houd[i] = true;
+            stapel.push((a, i));
+            stapel.push((i, b));
+        }
+    }
+    lijn.iter().zip(houd).filter(|(_, h)| *h).map(|(p, _)| *p).collect()
 }
 
 fn bovenvlak(vlakken: &[Vlak]) -> (Vec<[f32; 3]>, Vec<u32>) {
@@ -235,29 +359,37 @@ fn meng(a: LinearRgba, b: LinearRgba, t: f32) -> LinearRgba {
     )
 }
 
-/// De kleur van een bovenvlak: de kleur uit het Kaartbeeld, of neutraal en een kwart naar de zee
-/// zonder cijfers. Gedimd: grijzer en 80% naar de zee (prototype, `eindKleur`).
-pub fn eindkleur(kleur: Option<Kleur>, gedimd: bool, stijl: &Kaartstijl) -> LinearRgba {
+/// De kleur van een bovenvlak en hoeveel sluier erover ligt (in `w`): de kleur uit het
+/// Kaartbeeld, met een sluier als de cijfers nog niet [`kaartbeeld::zeker`] zijn, of neutraal en
+/// een kwart naar de zee zonder cijfers. Gedimd: donkerder en minder kleurig
+/// ([`Kaartontwerp::dim_licht`]), of zoals variant B grijs en 80% naar de zee.
+pub fn eindkleur(kleur: Option<Kleur>, zeker: bool, gedimd: bool, stijl: &Kaartstijl, ontwerp: &Kaartontwerp) -> Vec4 {
     let zee = lineair(stijl.zee);
+    let mate = if kleur.is_some() && !zeker { ontwerp.sluier } else { 0.0 };
     let mut c = match kleur {
-        Some(k) => lineair(k),
+        Some(k) => crate::kaartvlak::sluier(lineair(k), mate),
         None => meng(lineair(stijl.neutraal), zee, ZONDER_CIJFERS),
     };
     if gedimd {
-        let grijs = (c.red + c.green + c.blue) / 3.0;
-        c = meng(meng(c, LinearRgba::rgb(grijs, grijs, grijs), GRIJS), zee, DIMMEN);
+        c = if ontwerp.dim_oud {
+            let grijs = (c.red + c.green + c.blue) / 3.0;
+            meng(meng(c, LinearRgba::rgb(grijs, grijs, grijs), GRIJS), zee, DIMMEN)
+        } else {
+            crate::kaartvlak::dim(c, zee, ontwerp.dim_licht, ontwerp.dim_kleur)
+        };
     }
-    c
+    Vec4::new(c.red, c.green, c.blue, mate)
 }
 
-/// De doelkleur van elke gemeente: de kleur van haar Provincie, of bij de opgetilde Provincie
-/// haar eigen gemeentekleur als die Provincie gemeentecijfers heeft.
+/// De doelkleur van elke gemeente (met de sluier in `w`): de kleur van haar Provincie, of bij de
+/// opgetilde Provincie haar eigen gemeentekleur als die Provincie gemeentecijfers heeft.
 pub fn doelkleuren(
     gemeenten: &[(String, Onderdeel)],
     kleuren: &Kaartkleuren,
     focus: Option<Onderdeel>,
     stijl: &Kaartstijl,
-) -> Vec<LinearRgba> {
+    ontwerp: &Kaartontwerp,
+) -> Vec<Vec4> {
     let per_gemeente = |p: Onderdeel| {
         focus == Some(p) && gemeenten.iter().any(|(c, q)| *q == p && kleuren.gemeenten.contains_key(c))
     };
@@ -268,7 +400,8 @@ pub fn doelkleuren(
             let gedimd = focus.is_some_and(|f| f != *p);
             let eigen = *gemeentelijk.entry(*p).or_insert_with(|| per_gemeente(*p));
             let kleur = if eigen { kleuren.gemeenten.get(code).copied() } else { kleuren.provincies.get(p).copied() };
-            eindkleur(kleur, gedimd, stijl)
+            let zeker = !kleuren.sluier || kleuren.soorten.get(p).is_none_or(|s| kaartbeeld::zeker(*s));
+            eindkleur(kleur, zeker, gedimd, stijl, ontwerp)
         })
         .collect()
 }
@@ -284,6 +417,42 @@ struct Vormen {
     boven: Vec<Handle<Mesh>>,
     wand: Vec<Handle<Mesh>>,
     grenzen: Vec<(Onderdeel, Vec<Vec<Vec3>>)>,
+    binnengrenzen: Vec<Vec<Vec3>>,
+    /// Per Provincie het midden van het front van een overgang (haar labelpunt) en hoe ver het
+    /// moet lopen om haar hele omtrek te halen: `[x, z, straal]`.
+    fronten: Vec<(Onderdeel, Vec3)>,
+}
+
+/// De kleurovergang van één vlak: van een kleur naar een andere (sluier in `w`), vanaf `begin`
+/// (seconden) in `duur`, als front vanuit `front` (`[x, z, straal]`; straal 0: overal tegelijk).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Overgang {
+    van: Vec4,
+    naar: Vec4,
+    begin: f32,
+    duur: f32,
+    front: Vec3,
+    /// Of het vlak de eindkleur al heeft gekregen.
+    klaar: bool,
+}
+
+impl Overgang {
+    fn stil(kleur: Vec4) -> Self {
+        Overgang { van: kleur, naar: kleur, begin: 0.0, duur: 0.0, front: Vec3::ZERO, klaar: false }
+    }
+
+    fn voortgang(&self, nu: f32) -> f32 {
+        if self.duur <= 0.0 {
+            return 1.0;
+        }
+        crate::kleurgolf::zacht(((nu - self.begin) / self.duur).clamp(0.0, 1.0))
+    }
+
+    /// De kleur zoals hij nu ongeveer in beeld staat (zonder front): het begin van een nieuwe
+    /// overgang.
+    fn nu(&self, nu: f32) -> Vec4 {
+        self.van.lerp(self.naar, self.voortgang(nu))
+    }
 }
 
 /// Een camera met een Bron (de hoofdcamera of de camera van de Ether in de rol Voorbeeld) die
@@ -298,17 +467,29 @@ pub struct Kaartset {
     camera: Entity,
     knoop: Entity,
     provincies: Vec<(Onderdeel, Entity, Entity)>,
-    boven: Vec<Handle<StandardMaterial>>,
-    wand: Vec<Handle<StandardMaterial>>,
+    boven: Vec<Handle<Kaartvlak>>,
+    wand: Vec<Handle<Kaartvlak>>,
     grens_vol: Vec<Handle<GizmoAsset>>,
     grens_gedimd: Vec<Handle<GizmoAsset>>,
+    /// De grenzen tussen Provincies bij [`Grensstijl::Binnen`]: één lijnstuk op de grond, vol en
+    /// gedimd, en een leeg lijnstuk voor wat niet getekend wordt.
+    binnen: Entity,
+    binnen_vol: Handle<GizmoAsset>,
+    binnen_gedimd: Handle<GizmoAsset>,
+    leeg: Handle<GizmoAsset>,
     /// Hoeveel pixels een pixel van 1080p is.
     schaal: f32,
-    huidig: Vec<LinearRgba>,
-    doel: Vec<LinearRgba>,
+    overgangen: Vec<Overgang>,
+    doel: Vec<Vec4>,
     lift: Vec<f32>,
     focus: Option<Onderdeel>,
-    grens: Option<Kleur>,
+    grens: Option<(Kleur, Grensstijl)>,
+    /// Het ontwerp waarmee de kleuren zijn uitgerekend.
+    ontwerp: Option<Kaartontwerp>,
+    /// De soort cijfers per Provincie, voor het voorbehoud in de labels en de legenda, en of het
+    /// Kaartbeeld een sluier geeft ([`Kaartkleuren::sluier`]).
+    soorten: BTreeMap<Onderdeel, gedeeld::cijfers::Soort>,
+    sluier: bool,
     /// Of de Kaart in dit beeld te zien was: bij een wissel naar de Kaart staat hij meteen goed.
     pub zichtbaar: bool,
     /// Hoe dekkend het beeld van de Kaart over de Zaal ligt (0 tot 1): tussen 0 en 1 alleen
@@ -327,6 +508,9 @@ pub struct Kaartset {
     waarden: BTreeMap<Onderdeel, String>,
     /// De Stijl waarmee legenda en labels gebouwd zijn.
     stijl: Option<Stijl>,
+    /// Vanaf wanneer (seconden) het label van een Provincie haar nieuwe waarde toont: als haar
+    /// front halverwege is, zodat label en kleur samen veranderen.
+    label_vanaf: BTreeMap<Onderdeel, f32>,
     pub labels: Vec<Label>,
 }
 
@@ -345,6 +529,9 @@ pub struct Label {
     plaatje: Entity,
     pub(crate) naam: Entity,
     waarde: Entity,
+    /// "exitpoll" of "tussenstand" onder de waarde, zolang de cijfers niet zeker zijn.
+    voorbehoud: Entity,
+    voorbehoud_tekst: Option<String>,
     /// Het labelpunt op de Kaart (`[x, z]`).
     punt: [f32; 2],
     /// De waarde die nu in beeld staat, en of het label te zien is.
@@ -357,13 +544,20 @@ pub struct Label {
     pub maat: [f32; 2],
 }
 
-fn standaard_materiaal(materialen: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
-    materialen.add(StandardMaterial {
-        unlit: true,
-        cull_mode: None,
-        base_color: Color::BLACK,
-        ..default()
+fn vlakmateriaal(materialen: &mut Assets<Kaartvlak>, helderheid: f32) -> Handle<Kaartvlak> {
+    materialen.add(Kaartvlak {
+        g: Vlakgegevens { van: Vec4::ZERO, naar: Vec4::ZERO, front: Vec4::new(0.0, 0.0, 0.0, 1.0), extra: Vec4::new(helderheid, 0.0, 0.0, 0.0) },
     })
+}
+
+/// Lijnstukken als gizmo, vereenvoudigd tot `afwijking` km.
+fn lijnbeeld(lijnen: &[Vec<Vec3>], kleur: Kleur, dekking: f32, afwijking: f32) -> GizmoAsset {
+    let mut g = GizmoAsset::default();
+    let kleur = Color::srgba_u8(kleur.r, kleur.g, kleur.b, (dekking * 255.0) as u8);
+    for l in lijnen {
+        g.linestrip(vereenvoudig(l, afwijking), kleur);
+    }
+    g
 }
 
 fn grensbeeld(ringen: &[Vec<Vec3>], kleur: Kleur, dekking: f32) -> GizmoAsset {
@@ -382,7 +576,7 @@ fn bouw_kaart(
     rolinfo: Res<Rolinfo>,
     mut vormen: ResMut<Kaartvormen>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materialen: ResMut<Assets<StandardMaterial>>,
+    mut materialen: ResMut<Assets<Kaartvlak>>,
     mut beelden: ResMut<Assets<Image>>,
     mut gizmos: ResMut<Assets<GizmoAsset>>,
     mut bestanden: ResMut<Bestanden>,
@@ -405,8 +599,23 @@ fn bouw_kaart(
             let (p, n, d) = g.wand;
             wand.push(meshes.add(mesh(p, n, d)));
         }
+        let omtrekken = kaart::omtrekken();
+        let fronten = kaart::indeling()
+            .provincies
+            .iter()
+            .map(|p| {
+                let [x, z] = kaart::naar_kaart(p.labelpunt);
+                let straal = omtrekken
+                    .van(p.code)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|q| Vec2::new(q[0] - x, q[1] - z).length())
+                    .fold(1.0, f32::max);
+                (p.code, Vec3::new(x, z, straal))
+            })
+            .collect();
         info!("Kaart gebouwd in {} ms", begin.elapsed().as_millis());
-        Arc::new(Vormen { gemeenten, boven, wand, grenzen: geo.grenzen })
+        Arc::new(Vormen { gemeenten, boven, wand, grenzen: geo.grenzen, binnengrenzen: geo.binnengrenzen, fronten })
     });
     let v = v.clone();
     let (breedte, hoogte) =
@@ -484,6 +693,20 @@ fn bouw_kaart(
             grens_vol.push(vol);
             grens_gedimd.push(gedimd);
         }
+        let leeg = gizmos.add(GizmoAsset::default());
+        let binnen_vol = gizmos.add(GizmoAsset::default());
+        let binnen_gedimd = gizmos.add(GizmoAsset::default());
+        let binnen = commands
+            .spawn((
+                Gizmo {
+                    handle: leeg.clone(),
+                    line_config: GizmoLineConfig { width: GRENS * schaal, joints: GizmoLineJoint::Round(4), ..default() },
+                    depth_bias: -0.002,
+                },
+                Transform::from_xyz(0.0, GRENS_HOOGTE, 0.0),
+                laag.clone(),
+            ))
+            .id();
         let (legenda_rij, legenda_balk) = maak_legenda(&mut commands, knoop);
         let labels = Onderdeel::PROVINCIES
             .into_iter()
@@ -492,8 +715,8 @@ fn bouw_kaart(
         let (mut boven, mut wand) = (Vec::new(), Vec::new());
         for (i, (_, p)) in v.gemeenten.iter().enumerate() {
             let groep = provincies.iter().find(|(q, ..)| q == p).map(|(_, g, _)| *g);
-            let b = standaard_materiaal(&mut materialen);
-            let w = standaard_materiaal(&mut materialen);
+            let b = vlakmateriaal(&mut materialen, 1.0);
+            let w = vlakmateriaal(&mut materialen, WAND);
             for (m, mat) in [(&v.boven[i], &b), (&v.wand[i], &w)] {
                 let mut e = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone()), Transform::default(), laag.clone()));
                 if let Some(g) = groep {
@@ -512,12 +735,19 @@ fn bouw_kaart(
             wand,
             grens_vol,
             grens_gedimd,
+            binnen,
+            binnen_vol,
+            binnen_gedimd,
+            leeg,
             schaal,
-            huidig: vec![LinearRgba::BLACK; v.gemeenten.len()],
-            doel: vec![LinearRgba::BLACK; v.gemeenten.len()],
+            overgangen: vec![Overgang::stil(Vec4::ZERO); v.gemeenten.len()],
+            doel: vec![Vec4::ZERO; v.gemeenten.len()],
             lift: vec![0.0; 12],
             focus: None,
-            grens: Some(stand.stijl.kaart.grens),
+            grens: None,
+            ontwerp: None,
+            soorten: BTreeMap::new(),
+            sluier: false,
             zichtbaar: false,
             dekking: 0.0,
             legenda_rij,
@@ -528,12 +758,18 @@ fn bouw_kaart(
             labels_aan: false,
             waarden: BTreeMap::new(),
             stijl: None,
+            label_vanaf: BTreeMap::new(),
             labels,
         });
     }
 }
 
 // ======================= legenda en labels =======================
+
+/// Een kleur uit [`eindkleur`] (lineair, sluier in `w`) als Bevy-kleur.
+pub fn kleur_van(v: Vec4) -> Color {
+    Color::from(LinearRgba::rgb(v.x, v.y, v.z))
+}
 
 pub(crate) fn srgb(k: Kleur) -> Color {
     Color::srgb_u8(k.r, k.g, k.b)
@@ -632,10 +868,32 @@ fn maak_label(commands: &mut Commands, bestanden: &mut Bestanden, knoop: Entity,
     let [naam_letter, waarde_letter] = labelletters(stijl);
     let naam = tekst(commands, bestanden, plaatje, &stijl.lettertypes.kop, naam_letter, srgb(stijl.kleuren.hoofd));
     let waarde = tekst(commands, bestanden, plaatje, &stijl.lettertypes.cijfers, waarde_letter, srgb(stijl.kleuren.accent));
+    let voorbehoud = tekst(
+        commands,
+        bestanden,
+        plaatje,
+        &stijl.lettertypes.tekst,
+        LABEL_VOORBEHOUD.max(f32::from(stijl.kleinste_letter)),
+        srgb(stijl.kleuren.tekst),
+    );
+    commands.entity(voorbehoud).insert(Node { display: Display::None, ..default() });
     if let Some(k) = kader {
         commands.entity(naam).insert(Text::new(k.naam.clone()));
     }
-    Label { provincie: p, knoop: label, plaatje, naam, waarde, punt, tekst: None, zichtbaar: false, plek: None, maat: [0.0; 2] }
+    Label {
+        provincie: p,
+        knoop: label,
+        plaatje,
+        naam,
+        waarde,
+        voorbehoud,
+        voorbehoud_tekst: None,
+        punt,
+        tekst: None,
+        zichtbaar: false,
+        plek: None,
+        maat: [0.0; 2],
+    }
 }
 
 /// De grootte van naam en waarde in een label: de vaste maat, of de kleinste letter van de Stijl
@@ -663,7 +921,7 @@ fn vul_legenda(
     commands.entity(balk).insert((BackgroundColor(achter), Kaartdeel(achter)));
     let titel = tekst(commands, bestanden, balk, &stijl.lettertypes.kop, LEGENDA_TITEL, srgb(stijl.kleuren.hoofd));
     commands.entity(titel).insert((Text::new(legenda.titel.clone()), Node { margin: UiRect::right(Val::Px(10.0)), ..default() }));
-    let neutraal = Color::from(eindkleur(None, false, &stijl.kaart));
+    let neutraal = kleur_van(eindkleur(None, true, false, &stijl.kaart, &Kaartontwerp::default()));
     for vak in &legenda.vakken {
         let groep = commands
             .spawn((ChildOf(balk), Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default() }))
@@ -720,8 +978,9 @@ fn werk_kaart_bij(
     mut knopen: Query<(&mut Visibility, &mut ImageNode)>,
     mut groepen: Query<&mut Transform, (Without<Camera>, Without<Gizmo>)>,
     mut grenzen: Query<&mut Gizmo>,
-    mut materialen: ResMut<Assets<StandardMaterial>>,
+    mut materialen: ResMut<Assets<Kaartvlak>>,
     mut gizmos: ResMut<Assets<GizmoAsset>>,
+    ontwerp: Res<Kaartontwerp>,
 ) {
     let (Some(v), Some(stand)) = (vormen.0.as_ref(), standen.huidig.as_ref().map(|s| &s.stand)) else {
         return;
@@ -770,41 +1029,105 @@ fn werk_kaart_bij(
         }
         // de focus volgt de camera; op de Zaal blijft de Kaart zoals hij was
         let focus = if punt.wereld == Wereld::Kaart { punt.provincie } else { set.focus };
-        if standen.is_changed() || focus != set.focus || snap {
+        let ontwerp_anders = set.ontwerp.as_ref() != Some(&*ontwerp);
+        let focus_wissel = focus != set.focus;
+        let nu = tijd.elapsed_secs();
+        if standen.is_changed() || focus_wissel || snap || ontwerp_anders {
             let kb = kaartbeeld_voor(stand, set.bron);
             let kb = kb.as_ref();
             let kleuren = kb.map(|kb| kb.kleuren(&stand.cijfers, &stand.stijl.kaart)).unwrap_or_default();
-            set.doel = doelkleuren(&v.gemeenten, &kleuren, focus, stijl);
-            set.gewenste_legenda = kb.filter(|kb| kb.legenda).and_then(|kb| kb.legenda(&stand.cijfers, focus, &stand.stijl.kaart));
+            let doel = doelkleuren(&v.gemeenten, &kleuren, focus, stijl, &ontwerp);
+            // nieuwe cijfers lopen per Provincie als front over de Kaart, van noord naar zuid kort
+            // na elkaar; een andere focus (de camera) gaat overal tegelijk
+            let gebeurtenis = !focus_wissel && ontwerp.front;
+            let mut veranderd: Vec<(Onderdeel, Vec3)> = v
+                .fronten
+                .iter()
+                .filter(|(p, _)| (0..doel.len()).any(|i| v.gemeenten[i].1 == *p && doel[i] != set.overgangen[i].naar))
+                .copied()
+                .collect();
+            veranderd.sort_by(|a, b| a.1.y.total_cmp(&b.1.y).then(a.1.x.total_cmp(&b.1.x)));
+            let duur = ontwerp.overgang_s / tempo;
+            for (rang, (p, _)) in veranderd.iter().enumerate() {
+                let vanaf = if gebeurtenis && !snap && !ontwerp_anders {
+                    nu + rang as f32 * ontwerp.na_elkaar_s / tempo + duur * 0.5
+                } else {
+                    nu
+                };
+                set.label_vanaf.insert(*p, vanaf);
+            }
+            for i in 0..doel.len() {
+                let o = set.overgangen[i];
+                if doel[i] == o.naar && !snap && !ontwerp_anders {
+                    continue;
+                }
+                let p = v.gemeenten[i].1;
+                set.overgangen[i] = if snap || ontwerp_anders {
+                    Overgang::stil(doel[i])
+                } else {
+                    let rang = veranderd.iter().position(|(q, _)| *q == p).unwrap_or(0) as f32;
+                    let front = veranderd.iter().find(|(q, _)| *q == p).map_or(Vec3::ZERO, |(_, f)| *f);
+                    Overgang {
+                        van: o.nu(nu),
+                        naar: doel[i],
+                        begin: nu + if gebeurtenis { rang * ontwerp.na_elkaar_s / tempo } else { 0.0 },
+                        duur,
+                        front: if gebeurtenis { front } else { Vec3::ZERO },
+                        klaar: false,
+                    }
+                };
+            }
+            set.doel = doel;
+            set.gewenste_legenda = kb
+                .filter(|kb| kb.legenda)
+                .and_then(|kb| kb.legenda(&stand.cijfers, focus, &stand.stijl.kaart))
+                .map(|l| if kleuren.sluier { met_voorbehoud(l, &kleuren.soorten, focus, stijl, &ontwerp) } else { l });
             set.labels_aan = kb.is_some_and(|kb| kb.labels);
             set.waarden = kleuren.waarden;
+            set.soorten = kleuren.soorten;
+            set.sluier = kleuren.sluier;
+            set.ontwerp = Some(ontwerp.clone());
         }
-        if set.grens != Some(stijl.grens) {
-            set.grens = Some(stijl.grens);
+        let grensstijl = (stijl.grens, ontwerp.grenzen);
+        if set.grens != Some(grensstijl) {
+            set.grens = Some(grensstijl);
             for (i, p) in Onderdeel::PROVINCIES.into_iter().enumerate() {
                 let ringen = v.grenzen.iter().find(|(c, _)| *c == p).map(|(_, r)| r.as_slice()).unwrap_or_default();
                 let _ = gizmos.insert(&set.grens_vol[i], grensbeeld(ringen, stijl.grens, GRENS_DEKKING));
                 let _ = gizmos.insert(&set.grens_gedimd[i], grensbeeld(ringen, stijl.grens, GRENS_GEDIMD));
             }
+            let (vol, gedimd) = match ontwerp.grenzen {
+                Grensstijl::Binnen(afwijking) => (
+                    lijnbeeld(&v.binnengrenzen, stijl.grens, BINNENGRENS_DEKKING, afwijking),
+                    lijnbeeld(&v.binnengrenzen, stijl.grens, GRENS_GEDIMD, afwijking),
+                ),
+                Grensstijl::Alles => (GizmoAsset::default(), GizmoAsset::default()),
+            };
+            let _ = gizmos.insert(&set.binnen_vol, vol);
+            let _ = gizmos.insert(&set.binnen_gedimd, gedimd);
         }
         set.focus = focus;
-        // kleuren
-        let k = if snap { 1.0 } else { 1.0 - (-dt * KLEUR_TEMPO * tempo).exp() };
-        for i in 0..set.huidig.len() {
-            let (h, d) = (set.huidig[i], set.doel[i]);
-            if h == d {
+        // kleuren: elk vlak dat nog overgaat krijgt zijn voortgang
+        for i in 0..set.overgangen.len() {
+            let o = set.overgangen[i];
+            if o.klaar {
                 continue;
             }
-            let mut n = meng(h, d, k);
-            if (n.red - d.red).abs() + (n.green - d.green).abs() + (n.blue - d.blue).abs() < 1e-4 {
-                n = d;
-            }
-            set.huidig[i] = n;
+            let t = o.voortgang(nu);
+            let g = |helderheid: f32| Vlakgegevens {
+                van: o.van,
+                naar: o.naar,
+                front: o.front.extend(t),
+                extra: Vec4::new(helderheid, if o.front.z > 0.0 { ontwerp.randlicht } else { 0.0 }, 0.0, 0.0),
+            };
             if let Some(mut m) = materialen.get_mut(&set.boven[i]) {
-                m.base_color = n.into();
+                m.g = g(1.0);
             }
             if let Some(mut m) = materialen.get_mut(&set.wand[i]) {
-                m.base_color = LinearRgba::rgb(n.red * WAND, n.green * WAND, n.blue * WAND).into();
+                m.g = g(WAND);
+            }
+            if nu >= o.begin + o.duur {
+                set.overgangen[i].klaar = true;
             }
         }
         // lift en grenzen
@@ -821,7 +1144,12 @@ fn werk_kaart_bij(
             }
             if let Ok(mut g) = grenzen.get_mut(grens) {
                 let gedimd = focus.is_some_and(|f| f != p);
-                let handle = if gedimd { &set.grens_gedimd[i] } else { &set.grens_vol[i] };
+                let handle = match ontwerp.grenzen {
+                    Grensstijl::Alles if gedimd => &set.grens_gedimd[i],
+                    Grensstijl::Alles => &set.grens_vol[i],
+                    Grensstijl::Binnen(_) if focus == Some(p) => &set.grens_vol[i],
+                    Grensstijl::Binnen(_) => &set.leeg,
+                };
                 let breedte = if focus == Some(p) { GRENS_GEKOZEN } else { GRENS } * set.schaal;
                 if g.handle != *handle || g.line_config.width != breedte {
                     g.handle = handle.clone();
@@ -829,13 +1157,52 @@ fn werk_kaart_bij(
                 }
             }
         }
+        if let Ok(mut g) = grenzen.get_mut(set.binnen) {
+            let handle = if focus.is_some() { &set.binnen_gedimd } else { &set.binnen_vol };
+            if g.handle != *handle {
+                g.handle = handle.clone();
+            }
+        }
     }
+}
+
+/// De legenda met, als een Provincie in beeld nog geen zekere cijfers heeft, een vak dat zegt
+/// wat de lichtere kleur betekent ("lichter: exitpoll, tussenstand").
+fn met_voorbehoud(
+    mut legenda: Legenda,
+    soorten: &BTreeMap<Onderdeel, gedeeld::cijfers::Soort>,
+    focus: Option<Onderdeel>,
+    stijl: &Kaartstijl,
+    ontwerp: &Kaartontwerp,
+) -> Legenda {
+    if ontwerp.sluier <= 0.0 {
+        return legenda;
+    }
+    let mut onzeker: Vec<gedeeld::cijfers::Soort> = soorten
+        .iter()
+        .filter(|(p, s)| focus.is_none_or(|f| f == **p) && !kaartbeeld::zeker(**s))
+        .map(|(_, s)| *s)
+        .collect();
+    onzeker.sort_by_key(|s| s.bronrang());
+    onzeker.dedup();
+    if onzeker.is_empty() {
+        return legenda;
+    }
+    let basis = legenda.vakken.iter().find_map(|v| v.kleur).unwrap_or(stijl.binnen);
+    let k = eindkleur(Some(basis), false, false, stijl, ontwerp);
+    let c = Color::from(LinearRgba::rgb(k.x, k.y, k.z)).to_srgba();
+    let kleur = Kleur { r: (c.red * 255.0).round() as u8, g: (c.green * 255.0).round() as u8, b: (c.blue * 255.0).round() as u8 };
+    let namen: Vec<&str> = onzeker.into_iter().map(kaartbeeld::soortnaam).collect();
+    legenda.vakken.push(Legendavak { kleur: Some(kleur), tekst: format!("lichter: {}", namen.join(", ")) });
+    legenda
 }
 
 /// De kleur van een deel van de legenda of een label zonder overvloeier: in beeld krijgt het die
 /// kleur maal de dekking van het beeld van de Kaart, zodat het meevloeit met de Kaart.
 #[derive(Component)]
 pub(crate) struct Kaartdeel(pub Color);
+
+
 
 /// Legenda en labels vloeien mee met het beeld van hun Kaart: hun kleuren krijgen de dekking
 /// van de Kaartset ([`Kaartset::dekking`]).
@@ -878,6 +1245,7 @@ fn werk_legenda_en_labels_bij(
     mut teksten: Query<(&mut Text, &mut TextFont, &mut Letter)>,
     mut delen: Query<&mut Kaartdeel>,
     maten: Query<&ComputedNode>,
+    tijd: Res<Time>,
 ) {
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
     for mut set in &mut sets {
@@ -897,9 +1265,11 @@ fn werk_legenda_en_labels_bij(
                     v.0 = labelvlak(&stand.stijl);
                 }
                 let [naam_letter, waarde_letter] = labelletters(&stand.stijl);
+                let voorbehoud_letter = LABEL_VOORBEHOUD.max(f32::from(stand.stijl.kleinste_letter));
                 for (e, letter, grootte, kleur) in [
                     (label.naam, &stand.stijl.lettertypes.kop, naam_letter, stand.stijl.kleuren.hoofd),
                     (label.waarde, &stand.stijl.lettertypes.cijfers, waarde_letter, stand.stijl.kleuren.accent),
+                    (label.voorbehoud, &stand.stijl.lettertypes.tekst, voorbehoud_letter, stand.stijl.kleuren.tekst),
                 ] {
                     if let Ok(mut c) = delen.get_mut(e) {
                         c.0 = srgb(kleur);
@@ -976,6 +1346,20 @@ fn werk_legenda_en_labels_bij(
         for (&i, plek) in zichtbaar.iter().zip(kaartbeeld::schik_labels(&vakken)) {
             plekken[i] = Some(plek);
         }
+        // het voorbehoud per label als er verschillende onzekere soorten in beeld zijn, of als het
+        // Kaartbeeld geen sluier geeft (een schaal): anders zegt de legenda het al ("lichter:
+        // tussenstand")
+        let mut onzeker: Vec<gedeeld::cijfers::Soort> = set
+            .labels
+            .iter()
+            .zip(&plekken)
+            .filter(|(_, plek)| plek.is_some())
+            .filter_map(|(l, _)| set.soorten.get(&l.provincie).copied())
+            .filter(|s| !kaartbeeld::zeker(*s))
+            .collect();
+        onzeker.sort_by_key(|s| s.bronrang());
+        onzeker.dedup();
+        let per_label = onzeker.len() > 1 || (!set.sluier && !onzeker.is_empty());
         for (label, plek) in set.labels.iter_mut().zip(plekken) {
             let p = label.provincie;
             label.zichtbaar = plek.is_some();
@@ -990,12 +1374,29 @@ fn werk_legenda_en_labels_bij(
                     }
                 }
             }
+            // de nieuwe waarde pas als het front van de Provincie halverwege is
+            if set.label_vanaf.get(&p).is_some_and(|&t| tijd.elapsed_secs() < t) {
+                continue;
+            }
             let tekst = set.waarden.get(&p).cloned();
+            let voorbehoud = set
+                .soorten
+                .get(&p)
+                .filter(|s| per_label && tekst.is_some() && !kaartbeeld::zeker(**s))
+                .map(|s| kaartbeeld::soortnaam(*s).to_string());
             if tekst != label.tekst {
                 if let Ok((mut t, ..)) = teksten.get_mut(label.waarde) {
                     t.0 = tekst.clone().unwrap_or_default();
                 }
                 label.tekst = tekst;
+            }
+            if voorbehoud != label.voorbehoud_tekst {
+                if let Ok((mut t, ..)) = teksten.get_mut(label.voorbehoud) {
+                    t.0 = voorbehoud.clone().unwrap_or_default();
+                }
+                let display = if voorbehoud.is_some() { Display::Flex } else { Display::None };
+                commands.entity(label.voorbehoud).insert(Node { display, ..default() });
+                label.voorbehoud_tekst = voorbehoud;
             }
         }
     }
@@ -1074,25 +1475,61 @@ mod tests {
         assert!(boven < buiten - 1.0, "de gaten zijn open: {boven} tegen {buiten}");
     }
 
+    fn rgb(v: Vec4) -> LinearRgba {
+        LinearRgba::rgb(v.x, v.y, v.z)
+    }
+
+    fn afstand(a: LinearRgba, b: LinearRgba) -> f32 {
+        (a.red - b.red).abs() + (a.green - b.green).abs() + (a.blue - b.blue).abs()
+    }
+
     #[test]
     fn variant_b_dimt_de_andere_provincies_grijs_naar_de_zee() {
         let stijl = Kaartstijl::default();
+        let oud = Kaartontwerp { dim_oud: true, ..Kaartontwerp::default() };
         let rood: Kleur = "#c4122f".parse().unwrap();
-        let vol = eindkleur(Some(rood), false, &stijl);
+        let vol = rgb(eindkleur(Some(rood), true, false, &stijl, &oud));
         assert_eq!(vol, lineair(rood), "100% kleurkracht");
-        let gedimd = eindkleur(Some(rood), true, &stijl);
+        let gedimd = rgb(eindkleur(Some(rood), true, true, &stijl, &oud));
         let zee = lineair(stijl.zee);
-        let afstand = |a: LinearRgba, b: LinearRgba| (a.red - b.red).abs() + (a.green - b.green).abs() + (a.blue - b.blue).abs();
         assert!(afstand(gedimd, zee) < afstand(vol, zee) * 0.25, "80% naar de zee");
         assert!((gedimd.red - gedimd.green).abs() < (vol.red - vol.green).abs() * 0.2, "grijs");
         // zonder cijfers: neutraal, een kwart naar de zee
-        let leeg = eindkleur(None, false, &stijl);
+        let leeg = rgb(eindkleur(None, true, false, &stijl, &oud));
         assert!(afstand(leeg, lineair(stijl.neutraal)) > 0.0 && afstand(leeg, zee) < afstand(lineair(stijl.neutraal), zee));
+    }
+
+    #[test]
+    fn gedimd_is_donkerder_dan_de_gekozen_provincie_ook_zonder_cijfers() {
+        let stijl = Kaartstijl::default();
+        let o = Kaartontwerp::default();
+        let licht = |v: Vec4| bevy::color::Oklaba::from(rgb(v)).lightness;
+        let leeg = licht(eindkleur(None, true, false, &stijl, &o));
+        for k in ["#94c11f", "#c4122f", "#1f4e9c", "#d9dce3", "#ffde00"] {
+            let k: Kleur = k.parse().unwrap();
+            let gedimd = licht(eindkleur(Some(k), true, true, &stijl, &o));
+            assert!(gedimd < leeg, "{k:?} gedimd ({gedimd}) donkerder dan een Provincie zonder cijfers ({leeg})");
+        }
+    }
+
+    #[test]
+    fn cijfers_die_nog_niet_zeker_zijn_krijgen_een_sluier() {
+        let stijl = Kaartstijl::default();
+        let o = Kaartontwerp::default();
+        let rood: Kleur = "#c4122f".parse().unwrap();
+        let zeker = eindkleur(Some(rood), true, false, &stijl, &o);
+        let onzeker = eindkleur(Some(rood), false, false, &stijl, &o);
+        assert_eq!(zeker.w, 0.0);
+        assert_eq!(onzeker.w, o.sluier);
+        assert!(bevy::color::Oklaba::from(rgb(onzeker)).lightness > bevy::color::Oklaba::from(rgb(zeker)).lightness);
+        // zonder cijfers geen sluier: dat is gewoon neutraal
+        assert_eq!(eindkleur(None, false, false, &stijl, &o).w, 0.0);
     }
 
     #[test]
     fn de_opgetilde_provincie_kleurt_per_gemeente_als_er_gemeentecijfers_zijn() {
         let stijl = Kaartstijl::default();
+        let o = Kaartontwerp::default();
         let gemeenten = vec![
             ("GM0344".to_string(), Onderdeel::PV26),
             ("GM0307".to_string(), Onderdeel::PV26),
@@ -1104,13 +1541,79 @@ mod tests {
         k.provincies.insert(Onderdeel::PV26, groen);
         k.provincies.insert(Onderdeel::PV27, groen);
         k.gemeenten.insert("GM0344".into(), rood);
-        let nl = doelkleuren(&gemeenten, &k, None, &stijl);
-        assert!(nl.iter().all(|&c| c == lineair(groen)), "heel Nederland: per Provincie");
-        let utrecht = doelkleuren(&gemeenten, &k, Some(Onderdeel::PV26), &stijl);
-        assert_eq!(utrecht[0], lineair(rood), "gemeente met cijfers");
-        assert_eq!(utrecht[1], eindkleur(None, false, &stijl), "gemeente nog niet binnen: neutraal");
-        assert_eq!(utrecht[2], eindkleur(Some(groen), true, &stijl), "andere Provincie gedimd");
-        let nh = doelkleuren(&gemeenten, &k, Some(Onderdeel::PV27), &stijl);
-        assert_eq!(nh[2], lineair(groen), "zonder gemeentecijfers de kleur van de Provincie");
+        let nl = doelkleuren(&gemeenten, &k, None, &stijl, &o);
+        assert!(nl.iter().all(|&c| rgb(c) == lineair(groen)), "heel Nederland: per Provincie");
+        let utrecht = doelkleuren(&gemeenten, &k, Some(Onderdeel::PV26), &stijl, &o);
+        assert_eq!(rgb(utrecht[0]), lineair(rood), "gemeente met cijfers");
+        assert_eq!(utrecht[1], eindkleur(None, true, false, &stijl, &o), "gemeente nog niet binnen: neutraal");
+        assert_eq!(utrecht[2], eindkleur(Some(groen), true, true, &stijl, &o), "andere Provincie gedimd");
+        let nh = doelkleuren(&gemeenten, &k, Some(Onderdeel::PV27), &stijl, &o);
+        assert_eq!(rgb(nh[2]), lineair(groen), "zonder gemeentecijfers de kleur van de Provincie");
+        // een tussenstand in Utrecht: bij Grootste Partij een sluier over Utrecht, bij een schaal
+        // niet (daar is lichter al een waarde)
+        k.soorten.insert(Onderdeel::PV26, gedeeld::cijfers::Soort::Tussenstand);
+        assert_eq!(doelkleuren(&gemeenten, &k, None, &stijl, &o)[0].w, 0.0, "schaal: geen sluier");
+        k.sluier = true;
+        let nl = doelkleuren(&gemeenten, &k, None, &stijl, &o);
+        assert_eq!(nl[0].w, o.sluier);
+        assert_eq!(nl[2].w, 0.0);
+    }
+
+    #[test]
+    fn de_binnengrenzen_zijn_gedeeld_en_zonder_kust() {
+        let g = geometrie();
+        assert!(!g.binnengrenzen.is_empty());
+        let stukken: usize = g.binnengrenzen.iter().map(|l| l.len() - 1).sum();
+        let ringen: usize = g.grenzen.iter().flat_map(|(_, r)| r).map(|r| r.len() - 1).sum();
+        // elk gedeeld stuk zit in twee ringen; de kust zit maar in één
+        assert!(stukken * 2 < ringen, "{stukken} gedeelde stukken tegen {ringen} in alle ringen");
+        // Noord-Brabant en Limburg delen een grens rond Venlo (RD 195 tot 215 km oost, 373 tot
+        // 403 km noord)
+        let dichtbij = g.binnengrenzen.iter().flatten().any(|p| p.x > 40.0 && p.x < 60.0 && p.z > 60.0 && p.z < 90.0);
+        assert!(dichtbij);
+    }
+
+    #[test]
+    fn vereenvoudigen_houdt_begin_en_eind_en_blijft_binnen_de_afwijking() {
+        let lijn: Vec<Vec3> = (0..=100).map(|i| Vec3::new(i as f32 * 0.1, 0.0, (i as f32 * 0.7).sin() * 0.05)).collect();
+        let v = vereenvoudig(&lijn, 0.1);
+        assert_eq!(v.first(), lijn.first());
+        assert_eq!(v.last(), lijn.last());
+        assert!(v.len() < lijn.len() / 5, "{} punten over", v.len());
+        assert_eq!(vereenvoudig(&lijn, 0.0), lijn);
+    }
+
+    /// Experiment grenzen (`docs/kaart-herontwerp.md`): hoeveel lijnstukken elke grensstijl
+    /// tekent, en hoeveel daarvan in Nederland totaal korter zijn dan een pixel (daar rafelt een
+    /// lijn). Draai met `cargo test -p renderer -- --ignored --nocapture grenzen_tellen`.
+    #[test]
+    #[ignore = "experiment: drukt een tabel af"]
+    fn grenzen_tellen() {
+        let g = geometrie();
+        let nl = kaart::standpunten()[0].stand;
+        let tel = |lijnen: &[Vec<Vec3>]| {
+            let (mut stukken, mut kort) = (0usize, 0usize);
+            for l in lijnen {
+                for w in l.windows(2) {
+                    let (Some(a), Some(b)) = (in_beeld(&nl, [w[0].x, w[0].z], DIKTE), in_beeld(&nl, [w[1].x, w[1].z], DIKTE)) else {
+                        continue;
+                    };
+                    stukken += 1;
+                    if (a[0] - b[0]).hypot(a[1] - b[1]) < 1.0 {
+                        kort += 1;
+                    }
+                }
+            }
+            (stukken, kort)
+        };
+        let alles: Vec<Vec<Vec3>> = g.grenzen.iter().flat_map(|(_, r)| r.iter().cloned()).collect();
+        let mut rijen = vec![("alles (variant B)".to_string(), tel(&alles))];
+        for afwijking in [0.0, 0.15, 0.4] {
+            let v: Vec<Vec<Vec3>> = g.binnengrenzen.iter().map(|l| vereenvoudig(l, afwijking)).collect();
+            rijen.push((format!("binnen, vereenvoudigd {afwijking} km"), tel(&v)));
+        }
+        for (naam, (stukken, kort)) in rijen {
+            println!("{naam:32} {stukken:>6} lijnstukken, {kort:>6} korter dan 1 px ({:.0}%)", kort as f32 / stukken as f32 * 100.0);
+        }
     }
 }

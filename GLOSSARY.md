@@ -48,6 +48,10 @@ _Avoid_: stoelstand, stoelgraphic, zaalkleuring
 Een losse kleuring van de Provincies en gemeenten op de Kaart (grootste Partij, sterkte van één Partij, winst en verlies, of binnen/nog niet binnen) inclusief kaartlegenda en labels, als tegenhanger van Stoelbeeld zonder 2D-Graphic eroverheen.
 _Avoid_: kaartkleuring, kaartstand, kaartgraphic
 
+**Sluier**:
+De lichtere, minder kleurige kleur van een Provincie op de Kaart waarvan de cijfers nog niet zeker zijn (een peiling, exitpoll, prognose of tussenstand), in het Kaartbeeld Grootste Partij. Een voorlopige uitslag, uitslag of Doorrekening is zeker en heeft geen Sluier.
+_Avoid_: nevel, mist, fog of war
+
 **Stoelenplan**:
 De koppeling van Kamerleden aan Stoelen zoals de Kamer zelf de plekken in de echte zaal toewijst. Een Stoel krijgt de kleur van de Fractie van het Kamerlid dat er zit. Toont alleen de Kamer die nu zit: na een verkiezing is dat de oude Kamer tot de nieuwe beëdigd is.
 _Avoid_: Zaalindeling, plattegrond, zitplan

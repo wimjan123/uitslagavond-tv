@@ -25,12 +25,14 @@ pub const OORSPRONG: [f64; 2] = [155_000.0, 463_000.0];
 pub const DIKTE: f32 = 6.0;
 /// Hoe ver de gekozen Provincie omhoog komt, in km (variant B).
 pub const LIFT: f32 = 7.0;
-/// De camera kijkt 44 graden uit het lood naar beneden (variant B).
-pub const HELLING_GRADEN: f32 = -46.0;
+/// De camera kijkt 34 graden onder de horizon (variant B: 46). Met de lange lens hieronder vult
+/// Nederland zo de helft van het vrije beeld, en is het noorden minder verkleind dan in variant B
+/// (`docs/kaart-herontwerp.md`, kadrering).
+pub const HELLING_GRADEN: f32 = -34.0;
 /// En is -12 graden gedraaid (variant B).
 pub const DRAAI_GRADEN: f32 = -12.0;
-/// Verticale beeldhoek op de Kaart.
-pub const BEELDHOEK_GRADEN: f32 = 28.0;
+/// Verticale beeldhoek op de Kaart: een lange lens (variant B: 28 graden).
+pub const BEELDHOEK_GRADEN: f32 = 12.0;
 /// Duur van de zoom tussen twee Kaart-Standpunten, in seconden (prototype).
 pub const ZOOM_S: f32 = 1.8;
 /// Hoe lang Toon overvloeit bij een wissel tussen Zaal en Kaart als de overgang op Bewegen staat.
@@ -43,11 +45,13 @@ pub const NEDERLAND_PANEEL: &str = "kaart-NL-paneel";
 /// Welk deel van het beeld een gebied vult: links, boven, breedte en hoogte als deel van het
 /// beeld (prototype, `rectVoor`). Heel Nederland vult bijna het hele beeld; met paneel blijft
 /// rechts ruimte vrij; een Provincie staat boven een paneel onderin.
-pub const VAK_NEDERLAND: [f32; 4] = [0.04, 0.05, 0.92, 0.9];
-pub const VAK_PANEEL: [f32; 4] = [0.02, 0.06, 0.58, 0.88];
-pub const VAK_PROVINCIE: [f32; 4] = [0.05, 0.04, 0.9, 0.6];
-/// Hoeveel van het vak het gebied hooguit vult.
-const MARGE: f32 = 0.9;
+/// Heel Nederland staat binnen graphics safe (EBU R 95: 5% van elke rand) onder de legenda.
+pub const VAK_NEDERLAND: [f32; 4] = [0.05, 0.111, 0.9, 0.839];
+pub const VAK_PANEEL: [f32; 4] = [0.05, 0.111, 0.55, 0.839];
+/// Een opgetilde Provincie staat onder de legenda en boven een paneel onderin.
+pub const VAK_PROVINCIE: [f32; 4] = [0.05, 0.111, 0.9, 0.54];
+/// Hoeveel van het vak het gebied hooguit vult: de omtrek ligt strak om het land.
+const MARGE: f32 = 0.97;
 /// Hoe ver een opgetilde Provincie van een Blok van de Graphic wegblijft, in pixels bij 1080p.
 pub const PROVINCIE_MARGE: i32 = 24;
 /// Past de Provincie naast de Blokken van de Graphic op minder dan dit deel van haar vaste maat,
@@ -232,6 +236,84 @@ pub fn indeling() -> &'static Kaartindeling {
     &INDELING
 }
 
+/// De omtrek van Nederland en van elke Provincie: het convexe omhulsel van hun buitenringen, als
+/// `[x, z]` op de Kaart (km). Daarop kadreert de camera, zodat de lege hoeken van een
+/// begrenzing geen beeld kosten.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Omtrekken {
+    pub nederland: Vec<[f32; 2]>,
+    pub provincies: Vec<(Onderdeel, Vec<[f32; 2]>)>,
+}
+
+impl Omtrekken {
+    pub fn van(&self, code: Onderdeel) -> Option<&[[f32; 2]]> {
+        self.provincies.iter().find(|(c, _)| *c == code).map(|(_, o)| o.as_slice())
+    }
+}
+
+#[derive(Deserialize)]
+struct OmtrekBestand {
+    provincies: Vec<OmtrekBron>,
+}
+
+#[derive(Deserialize)]
+struct OmtrekBron {
+    code: Onderdeel,
+    polygonen: Vec<RingenBron>,
+}
+
+/// Het convexe omhulsel van punten (monotone keten), tegen de klok in.
+pub fn omhulsel(punten: impl IntoIterator<Item = [f32; 2]>) -> Vec<[f32; 2]> {
+    let mut p: Vec<[f32; 2]> = punten.into_iter().collect();
+    p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    p.dedup();
+    if p.len() < 3 {
+        return p;
+    }
+    let kruis = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let mut onder: Vec<[f32; 2]> = Vec::new();
+    for &q in &p {
+        while onder.len() >= 2 && kruis(onder[onder.len() - 2], onder[onder.len() - 1], q) <= 0.0 {
+            onder.pop();
+        }
+        onder.push(q);
+    }
+    let mut boven: Vec<[f32; 2]> = Vec::new();
+    for &q in p.iter().rev() {
+        while boven.len() >= 2 && kruis(boven[boven.len() - 2], boven[boven.len() - 1], q) <= 0.0 {
+            boven.pop();
+        }
+        boven.push(q);
+    }
+    onder.pop();
+    boven.pop();
+    onder.extend(boven);
+    onder
+}
+
+/// De omtrekken van het ingebouwde kaartbestand.
+pub fn omtrekken() -> &'static Omtrekken {
+    static OMTREKKEN: LazyLock<Omtrekken> = LazyLock::new(|| {
+        let b: OmtrekBestand = serde_json::from_str(KAARTBESTAND).expect("ingebouwd kaartbestand");
+        let provincies: Vec<(Onderdeel, Vec<[f32; 2]>)> = b
+            .provincies
+            .into_iter()
+            .map(|p| {
+                let punten = p.polygonen.iter().filter_map(|v| v.ringen.first()).flatten().map(|&rd| naar_kaart(rd));
+                (p.code, omhulsel(punten))
+            })
+            .collect();
+        let nederland = omhulsel(provincies.iter().flat_map(|(_, o)| o.iter().copied()));
+        Omtrekken { nederland, provincies }
+    });
+    &OMTREKKEN
+}
+
+/// Een omtrek als punten op de grond en op `hoogte` km, om te kadreren.
+pub fn omtrekpunten(omtrek: &[[f32; 2]], hoogte: f32) -> Vec<[f32; 3]> {
+    omtrek.iter().flat_map(|&[x, z]| [[x, 0.0, z], [x, hoogte, z]]).collect()
+}
+
 /// De 14 vaste Kaart-Standpunten uit het ingebouwde kaartbestand.
 pub fn standpunten() -> &'static [Standpunt] {
     static STANDPUNTEN: LazyLock<Vec<Standpunt>> = LazyLock::new(|| vaste_standpunten(indeling()));
@@ -258,22 +340,24 @@ pub fn vaste_standpunten(indeling: &Kaartindeling) -> Vec<Standpunt> {
         wereld: Wereld::Kaart,
         provincie,
     };
+    let omtrek = omtrekken();
+    let nederland = omtrekpunten(&omtrek.nederland, DIKTE);
     let mut uit = vec![
-        standpunt(NEDERLAND.into(), "Nederland totaal".into(), kadreer(indeling.bbox, DIKTE, VAK_NEDERLAND), None),
+        standpunt(
+            NEDERLAND.into(),
+            "Nederland totaal".into(),
+            kadreer_punten(&nederland, VAK_NEDERLAND, KIJKRICHTING, MARGE),
+            None,
+        ),
         standpunt(
             NEDERLAND_PANEEL.into(),
             "Nederland met paneel".into(),
-            kadreer(indeling.bbox, DIKTE, VAK_PANEEL),
+            kadreer_punten(&nederland, VAK_PANEEL, KIJKRICHTING, MARGE),
             None,
         ),
     ];
     for p in &indeling.provincies {
-        uit.push(standpunt(
-            provinciesleutel(p.code),
-            p.naam.clone(),
-            kadreer(p.bbox, DIKTE + LIFT, VAK_PROVINCIE),
-            Some(p.code),
-        ));
+        uit.push(standpunt(provinciesleutel(p.code), p.naam.clone(), kadreer_provincie(p, VAK_PROVINCIE), Some(p.code)));
     }
     uit
 }
@@ -343,7 +427,7 @@ fn maat_in_beeld(code: Onderdeel) -> [f32; 2] {
     let vast = standpunten().iter().find(|s| s.provincie == Some(code));
     let kader = indeling().provincies.iter().find(|p| p.code == code);
     let (Some(s), Some(p)) = (vast, kader) else { return [1.0, 1.0] };
-    let o = omvang_in_beeld(&s.stand, p.bbox, DIKTE + LIFT).unwrap_or([-1.0, -1.0, 1.0, 1.0]);
+    let o = omvang_van(&s.stand, &provinciepunten(p)).unwrap_or([-1.0, -1.0, 1.0, 1.0]);
     [(o[2] - o[0]) / 2.0 * 1920.0, (o[3] - o[1]) / 2.0 * 1080.0]
 }
 
@@ -354,16 +438,30 @@ pub fn provinciestand(code: Onderdeel, bezet: &[Plek]) -> Camerastand {
     let vast = standpunten().iter().find(|s| s.provincie == Some(code));
     match (vast, indeling().provincies.iter().find(|p| p.code == code)) {
         (Some(s), _) if vak == VAK_PROVINCIE => s.stand,
-        (_, Some(p)) => kadreer(p.bbox, DIKTE + LIFT, vak),
-        _ => kadreer(indeling().bbox, DIKTE, VAK_NEDERLAND),
+        (_, Some(p)) => kadreer_provincie(p, vak),
+        _ => kadreer_punten(&omtrekpunten(&omtrekken().nederland, DIKTE), VAK_NEDERLAND, KIJKRICHTING, MARGE),
     }
+}
+
+/// De camera die een opgetilde Provincie op haar omtrek in het `vak` zet.
+fn kadreer_provincie(p: &Provinciekader, vak: [f32; 4]) -> Camerastand {
+    match omtrekken().van(p.code) {
+        Some(o) => kadreer_punten(&omtrekpunten(o, DIKTE + LIFT), vak, KIJKRICHTING, MARGE),
+        None => kadreer(p.bbox, DIKTE + LIFT, vak),
+    }
+}
+
+/// De punten van een opgetilde Provincie om te meten waar ze in beeld staat: haar omtrek, of
+/// anders de hoeken van haar begrenzing.
+fn provinciepunten(p: &Provinciekader) -> Vec<[f32; 3]> {
+    omtrekken().van(p.code).map_or_else(|| hoeken(p.bbox, DIKTE + LIFT).to_vec(), |o| omtrekpunten(o, DIKTE + LIFT))
 }
 
 /// Waar de begrenzing van een opgetilde Provincie in beeld staat met deze camera, in pixels bij
 /// 1080p, of `None` als ze (deels) achter de camera ligt.
 pub fn provincie_in_beeld(s: &Camerastand, code: Onderdeel) -> Option<Plek> {
     let p = indeling().provincies.iter().find(|p| p.code == code)?;
-    let [l, o, r, b] = omvang_in_beeld(s, p.bbox, DIKTE + LIFT)?;
+    let [l, o, r, b] = omvang_van(s, &provinciepunten(p))?;
     let (x0, y0) = (((l + 1.0) / 2.0 * 1920.0).floor() as i32, ((1.0 - b) / 2.0 * 1080.0).floor() as i32);
     let (x1, y1) = (((r + 1.0) / 2.0 * 1920.0).ceil() as i32, ((1.0 - o) / 2.0 * 1080.0).ceil() as i32);
     Some(Plek { x: x0, y: y0, breedte: (x1 - x0).max(0) as u32, hoogte: (y1 - y0).max(0) as u32 })
@@ -380,11 +478,11 @@ fn hoeken(bbox: [f64; 4], hoogte: f32) -> [[f32; 3]; 8] {
     uit
 }
 
-/// Links, onder, rechts en boven (x en y van -1 tot 1, zoals [`Camerastand::in_beeld`]) van een
-/// RD-begrenzing in beeld, of `None` als een hoek achter de camera ligt.
-fn omvang_in_beeld(s: &Camerastand, bbox: [f64; 4], hoogte: f32) -> Option<[f32; 4]> {
+/// Links, onder, rechts en boven van een puntenwolk in beeld, of `None` als een punt achter de
+/// camera ligt.
+pub fn omvang_van(s: &Camerastand, punten: &[[f32; 3]]) -> Option<[f32; 4]> {
     let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    for h in hoeken(bbox, hoogte) {
+    for &h in punten {
         let [x, y] = s.in_beeld(h)?;
         o = [o[0].min(x), o[1].min(y), o[2].max(x), o[3].max(y)];
     }
@@ -400,14 +498,24 @@ pub fn stand_op(doel: [f32; 2], afstand: f32, draai: f32, helling: f32, beeldhoe
     s
 }
 
-fn vaste_stand(doel: [f32; 2], afstand: f32) -> Camerastand {
-    stand_op(
-        doel,
-        afstand,
-        DRAAI_GRADEN.to_radians(),
-        HELLING_GRADEN.to_radians(),
-        BEELDHOEK_GRADEN.to_radians(),
-    )
+/// De richting waarin de camera op de Kaart kijkt: draai, helling en verticale beeldhoek, in
+/// radialen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Kijkrichting {
+    pub draai: f32,
+    pub helling: f32,
+    pub beeldhoek: f32,
+}
+
+/// De vaste richting van variant B.
+pub const KIJKRICHTING: Kijkrichting = Kijkrichting {
+    draai: DRAAI_GRADEN.to_radians(),
+    helling: HELLING_GRADEN.to_radians(),
+    beeldhoek: BEELDHOEK_GRADEN.to_radians(),
+};
+
+fn stand_in(doel: [f32; 2], afstand: f32, r: Kijkrichting) -> Camerastand {
+    stand_op(doel, afstand, r.draai, r.helling, r.beeldhoek)
 }
 
 /// Waar de camera de grond (de hoogte `y`) raakt door het punt `ndc` van het beeld (x en y van
@@ -434,33 +542,40 @@ pub fn grondpunt(s: &Camerastand, ndc: [f32; 2], y: f32) -> Option<[f32; 2]> {
 /// De camera die een RD-begrenzing (`bbox`, met de Kaart tot `hoogte` km dik) in het `vak` van
 /// het beeld zet, in de vaste richting van variant B (prototype, `pas`).
 pub fn kadreer(bbox: [f64; 4], hoogte: f32, vak: [f32; 4]) -> Camerastand {
-    let [x0, z1] = naar_kaart([bbox[0], bbox[1]]);
-    let [x1, z0] = naar_kaart([bbox[2], bbox[3]]);
+    kadreer_punten(&hoeken(bbox, hoogte), vak, KIJKRICHTING, MARGE)
+}
+
+/// De camera in richting `richting` die alle `punten` (in km op de Kaart) in het `vak` van het
+/// beeld zet, zodat ze er hooguit `marge` van vullen.
+pub fn kadreer_punten(punten: &[[f32; 3]], vak: [f32; 4], richting: Kijkrichting, marge: f32) -> Camerastand {
+    let n = punten.len().max(1) as f32;
+    let som = punten.iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
+    let hoogte = som[1] / n;
     let [links, top, breedte, hoog] = vak;
     let midden = [(links + breedte / 2.0) * 2.0 - 1.0, 1.0 - (top + hoog / 2.0) * 2.0];
-    let mut doel = [(x0 + x1) / 2.0, (z0 + z1) / 2.0];
+    let mut doel = [som[0] / n, som[2] / n];
     let mut afstand = 300.0;
-    let omvang = |s: &Camerastand| omvang_in_beeld(s, bbox, hoogte);
+    let omvang = |s: &Camerastand| omvang_van(s, punten);
     for _ in 0..6 {
         let (mut lo, mut hi) = (5.0f32, 4000.0f32);
         for _ in 0..40 {
             let d = (lo + hi) / 2.0;
-            let past = omvang(&vaste_stand(doel, d))
-                .is_some_and(|o| o[2] - o[0] <= 2.0 * breedte * MARGE && o[3] - o[1] <= 2.0 * hoog * MARGE);
+            let past = omvang(&stand_in(doel, d, richting))
+                .is_some_and(|o| o[2] - o[0] <= 2.0 * breedte * marge && o[3] - o[1] <= 2.0 * hoog * marge);
             if past { hi = d } else { lo = d }
         }
         afstand = hi;
-        let s = vaste_stand(doel, afstand);
+        let s = stand_in(doel, afstand, richting);
         let Some(o) = omvang(&s) else { break };
         let (Some(a), Some(b)) = (
-            grondpunt(&s, [(o[0] + o[2]) / 2.0, (o[1] + o[3]) / 2.0], hoogte / 2.0),
-            grondpunt(&s, midden, hoogte / 2.0),
+            grondpunt(&s, [(o[0] + o[2]) / 2.0, (o[1] + o[3]) / 2.0], hoogte),
+            grondpunt(&s, midden, hoogte),
         ) else {
             break;
         };
         doel = [doel[0] + a[0] - b[0], doel[1] + a[1] - b[1]];
     }
-    vaste_stand(doel, afstand)
+    stand_in(doel, afstand, richting)
 }
 
 /// Waar een camera op de Kaart naar kijkt (op de grond) en van hoe ver.
@@ -474,6 +589,13 @@ fn doel_en_afstand(s: &Camerastand) -> Option<([f32; 2], f32)> {
 /// doelpunt schuift recht, de afstand verandert gelijkmatig in verhouding en buigt halverwege
 /// licht uit naar buiten, des te meer naarmate de reis langer is (prototype, `tussen`).
 pub fn tussen(van: &Camerastand, naar: &Camerastand, s: f32) -> Camerastand {
+    // begin en eind precies: de omweg via doel en afstand rondt een verre camera af
+    if s <= 0.0 {
+        return *van;
+    }
+    if s >= 1.0 {
+        return *naar;
+    }
     let hoek = |a: f32, b: f32| {
         use std::f32::consts::{PI, TAU};
         a + ((b - a + PI).rem_euclid(TAU) - PI) * s
@@ -496,9 +618,10 @@ pub fn tussen(van: &Camerastand, naar: &Camerastand, s: f32) -> Camerastand {
     stand_op(doel, afstand, draai, helling, beeldhoek)
 }
 
-/// Houdt een camera boven en rond de Kaart, zoals de onzichtbare ruimte in de Zaal.
+/// Houdt een camera boven en rond de Kaart, zoals de onzichtbare ruimte in de Zaal. Met de
+/// lange lens staat de camera van heel Nederland ruim 1000 km achter het land.
 pub fn klem(p: [f32; 3]) -> [f32; 3] {
-    [p[0].clamp(-400.0, 400.0), p[1].clamp(2.0, 3000.0), p[2].clamp(-450.0, 450.0)]
+    [p[0].clamp(-1500.0, 1500.0), p[1].clamp(2.0, 3000.0), p[2].clamp(-450.0, 3000.0)]
 }
 
 #[cfg(test)]
@@ -525,8 +648,13 @@ mod tests {
 
     /// De omvang in beeld als deel van het beeld: links, boven, rechts, onder.
     fn in_beeld(s: &Camerastand, bbox: [f64; 4], hoogte: f32) -> [f32; 4] {
+        in_beeld_punten(s, &hoeken(bbox, hoogte))
+    }
+
+    /// De omvang van punten in beeld als deel van het beeld: links, boven, rechts, onder.
+    fn in_beeld_punten(s: &Camerastand, punten: &[[f32; 3]]) -> [f32; 4] {
         let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-        for h in hoeken(bbox, hoogte) {
+        for &h in punten {
             let [x, y] = s.in_beeld(h).expect("voor de camera");
             let (bx, by) = ((x + 1.0) / 2.0, (1.0 - y) / 2.0);
             o = [o[0].min(bx), o[1].min(by), o[2].max(bx), o[3].max(by)];
@@ -567,9 +695,9 @@ mod tests {
 
     #[test]
     fn nederland_totaal_vult_het_beeld_en_met_paneel_blijft_rechts_vrij() {
-        let k = indeling();
-        let totaal = in_beeld(&standpunten()[0].stand, k.bbox, DIKTE);
-        let paneel = in_beeld(&standpunten()[1].stand, k.bbox, DIKTE);
+        let nl = omtrekpunten(&omtrekken().nederland, DIKTE);
+        let totaal = in_beeld_punten(&standpunten()[0].stand, &nl);
+        let paneel = in_beeld_punten(&standpunten()[1].stand, &nl);
         // binnen het vak, en in één richting bijna helemaal gevuld
         for (o, vak) in [(totaal, VAK_NEDERLAND), (paneel, VAK_PANEEL)] {
             let [l, t, b, h] = vak;
@@ -586,12 +714,12 @@ mod tests {
     fn een_provincie_staat_opgetild_boven_het_paneel_onderin() {
         for p in &standpunten()[2..] {
             let code = p.provincie.unwrap();
-            let o = in_beeld(&p.stand, kader(code), DIKTE + LIFT);
+            let o = in_beeld_punten(&p.stand, &omtrekpunten(omtrekken().van(code).unwrap(), DIKTE + LIFT));
             let [l, t, b, h] = VAK_PROVINCIE;
             assert!(o[0] >= l - 0.01 && o[2] <= l + b + 0.01, "{code:?} {o:?}");
             assert!(o[1] >= t - 0.01 && o[3] <= t + h + 0.01, "{code:?} {o:?}");
             let midden = [(o[0] + o[2]) / 2.0, (o[1] + o[3]) / 2.0];
-            assert!((midden[0] - 0.5).abs() < 0.02 && (midden[1] - 0.34).abs() < 0.02, "{code:?} {midden:?}");
+            assert!((midden[0] - 0.5).abs() < 0.02 && (midden[1] - (t + h / 2.0)).abs() < 0.02, "{code:?} {midden:?}");
         }
         // Zeeland is kleiner dan Gelderland, dus de camera staat dichterbij
         let hoogte = |c| standpunten().iter().find(|s| s.provincie == Some(c)).unwrap().stand.positie[1];
@@ -693,6 +821,81 @@ mod tests {
     #[test]
     fn klem_houdt_de_camera_boven_de_kaart() {
         assert_eq!(klem([0.0, -5.0, 0.0])[1], 2.0);
-        assert_eq!(klem([9000.0, 100.0, -9000.0]), [400.0, 100.0, -450.0]);
+        assert_eq!(klem([9000.0, 100.0, -9000.0]), [1500.0, 100.0, -450.0]);
+        // de camera van heel Nederland blijft binnen de klem
+        for s in standpunten() {
+            assert_eq!(klem(s.stand.positie), s.stand.positie, "{}", s.letter);
+        }
+    }
+
+    /// Experiment kadrering (#kaart-herontwerp): hoeveel van het vrije vak onder de legenda
+    /// Nederland vult, per helling, draai en manier van kadreren. Draai met
+    /// `cargo test -p gedeeld -- --ignored --nocapture kadrering_sweep`.
+    #[test]
+    #[ignore = "experiment: drukt een tabel af"]
+    fn kadrering_sweep() {
+        let px = |s: &Camerastand, p: [f32; 3]| {
+            let [x, y] = s.in_beeld(p).unwrap();
+            [(x + 1.0) / 2.0 * 1920.0, (1.0 - y) / 2.0 * 1080.0]
+        };
+        let oppervlak = |pt: &[[f32; 2]]| {
+            let n = pt.len();
+            (0..n).map(|i| pt[i][0] * pt[(i + 1) % n][1] - pt[(i + 1) % n][0] * pt[i][1]).sum::<f32>().abs() / 2.0
+        };
+        // het vak onder de legenda (die eindigt op 104 px) binnen graphics safe (EBU R 95: 5%)
+        let boven = (crate::kaartbeeld::LEGENDA_BOVEN as f32 + crate::kaartbeeld::LEGENDA_HOOGTE as f32 + 16.0) / 1080.0;
+        let vak = [0.05, boven, 0.9, 0.95 - boven];
+        let vak_px = vak[2] * 1920.0 * vak[3] * 1080.0;
+        let nl = &omtrekken().nederland;
+        let noord = nl.iter().copied().min_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+        let zuid = nl.iter().copied().max_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+        let mut rijen = Vec::new();
+        let combinaties = [true, false].into_iter().flat_map(|kader| {
+            [-46.0f32, -40.0, -34.0, -28.0].into_iter().flat_map(move |helling| {
+                [-12.0f32, -6.0, 0.0].into_iter().flat_map(move |draai| {
+                    let lenzen: &[f32] = if kader { &[28.0] } else { &[28.0, 18.0, 12.0] };
+                    lenzen.iter().map(move |&lens| (kader, helling, draai, lens))
+                })
+            })
+        });
+        {
+            for (kader, helling, draai, lens) in combinaties {
+                {
+                    let r = Kijkrichting { draai: draai.to_radians(), helling: helling.to_radians(), beeldhoek: lens.to_radians() };
+                    let punten = if kader { hoeken(indeling().bbox, DIKTE).to_vec() } else { omtrekpunten(nl, DIKTE) };
+                    let s = kadreer_punten(&punten, vak, r, 1.0);
+                    let land: Vec<[f32; 2]> = nl.iter().map(|&[x, z]| px(&s, [x, DIKTE, z])).collect();
+                    let o = omvang_van(&s, &omtrekpunten(nl, DIKTE)).unwrap();
+                    let km = |[x, z]: [f32; 2]| {
+                        let (a, b) = (px(&s, [x - 5.0, DIKTE, z]), px(&s, [x + 5.0, DIKTE, z]));
+                        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+                    };
+                    let rij = format!(
+                        "{:6} lens {lens:>2} helling {helling:>4} draai {draai:>4}: vult {:>4.1}% van het vak, breedte {:>4.1}% hoogte {:>4.1}%, noord/zuid {:.2}",
+                        if kader { "kader" } else { "omtrek" },
+                        oppervlak(&land) / vak_px * 100.0,
+                        (o[2] - o[0]) / 2.0 / vak[2] * 100.0,
+                        (o[3] - o[1]) / 2.0 / vak[3] * 100.0,
+                        km(noord) / km(zuid),
+                    );
+                    println!("{rij}");
+                    rijen.push(rij);
+                }
+            }
+        }
+        // en de Provincies in hun vaste vak
+        for kader in [true, false] {
+            let mut vul = Vec::new();
+            for p in &indeling().provincies {
+                let omtrek = omtrekken().van(p.code).unwrap();
+                let punten = if kader { hoeken(p.bbox, DIKTE + LIFT).to_vec() } else { omtrekpunten(omtrek, DIKTE + LIFT) };
+                let s = kadreer_punten(&punten, VAK_PROVINCIE, KIJKRICHTING, MARGE);
+                let land: Vec<[f32; 2]> = omtrek.iter().map(|&[x, z]| px(&s, [x, DIKTE + LIFT, z])).collect();
+                vul.push(oppervlak(&land) / (VAK_PROVINCIE[2] * 1920.0 * VAK_PROVINCIE[3] * 1080.0) * 100.0);
+            }
+            let gem = vul.iter().sum::<f32>() / vul.len() as f32;
+            let min = vul.iter().copied().fold(f32::MAX, f32::min);
+            println!("Provincies {}: vullen gemiddeld {gem:.1}% van hun vak, kleinste {min:.1}%", if kader { "kader" } else { "omtrek" });
+        }
     }
 }

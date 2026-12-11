@@ -197,6 +197,15 @@ pub(crate) fn hex(k: &str) -> [u8; 3] {
     [k.r, k.g, k.b]
 }
 
+/// Een partijkleur met de sluier van cijfers die nog niet zeker zijn (zoals een prognose), zoals
+/// de Kaart haar bij Grootste Partij toont.
+pub(crate) fn besluierd(k: &str) -> [u8; 3] {
+    let k: Kleur = k.parse().unwrap();
+    let ontwerp = crate::kaart::Kaartontwerp::default();
+    let s = crate::kaart::kleur_van(crate::kaart::eindkleur(Some(k), false, false, &Default::default(), &ontwerp)).to_srgba();
+    [s.red, s.green, s.blue].map(|c| (c * 255.0).round() as u8)
+}
+
 /// Hoeveel pixels in een vak dicht bij deze kleur liggen.
 pub(crate) fn pixels_als(b: &Rgb, (x0, y0, breed, hoog): (u32, u32, u32, u32), kleur: [u8; 3], marge: i32) -> usize {
     (x0..x0 + breed)
@@ -249,9 +258,12 @@ fn proef_provincie_de_zetelbalk_staat_als_ps_zetelbalk_onderin_over_de_kaart() {
     // de balk onderin in de partijkleuren: GL-PvdA vooraan
     let balk = pixels_als(&b, (96, 838, 1728, 52), hex(GLPVDA), 18);
     assert!(balk > 3000, "GL-PvdA in de Zetelbalk: {balk} pixels");
-    // boven de waas de opgetilde Provincie in de kleur van de grootste Partij
-    let provincie = pixels_als(&b, (0, 0, 1920, 640), hex(GLPVDA), 18);
-    assert!(provincie > 20_000, "Utrecht boven de waas: {provincie} pixels GL-PvdA");
+    // boven de waas de opgetilde Provincie in de kleur van de grootste Partij, met een sluier:
+    // de cijfers zijn een prognose
+    let provincie = pixels_als(&b, (0, 0, 1920, 640), besluierd(GLPVDA), 18);
+    assert!(provincie > 20_000, "Utrecht boven de waas: {provincie} pixels GL-PvdA met sluier");
+    // onder de legenda (die het vakje in volle kleur heeft) nergens de volle kleur van een uitslag
+    assert_eq!(pixels_als(&b, (0, 120, 1920, 520), hex(GLPVDA), 18), 0, "niet in de volle kleur van een uitslag");
 }
 
 #[test]

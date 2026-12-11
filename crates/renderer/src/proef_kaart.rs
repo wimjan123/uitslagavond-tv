@@ -96,13 +96,13 @@ fn ps_stand_met(kaartbeeld: Kaartbeeld) -> Stand {
     s
 }
 
-struct Proef {
-    app: App,
+pub(crate) struct Proef {
+    pub(crate) app: App,
     tik: u64,
 }
 
 impl Proef {
-    fn nieuw() -> Self {
+    pub(crate) fn nieuw() -> Self {
         Self::met_zaal(None)
     }
 
@@ -122,26 +122,26 @@ impl Proef {
         Proef { app, tik: 0 }
     }
 
-    fn stand(&mut self, volgnummer: u64, stand: Stand) {
+    pub(crate) fn stand(&mut self, volgnummer: u64, stand: Stand) {
         let mut standen = self.app.world_mut().resource_mut::<Standen>();
         let vorige = standen.huidig.replace(GenummerdeStand { volgnummer, stand });
         standen.vorige = vorige;
     }
 
     /// De camera van de Ether (en het Voorbeeld) op deze plek, met een nieuwe snede.
-    fn camera(&mut self, punt: Camerapunt) {
+    pub(crate) fn camera(&mut self, punt: Camerapunt) {
         self.tik += 10;
         let beeld = Camerabeeld { tik: self.tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
         self.app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
     }
 
-    fn stappen(&mut self, n: usize) {
+    pub(crate) fn stappen(&mut self, n: usize) {
         for _ in 0..n {
             stap(&mut self.app);
         }
     }
 
-    fn beeld(&mut self) -> Rgb {
+    pub(crate) fn beeld(&mut self) -> Rgb {
         let vak = Arc::new(Mutex::new(None));
         neem(&mut self.app, &vak);
         stap(&mut self.app);
@@ -155,7 +155,7 @@ impl Proef {
     }
 }
 
-fn kaartpunt(letter: &str, snede: u32) -> Camerapunt {
+pub(crate) fn kaartpunt(letter: &str, snede: u32) -> Camerapunt {
     let s = kaart::standpunten().iter().find(|s| s.letter == letter).unwrap();
     Camerapunt { stand: s.stand, snede, wereld: Wereld::Kaart, provincie: s.provincie }
 }
@@ -235,9 +235,13 @@ fn nederland_totaal_toont_de_kaart_in_variant_b_op_de_zee() {
     // zonder cijfers: neutraal (Limburg), niet de zee
     let limburg = kleur_bij(&b, pixel(&nl.stand, labelpunt("PV31"), DIKTE));
     assert!(verschil(limburg, zee) > 15.0 && verschil(limburg, hex("#3d4654")) < 20.0, "Limburg {limburg:?}");
-    // de witte provinciegrenzen
-    let wit = b.pixels().filter(|p| p.0.iter().all(|&c| c > 225)).count();
-    assert!(wit > 3000, "grenzen: {wit} witte pixels");
+    // de lichte grenzen tussen de Provincies (niet langs de kust: daar is de rand van het land
+    // de grens)
+    let licht = b
+        .pixels()
+        .filter(|p| p.0.iter().all(|&c| c > 150) && p.0.iter().max().unwrap() - p.0.iter().min().unwrap() < 40)
+        .count();
+    assert!(licht > 800, "grenzen: {licht} lichte pixels");
 }
 
 #[test]
@@ -260,7 +264,7 @@ fn een_provinciezoom_tilt_de_provincie_op_en_dimt_de_rest() {
     assert!(verschil(k, hex(VVD)) < 6.0, "gemeente Amersfoort {k:?}");
     // Gelderland ernaast is gedimd: grijs en 80% naar de zee, zoals variant B rekent
     let gelderland = kleur_bij(&b, pixel(&utrecht.stand, labelpunt("PV25"), DIKTE));
-    let gedimd = Color::from(crate::kaart::eindkleur(Some(BBB.parse().unwrap()), true, &Default::default())).to_srgba();
+    let gedimd = crate::kaart::kleur_van(crate::kaart::eindkleur(Some(BBB.parse().unwrap()), true, true, &Default::default(), &Default::default())).to_srgba();
     let gedimd = [gedimd.red, gedimd.green, gedimd.blue].map(|c| c * 255.0);
     assert!(verschil(gelderland, gedimd) < 4.0, "Gelderland {gelderland:?} tegen {gedimd:?}");
     assert!(verschil(gelderland, hex(BBB)) > 80.0, "Gelderland {gelderland:?}");
@@ -365,7 +369,7 @@ fn overvloeien_van_de_echte_eerste_kamerzaal_naar_de_kaart() {
 
 /// De kleur die een gebied in beeld hoort te krijgen (sRGB, 0 tot 255).
 fn verwacht(kleur: Option<Kleur>, gedimd: bool) -> [f32; 3] {
-    let k = Color::from(crate::kaart::eindkleur(kleur, gedimd, &Default::default())).to_srgba();
+    let k = crate::kaart::kleur_van(crate::kaart::eindkleur(kleur, true, gedimd, &Default::default(), &Default::default())).to_srgba();
     [k.red, k.green, k.blue].map(|c| c * 255.0)
 }
 

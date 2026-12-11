@@ -99,6 +99,32 @@ pub struct Kaartkleuren {
     pub gemeenten: BTreeMap<String, Kleur>,
     /// De waarde in het label van elke Provincie met cijfers, zoals "BBB 15" of "+3".
     pub waarden: BTreeMap<Onderdeel, String>,
+    /// De soort van de cijfers van elke Provincie met cijfers.
+    pub soorten: BTreeMap<Onderdeel, Soort>,
+    /// Of wat nog niet [`zeker`] is een sluier krijgt: alleen bij Grootste Partij, waar een kleur
+    /// een Partij is. Bij Partijsterkte en Winst en verlies is lichter al een waarde (minder
+    /// aandeel, minder winst); daar staat de soort in elk label.
+    pub sluier: bool,
+}
+
+/// Of cijfers van deze soort op de Kaart als zeker gelden, zonder sluier: een voorlopige
+/// uitslag, een uitslag of een Doorrekening. Een peiling, exitpoll, prognose of tussenstand kan
+/// nog verschuiven (`docs/kaart-herontwerp.md`).
+pub fn zeker(soort: Soort) -> bool {
+    matches!(soort, Soort::VoorlopigeUitslag | Soort::Uitslag | Soort::Doorrekening)
+}
+
+/// Hoe een soort cijfers op de Kaart heet, in een label of de legenda.
+pub fn soortnaam(soort: Soort) -> &'static str {
+    match soort {
+        Soort::Peiling => "peiling",
+        Soort::Exitpoll => "exitpoll",
+        Soort::Prognose => "prognose",
+        Soort::Tussenstand => "tussenstand",
+        Soort::VoorlopigeUitslag => "voorlopige uitslag",
+        Soort::Uitslag => "uitslag",
+        Soort::Doorrekening => "doorrekening",
+    }
 }
 
 /// De kaartlegenda: een titel en een rij kleurvakken met tekst.
@@ -315,7 +341,7 @@ impl Kaartbeeld {
     /// samen één schaal, en de gemeenten van elke Provincie een eigen. De schaalkleuren komen uit
     /// de Stijl.
     pub fn kleuren(&self, cijfers: &Cijfers, stijl: &Kaartstijl) -> Kaartkleuren {
-        let mut uit = Kaartkleuren::default();
+        let mut uit = Kaartkleuren { sluier: self.modus == Kaartmodus::GrootstePartij, ..Default::default() };
         let provincies = self.provinciemetingen(cijfers);
         let s = schaal(self.modus, provincies.values().filter_map(grootte));
         for (p, m) in &provincies {
@@ -323,6 +349,9 @@ impl Kaartbeeld {
                 uit.provincies.insert(*p, k);
             }
             uit.waarden.insert(*p, Self::waarde(cijfers, m));
+            if let Some(set) = cijfers.hoogste_set(*p) {
+                uit.soorten.insert(*p, set.soort);
+            }
         }
         for p in Onderdeel::PROVINCIES {
             let gemeenten = self.gemeentemetingen(cijfers, p);
@@ -700,7 +729,8 @@ mod tests {
 
     #[test]
     fn zonder_partij_of_cijfers_blijft_de_kaart_neutraal() {
-        assert_eq!(Kaartbeeld::default().kleuren(&Cijfers::default(), &STIJL), Kaartkleuren::default());
+        // Grootste Partij: geen kleuren, wel de sluier voor wat straks binnenkomt
+        assert_eq!(Kaartbeeld::default().kleuren(&Cijfers::default(), &STIJL), Kaartkleuren { sluier: true, ..Default::default() });
         let kk = kaartbeeld(Kaartmodus::Partijsterkte, None).kleuren(&cijfers(), &STIJL);
         assert!(kk.provincies.is_empty() && kk.gemeenten.is_empty());
         assert_eq!(kaartbeeld(Kaartmodus::WinstEnVerlies, Some("onbekend")).legenda(&cijfers(), None, &STIJL), None);
