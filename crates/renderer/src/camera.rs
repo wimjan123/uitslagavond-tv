@@ -89,6 +89,24 @@ impl Camerabeelden {
         moment.saturating_duration_since(self.begin).as_secs_f64() * f64::from(TIKKEN_PER_SECONDE)
     }
 
+    /// Volg dezelfde gebufferde tikken als de camera. Ook het glas blijft bij
+    /// de laatste ontvangen tik staan als de verbinding wegvalt.
+    pub(crate) fn uitzendtijd(&self, moment: Instant) -> Option<f64> {
+        let (a, b, f) = self.rond(moment)?;
+        let tik = a.tik as f64 + (b.tik - a.tik) as f64 * f64::from(f);
+        Some(tik / f64::from(TIKKEN_PER_SECONDE))
+    }
+
+    /// Herhaal de laatste camerastand op de klok van een beeldproef van 50 Hz.
+    /// Eén sample per beeld maakt de proef onafhankelijk van de snelheid van de GPU.
+    #[cfg(test)]
+    pub(crate) fn proefstap(&mut self, tik: &mut u64) {
+        let laatste = *self.reeks.back().expect("een camerastand voor de beeldproef");
+        *tik += 2;
+        self.reeks.clear();
+        self.neem(Camerabeeld { tik: *tik, ..laatste }, Instant::now());
+    }
+
     /// Neemt een stand aan die op `ontvangen` binnenkwam.
     pub fn neem(&mut self, beeld: Camerabeeld, ontvangen: Instant) {
         let verschil = beeld.tik as f64 - self.tikken(ontvangen);
@@ -317,6 +335,21 @@ mod tests {
         // voorbij de laatste stand houdt hij die vast
         let e = c.op(ms(500)).unwrap().0.stand;
         assert_eq!(e.positie[0], 9.0);
+    }
+
+    #[test]
+    fn achtergrond_volgt_de_camera_ook_bij_uitval_en_herstel() {
+        let mut c = Camerabeelden::default();
+        let begin = c.begin;
+        let ms = |n| begin + Duration::from_millis(n);
+        c.neem(beeld(100, 0.0, 0), ms(0));
+        assert_eq!(c.uitzendtijd(ms(500)), Some(1.0));
+        c.neem(beeld(110, 0.0, 0), ms(100));
+        assert!((c.uitzendtijd(ms(100)).unwrap() - 1.06).abs() < 1e-6);
+        assert_eq!(c.uitzendtijd(ms(200)), Some(1.1));
+        assert_eq!(c.uitzendtijd(ms(5000)), Some(1.1));
+        c.neem(beeld(601, 0.0, 0), ms(5010));
+        assert!((c.uitzendtijd(ms(5010)).unwrap() - 5.97).abs() < 1e-6);
     }
 
     #[test]

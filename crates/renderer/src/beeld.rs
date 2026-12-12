@@ -23,9 +23,49 @@ impl Plugin for BeeldPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(Color::srgb_u8(0x0d, 0x12, 0x20)))
             .init_resource::<OvervloeiStand>()
+            .init_resource::<Kaartklok>()
             .init_resource::<Cameraplekken>()
             .add_systems(Startup, bouw)
-            .add_systems(Update, (toon_info, maak_overvloei_laag, animeer_overvloei));
+            .add_systems(Update, (toon_info, maak_overvloei_laag, (volg_kaartklok, animeer_overvloei).chain()));
+    }
+}
+
+/// De wereldwissel, het glas en de opbouw delen één tijdstip per beeld.
+/// Zodra de camerabuffer leegloopt blijft de laatst getoonde uitslag staan.
+#[derive(Resource, Default)]
+pub(crate) struct Kaartklok {
+    pub seconden: f64,
+    pub stap: f32,
+    vorige_tik: Option<f64>,
+}
+
+fn volg_kaartklok(
+    tijd: Res<Time>,
+    beelden: Option<Res<crate::camera::Camerabeelden>>,
+    verbinding: Res<Verbinding>,
+    mut klok: ResMut<Kaartklok>,
+) {
+    let nu = beelden.and_then(|b| b.uitzendtijd(std::time::Instant::now()));
+    if matches!(*verbinding, Verbinding::Verbroken(_) | Verbinding::Geweigerd(_)) {
+        klok.stap = 0.0;
+        return;
+    }
+    match nu {
+        Some(tik) => {
+            // Na een herstart of tijdsprong geen gemiste uitslagen in één beeld inhalen.
+            klok.stap = match klok.vorige_tik.map(|vorige| tik - vorige) {
+                Some(verschil) if (0.0..=0.25).contains(&verschil) => verschil as f32,
+                _ => tijd.delta_secs(),
+            };
+            klok.seconden = tik;
+            klok.vorige_tik = Some(tik);
+        }
+        None if klok.vorige_tik.is_none() => {
+            // Zonder camerabron, bijvoorbeeld bij een losse beeldproef.
+            klok.stap = tijd.delta_secs();
+            klok.seconden = tijd.elapsed_secs_f64();
+        }
+        None => klok.stap = 0.0,
     }
 }
 
@@ -80,6 +120,7 @@ fn maak_overvloei_laag(mut commands: Commands, cameras: Query<(Entity, &Bron), A
 
 fn animeer_overvloei(
     standen: Res<Standen>,
+    klok: Res<Kaartklok>,
     tijd: Res<Time>,
     plekken: Res<Cameraplekken>,
     mut staat: ResMut<OvervloeiStand>,
@@ -106,7 +147,7 @@ fn animeer_overvloei(
     }
     if staat.resterend > 0.0 && staat.naar.is_some() {
         // een echte overvloeier tussen Zaal en Kaart, zonder doek
-        staat.resterend = (staat.resterend - tijd.delta_secs()).max(0.0);
+        staat.resterend = (staat.resterend - klok.stap).max(0.0);
         for mut bg in &mut doeken {
             if bg.0.alpha() > 0.0 {
                 bg.0 = Color::srgba(0.05, 0.06, 0.08, 0.0);

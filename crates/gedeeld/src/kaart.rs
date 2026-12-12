@@ -1,7 +1,7 @@
 //! De Kaart: de tweede 3D-wereld naast de Zaal in Uitzendmodus Provinciale Staten (ADR 0005).
 //! Nederland met 12 Provincies en 341 gemeenten uit het gedeelde RD-kaartbestand
-//! (`assets/kaart-2027.json`, zie `scripts/kaartbestand.md`), getekend als variant B van het
-//! kaartprototype (#40): schuin van boven, 6 km dik, de gekozen Provincie 7 km opgetild.
+//! (`assets/kaart-2027.json`, zie `scripts/kaartbestand.md`), met een vaste studiocamera
+//! voor het overzicht en de provincies: schuin van boven, 6 km dik, de gekozen Provincie 7 km opgetild.
 //!
 //! De assen van de Kaart: 1 eenheid is 1 km, x naar het oosten, y omhoog en -z naar het noorden,
 //! met de oorsprong op RD (155 000, 463 000). Een [`Camerastand`] op de Kaart gebruikt dezelfde
@@ -25,12 +25,12 @@ pub const OORSPRONG: [f64; 2] = [155_000.0, 463_000.0];
 pub const DIKTE: f32 = 6.0;
 /// Hoe ver de gekozen Provincie omhoog komt, in km (variant B).
 pub const LIFT: f32 = 7.0;
-/// De camera kijkt 44 graden uit het lood naar beneden (variant B).
-pub const HELLING_GRADEN: f32 = -46.0;
-/// En is -12 graden gedraaid (variant B).
-pub const DRAAI_GRADEN: f32 = -12.0;
+/// Een lange lens houdt het noorden en het zuiden dichter bij dezelfde schaal.
+pub const HELLING_GRADEN: f32 = -38.0;
+/// Een lichte draai laat de zijkant van het land zien.
+pub const DRAAI_GRADEN: f32 = -7.0;
 /// Verticale beeldhoek op de Kaart.
-pub const BEELDHOEK_GRADEN: f32 = 28.0;
+pub const BEELDHOEK_GRADEN: f32 = 18.0;
 /// Duur van de zoom tussen twee Kaart-Standpunten, in seconden (prototype).
 pub const ZOOM_S: f32 = 1.8;
 /// Hoe lang Toon overvloeit bij een wissel tussen Zaal en Kaart als de overgang op Bewegen staat.
@@ -43,11 +43,11 @@ pub const NEDERLAND_PANEEL: &str = "kaart-NL-paneel";
 /// Welk deel van het beeld een gebied vult: links, boven, breedte en hoogte als deel van het
 /// beeld (prototype, `rectVoor`). Heel Nederland vult bijna het hele beeld; met paneel blijft
 /// rechts ruimte vrij; een Provincie staat boven een paneel onderin.
-pub const VAK_NEDERLAND: [f32; 4] = [0.04, 0.05, 0.92, 0.9];
-pub const VAK_PANEEL: [f32; 4] = [0.02, 0.06, 0.58, 0.88];
-pub const VAK_PROVINCIE: [f32; 4] = [0.05, 0.04, 0.9, 0.6];
+pub const VAK_NEDERLAND: [f32; 4] = [0.35, 0.06, 0.65, 0.90];
+pub const VAK_PANEEL: [f32; 4] = [0.02, 0.095, 0.58, 0.86];
+pub const VAK_PROVINCIE: [f32; 4] = [0.05, 0.09, 0.9, 0.55];
 /// Hoeveel van het vak het gebied hooguit vult.
-const MARGE: f32 = 0.9;
+const MARGE: f32 = 0.95;
 /// Hoe ver een opgetilde Provincie van een Blok van de Graphic wegblijft, in pixels bij 1080p.
 pub const PROVINCIE_MARGE: i32 = 24;
 /// Past de Provincie naast de Blokken van de Graphic op minder dan dit deel van haar vaste maat,
@@ -382,7 +382,7 @@ fn hoeken(bbox: [f64; 4], hoogte: f32) -> [[f32; 3]; 8] {
 
 /// Links, onder, rechts en boven (x en y van -1 tot 1, zoals [`Camerastand::in_beeld`]) van een
 /// RD-begrenzing in beeld, of `None` als een hoek achter de camera ligt.
-fn omvang_in_beeld(s: &Camerastand, bbox: [f64; 4], hoogte: f32) -> Option<[f32; 4]> {
+pub fn omvang_in_beeld(s: &Camerastand, bbox: [f64; 4], hoogte: f32) -> Option<[f32; 4]> {
     let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for h in hoeken(bbox, hoogte) {
         let [x, y] = s.in_beeld(h)?;
@@ -432,7 +432,7 @@ pub fn grondpunt(s: &Camerastand, ndc: [f32; 2], y: f32) -> Option<[f32; 2]> {
 }
 
 /// De camera die een RD-begrenzing (`bbox`, met de Kaart tot `hoogte` km dik) in het `vak` van
-/// het beeld zet, in de vaste richting van variant B (prototype, `pas`).
+/// het beeld zet, in de vaste richting van de Kaart.
 pub fn kadreer(bbox: [f64; 4], hoogte: f32, vak: [f32; 4]) -> Camerastand {
     let [x0, z1] = naar_kaart([bbox[0], bbox[1]]);
     let [x1, z0] = naar_kaart([bbox[2], bbox[3]]);
@@ -470,10 +470,11 @@ fn doel_en_afstand(s: &Camerastand) -> Option<([f32; 2], f32)> {
     Some((doel, (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()))
 }
 
-/// De zoom tussen twee standen op de Kaart na voortgang `s` (0 tot 1, al zacht gemaakt): het
-/// doelpunt schuift recht, de afstand verandert gelijkmatig in verhouding en buigt halverwege
-/// licht uit naar buiten, des te meer naarmate de reis langer is (prototype, `tussen`).
+/// Bij voortgang `s` (0 tot 1, al zacht gemaakt) verandert de afstand in verhouding.
+/// Het doel schuift over een rechte lijn. Tussen details zoomt de camera even uit.
 pub fn tussen(van: &Camerastand, naar: &Camerastand, s: f32) -> Camerastand {
+    if s <= 0.0 { return *van; }
+    if s >= 1.0 { return *naar; }
     let hoek = |a: f32, b: f32| {
         use std::f32::consts::{PI, TAU};
         a + ((b - a + PI).rem_euclid(TAU) - PI) * s
@@ -490,15 +491,20 @@ pub fn tussen(van: &Camerastand, naar: &Camerastand, s: f32) -> Camerastand {
         };
     };
     let reis = ((db[0] - da[0]).powi(2) + (db[1] - da[1]).powi(2)).sqrt();
-    let bult = (reis / a.max(b) * 0.5).min(0.7);
-    let afstand = (a.ln() + (b.ln() - a.ln()) * s).exp() * (1.0 + bult * (std::f32::consts::PI * s).sin());
-    let doel = [da[0] + (db[0] - da[0]) * s, da[1] + (db[1] - da[1]) * s];
+    // Bij een grote schaalwisseling leggen we meer van de zijwaartse reis af in
+    // het wijde shot. Zo schiet het doel bij aankomst niet meer zijwaarts uit beeld.
+    let verhouding = a.min(b) / a.max(b);
+    let pan = s * a.sqrt() / ((1.0 - s) * b.sqrt() + s * a.sqrt());
+    let doel = [da[0] + (db[0] - da[0]) * pan, da[1] + (db[1] - da[1]) * pan];
+    // Alleen op een reis tussen twee details is extra overzicht nodig.
+    let boog = (reis / a.max(b) * 0.75).min(0.65) * verhouding.powi(2);
+    let afstand = (a.ln() + (b.ln() - a.ln()) * s).exp() * (1.0 + boog * 4.0 * s * (1.0 - s));
     stand_op(doel, afstand, draai, helling, beeldhoek)
 }
 
 /// Houdt een camera boven en rond de Kaart, zoals de onzichtbare ruimte in de Zaal.
 pub fn klem(p: [f32; 3]) -> [f32; 3] {
-    [p[0].clamp(-400.0, 400.0), p[1].clamp(2.0, 3000.0), p[2].clamp(-450.0, 450.0)]
+    [p[0].clamp(-400.0, 400.0), p[1].clamp(2.0, 3000.0), p[2].clamp(-450.0, 1100.0)]
 }
 
 #[cfg(test)]
@@ -591,7 +597,7 @@ mod tests {
             assert!(o[0] >= l - 0.01 && o[2] <= l + b + 0.01, "{code:?} {o:?}");
             assert!(o[1] >= t - 0.01 && o[3] <= t + h + 0.01, "{code:?} {o:?}");
             let midden = [(o[0] + o[2]) / 2.0, (o[1] + o[3]) / 2.0];
-            assert!((midden[0] - 0.5).abs() < 0.02 && (midden[1] - 0.34).abs() < 0.02, "{code:?} {midden:?}");
+            assert!((midden[0] - 0.5).abs() < 0.02 && (midden[1] - 0.365).abs() < 0.02, "{code:?} {midden:?}");
         }
         // Zeeland is kleiner dan Gelderland, dus de camera staat dichterbij
         let hoogte = |c| standpunten().iter().find(|s| s.provincie == Some(c)).unwrap().stand.positie[1];
@@ -688,6 +694,22 @@ mod tests {
     fn bezet_een_graphic_bijna_alles_dan_blijft_het_vaste_vak() {
         let alles = [plek(0, 0, 1920, 900)];
         assert_eq!(provincievak(Onderdeel::PV26, &alles), VAK_PROVINCIE);
+    }
+
+    #[test]
+    fn geen_enkele_vaste_rit_raakt_de_cameragrens_of_springt_bij_aankomst() {
+        for a in standpunten() {
+            for b in standpunten() {
+                assert_eq!(tussen(&a.stand, &b.stand, 1.0), b.stand);
+                for i in 0..=50 {
+                    let s = i as f32 / 50.0;
+                    let p = tussen(&a.stand, &b.stand, s).positie;
+                    assert_eq!(p, klem(p), "{} naar {} bij {s}", a.letter, b.letter);
+                    let terug = tussen(&b.stand, &a.stand, 1.0 - s).positie;
+                    assert!((0..3).all(|j| (terug[j] - p[j]).abs() < 0.002));
+                }
+            }
+        }
     }
 
     #[test]

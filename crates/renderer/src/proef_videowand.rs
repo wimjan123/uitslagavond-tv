@@ -102,6 +102,7 @@ impl Wand {
 
     fn stappen(&mut self, n: usize) {
         for _ in 0..n {
+            self.app.world_mut().resource_mut::<Camerabeelden>().proefstap(&mut self.tik);
             stap(&mut self.app);
         }
     }

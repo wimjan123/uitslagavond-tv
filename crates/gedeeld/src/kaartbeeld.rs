@@ -99,6 +99,8 @@ pub struct Kaartkleuren {
     pub gemeenten: BTreeMap<String, Kleur>,
     /// De waarde in het label van elke Provincie met cijfers, zoals "BBB 15" of "+3".
     pub waarden: BTreeMap<Onderdeel, String>,
+    /// Partijsleutel en zetels voor de opbouw en de afzonderlijke kolommen op tv.
+    pub winnaars: BTreeMap<Onderdeel, (String, u64)>,
 }
 
 /// De kaartlegenda: een titel en een rij kleurvakken met tekst.
@@ -323,6 +325,9 @@ impl Kaartbeeld {
                 uit.provincies.insert(*p, k);
             }
             uit.waarden.insert(*p, Self::waarde(cijfers, m));
+            if let Meting::Grootste { partij, getal } = m {
+                uit.winnaars.insert(*p, (partij.clone(), *getal));
+            }
         }
         for p in Onderdeel::PROVINCIES {
             let gemeenten = self.gemeentemetingen(cijfers, p);
