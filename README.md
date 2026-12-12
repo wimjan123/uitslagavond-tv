@@ -219,7 +219,19 @@ UITSLAGAVOND_ZAAL=/pad/naar/zaal UITSLAGAVOND_BEWIJS=bewijs \
   cargo test -p renderer -- --ignored --test-threads 1
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) draait drie checks: **Rust-tests**, **Dashboard-typecheck** en **Renderer-beeld**. Het beeld staat als artifact `renderer-beeld` bij elke run. CI heeft geen GPU en geen Zaal: **Renderer-beeld** toont de graphics zonder Zaal (software-Vulkan), draait de beeldproeven zonder Zaal (`proef_beeld`), en de proef met de echte Zaal (`proef_gpu`) staat daar uit. Die draai je op een machine met een GPU.
+### Welke controles draaien er?
+
+Bij elke PR naar `main` controleert [CI](.github/workflows/ci.yml) de Rust-code, de gegenereerde typen, het dashboard en de gegevensbestanden. **Renderer-beeld** bekijkt de hele wijziging. Voor een PR die alleen het dashboard of de documentatie raakt, is de check na die selectie klaar. Je ziet de gekozen groepen in de samenvatting van de run.
+
+Bij wijzigingen aan het tv-beeld draait [de selectie](scripts/beeldproeven.py) gerichte proeven. Een wijziging aan de kaart test bijvoorbeeld de provinciezoom, de zetelbalk en de labels. Voor wijzigingen aan de koppeling tussen server en Renderer start de ketenproef beide programma's. De gemaakte beelden staan in het artifact `renderer-beeld`.
+
+```sh
+python3 scripts/beeldproeven.py --basis origin/main  # toon de selectie voor de commits op deze branch
+python3 scripts/beeldproeven.py kaart labels         # teken lokaal met Vulkan
+python3 scripts/beeldproeven.py volledig             # alle proeven, inclusief de keten
+```
+
+Bij een versietag (`v*`), een handmatige CI-run en vóór het [inpakken van een release](uitrol/INSTALLEREN.md) draait de uitgebreide set. GitHub gebruikt software-Vulkan. De vijf proeven met het externe zaalmodel draaien aanvullend op een GPU-machine met `UITSLAGAVOND_ZAAL` ingesteld. Lokaal komen de beelden in `target/renderer-beeld` of in de map die je opgeeft met `UITSLAGAVOND_BEWIJS`.
 
 ## Licentie
 

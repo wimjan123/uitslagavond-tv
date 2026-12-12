@@ -130,15 +130,16 @@ async fn de_server_neemt_tijdens_oefenen_100_standen_per_seconde_op_en_bewaart_d
     let map = tempfile::tempdir().unwrap();
     let server = start(map.path()).await;
     uitgevoerd(&server, Opdracht::ZetOefenen { aan: true }).await;
-    uitgevoerd(&server, Opdracht::ZetOpnemen { aan: true, voor: None, opname: None }).await;
+    // De server kan al standen opnemen voordat het HTTP-antwoord op de start binnen is.
     let begin = std::time::Instant::now();
+    uitgevoerd(&server, Opdracht::ZetOpnemen { aan: true, voor: None, opname: None }).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     // stoppen zonder opname: de server vult in wat hij opnam
     uitgevoerd(&server, Opdracht::ZetOpnemen { aan: false, voor: None, opname: None }).await;
     let ms = begin.elapsed().as_millis() as usize;
     let s = stand(&server).await.stand;
     let rit = s.cameraritten.iter().find(|r| !r.vast).expect("een eigen Camerarit");
-    // 100 per seconde: in ruim 300 ms ongeveer 30, met een paar tikken speling
+    // Minstens 300 ms opname, hoogstens de duur van beide verzoeken en de tijd ertussen.
     assert!((25..=ms / 10 + 5).contains(&rit.opname.len()), "{} standen in {ms} ms", rit.opname.len());
     assert_eq!(rit.toets.as_deref(), Some("J"));
     assert_eq!(s.camera.opname, None);

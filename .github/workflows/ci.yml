@@ -1,16 +1,15 @@
 name: CI
 
-# Zuinig met Actions-minuten: alleen main, de integratiebranch van het bouwplan en PR's naar main.
-# Featurebranches draaien dezelfde checks lokaal (zie README).
 on:
   push:
     branches: [main, "feat/implement-spec-issue-*"]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -29,6 +28,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
+        env:
+          # De gewone tests hebben geen geoptimaliseerde werkruimte nodig.
+          CARGO_PROFILE_TEST_OPT_LEVEL: "0"
       - name: TypeScript-typen zijn bijgewerkt
         run: |
           git status --porcelain dashboard/src/typen
@@ -69,32 +71,54 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Software-Vulkan (lavapipe) en systeembibliotheken
+        with:
+          # Bij een PR bevat de mergecommit ook de volledige wijziging t.o.v. de basis.
+          fetch-depth: 2
+      - run: python3 -B scripts/test-beeldproeven.py
+      - name: Kies beeldproeven
+        id: beeld
+        env:
+          BASIS: ${{ github.event.pull_request.base.sha || github.event.before }}
+          VOLLEDIG: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          if [[ "$VOLLEDIG" == true ]]; then
+            groepen=volledig
+          else
+            # Bij een push met meerdere commits ontbreekt de oude tip soms lokaal.
+            if [[ "$BASIS" =~ [1-9a-f] ]] && ! git cat-file -e "$BASIS^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$BASIS"
+            fi
+            groepen=$(python3 scripts/beeldproeven.py --basis "$BASIS")
+          fi
+          echo "groepen=$groepen" >> "$GITHUB_OUTPUT"
+          echo "Beeldproeven: ${groepen:-geen wijzigingen aan het tv-beeld}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Software-Vulkan en systeembibliotheken
+        if: steps.beeld.outputs.groepen != ''
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libwayland-dev libxkbcommon-dev libudev-dev jq
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.beeld.outputs.groepen != ''
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --locked -p server -p renderer
-      # Zonder Zaal: CI heeft geen GPU en de Zaal (zaal/maak.sh, ~300 MB) staat niet in Git.
-      # De proef met de echte Zaal (proef_gpu, ignored) draait op een machine met een GPU.
-      - name: Beeld uit de Renderer zonder venster
+        if: steps.beeld.outputs.groepen != ''
+      - name: Teken de gekozen beelden met lavapipe
+        if: steps.beeld.outputs.groepen != ''
         env:
+          GROEPEN: ${{ steps.beeld.outputs.groepen }}
           WGPU_BACKEND: vulkan
+          UITSLAGAVOND_BEWIJS: ${{ github.workspace }}/renderer-beeld
         run: |
-          # alleen lavapipe, zodat zeker software-Vulkan tekent
-          export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
-          echo "Vulkan-driver: $VK_ICD_FILENAMES"
-          scripts/renderer-beeld.sh renderer-beeld
-      - name: Beeldproeven zonder Zaal (Stijl, scherpe tekst tijdens beweging, verloop, naambalk, Sjablonen over de Kaart)
-        env:
-          WGPU_BACKEND: vulkan
-          UITSLAGAVOND_BEWIJS: ${{ github.workspace }}/renderer-beeld/proef
-        run: |
-          export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
-          cargo test --locked -p renderer -- --ignored --test-threads 1 proef_beeld::de_titelkaart proef_beeld::tekst proef_beeld::een_kleurverloop proef_beeld::de_naambalk proef_beeld::de_zetelstrook_eerste_kamer proef_beeld::de_doorrekening proef_beeld::de_meerderheidsbalk proef_beeld::de_kleine_kabinetsteller proef_beeld::de_kabinetsstand proef_provincie::proef_provincie_de_zetelbalk_staat proef_provincie::proef_provincie_zaal_donker proef_provincie::proef_provincie_partij_uitgelicht
+          drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${drivers[0]}"
+          export VK_ICD_FILENAMES="${drivers[0]}"
+          read -ra selectie <<< "$GROEPEN"
+          python3 scripts/beeldproeven.py "${selectie[@]}"
       - uses: actions/upload-artifact@v5
+        if: steps.beeld.outputs.groepen != ''
         with:
           name: renderer-beeld
-          path: renderer-beeld/
+          # Losse animatieframes zijn samen ruim 1 GB. Bewaar de controlebeelden.
+          path: |
+            renderer-beeld/
+            !renderer-beeld/animaties/**
           if-no-files-found: error
 
   # Reserve-OS van de beeldmachines (#19, #64): Windows met DirectX 12. Alleen bouwen, geen tests;

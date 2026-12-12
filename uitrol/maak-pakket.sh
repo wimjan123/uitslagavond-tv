@@ -17,6 +17,14 @@ cargo build --release --locked -j "${JOBS:-8}" -p server -p renderer --manifest-
 mkdir -p "$uit"
 werk=$(mktemp -d "$uit/.$naam.XXXX")
 trap 'rm -rf "$werk"' EXIT
+# Test de zojuist gebouwde programma's voordat er een pakket kan ontstaan.
+(
+  CARGO_TARGET_DIR=$(realpath "$doel")
+  UITSLAGAVOND_BEWIJS=$(realpath "$werk")/bewijs
+  export CARGO_TARGET_DIR UITSLAGAVOND_BEWIJS BIN="$CARGO_TARGET_DIR/release"
+  cd "$repo"
+  python3 scripts/beeldproeven.py --release volledig
+)
 p=$werk/$naam
 mkdir -p "$p/bin" "$p/linux"
 cp "$doel/release/uitslagavond-server" "$doel/release/uitslagavond-renderer" "$p/bin/"
