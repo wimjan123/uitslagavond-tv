@@ -12,7 +12,9 @@ De laptops van de Regie openen het dashboard op `http://<regie-pc>:7400/`. Alle 
 
 ## 1. Eén pakket maken
 
-Op een bouwmachine met Rust (stable), Node 24 en `libwayland-dev`, `libxkbcommon-dev` en `libudev-dev`:
+De bouwmachine heeft Rust (stable), Node 24, Python 3.9 of hoger, `curl`, `jq`, `libwayland-dev`, `libxkbcommon-dev`, `libudev-dev` en een Vulkan-driver nodig. Zonder GPU kun je op Ubuntu `libvulkan1` en `mesa-vulkan-drivers` gebruiken.
+
+Het script test de gebouwde server en Renderer en draait de uitgebreide beeldproeven vóór het inpakken. Bij een fout stopt het zonder een nieuw pakket te schrijven. Voor de extra proeven met de echte Zaal stel je op een GPU-machine `UITSLAGAVOND_ZAAL` in op het absolute pad van de zaalexport. De serverproef gebruikt lokaal poort 7400. Kies met `POORT` een vrije poort als die bezet is.
 
 ```sh
 uitrol/maak-pakket.sh ~/pakketten     # geeft uitslagavond-tv-<versie>-linux-x86_64.tar.gz
