@@ -89,6 +89,14 @@ impl Camerabeelden {
         moment.saturating_duration_since(self.begin).as_secs_f64() * f64::from(TIKKEN_PER_SECONDE)
     }
 
+    /// Dezelfde uitzendtijd voor de bewegende achtergrond in Ether en Reserve.
+    pub(crate) fn uitzendtijd(&self) -> Option<f64> {
+        if self.reeks.len() < 2 {
+            return None;
+        }
+        Some((self.tikken(Instant::now()) + self.klok? - VERTRAGING) / f64::from(TIKKEN_PER_SECONDE))
+    }
+
     /// Neemt een stand aan die op `ontvangen` binnenkwam.
     pub fn neem(&mut self, beeld: Camerabeeld, ontvangen: Instant) {
         let verschil = beeld.tik as f64 - self.tikken(ontvangen);

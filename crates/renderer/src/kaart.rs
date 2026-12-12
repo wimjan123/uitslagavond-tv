@@ -1,5 +1,5 @@
 //! De Kaart: de tweede 3D-wereld naast de Zaal in Uitzendmodus Provinciale Staten (ADR 0005),
-//! getekend als variant B van het kaartprototype (#40).
+//! met een verlichte vloer en schaduw onder het land.
 //!
 //! Zodra de Stand in Provinciale Staten staat, bouwt de Renderer de Kaart uit het ingebouwde
 //! RD-kaartbestand ([`gedeeld::kaart::KAARTBESTAND`]): per gemeente een bovenvlak uit de
@@ -10,13 +10,16 @@
 //! dat beeld op de Kaart staat ([`Cameraplekken`]). Zo wisselt een beeld tussen Zaal en Kaart
 //! zonder te laden: beide werelden staan klaar en de camera van de Kaart tekent altijd mee.
 //!
-//! De Kaart is onverlicht en zonder toonweergave, zodat de partijkleuren precies zo in beeld
+//! De bovenvlakken zijn onverlicht en zonder toonweergave, zodat de partijkleuren precies zo in beeld
 //! komen als de Stijl en de partijlijst ze geven.
 //!
-//! Bij het Kaartbeeld horen de legenda (een balk bovenin die uitwijkt voor de zichtbare Blokken
-//! van een Graphic, [`gedeeld::kaartbeeld::legendaplek`], en bij een opgetilde Provincie naar een
-//! hoek onderin, [`gedeeld::kaartbeeld::legendaplek_bij_provincie`]) en de labels met naam en waarde van elke
-//! Provincie. Beide zijn UI onder het beeld van de Kaartset, in de letters en kleuren van de Stijl.
+//! In het totaalbeeld staan de uitslagen naast het land. Na een rit naar een provincie
+//! komt haar zetelverdeling onder de kaart. Met Graphics of op de Videowand blijven de
+//! labels op het land en wijkt de legenda uit voor de zichtbare Blokken.
+
+pub(crate) mod bijschrift;
+mod studio;
+mod zetels;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -51,23 +54,25 @@ use crate::volging::Standen;
 const LAAG_ETHER: usize = 10;
 const LAAG_KLAAR: usize = 11;
 const LAAG_VIDEOWAND: usize = 12;
-/// Variant B: de andere Provincies 80% naar de zee en grijs, de grenzen van de gekozen Provincie
-/// dikker.
-const DIMMEN: f32 = 0.8;
-const GRIJS: f32 = 0.65;
+/// De omgeving houdt een vleug van de uitslag, met de kleur van de zee als basis.
+const DIMMEN: f32 = 0.955;
+const GRIJS: f32 = 0.82;
 /// Een gebied zonder cijfers schuift een kwart naar de zee.
 const ZONDER_CIJFERS: f32 = 0.25;
-/// De zijwanden zijn half zo licht als het bovenvlak.
-const WAND: f32 = 0.5;
 /// Grenslijnen in pixels bij 1080 beeldlijnen, en hun dekking.
-const GRENS: f32 = 2.4;
-const GRENS_GEKOZEN: f32 = 3.2;
+const GRENS: f32 = 1.6;
+const GRENS_GEKOZEN: f32 = 2.2;
 const GRENS_DEKKING: f32 = 0.92;
-const GRENS_GEDIMD: f32 = 0.25;
-/// Hoe vlot kleuren en lift naar hun doel gaan (per seconde bij snelheid 100, zoals het
-/// prototype); de snelheid van de Stijl maakt ze sneller of trager (`docs/vormgeving.md`).
-const KLEUR_TEMPO: f32 = 5.0;
-const LIFT_TEMPO: f32 = 3.5;
+const GRENS_GEDIMD: f32 = 0.055;
+/// Seconden bij snelheid 100. Het land komt los nadat de camera is gaan bewegen.
+const KLEUR_DUUR: f32 = 0.58;
+const LIFT_DUUR: f32 = 1.25;
+
+fn vloei(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// De grenzen liggen net boven het bovenvlak.
 const GRENS_HOOGTE: f32 = DIKTE + 0.08;
 /// Letters van legenda en labels, in pixels bij 1080 beeldlijnen.
@@ -78,7 +83,7 @@ const LEGENDA_VAK: f32 = 22.0;
 const LABEL_NAAM: f32 = 24.0;
 const LABEL_WAARDE: f32 = 22.0;
 /// Hoe dicht de achtergrond van de legenda is.
-const LEGENDA_DEKKING: f32 = 0.86;
+const LEGENDA_DEKKING: f32 = 0.98;
 /// Een label staat op een plaatje in Vlak, zodat Accent ook leesbaar is op een lichte Provincie
 /// (Binnen, of een lichte partijkleur): zo dicht, met deze ruimte rond de tekst, zonder ronding. De
 /// Renderer mengt lineair: bij 0,82 bleef op Binnen een middengrijs plaatje over waarop Accent
@@ -90,6 +95,7 @@ pub struct KaartPlugin;
 
 impl Plugin for KaartPlugin {
     fn build(&self, app: &mut App) {
+        studio::achtergrond(app);
         app.init_resource::<Kaartvormen>()
             .init_resource::<crate::zaal::Profiel>()
             .init_resource::<Cameraplekken>()
@@ -221,7 +227,7 @@ fn mesh(punten: Vec<[f32; 3]>, normalen: Vec<[f32; 3]>, driehoeken: Vec<u32>) ->
         .with_inserted_indices(Indices::U32(driehoeken))
 }
 
-// ======================= kleuren (variant B) =======================
+// ======================= kleuren =======================
 
 fn lineair(k: Kleur) -> LinearRgba {
     Color::srgb_u8(k.r, k.g, k.b).into()
@@ -236,7 +242,7 @@ fn meng(a: LinearRgba, b: LinearRgba, t: f32) -> LinearRgba {
 }
 
 /// De kleur van een bovenvlak: de kleur uit het Kaartbeeld, of neutraal en een kwart naar de zee
-/// zonder cijfers. Gedimd: grijzer en 80% naar de zee (prototype, `eindKleur`).
+/// zonder cijfers. Gedimd: bijna terug naar de kleur van de zee.
 pub fn eindkleur(kleur: Option<Kleur>, gedimd: bool, stijl: &Kaartstijl) -> LinearRgba {
     let zee = lineair(stijl.zee);
     let mut c = match kleur {
@@ -280,7 +286,11 @@ pub fn doelkleuren(
 struct Kaartvormen(Option<Arc<Vormen>>);
 
 struct Vormen {
+    vloer: Handle<Mesh>,
+    schaduw_land: studio::Schaduw,
+    schaduwen: Vec<studio::Schaduw>,
     gemeenten: Vec<(String, Onderdeel)>,
+    provincie_index: Vec<usize>,
     boven: Vec<Handle<Mesh>>,
     wand: Vec<Handle<Mesh>>,
     grenzen: Vec<(Onderdeel, Vec<Vec<Vec3>>)>,
@@ -298,12 +308,31 @@ pub struct Kaartset {
     camera: Entity,
     knoop: Entity,
     provincies: Vec<(Onderdeel, Entity, Entity)>,
-    boven: Vec<Handle<StandardMaterial>>,
-    wand: Vec<Handle<StandardMaterial>>,
-    grens_vol: Vec<Handle<GizmoAsset>>,
-    grens_gedimd: Vec<Handle<GizmoAsset>>,
+    /// Bovenvlak en zijwand delen het materiaal. Het licht zit in de mesh van de wand.
+    vlakken: Vec<Handle<StandardMaterial>>,
+    grens_stand: [f32; 12],
     /// Hoeveel pixels een pixel van 1080p is.
     schaal: f32,
+    vloer: Handle<studio::Achtergrond>,
+    schaduwen: Vec<(Entity, Handle<StandardMaterial>)>,
+    snede: Option<u32>,
+    kleur_tijd: f32,
+    start: [f32; 12],
+    opbouw: bool,
+    grootste: bool,
+    gemeenten_leeg: bool,
+    winnaars: BTreeMap<Onderdeel, (String, u64)>,
+    kleuren: BTreeMap<Onderdeel, Kleur>,
+    kleur_van: Vec<LinearRgba>,
+    lift_tijd: f32,
+    vorige_focus: Option<Onderdeel>,
+    rit_tijd: f32,
+    stoel_tijd: f32,
+    stoel_provincie: Option<Onderdeel>,
+    pub(crate) stoelen: zetels::Stoelen,
+    opmaak: Opmaak,
+    label_dekking: f32,
+    lift_van: Vec<f32>,
     huidig: Vec<LinearRgba>,
     doel: Vec<LinearRgba>,
     lift: Vec<f32>,
@@ -316,6 +345,7 @@ pub struct Kaartset {
     pub dekking: f32,
     /// De rij bovenin met de balk van de legenda, en wat die nu toont.
     legenda_rij: Entity,
+    schaduw_tekst: Entity,
     pub(crate) legenda_balk: Entity,
     pub legenda: Option<(Legenda, Plek)>,
     /// Waar de camera van dit beeld het laatst op de Kaart stond: daar blijven de labels staan
@@ -337,8 +367,16 @@ impl Kaartset {
     }
 }
 
-/// Het label van een Provincie: naam en waarde, boven haar labelpunt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opmaak {
+    OpKaart,
+    NaastLand,
+    OnderProvincie,
+}
+
+/// De naam en uitslag van een Provincie, in het overzicht of op de kaart.
 pub struct Label {
+    pub(crate) rij: bijschrift::Rij,
     pub provincie: Onderdeel,
     knoop: Entity,
     /// Het plaatje in Vlak achter naam en waarde.
@@ -383,6 +421,7 @@ fn bouw_kaart(
     mut vormen: ResMut<Kaartvormen>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
+    mut vloeren: ResMut<Assets<studio::Achtergrond>>,
     mut beelden: ResMut<Assets<Image>>,
     mut gizmos: ResMut<Assets<GizmoAsset>>,
     mut bestanden: ResMut<Bestanden>,
@@ -403,10 +442,18 @@ fn bouw_kaart(
             let n = vec![[0.0, 1.0, 0.0]; p.len()];
             boven.push(meshes.add(mesh(p, n, d)));
             let (p, n, d) = g.wand;
-            wand.push(meshes.add(mesh(p, n, d)));
+            let licht = studio::wandlicht(&p, &n);
+            wand.push(meshes.add(mesh(p, n, d).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, licht)));
         }
+        let vloer = meshes.add(studio::vloer());
+        let schaduw_land = studio::Schaduw::bak(geo.grenzen.iter().flat_map(|(_, r)| r), &mut meshes, &mut beelden);
+        let schaduwen = Onderdeel::PROVINCIES.iter().map(|p| {
+            let (_, r) = geo.grenzen.iter().find(|(q, _)| p == q).expect("provincie in kaartbestand");
+            studio::Schaduw::bak(r.iter(), &mut meshes, &mut beelden)
+        }).collect();
         info!("Kaart gebouwd in {} ms", begin.elapsed().as_millis());
-        Arc::new(Vormen { gemeenten, boven, wand, grenzen: geo.grenzen })
+        let provincie_index = gemeenten.iter().map(|(_, p)| Onderdeel::PROVINCIES.iter().position(|q| p == q).unwrap()).collect();
+        Arc::new(Vormen { provincie_index, gemeenten, boven, wand, grenzen: geo.grenzen, vloer, schaduw_land, schaduwen })
     });
     let v = v.clone();
     let (breedte, hoogte) =
@@ -422,6 +469,11 @@ fn bouw_kaart(
         beeld.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let beeld = beelden.add(beeld);
         let zee = lineair(stand.stijl.kaart.zee);
+        let vloer = vloeren.add(studio::Achtergrond { zee_fase: Vec4::ZERO });
+        commands.spawn((Mesh3d(v.vloer.clone()), MeshMaterial3d(vloer.clone()), laag.clone(),
+            Transform::from_xyz(0.0, -0.05, 0.0)));
+        v.schaduw_land.plaats(&mut commands, &laag, &mut materialen, true);
+        let schaduwen = v.schaduwen.iter().map(|s| s.plaats(&mut commands, &laag, &mut materialen, false)).collect();
         let camera = commands
             .spawn((
                 Camera3d::default(),
@@ -458,17 +510,15 @@ fn bouw_kaart(
             .id();
         let schaal = hoogte as f32 / crate::HOOGTE as f32;
         let mut provincies = Vec::new();
-        let (mut grens_vol, mut grens_gedimd) = (Vec::new(), Vec::new());
         for p in Onderdeel::PROVINCIES {
             let groep = commands.spawn((Transform::default(), Visibility::default(), laag.clone())).id();
             let ringen = v.grenzen.iter().find(|(c, _)| *c == p).map(|(_, r)| r.as_slice()).unwrap_or_default();
             let vol = gizmos.add(grensbeeld(ringen, stand.stijl.kaart.grens, GRENS_DEKKING));
-            let gedimd = gizmos.add(grensbeeld(ringen, stand.stijl.kaart.grens, GRENS_GEDIMD));
             let grens = commands
                 .spawn((
                     ChildOf(groep),
                     Gizmo {
-                        handle: vol.clone(),
+                        handle: vol,
                         line_config: GizmoLineConfig {
                             width: GRENS * schaal,
                             joints: GizmoLineJoint::Round(4),
@@ -481,38 +531,63 @@ fn bouw_kaart(
                 ))
                 .id();
             provincies.push((p, groep, grens));
-            grens_vol.push(vol);
-            grens_gedimd.push(gedimd);
         }
+        let schaduw_tekst = commands.spawn((
+            ChildOf(knoop),
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Px(500.0),
+                ..default()
+            },
+            BackgroundGradient::default(),
+        )).id();
         let (legenda_rij, legenda_balk) = maak_legenda(&mut commands, knoop);
         let labels = Onderdeel::PROVINCIES
             .into_iter()
             .map(|p| maak_label(&mut commands, &mut bestanden, knoop, p, &stand.stijl))
             .collect();
-        let (mut boven, mut wand) = (Vec::new(), Vec::new());
+        let mut vlakken = Vec::new();
         for (i, (_, p)) in v.gemeenten.iter().enumerate() {
             let groep = provincies.iter().find(|(q, ..)| q == p).map(|(_, g, _)| *g);
-            let b = standaard_materiaal(&mut materialen);
-            let w = standaard_materiaal(&mut materialen);
-            for (m, mat) in [(&v.boven[i], &b), (&v.wand[i], &w)] {
+            let mat = standaard_materiaal(&mut materialen);
+            for m in [&v.boven[i], &v.wand[i]] {
                 let mut e = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone()), Transform::default(), laag.clone()));
                 if let Some(g) = groep {
                     e.insert(ChildOf(g));
                 }
             }
-            boven.push(b);
-            wand.push(w);
+            vlakken.push(mat);
         }
         commands.spawn(Kaartset {
             bron,
             camera,
             knoop,
             provincies,
-            boven,
-            wand,
-            grens_vol,
-            grens_gedimd,
+            vlakken,
+            grens_stand: [1.0; 12],
             schaal,
+            vloer,
+            schaduwen,
+            snede: None,
+            kleur_tijd: 0.0,
+            start: [0.0; 12],
+            opbouw: false,
+            grootste: false,
+            gemeenten_leeg: true,
+            winnaars: BTreeMap::new(),
+            kleuren: BTreeMap::new(),
+            kleur_van: vec![LinearRgba::BLACK; v.gemeenten.len()],
+            lift_tijd: 0.0,
+            vorige_focus: None,
+            rit_tijd: 1.0,
+            stoel_tijd: 0.0,
+            stoel_provincie: None,
+            stoelen: default(),
+            opmaak: Opmaak::OpKaart,
+            label_dekking: 1.0,
+            lift_van: vec![0.0; 12],
             huidig: vec![LinearRgba::BLACK; v.gemeenten.len()],
             doel: vec![LinearRgba::BLACK; v.gemeenten.len()],
             lift: vec![0.0; 12],
@@ -521,6 +596,7 @@ fn bouw_kaart(
             zichtbaar: false,
             dekking: 0.0,
             legenda_rij,
+            schaduw_tekst,
             legenda_balk,
             legenda: None,
             laatste_kaartstand: None,
@@ -635,7 +711,8 @@ fn maak_label(commands: &mut Commands, bestanden: &mut Bestanden, knoop: Entity,
     if let Some(k) = kader {
         commands.entity(naam).insert(Text::new(k.naam.clone()));
     }
-    Label { provincie: p, knoop: label, plaatje, naam, waarde, punt, tekst: None, zichtbaar: false, plek: None, maat: [0.0; 2] }
+    let rij = bijschrift::Rij::nieuw(commands, bestanden, plaatje, stijl);
+    Label { rij, provincie: p, knoop: label, plaatje, naam, waarde, punt, tekst: None, zichtbaar: false, plek: None, maat: [0.0; 2] }
 }
 
 /// De grootte van naam en waarde in een label: de vaste maat, of de kleinste letter van de Stijl
@@ -657,11 +734,14 @@ fn vul_legenda(
     balk: Entity,
     legenda: &Legenda,
     stijl: &Stijl,
+    vrij: bool,
 ) {
     commands.entity(balk).despawn_related::<Children>();
-    let achter = srgb(stijl.kleuren.vlak).with_alpha(LEGENDA_DEKKING);
+    let achter = if vrij { Color::NONE } else { srgb(stijl.kleuren.vlak).with_alpha(LEGENDA_DEKKING) };
     commands.entity(balk).insert((BackgroundColor(achter), Kaartdeel(achter)));
-    let titel = tekst(commands, bestanden, balk, &stijl.lettertypes.kop, LEGENDA_TITEL, srgb(stijl.kleuren.hoofd));
+    let (font, tint) = if vrij { (&stijl.lettertypes.tekst, Color::srgb_u8(150, 220, 252)) }
+        else { (&stijl.lettertypes.kop, srgb(stijl.kleuren.hoofd)) };
+    let titel = tekst(commands, bestanden, balk, font, LEGENDA_TITEL, tint);
     commands.entity(titel).insert((Text::new(legenda.titel.clone()), Node { margin: UiRect::right(Val::Px(10.0)), ..default() }));
     let neutraal = Color::from(eindkleur(None, false, &stijl.kaart));
     for vak in &legenda.vakken {
@@ -711,6 +791,7 @@ fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<gedeeld::Kaartbeeld> {
 #[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
 fn werk_kaart_bij(
     tijd: Res<Time>,
+    klok: Option<Res<crate::camera::Camerabeelden>>,
     standen: Res<Standen>,
     plekken: Res<Cameraplekken>,
     overvloei: Res<OvervloeiStand>,
@@ -718,9 +799,10 @@ fn werk_kaart_bij(
     mut sets: Query<&mut Kaartset>,
     mut cameras: Query<(&mut Camera, &mut Transform, &mut Projection), Without<Kaartset>>,
     mut knopen: Query<(&mut Visibility, &mut ImageNode)>,
-    mut groepen: Query<&mut Transform, (Without<Camera>, Without<Gizmo>)>,
+    mut groepen: Query<(&mut Transform, &mut Visibility), (Without<Camera>, Without<Gizmo>, Without<ImageNode>)>,
     mut grenzen: Query<&mut Gizmo>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
+    mut vloeren: ResMut<Assets<studio::Achtergrond>>,
     mut gizmos: ResMut<Assets<GizmoAsset>>,
 ) {
     let (Some(v), Some(stand)) = (vormen.0.as_ref(), standen.huidig.as_ref().map(|s| &s.stand)) else {
@@ -728,13 +810,18 @@ fn werk_kaart_bij(
     };
     let ps = stand.uitzendmodus == Uitzendmodus::ProvincialeStaten;
     let stijl = &stand.stijl.kaart;
+    let seconden = klok.and_then(|k| k.uitzendtijd()).unwrap_or_else(|| tijd.elapsed_secs_f64());
+    let fase = std::f32::consts::TAU * (seconden.rem_euclid(24.0) / 24.0) as f32;
     let dt = tijd.delta_secs();
     let tempo = f32::from(stand.stijl.snelheid.max(1)) / 100.0;
     for mut set in &mut sets {
         let set = &mut *set;
         let Some(punt) = plekken.voor(set.bron) else { continue };
         let zichtbaar = ps && punt.wereld == Wereld::Kaart;
-        let snap = zichtbaar && !set.zichtbaar;
+        let snap = zichtbaar && (!set.zichtbaar || set.snede != Some(punt.snede));
+        if zichtbaar {
+            set.snede = Some(punt.snede);
+        }
         set.zichtbaar = zichtbaar;
         // bij een overvloeier tussen Zaal en Kaart schuift de Kaart over de Zaal heen of eraf
         let dekking = match overvloei.wereldwissel() {
@@ -768,63 +855,128 @@ fn werk_kaart_bij(
         if !ps {
             continue;
         }
+        if let Some(mut vloer) = vloeren.get_mut(&set.vloer) {
+            let zee = lineair(stijl.zee);
+            vloer.zee_fase = Vec4::new(zee.red, zee.green, zee.blue, fase);
+        }
         // de focus volgt de camera; op de Zaal blijft de Kaart zoals hij was
         let focus = if punt.wereld == Wereld::Kaart { punt.provincie } else { set.focus };
+        let bij_overvloei = snap && set.bron == Bron::Ether && matches!(overvloei.wereldwissel(), Some((Wereld::Kaart, _)));
         if standen.is_changed() || focus != set.focus || snap {
             let kb = kaartbeeld_voor(stand, set.bron);
             let kb = kb.as_ref();
             let kleuren = kb.map(|kb| kb.kleuren(&stand.cijfers, &stand.stijl.kaart)).unwrap_or_default();
-            set.doel = doelkleuren(&v.gemeenten, &kleuren, focus, stijl);
+            let doel = doelkleuren(&v.gemeenten, &kleuren, focus, stijl);
+            let grootste = kb.is_some_and(|k| k.modus == kaartbeeld::Kaartmodus::GrootstePartij);
+            let opbouw = grootste && focus.is_none() && set.bron == Bron::Ether && zichtbaar &&
+                !kleuren.winnaars.is_empty() && kb.is_some_and(|k| k.labels) &&
+                (bij_overvloei || (!snap && set.winnaars.is_empty() && set.focus.is_none()));
+            if doel != set.doel || opbouw || kleuren.waarden != set.waarden || set.focus != focus {
+                set.opbouw = opbouw;
+                set.start = if opbouw { bijschrift::opbouw(&kleuren) } else { [0.0; 12] };
+                if !snap && set.focus.is_some() && focus.is_none() {
+                    // Laat eerst het onderschrift verdwijnen en de camera uitzoomen.
+                    set.start.fill(0.64);
+                }
+                if bij_overvloei && opbouw {
+                    set.huidig.fill(eindkleur(None, false, stijl));
+                    for start in &mut set.start {
+                        *start += 0.60;
+                    }
+                }
+                set.kleur_van.clone_from(&set.huidig);
+                set.kleur_tijd = 0.0;
+                set.doel = doel;
+            }
+
             set.gewenste_legenda = kb.filter(|kb| kb.legenda).and_then(|kb| kb.legenda(&stand.cijfers, focus, &stand.stijl.kaart));
             set.labels_aan = kb.is_some_and(|kb| kb.labels);
+            if grootste && focus.is_none() && set.labels_aan && kb.is_some_and(|kb| kb.legenda)
+                && set.gewenste_legenda.is_none() {
+                set.gewenste_legenda = Some(Legenda { titel: "Grootste partij".into(), vakken: Vec::new() });
+            }
+            set.grootste = grootste;
+            set.gemeenten_leeg = focus.is_none_or(|f| !v.gemeenten.iter().any(|(g, p)| *p == f && kleuren.gemeenten.contains_key(g)));
+            set.kleuren = kleuren.provincies;
+            set.winnaars = kleuren.winnaars;
             set.waarden = kleuren.waarden;
         }
-        if set.grens != Some(stijl.grens) {
-            set.grens = Some(stijl.grens);
-            for (i, p) in Onderdeel::PROVINCIES.into_iter().enumerate() {
-                let ringen = v.grenzen.iter().find(|(c, _)| *c == p).map(|(_, r)| r.as_slice()).unwrap_or_default();
-                let _ = gizmos.insert(&set.grens_vol[i], grensbeeld(ringen, stijl.grens, GRENS_DEKKING));
-                let _ = gizmos.insert(&set.grens_gedimd[i], grensbeeld(ringen, stijl.grens, GRENS_GEDIMD));
-            }
+        let grens_anders = set.grens != Some(stijl.grens);
+        set.grens = Some(stijl.grens);
+        if focus != set.focus {
+            set.lift_van.clone_from(&set.lift);
+            set.lift_tijd = 0.0;
+            set.rit_tijd = 0.0;
+            if focus.is_some() { set.stoel_tijd = 0.0; }
+            set.vorige_focus = set.focus;
+            set.focus = focus;
         }
-        set.focus = focus;
-        // kleuren
-        let k = if snap { 1.0 } else { 1.0 - (-dt * KLEUR_TEMPO * tempo).exp() };
+        // De server stuurt de camera op uitzendtijd, onafhankelijk van de snelheid van de Stijl.
+        set.rit_tijd = if snap { 1.0 } else { (set.rit_tijd + dt / kaart::ZOOM_S).min(1.0) };
+        if snap || set.bron != Bron::Ether {
+            set.stoel_tijd = 5.0;
+        } else if set.rit_tijd >= 0.97 {
+            set.stoel_tijd = (set.stoel_tijd + dt * tempo).min(5.0);
+        }
+        set.lift_tijd = if snap { 1.0 } else { (set.lift_tijd + dt * tempo / LIFT_DUUR).min(1.0) };
+        if snap && !(bij_overvloei && set.opbouw) {
+            set.opbouw = false;
+            set.start.fill(0.0);
+            set.kleur_tijd = KLEUR_DUUR;
+        } else {
+            set.kleur_tijd += dt * tempo;
+        }
+        let voortgang = set.start.map(|start| vloei((set.kleur_tijd - start) / KLEUR_DUUR));
         for i in 0..set.huidig.len() {
             let (h, d) = (set.huidig[i], set.doel[i]);
-            if h == d {
+            if h == d && !snap {
                 continue;
             }
-            let mut n = meng(h, d, k);
-            if (n.red - d.red).abs() + (n.green - d.green).abs() + (n.blue - d.blue).abs() < 1e-4 {
-                n = d;
-            }
+            let k = voortgang[v.provincie_index[i]];
+            let n = if k == 1.0 { d } else { meng(set.kleur_van[i], d, k) };
             set.huidig[i] = n;
-            if let Some(mut m) = materialen.get_mut(&set.boven[i]) {
+            if let Some(mut m) = materialen.get_mut(&set.vlakken[i]) {
                 m.base_color = n.into();
-            }
-            if let Some(mut m) = materialen.get_mut(&set.wand[i]) {
-                m.base_color = LinearRgba::rgb(n.red * WAND, n.green * WAND, n.blue * WAND).into();
             }
         }
         // lift en grenzen
-        let l = if snap { 1.0 } else { 1.0 - (-dt * LIFT_TEMPO * tempo).exp() };
         for (i, &(p, groep, grens)) in set.provincies.iter().enumerate() {
-            let doel = if focus == Some(p) { LIFT } else { 0.0 };
-            let mut lift = set.lift[i] + (doel - set.lift[i]) * l;
-            if (lift - doel).abs() < 1e-3 {
-                lift = doel;
+            let lift = if focus == Some(p) {
+                set.lift_van[i] + (LIFT - set.lift_van[i]) * vloei((set.lift_tijd - 0.18) / 0.82)
+            } else {
+                set.lift_van[i] * (1.0 - vloei(set.lift_tijd / 0.78))
+            };
+            if set.lift[i] != lift {
+                set.lift[i] = lift;
+                if let Ok((mut t, _)) = groepen.get_mut(groep) {
+                    t.translation.y = lift;
+                }
+                let (schaduw, materiaal) = &set.schaduwen[i];
+                if let Ok((mut t, mut z)) = groepen.get_mut(*schaduw)
+                    && let Some(mut mat) = materialen.get_mut(materiaal)
+                {
+                    *z = if lift > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
+                    v.schaduwen[i].verplaats(&mut t, &mut mat, lift);
+                }
             }
-            set.lift[i] = lift;
-            if let Ok(mut t) = groepen.get_mut(groep) {
-                t.set_if_neq(Transform::from_xyz(0.0, lift, 0.0));
-            }
+            // Laat de grenzen meedimmen, ook als een nieuwe rit de vorige onderbreekt.
+            // Alleen een veranderde dekking of stijl vraagt een nieuw lijnbeeld.
+            let vorig = set.grens_stand[i];
+            let stap = if snap { 1.0 } else { dt * tempo / KLEUR_DUUR };
+            let helder = if focus.is_some_and(|f| f != p) {
+                (vorig - stap).max(0.0)
+            } else {
+                (vorig + stap).min(1.0)
+            };
+            set.grens_stand[i] = helder;
             if let Ok(mut g) = grenzen.get_mut(grens) {
-                let gedimd = focus.is_some_and(|f| f != p);
-                let handle = if gedimd { &set.grens_gedimd[i] } else { &set.grens_vol[i] };
-                let breedte = if focus == Some(p) { GRENS_GEKOZEN } else { GRENS } * set.schaal;
-                if g.handle != *handle || g.line_config.width != breedte {
-                    g.handle = handle.clone();
+                if grens_anders || helder != vorig {
+                    let ringen = v.grenzen.iter().find(|(c, _)| *c == p).map(|(_, r)| r.as_slice()).unwrap_or_default();
+                    let alpha = GRENS_GEDIMD + (GRENS_DEKKING - GRENS_GEDIMD) * vloei(helder);
+                    let _ = gizmos.insert(&g.handle, grensbeeld(ringen, stijl.grens, alpha));
+                }
+                let breedte = (GRENS + (GRENS_GEKOZEN - GRENS) * lift / LIFT) * set.schaal;
+                if g.line_config.width != breedte {
                     g.line_config.width = breedte;
                 }
             }
@@ -842,13 +994,32 @@ pub(crate) struct Kaartdeel(pub Color);
 fn vervaag_legenda_en_labels(
     sets: Query<&Kaartset>,
     kinderen: Query<&Children>,
-    mut delen: Query<(&Kaartdeel, Option<&mut BackgroundColor>, Option<&mut TextColor>)>,
+    mut delen: Query<(&Kaartdeel, Option<&mut BackgroundColor>, Option<&mut TextColor>, Option<&zetels::Start>)>,
+    mut schaduwen: Query<&mut BackgroundGradient>,
 ) {
     for set in &sets {
-        let wortels = std::iter::once(set.legenda_rij).chain(set.labels.iter().map(|l| l.knoop));
-        for e in wortels.flat_map(|w| std::iter::once(w).chain(kinderen.iter_descendants(w))) {
-            let Ok((deel, achter, tekst)) = delen.get_mut(e) else { continue };
-            let kleur = deel.0.with_alpha(deel.0.alpha() * set.dekking);
+        if let Ok(mut schaduw) = schaduwen.get_mut(set.schaduw_tekst) {
+            let dekking = set.label_dekking * set.dekking;
+            if set.stoelen.totaal() > 0 && dekking > 0.0 {
+                let inkt = Color::srgb_u8(7, 21, 46);
+                let verloop = crate::blokken::Verloopdeel {
+                    hoek: std::f32::consts::PI,
+                    kleuren: vec![(inkt.with_alpha(0.0), 0.0), (inkt.with_alpha(0.78), 42.0), (inkt.with_alpha(0.94), 100.0)],
+                };
+                schaduw.set_if_neq(verloop.bij(dekking));
+            } else if !schaduw.0.is_empty() {
+                schaduw.0.clear();
+            }
+        }
+        let kop = kinderen.iter_descendants(set.legenda_rij).map(|e| (e, set.label_dekking));
+        let labels = set.labels.iter().flat_map(|l| kinderen.iter_descendants(l.knoop).map(move |e| {
+            let resultaat = e == l.waarde || e == l.rij.partij || e == l.rij.kleur;
+            (e, set.label_dekking * if resultaat { l.rij.dekking } else { 1.0 })
+        }));
+        for (e, alpha) in kop.chain(labels) {
+            let Ok((deel, achter, tekst, start)) = delen.get_mut(e) else { continue };
+            let alpha = alpha * start.map_or(1.0, |s| vloei((set.stoel_tijd - s.0) / 0.32));
+            let kleur = deel.0.with_alpha(deel.0.alpha() * set.dekking * alpha);
             // een tekst heeft als knoop ook een (lege) achtergrond: alleen de letters vervagen
             match (tekst, achter) {
                 (Some(mut t), _) => {
@@ -889,17 +1060,74 @@ fn werk_legenda_en_labels_bij(
             set.laatste_kaartstand = Some(punt.stand);
         }
         let kaartstand = set.laatste_kaartstand.filter(|_| vol);
+        let bezet = if vol && (set.labels_aan || set.gewenste_legenda.is_some()) {
+            crate::graphic::zichtbare_plekken(stand, set.bron, &profiel.0)
+        } else {
+            Vec::new()
+        };
+        // Tijdens een rit verdwijnen de oude namen eerst. De nieuwe verschijnen
+        // pas als de camera afremt. Een knip zet de hele compositie direct goed.
+        let vertrek = set.rit_tijd < 0.13;
+        let focus = if vertrek { set.vorige_focus } else { set.focus };
+        set.label_dekking = if vertrek {
+            1.0 - vloei(set.rit_tijd / 0.13)
+        } else {
+            vloei((set.rit_tijd - 0.86) / 0.14)
+        };
+        let nl = kaart::standpunten()[0].stand;
+        let opmaak = if vertrek {
+            set.opmaak
+        } else if !bezet.is_empty() || set.bron == Bron::Videowand {
+            Opmaak::OpKaart
+        } else if focus.is_some() {
+            Opmaak::OnderProvincie
+        } else if kaartstand.is_some_and(|s| {
+            Vec3::from(s.positie).distance(Vec3::from(nl.positie)) < 80.0
+                && (s.draai - nl.draai).abs() < 0.01 && (s.helling - nl.helling).abs() < 0.01
+                && (s.beeldhoek - nl.beeldhoek).abs() < 0.01
+        }) {
+            Opmaak::NaastLand
+        } else {
+            Opmaak::OpKaart
+        };
+        let naast = opmaak == Opmaak::NaastLand;
+        let kolommen = naast && set.grootste && set.labels_aan;
+        let wissel = opmaak != set.opmaak;
         let nieuwe_stijl = set.stijl.as_ref() != Some(&stand.stijl);
-        if nieuwe_stijl {
+        if nieuwe_stijl || wissel {
+            set.opmaak = opmaak;
             set.stijl = Some(stand.stijl.clone());
+            let stijl = &stand.stijl;
+            let vrij = opmaak != Opmaak::OpKaart && gedeeld::sjabloon::luminantie(stijl.kaart.zee) < 0.05;
+            let [naam_letter, waarde_letter] = labelletters(stijl);
+            let (naam, waarde) = match opmaak {
+                Opmaak::OpKaart => (naam_letter, waarde_letter),
+                Opmaak::NaastLand => (waarde_letter, waarde_letter.max(24.0)),
+                Opmaak::OnderProvincie => (naam_letter.max(30.0), waarde_letter.max(24.0)),
+            };
+            let naam_font = if opmaak != Opmaak::OpKaart { &stijl.lettertypes.tekst } else { &stijl.lettertypes.kop };
             for label in &set.labels {
                 if let Ok(mut v) = delen.get_mut(label.plaatje) {
-                    v.0 = labelvlak(&stand.stijl);
+                    v.0 = if vrij { Color::NONE } else { labelvlak(stijl) };
                 }
-                let [naam_letter, waarde_letter] = labelletters(&stand.stijl);
+                if let Ok((mut vlak, _)) = knopen.get_mut(label.plaatje) {
+                    vlak.width = if naast { Val::Px(bijschrift::BREEDTE) } else { Val::Auto };
+                    vlak.height = if naast { Val::Px(52.0) } else { Val::Auto };
+                    vlak.flex_direction = if opmaak == Opmaak::OpKaart { FlexDirection::Column } else { FlexDirection::Row };
+                    vlak.column_gap = Val::Px(18.0);
+                    vlak.padding = if naast { UiRect::default() } else { UiRect::axes(Val::Px(LABEL_RUIMTE.0), Val::Px(LABEL_RUIMTE.1)) };
+                }
+                commands.entity(label.naam).insert(if naast { bijschrift::cel(0.0) } else { Node::default() });
+                commands.entity(label.waarde).insert(if naast { bijschrift::rechts() } else { Node::default() });
+                let cijfertint = match opmaak {
+                    Opmaak::OpKaart => stijl.kleuren.accent,
+                    Opmaak::OnderProvincie => stijl.kleuren.tekst,
+                    Opmaak::NaastLand => stijl.kleuren.hoofd,
+                };
                 for (e, letter, grootte, kleur) in [
-                    (label.naam, &stand.stijl.lettertypes.kop, naam_letter, stand.stijl.kleuren.hoofd),
-                    (label.waarde, &stand.stijl.lettertypes.cijfers, waarde_letter, stand.stijl.kleuren.accent),
+                    (label.naam, naam_font, naam, stijl.kleuren.hoofd),
+                    (label.rij.partij, &stijl.lettertypes.tekst, waarde_letter, stijl.kleuren.hoofd),
+                    (label.waarde, if opmaak == Opmaak::OnderProvincie { naam_font } else { &stijl.lettertypes.cijfers }, waarde, cijfertint),
                 ] {
                     if let Ok(mut c) = delen.get_mut(e) {
                         c.0 = srgb(kleur);
@@ -919,26 +1147,64 @@ fn werk_legenda_en_labels_bij(
             }
         }
 
+        let detail = focus.filter(|_| opmaak == Opmaak::OnderProvincie && set.grootste && set.labels_aan && vol);
+        if standen.is_changed() || wissel || nieuwe_stijl || detail != set.stoel_provincie {
+            let partijen = detail.map(|p| zetels::verdeling(stand, p)).unwrap_or_default();
+            let ouder = set.labels.iter().find(|l| Some(l.provincie) == detail).map_or(set.knoop, |l| l.knoop);
+            set.stoelen.toon(&mut commands, &mut bestanden, ouder, &stand.stijl, partijen,
+                nieuwe_stijl || detail != set.stoel_provincie);
+            set.stoel_provincie = detail;
+        }
+        let totaal = set.stoelen.totaal();
+
         // de legenda
-        let plek = set
+        let plek = if vertrek { set.legenda.clone() } else { set
             .gewenste_legenda
             .as_ref()
             .filter(|_| vol)
             .and_then(|l| {
-                let bezet = crate::graphic::zichtbare_plekken(stand, set.bron, &profiel.0);
-                let plek = match set.focus {
+                if kolommen {
+                    return Some((l.clone(), Plek { x: bijschrift::LINKS as i32, y: bijschrift::BOVEN,
+                        breedte: bijschrift::BREEDTE as u32, hoogte: kaartbeeld::LEGENDA_HOOGTE }));
+                }
+                if opmaak == Opmaak::OnderProvincie {
+                    let mut l = l.clone();
+                    if set.grootste && !set.gemeenten_leeg {
+                        l.titel = "Grootste partij per gemeente".into();
+                    }
+                    let breedte = l.breedte();
+                    return Some((l, Plek { x: (1920 - breedte as i32) / 2, y: if totaal > 0 { 945 } else { 865 },
+                        breedte, hoogte: kaartbeeld::LEGENDA_HOOGTE }));
+                }
+                let plek = match focus {
                     Some(_) => kaartbeeld::legendaplek_bij_provincie(l.breedte(), &bezet),
                     None => kaartbeeld::legendaplek(l.breedte(), &bezet),
                 };
                 Some((l.clone(), plek?))
-            });
-        let inhoud_anders = plek.as_ref().map(|(l, _)| l) != set.legenda.as_ref().map(|(l, _)| l);
+            }) };
+        let inhoud_anders = plek != set.legenda;
         if let Some((legenda, _)) = &plek
             && (inhoud_anders || nieuwe_stijl)
         {
-            vul_legenda(&mut commands, &mut bestanden, set.legenda_balk, legenda, &stand.stijl);
+            let balk = set.legenda_balk;
+            if let Ok((mut node, _)) = knopen.get_mut(balk) {
+                node.width = if kolommen { Val::Px(bijschrift::BREEDTE) } else { Val::Auto };
+                node.padding = if kolommen { UiRect::default() } else { UiRect::horizontal(Val::Px(24.0)) };
+            }
+            if kolommen {
+                commands.entity(balk).despawn_related::<Children>().insert(Kaartdeel(Color::NONE));
+                bijschrift::kop(&mut commands, &mut bestanden, balk, &stand.stijl);
+            } else {
+                let vrij = opmaak == Opmaak::OnderProvincie && gedeeld::sjabloon::luminantie(stand.stijl.kaart.zee) < 0.05;
+                vul_legenda(&mut commands, &mut bestanden, balk, legenda, &stand.stijl, vrij);
+            }
         }
         if let Ok((mut node, mut z)) = knopen.get_mut(set.legenda_rij) {
+            let links = if kolommen { bijschrift::LINKS } else { 0.0 };
+            if node.left != Val::Px(links) {
+                node.left = Val::Px(links);
+                node.justify_content = if kolommen { JustifyContent::FlexStart } else { JustifyContent::Center };
+            }
             z.set_if_neq(if plek.is_some() { Visibility::Inherited } else { Visibility::Hidden });
             if let Some((_, p)) = &plek
                 && node.top != Val::Px(p.y as f32)
@@ -955,7 +1221,7 @@ fn werk_legenda_en_labels_bij(
             .iter()
             .enumerate()
             .map(|(i, label)| {
-                let gekozen = set.focus.is_none_or(|f| f == label.provincie);
+                let gekozen = focus.is_none_or(|f| f == label.provincie);
                 let lift = set.lift.get(i).copied().unwrap_or(0.0);
                 kaartstand
                     .filter(|_| set.labels_aan && gekozen)
@@ -974,9 +1240,13 @@ fn werk_legenda_en_labels_bij(
             .collect();
         let mut plekken = ankers;
         for (&i, plek) in zichtbaar.iter().zip(kaartbeeld::schik_labels(&vakken)) {
-            plekken[i] = Some(plek);
+            plekken[i] = Some(match opmaak {
+                Opmaak::OpKaart => plek,
+                Opmaak::NaastLand => bijschrift::plek(i),
+                Opmaak::OnderProvincie => [960.0, if totaal > 0 { 715.0 } else { 786.0 }],
+            });
         }
-        for (label, plek) in set.labels.iter_mut().zip(plekken) {
+        for (i, (label, plek)) in set.labels.iter_mut().zip(plekken).enumerate() {
             let p = label.provincie;
             label.zichtbaar = plek.is_some();
             label.plek = plek;
@@ -991,9 +1261,28 @@ fn werk_legenda_en_labels_bij(
                 }
             }
             let tekst = set.waarden.get(&p).cloned();
-            if tekst != label.tekst {
-                if let Ok((mut t, ..)) = teksten.get_mut(label.waarde) {
-                    t.0 = tekst.clone().unwrap_or_default();
+            let fase = (set.kleur_tijd - set.start[i]) / KLEUR_DUUR;
+            let winnaar = set.winnaars.get(&p);
+            let uitslag = winnaar.filter(|_| kolommen);
+            let partij = uitslag.map(|(sleutel, _)| stand.cijfers.partij(sleutel).map_or(sleutel.as_str(), |p| &p.kort)).unwrap_or("");
+            label.rij.dekking = if kolommen && set.opbouw && winnaar.is_some() { vloei(fase) } else { 1.0 };
+            if let Ok(mut kleur) = delen.get_mut(label.rij.kleur) {
+                kleur.0 = uitslag.and_then(|_| set.kleuren.get(&p)).copied().map_or(Color::NONE, srgb);
+            }
+            if let Ok((mut t, ..)) = teksten.get_mut(label.rij.partij) && t.0 != partij {
+                t.0 = partij.to_owned();
+            }
+            if wissel || kolommen || fase >= 0.5 || totaal > 0 {
+                let inhoud = match uitslag {
+                    Some((_, zetels)) => zetels.to_string(),
+                    None if totaal > 0 && Some(p) == detail => format!("{totaal} zetels"),
+                    None if set.grootste && opmaak == Opmaak::OnderProvincie && tekst.is_some() =>
+                        format!("{} {}", tekst.as_deref().unwrap_or_default(),
+                            if winnaar.is_some_and(|(_, z)| *z == 1) { "zetel" } else { "zetels" }),
+                    None => tekst.clone().unwrap_or_default(),
+                };
+                if let Ok((mut t, ..)) = teksten.get_mut(label.waarde) && t.0 != inhoud {
+                    t.0 = inhoud;
                 }
                 label.tekst = tekst;
             }
@@ -1075,7 +1364,7 @@ mod tests {
     }
 
     #[test]
-    fn variant_b_dimt_de_andere_provincies_grijs_naar_de_zee() {
+    fn de_andere_provincies_vervagen_naar_de_zee() {
         let stijl = Kaartstijl::default();
         let rood: Kleur = "#c4122f".parse().unwrap();
         let vol = eindkleur(Some(rood), false, &stijl);
@@ -1083,7 +1372,7 @@ mod tests {
         let gedimd = eindkleur(Some(rood), true, &stijl);
         let zee = lineair(stijl.zee);
         let afstand = |a: LinearRgba, b: LinearRgba| (a.red - b.red).abs() + (a.green - b.green).abs() + (a.blue - b.blue).abs();
-        assert!(afstand(gedimd, zee) < afstand(vol, zee) * 0.25, "80% naar de zee");
+        assert!(afstand(gedimd, zee) < afstand(vol, zee) * 0.25, "gedimd naar de zee");
         assert!((gedimd.red - gedimd.green).abs() < (vol.red - vol.green).abs() * 0.2, "grijs");
         // zonder cijfers: neutraal, een kwart naar de zee
         let leeg = eindkleur(None, false, &stijl);
