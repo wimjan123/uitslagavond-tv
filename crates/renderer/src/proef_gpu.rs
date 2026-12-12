@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bevy::camera::primitives::Aabb;
 use bevy::camera::{CameraProjection, RenderTarget};
@@ -16,6 +17,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::PollType;
 use bevy::render::renderer::RenderDevice;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+use bevy::time::TimeUpdateStrategy;
 use gedeeld::{GenummerdeStand, Kleur, Rol, Stand};
 
 use crate::beeld::{Doel, HoofdCamera};
@@ -68,6 +70,27 @@ pub(crate) fn stap(app: &mut App) {
         .unwrap();
 }
 
+/// Tijd per beeld bij de normale afspeelsnelheid van 50 beelden per seconde.
+pub(crate) const BEELD: Duration = Duration::from_millis(20);
+
+/// Alleen voor proeven die het eindbeeld beoordelen. Verwerk de opdracht op normaal tempo
+/// en speel daarna in groepen van maximaal 12 beelden (240 ms) door tot hetzelfde tijdstip.
+/// Zo blijven de opeenvolgende animatiefasen en Bevy's grens van 250 ms per stap intact.
+pub(crate) fn naar_eindbeeld(app: &mut App, beelden: u32) {
+    if beelden == 0 {
+        return;
+    }
+    stap(app);
+    let mut over = beelden - 1;
+    while over > 0 {
+        let aantal = over.min(12);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD * aantal));
+        stap(app);
+        over -= aantal;
+    }
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
+}
+
 /// Vraagt een opname van het beeld dat in de volgende `stap` getekend wordt.
 pub(crate) fn neem(app: &mut App, opslag: &Arc<Mutex<Option<Image>>>) {
     let RenderTarget::Image(doel) = app.world().resource::<Doel>().0.clone() else {
@@ -99,9 +122,7 @@ fn alle_150_stoelen_hebben_na_de_kleurgolf_de_nieuwe_kleur() {
         bron: None,
     });
     // 50 beelden per seconde, zoals de uitzending, ook als de GPU sneller is
-    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::from_millis(20),
-    ));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
     // VOORBEELDGEGEVENS: eerst alle Stoelen groen
     app.world_mut().resource_mut::<Standen>().huidig = Some(stand(1, "#00ae41"));
     app.finish();
@@ -411,9 +432,7 @@ fn standpunten_bewijs() {
         kopie: std::env::temp_dir().join("uitslagavond-proef-kopie-bewijs"),
         bron: None,
     });
-    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::from_millis(20),
-    ));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
     app.world_mut().resource_mut::<Standen>().huidig = Some(GenummerdeStand {
         volgnummer: 1,
         stand: stand_data,
