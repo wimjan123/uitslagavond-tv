@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use gedeeld::camera::{Camerapunt, Camerastand};
 use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::sjabloon::Stijl;
+use gedeeld::sjabloon::{Kamerteller, Stijl};
 use gedeeld::videowand::{Wandmeerderheid, Wandstand};
 use gedeeld::volger::Opdrachtzender;
 use gedeeld::{Graphic, Kaartmodus, Kleur, Opdracht, Stand, Uitzendmodus};
@@ -244,7 +244,7 @@ pub struct Wandbeeld {
     pub modus: Kaartmodus,
     pub ingezoomd: bool,
     pub vergrendeld: bool,
-    pub meerderheid: Option<(Wandmeerderheid, u32, u32)>,
+    pub meerderheid: Option<Wandmeerderheid>,
     stijl: Stijl,
 }
 
@@ -254,13 +254,7 @@ impl Wandbeeld {
             return None;
         }
         let w = &stand.videowand;
-        let meerderheid = (w.stand == Wandstand::Meerderheid).then(|| {
-            (
-                stand.videowand_meerderheid(),
-                u32::from(stand.cijfers.zetelaantal(Onderdeel::EersteKamer)),
-                u32::from(stand.cijfers.zetelaantal(Onderdeel::TweedeKamer)),
-            )
-        });
+        let meerderheid = (w.stand == Wandstand::Meerderheid).then(|| stand.videowand_meerderheid());
         Some(Wandbeeld {
             stand: w.stand,
             modus: w.kaartbeeld.modus,
@@ -410,13 +404,13 @@ impl Tekenaar<'_, '_, '_> {
 
     /// Grote partijtegels, de tellers van beide Kamers en Herstel Kabinet over een donkere Kaart.
     fn meerderheid(&mut self, laag: Entity, b: &Wandbeeld) {
-        let Some((m, ek_totaal, tk_totaal)) = &b.meerderheid else { return };
+        let Some(m) = &b.meerderheid else { return };
         let stijl: &Stijl = self.stijl;
         let k = &stijl.kleuren;
         let paneel = self.vak(laag, Vak::nieuw(0.0, 0.0, BREEDTE as f32, HOOGTE as f32), self.kleur(k.achtergrond, PANEEL_DEKKING), None);
-        self.teller(paneel, TELLER_EK, "Eerste Kamer", m.ek, m.ek_drempel, *ek_totaal);
-        if let Some(tk) = m.tk {
-            self.teller(paneel, TELLER_TK, "Tweede Kamer", tk, m.tk_drempel, *tk_totaal);
+        self.teller(paneel, TELLER_EK, &m.ek);
+        if let Some(tk) = &m.tk {
+            self.teller(paneel, TELLER_TK, tk);
         }
         let (kop, letters) = (self.stijl.lettertypes.kop.clone(), self.stijl.lettertypes.tekst.clone());
         for (i, t) in m.tegels.iter().take(MAX_TEGELS).enumerate() {
@@ -460,14 +454,15 @@ impl Tekenaar<'_, '_, '_> {
 
     /// Een teller: de naam van de Kamer, het aantal Zetels groot tegen de drempel, en een balk met
     /// de meerderheidslijn.
-    fn teller(&mut self, ouder: Entity, v: Vak, naam: &str, zetels: u32, drempel: u32, totaal: u32) {
+    fn teller(&mut self, ouder: Entity, v: Vak, teller: &Kamerteller) {
+        let Kamerteller { zetels, drempel, totaal, .. } = *teller;
         let stijl: &Stijl = self.stijl;
         let k = &stijl.kleuren;
         let (kop, letters, cijfers) =
             (self.stijl.lettertypes.kop.clone(), self.stijl.lettertypes.tekst.clone(), self.stijl.lettertypes.cijfers.clone());
         let node = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, row_gap: Val::Px(6.0), ..plek(v) };
         let blok = self.vlak(ouder, node, Color::NONE, None);
-        self.tekst(blok, &letters, 30.0, srgb(k.tekst), naam.into());
+        self.tekst(blok, &letters, 30.0, srgb(k.tekst), teller.naam.clone());
         let rij = self.commands.spawn((ChildOf(blok), Node { align_items: AlignItems::Baseline, column_gap: Val::Px(16.0), ..default() })).id();
         let meerderheid = zetels >= drempel;
         self.tekst(rij, &cijfers, 112.0, srgb(if meerderheid { k.accent } else { k.hoofd }), zetels.to_string());

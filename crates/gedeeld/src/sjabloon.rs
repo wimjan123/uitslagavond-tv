@@ -8,7 +8,7 @@
 //! een eigen kleur of lettertype en volgt de Stijl dan niet meer. Vaste Sjablonen gebruiken
 //! alleen de Stijl.
 //!
-//! [`Sjabloon::vul_in`] maakt van een Sjabloon, de [`Invulling`] van een Graphic, de cijfers
+//! [`Sjabloon::vul_in_voor`] maakt van een Sjabloon, de [`Invulling`] van een Graphic, de cijfers
 //! en de Stijl de [`IngevuldBlok`]ken die de Renderer tekent: elke bron is dan opgezocht.
 //!
 //! Een nieuw Blok: een variant in [`Bloksoort`] en in [`Inhoud`], en de tekening in de
@@ -910,6 +910,19 @@ pub struct Kamerteller {
 }
 
 impl Kamerteller {
+    /// De zittende Tweede Kamer uit Open Data staat los van de lokaal geladen Zaal.
+    pub(crate) fn zittende_tweede_kamer(context: &coalitie::Coalitiecontext, partijen: &[String]) -> Option<Self> {
+        let tk = context.tweede_kamer.as_ref()?;
+        let telling = context.telling(&tk.set, partijen, STANDAARD.meerderheid);
+        Some(Self {
+            naam: "Tweede Kamer".into(),
+            zetels: telling.zetels,
+            totaal: STANDAARD.stoelaantal as u32,
+            drempel: telling.drempel,
+            verschil: None,
+        })
+    }
+
     /// "meerderheid" of "3 tekort voor 38".
     pub fn regel(&self) -> String {
         coalitie::Telling { zetels: self.zetels, drempel: self.drempel }.regel()
@@ -1715,10 +1728,6 @@ pub const VELD_TITEL: &str = "titel";
 
 impl Sjabloon {
     /// Zoekt elke bron op en kiest kleuren en lettertypes uit de Stijl.
-    pub fn vul_in(&self, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl) -> Vec<IngevuldBlok> {
-        self.vul_in_voor(i, cijfers, stijl, &STANDAARD)
-    }
-
     pub fn vul_in_voor(&self, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, profiel: &Zaalprofiel) -> Vec<IngevuldBlok> {
         let in_naambalk: Vec<usize> = self
             .blokken
@@ -1895,16 +1904,8 @@ fn kabinetstelling(
         (zetels as i32 - toen as i32, naam)
     });
     let mut kamers = vec![Kamerteller { naam: "Eerste Kamer".into(), zetels, totaal, drempel, verschil }];
-    if tweede_kamer && let Some(tk) = &k.context.tweede_kamer {
-        let tk_totaal = STANDAARD.stoelaantal as u32;
-        let tk_drempel = STANDAARD.meerderheid;
-        kamers.push(Kamerteller {
-            naam: "Tweede Kamer".into(),
-            zetels: k.context.telling(&tk.set, &k.partijen, tk_drempel).zetels,
-            totaal: tk_totaal,
-            drempel: tk_drempel,
-            verschil: None,
-        });
+    if tweede_kamer {
+        kamers.extend(Kamerteller::zittende_tweede_kamer(&k.context, &k.partijen));
     }
     kamers
 }

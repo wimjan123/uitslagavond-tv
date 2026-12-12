@@ -71,7 +71,7 @@ impl Stoelbeeld {
         Ok(())
     }
 
-    /// Controleert de velden en berekent de 150 stoelkleuren (of leeg bij [`Stoelbron::Uit`]).
+    /// Controleert de velden en berekent de stoelkleuren van de actieve Zaal (of leeg bij [`Stoelbron::Uit`]).
     pub fn bereken_kleuren(&self, stand: &Stand) -> Result<Vec<Kleur>, Weigering> {
         self.controleer_doorrekening(stand)?;
         if let Some(k) = self.kleurkracht
@@ -142,7 +142,7 @@ impl Stoelbeeld {
                     stand.stemmingen.indeling,
                     &stoelbron,
                 )?;
-                Ok(uitslag.stoelkleuren().unwrap_or_default())
+                uitslag.stoelkleuren_voor(&stand.zaalprofiel)
             }
             Stoelbron::Los { kleuren } => {
                 stand.controleer_stoelkleuren(kleuren)?;

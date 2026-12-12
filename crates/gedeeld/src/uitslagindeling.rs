@@ -387,11 +387,6 @@ impl Zetelstand {
         }
     }
 
-    /// De kleur per Stoel, in de volgorde van [`crate::Stoel::alle`].
-    pub fn stoelkleuren(&self) -> Vec<Kleur> {
-        self.stoelkleuren_in(&STANDAARD)
-    }
-
     pub fn stoelkleuren_in(&self, profiel: &Zaalprofiel) -> Vec<Kleur> {
         if let Some(stoelen) = &self.stoelen {
             let kleur = |s: &str| {

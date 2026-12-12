@@ -816,7 +816,7 @@ fn een_kleurverloop_in_beeld_heeft_op_elk_punt_de_berekende_kleur() {
     let Inhoud::Vlak {
         verloop: Some(v), ..
     } = sjabloon
-        .vul_in(&Invulling::default(), &Default::default(), &Stijl::default())
+        .vul_in_voor(&Invulling::default(), &Default::default(), &Stijl::default(), &gedeeld::zaalprofiel::STANDAARD)
         .remove(0)
         .inhoud
     else {

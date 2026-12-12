@@ -70,7 +70,7 @@ impl Proef {
         let invulling = g.invulling();
         let sjabloon = vast_sjabloon(&invulling.sjabloon).expect("vast Sjabloon");
         let cijfers = g.cijfers().expect("de Graphic houdt haar cijfers vast");
-        sjabloon.vul_in(&invulling, &cijfers, &self.stand.stijl).into_iter().map(|b| b.inhoud).collect()
+        sjabloon.vul_in_voor(&invulling, &cijfers, &self.stand.stijl, &self.stand.zaalprofiel).into_iter().map(|b| b.inhoud).collect()
     }
 }
 

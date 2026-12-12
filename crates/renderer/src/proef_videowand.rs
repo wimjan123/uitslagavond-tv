@@ -227,7 +227,7 @@ fn proef_videowand_meerderheid_met_tegels_tellers_en_herstel_kabinet() {
     w.stappen(10);
     let na = w.beeld("videowand-meerderheid.png");
     let m = w.stand.videowand_meerderheid();
-    assert!(m.tegels[0].gekozen && m.ek > 38, "met GL-PvdA een meerderheid in de Eerste Kamer: {}", m.ek);
+    assert!(m.tegels[0].gekozen && m.ek.zetels >= m.ek.drempel, "met GL-PvdA een meerderheid in de Eerste Kamer: {}", m.ek.zetels);
     // de gekozen tegel krijgt de accentrand, de tegel zelf blijft op zijn plek
     let v = tegel(0);
     let accent = gedeeld::sjabloon::Stijl::default().kleuren.accent;

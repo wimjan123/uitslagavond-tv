@@ -48,7 +48,7 @@ impl Proef {
 
     /// De Stoelen van een Zetelverdeling: de Partijen van groot naar klein, van links naar rechts.
     fn zaal(&self, set: &str) -> Vec<gedeeld::Kleur> {
-        Zetelstand::van(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap().op_grootte().stoelkleuren()
+        Zetelstand::van(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap().op_grootte().stoelkleuren_in(&self.stand.zaalprofiel)
     }
 
     /// De Stoelen in de vaste volgorde van de Uitslagindeling.
@@ -162,7 +162,7 @@ fn labels(graphic: &Graphic, stand: &Stand) -> Vec<(Option<String>, Option<u16>)
     let sjabloon = vast_sjabloon(&invulling.sjabloon).expect("vast Sjabloon");
     let cijfers = graphic.cijfers().expect("de Graphic houdt haar cijfers vast");
     sjabloon
-        .vul_in(&invulling, &cijfers, &stand.stijl)
+        .vul_in_voor(&invulling, &cijfers, &stand.stijl, &stand.zaalprofiel)
         .into_iter()
         .find_map(|b| match b.inhoud {
             Inhoud::Zetelstrook { labels, .. } => {
@@ -244,7 +244,7 @@ fn elk_label_van_de_opbouw_hoort_bij_een_kleur_in_de_zaal() {
     p.doe(Opdracht::Toon { versie: None }).unwrap();
     let g = p.stand.ether.clone().unwrap().graphic;
     let invulling = g.invulling();
-    let blokken = vast_sjabloon(&invulling.sjabloon).unwrap().vul_in(&invulling, &g.cijfers().unwrap(), &p.stand.stijl);
+    let blokken = vast_sjabloon(&invulling.sjabloon).unwrap().vul_in_voor(&invulling, &g.cijfers().unwrap(), &p.stand.stijl, &p.stand.zaalprofiel);
     let (labels, delen) = blokken
         .into_iter()
         .find_map(|b| match b.inhoud {

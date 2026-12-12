@@ -32,3 +32,4 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 | Regel | Afdwinging |
 | --- | --- |
 | Kies automatisch alleen actuele uitslagen met zetels. Bij Meerderheid op de Videowand en tablet gaat de Doorrekening voor. | `Cijfers::hoogste_set` en `hoogsteSet`. CI draait `crates/gedeeld/tests/videowand.rs` en `dashboard/src/tablet/tablet.test.ts`. |
+| Gebruik het actieve zaalprofiel voor Sjablonen en Stoelkleuren. De zittende Tweede Kamer uit Open Data heeft haar eigen vaste omvang. | `vul_in_voor` en `stoelkleuren_voor` vereisen het profiel. `Kamerteller::zittende_tweede_kamer` levert teller en schaal samen. CI draait `stemming_sjablonen.rs`, `videowand.rs` en de beeldproef voor Meerderheid. |

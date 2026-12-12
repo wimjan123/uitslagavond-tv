@@ -13,6 +13,7 @@ use ts_rs::TS;
 
 use crate::cijfers::{CijferWeigering, Onderdeel};
 use crate::kaart::{self, Wereld};
+use crate::sjabloon::Kamerteller;
 use crate::{Afzender, Graphic, Herkomst, Kaartbeeld, Kaartmodus, Opdracht, Rol, Stand, Uitzendmodus, Weigering};
 
 /// Wat de Videowand toont.
@@ -77,11 +78,9 @@ pub struct Wandmeerderheid {
     /// De Eerste Kamer-set: de Doorrekening zodra die er is, anders de hoogste directe set.
     pub set: Option<String>,
     pub tegels: Vec<Wandtegel>,
-    pub ek: u32,
-    pub ek_drempel: u32,
-    /// De Zetels in de zittende Tweede Kamer; `None` zonder Open Data.
-    pub tk: Option<u32>,
-    pub tk_drempel: u32,
+    pub ek: Kamerteller,
+    /// Zonder Open Data ontbreekt de teller van de zittende Tweede Kamer.
+    pub tk: Option<Kamerteller>,
 }
 
 /// Eén Partij op de wand, met haar Zetels in beide Kamers.
@@ -342,13 +341,19 @@ impl Stand {
             }
         }
         tegels.sort_by(|a, b| b.ek.cmp(&a.ek).then(b.tk.cmp(&a.tk)).then_with(|| a.kort.cmp(&b.kort)));
-        let som = |f: fn(&Wandtegel) -> u32| tegels.iter().filter(|t| t.gekozen).map(f).sum::<u32>();
+        let totaal = set.and_then(|s| self.cijfers.zetelaantal_van_set(s))
+            .unwrap_or_else(|| self.cijfers.zetelaantal(Onderdeel::EersteKamer));
         Wandmeerderheid {
             set: set.map(|s| s.id.clone()),
-            ek: som(|t| t.ek),
-            ek_drempel: u32::from(self.cijfers.meerderheid(Onderdeel::EersteKamer)),
-            tk: tk.map(|_| som(|t| t.tk)),
-            tk_drempel: u32::from(self.cijfers.meerderheid(Onderdeel::TweedeKamer)),
+            ek: Kamerteller {
+                naam: "Eerste Kamer".into(),
+                zetels: tegels.iter().filter(|t| t.gekozen).map(|t| t.ek).sum(),
+                totaal: u32::from(totaal),
+                drempel: u32::from(totaal / 2 + 1),
+                verschil: None,
+            },
+            tk: self.coalitiecontext.as_ref()
+                .and_then(|c| Kamerteller::zittende_tweede_kamer(c, self.wand_keuze())),
             tegels,
         }
     }

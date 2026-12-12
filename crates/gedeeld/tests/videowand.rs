@@ -172,11 +172,11 @@ fn een_lege_ek_uitslag_verdringt_de_prognose_pas_bij_de_eerste_zetels() {
         onderdeel: Some(Onderdeel::EersteKamer),
     }).unwrap();
     let m = p.stand.videowand_meerderheid();
-    assert_eq!((m.set.as_deref(), m.ek), (Some("ek2027"), 39));
+    assert_eq!((m.set.as_deref(), m.ek.zetels), (Some("ek2027"), 39));
 
     p.doe(&regie(), Opdracht::ZetZetels { set: "uitslag".into(), partij: "vvd".into(), zetels: 22 }).unwrap();
     let m = p.stand.videowand_meerderheid();
-    assert_eq!((m.set.as_deref(), m.ek), (Some("uitslag"), 22));
+    assert_eq!((m.set.as_deref(), m.ek.zetels), (Some("uitslag"), 22));
 }
 
 #[test]
@@ -186,7 +186,20 @@ fn zonder_actuele_ek_cijfers_telt_de_wand_geen_historische_zetels() {
         set.historisch = true;
     }
     let m = p.stand.videowand_meerderheid();
-    assert_eq!((m.set, m.ek, m.tk), (None, 0, Some(80)));
+    assert_eq!((m.set, m.ek.zetels, m.tk.map(|t| t.zetels)), (None, 0, Some(80)));
+}
+
+#[test]
+fn een_kleine_lokale_zaal_verandert_de_zittende_tweede_kamer_niet() {
+    let mut p = Proef::nieuw();
+    p.doe(&regie(), Opdracht::ZetUitzendmodus { modus: Uitzendmodus::TweedeKamer }).unwrap();
+    p.stand.gebruik_zaalprofiel(gedeeld::zaalprofiel::eerste_kamer_proef());
+    assert_eq!(p.stand.cijfers.zaalzetels_tk, Some(75));
+    p.doe(&regie(), Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }).unwrap();
+    p.doe(&wand(), Opdracht::TikVideowandPartij { partij: "cda".into() }).unwrap();
+    let m = p.stand.videowand_meerderheid();
+    let tk = m.tk.unwrap();
+    assert_eq!((tk.zetels, tk.drempel, tk.totaal), (70, 76, 150));
 }
 
 #[test]
@@ -200,20 +213,21 @@ fn meerderheid_heeft_een_eigen_selectie_met_ek_en_tk_tellers() {
         tegels,
         [("glpvda", 20, 0, false), ("vvd", 18, 40, true), ("bbb", 16, 0, false), ("d66", 12, 30, true), ("cda", 9, 10, true)]
     );
-    assert_eq!((m.ek, m.ek_drempel), (39, 38));
-    assert_eq!((m.tk, m.tk_drempel), (Some(80), 76));
+    assert_eq!((m.ek.zetels, m.ek.drempel), (39, 38));
+    let tk = m.tk.unwrap();
+    assert_eq!((tk.zetels, tk.drempel), (80, 76));
 
     let buiten = p.buiten_de_wand();
     p.doe(&wand(), Opdracht::TikVideowandPartij { partij: "cda".into() }).unwrap();
     p.doe(&wand(), Opdracht::TikVideowandPartij { partij: "glpvda".into() }).unwrap();
     assert_eq!(p.stand.videowand.partijen.as_deref(), Some(&["vvd".to_string(), "d66".into(), "glpvda".into()][..]));
     let m = p.stand.videowand_meerderheid();
-    assert_eq!((m.ek, m.tk), (50, Some(70)));
+    assert_eq!((m.ek.zetels, m.tk.map(|t| t.zetels)), (50, Some(70)));
     assert_eq!(p.buiten_de_wand(), buiten, "de selectie van de wand raakt Preview en Live niet");
 
     p.doe(&wand(), Opdracht::TikVideowandHerstelKabinet).unwrap();
     assert!(p.stand.videowand.partijen.is_none());
-    assert_eq!(p.stand.videowand_meerderheid().ek, 39);
+    assert_eq!(p.stand.videowand_meerderheid().ek.zetels, 39);
     assert_eq!(
         p.doe(&wand(), Opdracht::TikVideowandPartij { partij: "onbekend".into() }),
         Err(Weigering::Cijfers(gedeeld::cijfers::CijferWeigering::OnbekendePartij("onbekend".into())))
