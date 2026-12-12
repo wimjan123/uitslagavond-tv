@@ -9,7 +9,7 @@
 //! Eerste Kamer over de Zaal heeft ook `UITSLAGAVOND_ZAAL` nodig.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bevy::post_process::dof::DepthOfField;
 use bevy::prelude::*;
@@ -23,7 +23,7 @@ use gedeeld::{GenummerdeStand, Graphic, Herkomst, Kaartbeeld, Kaartmodus, Kleur,
 
 use crate::camera::{CameraPlugin, Camerabeelden};
 use crate::graphic::Bron;
-use crate::proef_gpu::{neem, stap};
+use crate::proef_gpu::{BEELD, naar_eindbeeld, neem, stap};
 use crate::volging::Standen;
 use crate::{Instelling, maak_app};
 
@@ -94,7 +94,7 @@ impl Proef {
             bron: None,
         });
         app.add_plugins(CameraPlugin);
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
         app.finish();
         app.cleanup();
         let (stand, volgnummer) = ps_stand();
@@ -154,7 +154,7 @@ impl Proef {
     /// Toont de Graphic en neemt het beeld als alles is opgebouwd.
     fn bekijk(&mut self, graphic: Graphic, naam: &str) -> Rgb {
         self.toon(graphic);
-        self.stappen(150);
+        naar_eindbeeld(&mut self.app, 150);
         let b = self.beeld();
         bewaar(&b, naam);
         b

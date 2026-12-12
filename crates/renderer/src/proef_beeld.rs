@@ -22,12 +22,9 @@ use gedeeld::{GenummerdeStand, Graphic, GraphicInBeeld, Herkomst, Opdracht, Rol,
 
 use crate::animatie::Tijden;
 use crate::graphic::{HandGestuurd, Laag, Sjablonen, Wens};
-use crate::proef_gpu::{neem, stap};
+use crate::proef_gpu::{BEELD, naar_eindbeeld, neem, stap};
 use crate::volging::Standen;
 use crate::{Instelling, maak_app};
-
-/// Tijd per beeld: 50 beelden per seconde, zoals de uitzending.
-const BEELD: Duration = Duration::from_millis(20);
 
 type Rgb = image::RgbImage;
 
@@ -784,9 +781,7 @@ fn eindbeeld(naam: &str, sjabloon: Sjabloon, invulling: Invulling) -> Rgb {
         }),
     );
     // Erin en de naambalk die zich om de tekst legt: ruim een seconde.
-    for _ in 0..80 {
-        stap(&mut app);
-    }
+    naar_eindbeeld(&mut app, 80);
     opname(&mut app)
 }
 
@@ -1038,9 +1033,7 @@ fn de_doorrekening_toont_een_neutrale_zetel_en_een_restzetelvoetnoot() {
         voer_uit(stand, graphic);
         let live = voer_uit(stand, Opdracht::Toon { versie: None });
         app.world_mut().resource_mut::<Standen>().huidig = Some(live);
-        for _ in 0..130 {
-            stap(&mut app);
-        }
+        naar_eindbeeld(&mut app, 130);
         if opbouw {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(22)));
             stap(&mut app);
@@ -1128,9 +1121,7 @@ fn de_meerderheidsbalk_toont_de_tk_context_als_aparte_balk() {
     let id = klaar.stand.klaar.unwrap().id;
     let mut beeld = |stand| {
         app.world_mut().resource_mut::<Standen>().huidig = Some(stand);
-        for _ in 0..95 {
-            stap(&mut app);
-        }
+        naar_eindbeeld(&mut app, 95);
         opname(&mut app)
     };
     let met = beeld(doe(&mut stand, Opdracht::Toon { versie: None }));
@@ -1216,16 +1207,12 @@ fn de_kleine_kabinetsteller_staat_rechtsboven_op_zetelbalk_en_zetelverdeling() {
     let (mut stand, mut doe) = stand_met_kabinet(&mut app);
     let beeld = |app: &mut App, stand: GenummerdeStand, opbouw: bool| {
         app.world_mut().resource_mut::<Standen>().huidig = Some(stand);
-        for _ in 0..130 {
-            stap(app);
-        }
+        naar_eindbeeld(app, 130);
         if opbouw {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(22)));
             stap(app);
             app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
-            for _ in 0..20 {
-                stap(app);
-            }
+            naar_eindbeeld(app, 20);
         }
         opname(app)
     };
@@ -1266,9 +1253,7 @@ fn de_kabinetsstand_toont_de_grote_kabinetsteller_onderin() {
     doe(&mut stand, Opdracht::ZetKlaar { graphic: Graphic::Kabinetsstand { set: "ek".into(), cijfers: None }, standpunt: None });
     let live = doe(&mut stand, Opdracht::Toon { versie: None });
     app.world_mut().resource_mut::<Standen>().huidig = Some(live);
-    for _ in 0..150 {
-        stap(&mut app);
-    }
+    naar_eindbeeld(&mut app, 150);
     let plaat = opname(&mut app);
     if let Some(map) = bewijs() {
         std::fs::create_dir_all(&map).unwrap();
@@ -1300,9 +1285,7 @@ fn met_een_grotere_kleinste_letter_groeit_de_kleine_kabinetsteller_mee() {
     doe(&mut stand, Opdracht::ZetKlaar { graphic: balk, standpunt: None });
     let live = doe(&mut stand, Opdracht::Toon { versie: None });
     app.world_mut().resource_mut::<Standen>().huidig = Some(live);
-    for _ in 0..130 {
-        stap(&mut app);
-    }
+    naar_eindbeeld(&mut app, 130);
     let plaat = opname(&mut app);
     if let Some(map) = bewijs() {
         std::fs::create_dir_all(&map).unwrap();
