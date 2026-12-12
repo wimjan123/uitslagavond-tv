@@ -67,6 +67,8 @@ const GRENS_GEDIMD: f32 = 0.055;
 /// Seconden bij snelheid 100. Het land komt los nadat de camera is gaan bewegen.
 const KLEUR_DUUR: f32 = 0.58;
 const LIFT_DUUR: f32 = 1.25;
+/// Deel van de camerarit waarin de oude tekst uit beeld verdwijnt.
+const VERTREK: f32 = 0.13;
 
 fn vloei(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -318,7 +320,9 @@ pub struct Kaartset {
     snede: Option<u32>,
     kleur_tijd: f32,
     start: [f32; 12],
-    opbouw: bool,
+    /// Starttijden van de rijen. Een correctie kan een kleur opnieuw laten
+    /// overvloeien zonder de opbouw van de andere rijen te onderbreken.
+    opbouw: Option<[f32; 12]>,
     grootste: bool,
     gemeenten_leeg: bool,
     winnaars: BTreeMap<Onderdeel, (String, u64)>,
@@ -332,6 +336,7 @@ pub struct Kaartset {
     pub(crate) stoelen: zetels::Stoelen,
     opmaak: Opmaak,
     label_dekking: f32,
+    vertrek_dekking: f32,
     lift_van: Vec<f32>,
     huidig: Vec<LinearRgba>,
     doel: Vec<LinearRgba>,
@@ -382,7 +387,7 @@ pub struct Label {
     /// Het plaatje in Vlak achter naam en waarde.
     plaatje: Entity,
     pub(crate) naam: Entity,
-    waarde: Entity,
+    pub(crate) waarde: Entity,
     /// Het labelpunt op de Kaart (`[x, z]`).
     punt: [f32; 2],
     /// De waarde die nu in beeld staat, en of het label te zien is.
@@ -573,7 +578,7 @@ fn bouw_kaart(
             snede: None,
             kleur_tijd: 0.0,
             start: [0.0; 12],
-            opbouw: false,
+            opbouw: None,
             grootste: false,
             gemeenten_leeg: true,
             winnaars: BTreeMap::new(),
@@ -587,6 +592,7 @@ fn bouw_kaart(
             stoelen: default(),
             opmaak: Opmaak::OpKaart,
             label_dekking: 1.0,
+            vertrek_dekking: 1.0,
             lift_van: vec![0.0; 12],
             huidig: vec![LinearRgba::BLACK; v.gemeenten.len()],
             doel: vec![LinearRgba::BLACK; v.gemeenten.len()],
@@ -810,7 +816,7 @@ fn werk_kaart_bij(
     };
     let ps = stand.uitzendmodus == Uitzendmodus::ProvincialeStaten;
     let stijl = &stand.stijl.kaart;
-    let seconden = klok.and_then(|k| k.uitzendtijd()).unwrap_or_else(|| tijd.elapsed_secs_f64());
+    let seconden = klok.and_then(|k| k.uitzendtijd(std::time::Instant::now())).unwrap_or_else(|| tijd.elapsed_secs_f64());
     let fase = std::f32::consts::TAU * (seconden.rem_euclid(24.0) / 24.0) as f32;
     let dt = tijd.delta_secs();
     let tempo = f32::from(stand.stijl.snelheid.max(1)) / 100.0;
@@ -868,22 +874,42 @@ fn werk_kaart_bij(
             let kleuren = kb.map(|kb| kb.kleuren(&stand.cijfers, &stand.stijl.kaart)).unwrap_or_default();
             let doel = doelkleuren(&v.gemeenten, &kleuren, focus, stijl);
             let grootste = kb.is_some_and(|k| k.modus == kaartbeeld::Kaartmodus::GrootstePartij);
-            let opbouw = grootste && focus.is_none() && set.bron == Bron::Ether && zichtbaar &&
-                !kleuren.winnaars.is_empty() && kb.is_some_and(|k| k.labels) &&
-                (bij_overvloei || (!snap && set.winnaars.is_empty() && set.focus.is_none()));
-            if doel != set.doel || opbouw || kleuren.waarden != set.waarden || set.focus != focus {
-                set.opbouw = opbouw;
-                set.start = if opbouw { bijschrift::opbouw(&kleuren) } else { [0.0; 12] };
-                if !snap && set.focus.is_some() && focus.is_none() {
+            let overzicht = grootste && focus.is_none() && set.bron == Bron::Ether && zichtbaar
+                && !kleuren.winnaars.is_empty() && kb.is_some_and(|k| k.labels);
+            let begin = overzicht && (bij_overvloei || (!snap && set.winnaars.is_empty() && set.focus.is_none()));
+            if let Some(tijden) = &mut set.opbouw
+                && overzicht && !snap && !begin
+            {
+                bijschrift::vul_aan(tijden, &set.winnaars, &kleuren.winnaars, set.kleur_tijd);
+                for (i, p) in Onderdeel::PROVINCIES.iter().enumerate() {
+                    if !set.winnaars.contains_key(p) && kleuren.winnaars.contains_key(p) {
+                        set.start[i] = tijden[i];
+                    }
+                }
+                // Wijzig alleen vlakken met een nieuw doel, vanaf hun zichtbare kleur.
+                for (i, kleur) in doel.iter().enumerate() {
+                    if *kleur != set.doel[i] {
+                        let j = v.provincie_index[i];
+                        set.start[j] = set.start[j].max(set.kleur_tijd);
+                        set.kleur_van[i] = set.huidig[i];
+                    }
+                }
+                set.doel = doel;
+            } else if doel != set.doel || begin || kleuren.waarden != set.waarden || set.focus != focus
+                || (set.opbouw.is_some() && !overzicht)
+            {
+                set.start = [0.0; 12];
+                if begin {
+                    if bij_overvloei {
+                        set.huidig.fill(eindkleur(None, false, stijl));
+                    }
+                    let nu = if bij_overvloei { 0.60 } else { 0.0 };
+                    bijschrift::vul_aan(&mut set.start, &BTreeMap::new(), &kleuren.winnaars, nu);
+                } else if !snap && set.focus.is_some() && focus.is_none() {
                     // Laat eerst het onderschrift verdwijnen en de camera uitzoomen.
                     set.start.fill(0.64);
                 }
-                if bij_overvloei && opbouw {
-                    set.huidig.fill(eindkleur(None, false, stijl));
-                    for start in &mut set.start {
-                        *start += 0.60;
-                    }
-                }
+                set.opbouw = begin.then_some(set.start);
                 set.kleur_van.clone_from(&set.huidig);
                 set.kleur_tijd = 0.0;
                 set.doel = doel;
@@ -906,9 +932,12 @@ fn werk_kaart_bij(
         if focus != set.focus {
             set.lift_van.clone_from(&set.lift);
             set.lift_tijd = 0.0;
+            // Bij een onderbroken vertrek hoort de zichtbare tekst nog bij de vorige focus.
+            if set.rit_tijd >= VERTREK {
+                set.vorige_focus = set.focus;
+            }
+            set.vertrek_dekking = set.label_dekking;
             set.rit_tijd = 0.0;
-            if focus.is_some() { set.stoel_tijd = 0.0; }
-            set.vorige_focus = set.focus;
             set.focus = focus;
         }
         // De server stuurt de camera op uitzendtijd, onafhankelijk van de snelheid van de Stijl.
@@ -917,14 +946,19 @@ fn werk_kaart_bij(
             set.stoel_tijd = 5.0;
         } else if set.rit_tijd >= 0.97 {
             set.stoel_tijd = (set.stoel_tijd + dt * tempo).min(5.0);
+        } else if set.rit_tijd >= VERTREK {
+            set.stoel_tijd = 0.0;
         }
         set.lift_tijd = if snap { 1.0 } else { (set.lift_tijd + dt * tempo / LIFT_DUUR).min(1.0) };
-        if snap && !(bij_overvloei && set.opbouw) {
-            set.opbouw = false;
+        if snap && !(bij_overvloei && set.opbouw.is_some()) {
+            set.opbouw = None;
             set.start.fill(0.0);
             set.kleur_tijd = KLEUR_DUUR;
         } else {
             set.kleur_tijd += dt * tempo;
+            if set.opbouw.is_some_and(|tijden| tijden.iter().all(|t| set.kleur_tijd >= t + KLEUR_DUUR)) {
+                set.opbouw = None;
+            }
         }
         let voortgang = set.start.map(|start| vloei((set.kleur_tijd - start) / KLEUR_DUUR));
         for i in 0..set.huidig.len() {
@@ -1049,6 +1083,7 @@ fn werk_legenda_en_labels_bij(
     mut teksten: Query<(&mut Text, &mut TextFont, &mut Letter)>,
     mut delen: Query<&mut Kaartdeel>,
     maten: Query<&ComputedNode>,
+    fonts: Res<Assets<Font>>,
 ) {
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
     for mut set in &mut sets {
@@ -1067,10 +1102,10 @@ fn werk_legenda_en_labels_bij(
         };
         // Tijdens een rit verdwijnen de oude namen eerst. De nieuwe verschijnen
         // pas als de camera afremt. Een knip zet de hele compositie direct goed.
-        let vertrek = set.rit_tijd < 0.13;
+        let vertrek = set.rit_tijd < VERTREK;
         let focus = if vertrek { set.vorige_focus } else { set.focus };
         set.label_dekking = if vertrek {
-            1.0 - vloei(set.rit_tijd / 0.13)
+            set.vertrek_dekking * (1.0 - vloei(set.rit_tijd / VERTREK))
         } else {
             vloei((set.rit_tijd - 0.86) / 0.14)
         };
@@ -1085,6 +1120,7 @@ fn werk_legenda_en_labels_bij(
             Vec3::from(s.positie).distance(Vec3::from(nl.positie)) < 80.0
                 && (s.draai - nl.draai).abs() < 0.01 && (s.helling - nl.helling).abs() < 0.01
                 && (s.beeldhoek - nl.beeldhoek).abs() < 0.01
+                && bijschrift::past_naast(&s)
         }) {
             Opmaak::NaastLand
         } else {
@@ -1265,12 +1301,17 @@ fn werk_legenda_en_labels_bij(
             let winnaar = set.winnaars.get(&p);
             let uitslag = winnaar.filter(|_| kolommen);
             let partij = uitslag.map(|(sleutel, _)| stand.cijfers.partij(sleutel).map_or(sleutel.as_str(), |p| &p.kort)).unwrap_or("");
-            label.rij.dekking = if kolommen && set.opbouw && winnaar.is_some() { vloei(fase) } else { 1.0 };
+            label.rij.dekking = match set.opbouw {
+                Some(tijden) if kolommen && winnaar.is_some() => vloei((set.kleur_tijd - tijden[i]) / KLEUR_DUUR),
+                _ => 1.0,
+            };
             if let Ok(mut kleur) = delen.get_mut(label.rij.kleur) {
                 kleur.0 = uitslag.and_then(|_| set.kleuren.get(&p)).copied().map_or(Color::NONE, srgb);
             }
-            if let Ok((mut t, ..)) = teksten.get_mut(label.rij.partij) && t.0 != partij {
-                t.0 = partij.to_owned();
+            if let Ok((mut t, f, _)) = teksten.get_mut(label.rij.partij)
+                && (standen.is_changed() || wissel || f.is_changed() || (partij.is_empty() != t.0.is_empty()))
+            {
+                t.set_if_neq(Text::new(bijschrift::partijnaam(partij, &f, &fonts)));
             }
             if wissel || kolommen || fase >= 0.5 || totaal > 0 {
                 let inhoud = match uitslag {

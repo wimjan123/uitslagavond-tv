@@ -130,7 +130,11 @@ impl Proef {
 
     /// De camera van de Ether (en het Voorbeeld) op deze plek, met een nieuwe snede.
     fn camera(&mut self, punt: Camerapunt) {
-        self.tik += 10;
+        self.camera_op_tik(punt, self.tik + 10);
+    }
+
+    fn camera_op_tik(&mut self, punt: Camerapunt, tik: u64) {
+        self.tik = tik;
         let beeld = Camerabeeld { tik: self.tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
         self.app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
     }
@@ -230,6 +234,10 @@ fn nederland_totaal_toont_de_kaart_op_de_verlichte_zee() {
     let licht = kleur_bij(&b, (460, 320));
     assert!(licht[2] > zee[2] + 20.0, "licht op de Noordzee: {licht:?}");
     p.stappen(120);
+    let stil = p.beeld();
+    assert!(b == stil, "zonder nieuwe cameratik staat ook de achtergrond stil");
+    p.camera_op_tik(nl, 250);
+    p.stappen(12);
     let later = p.beeld();
     let verschil_zee = (1550..1900).step_by(10).map(|x| {
         verschil(kleur_bij(&b, (x, 830)), kleur_bij(&later, (x, 830)))
@@ -554,13 +562,17 @@ fn de_labels_raken_elkaar_niet_ook_met_kleinste_letter_30() {
     let labels: Vec<_> = set.labels.iter().filter(|l| l.zichtbaar).collect();
     assert_eq!(labels.len(), 12, "alle twaalf Provincies");
     let groningen = labels.iter().find(|l| l.provincie == Onderdeel::PV20).unwrap();
-    assert!(groningen.maat[1] >= 30.0, "naam en waarde van minstens 30 px: {:?}", groningen.maat);
+    let letters = [groningen.naam, groningen.waarde];
     for (i, a) in labels.iter().enumerate() {
         for c in &labels[i + 1..] {
             let (pa, pc) = (a.plek.unwrap(), c.plek.unwrap());
             let los = (pa[0] - pc[0]).abs() >= (a.maat[0] + c.maat[0]) / 2.0 || (pa[1] - pc[1]).abs() >= (a.maat[1] + c.maat[1]) / 2.0;
             assert!(los, "{:?} {pa:?} {:?} raakt {:?} {pc:?} {:?}", a.provincie, a.maat, c.provincie, c.maat);
         }
+    }
+    for e in letters {
+        let font = p.app.world().get::<TextFont>(e).unwrap();
+        assert!(matches!(font.font_size, bevy::text::FontSize::Px(px) if px >= 30.0), "{e:?}: {:?}", font.font_size);
     }
 }
 
@@ -683,6 +695,103 @@ fn legenda_en_labels_vloeien_mee_met_de_kaart() {
     assert!(kaartset(&mut p).labels.iter().all(|l| !l.zichtbaar));
 }
 
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn een_correctie_en_een_extra_provincie_onderbreken_de_opbouw_niet() {
+    let mut p = Proef::nieuw();
+    let mut stand = ps_stand_met(Kaartbeeld::default());
+    let mut leeg = stand.clone();
+    leeg.cijfers.sets.clear();
+    p.stand(1, leeg);
+    p.camera(kaartpunt(kaart::NEDERLAND, 1));
+    p.stappen(10);
+    p.stand(2, stand.clone());
+    p.stappen(15);
+    let dekking = |p: &mut Proef, provincie| {
+        kaartset(p).labels.iter().find(|l| l.provincie == provincie).unwrap().rij.dekking
+    };
+    let voor = dekking(&mut p, Onderdeel::PV20);
+    assert!((0.3..0.7).contains(&voor));
+    stand.cijfers.sets[0].zetels.insert("bbb".into(), 16);
+    stand.cijfers.sets.push(Cijferset {
+        id: "friesland".into(),
+        onderdeel: Onderdeel::PV21,
+        soort: Soort::Uitslag,
+        zetels: [("bbb".to_string(), 9)].into(),
+        ..default()
+    });
+    p.stand(3, stand);
+    p.stappen(1);
+    let na = dekking(&mut p, Onderdeel::PV20);
+    assert!(na > voor && na < voor + 0.1);
+    assert_eq!(dekking(&mut p, Onderdeel::PV26), 0.0);
+    assert_eq!(dekking(&mut p, Onderdeel::PV21), 0.0);
+    p.stappen(40);
+    assert!((0.05..0.35).contains(&dekking(&mut p, Onderdeel::PV26)), "Utrecht start volgens plan");
+    assert_eq!(dekking(&mut p, Onderdeel::PV21), 0.0);
+    p.stappen(77);
+    assert!((0.05..0.35).contains(&dekking(&mut p, Onderdeel::PV21)), "de nieuwe provincie volgt");
+    *p.app.world_mut().resource_mut::<Camerabeelden>() = Camerabeelden::default();
+    p.camera(kaartpunt(kaart::NEDERLAND, 2));
+    p.stappen(1);
+    assert_eq!(dekking(&mut p, Onderdeel::PV21), 1.0, "een knip toont alles meteen");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn afgebroken_rit_laat_geen_tekst_terugflitsen() {
+    let mut p = Proef::nieuw();
+    p.stand(1, ps_stand_met(Kaartbeeld::default()));
+    let verplaats = |p: &mut Proef, letter| {
+        *p.app.world_mut().resource_mut::<Camerabeelden>() = Camerabeelden::default();
+        p.camera(kaartpunt(letter, 1));
+        p.stappen(1);
+    };
+    verplaats(&mut p, kaart::NEDERLAND);
+    p.stappen(10);
+    verplaats(&mut p, "kaart-PV26");
+    p.stappen(4);
+    let (begin, _) = dekking_van_label_en_legenda(&mut p);
+    assert!((0.2..0.9).contains(&begin));
+    verplaats(&mut p, kaart::NEDERLAND);
+    assert!(dekking_van_label_en_legenda(&mut p).0 <= begin);
+    assert_eq!(kaartset(&mut p).labels.iter().filter(|l| l.zichtbaar).count(), 12);
+    p.stappen(95);
+    verplaats(&mut p, "kaart-PV26");
+    p.stappen(24);
+    assert_eq!(dekking_van_label_en_legenda(&mut p).0, 0.0);
+    verplaats(&mut p, kaart::NEDERLAND);
+    assert_eq!(dekking_van_label_en_legenda(&mut p).0, 0.0);
+    p.stappen(95);
+    assert_eq!(dekking_van_label_en_legenda(&mut p).0, 1.0);
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_partijnaam_blijft_vrij_van_zetels_en_de_tabel_vrij_van_het_land() {
+    let mut p = Proef::nieuw();
+    let mut stand = ps_stand_met(Kaartbeeld::default());
+    stand.stijl.kleinste_letter = 30;
+    stand.cijfers.partijen[0].kort = "GROENLINKS/PVDA".into();
+    p.stand(1, stand);
+    let mut nl = kaartpunt(kaart::NEDERLAND, 1);
+    p.camera(nl);
+    p.stappen(30);
+    let beeld = p.beeld();
+    bewaar(&beeld, "kaart-lange-partijnaam.png");
+    let groningen = &kaartset(&mut p).labels[0];
+    let partij = groningen.rij.partij;
+    let [x, y] = groningen.plek.unwrap();
+    let naam = &p.app.world().get::<Text>(partij).unwrap().0;
+    assert!(naam.starts_with("GROEN") && naam.ends_with('…'), "{naam}");
+    assert_eq!(wit_in(&beeld, [x + 217.0, y], 14, 48), 0, "ruimte voor het zetelaantal");
+    assert!(wit_in(&beeld, [x + 250.0, y], 46, 48) > 40);
+    nl.stand.positie[0] += 79.0;
+    p.camera(nl);
+    p.stappen(30);
+    assert!(p.app.world().get::<Text>(partij).unwrap().0.is_empty(), "terug naar de labels op het land");
+}
+
 /// Een complete rit op uitzendtempo, met de fictieve repetitiecijfers. Optioneel
 /// alle beelden opslaan voor controle op 50 Hz met UITSLAGAVOND_KAARTRIT.
 #[test]
@@ -719,7 +828,7 @@ fn van_nederland_naar_utrecht_en_terug() {
         let (van, naar, begin) = if i < 285 { (nl, nl, 0) } else if i < 600 { (nl, ut, 285) } else { (ut, nl, 600) };
         let s = gedeeld::camera::zachte_voortgang((i - begin) as f32 * 0.02 / kaart::ZOOM_S, 1.0, 1.0);
         *p.app.world_mut().resource_mut::<Camerabeelden>() = Camerabeelden::default();
-        p.camera(Camerapunt { stand: kaart::tussen(&van.stand, &naar.stand, s), ..naar });
+        p.camera_op_tik(Camerapunt { stand: kaart::tussen(&van.stand, &naar.stand, s), ..naar }, 60 + i * 2);
         if uitvoer.is_some() && i < 750 {
             let vak = Arc::new(Mutex::new(None));
             neem(&mut p.app, &vak);

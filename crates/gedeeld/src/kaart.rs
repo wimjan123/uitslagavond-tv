@@ -382,7 +382,7 @@ fn hoeken(bbox: [f64; 4], hoogte: f32) -> [[f32; 3]; 8] {
 
 /// Links, onder, rechts en boven (x en y van -1 tot 1, zoals [`Camerastand::in_beeld`]) van een
 /// RD-begrenzing in beeld, of `None` als een hoek achter de camera ligt.
-fn omvang_in_beeld(s: &Camerastand, bbox: [f64; 4], hoogte: f32) -> Option<[f32; 4]> {
+pub fn omvang_in_beeld(s: &Camerastand, bbox: [f64; 4], hoogte: f32) -> Option<[f32; 4]> {
     let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for h in hoeken(bbox, hoogte) {
         let [x, y] = s.in_beeld(h)?;
