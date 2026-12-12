@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::cijfers::{CijferWeigering, Onderdeel, Soort};
+use crate::cijfers::{CijferWeigering, Onderdeel};
 use crate::kaart::{self, Wereld};
 use crate::{Afzender, Graphic, Herkomst, Kaartbeeld, Kaartmodus, Opdracht, Rol, Stand, Uitzendmodus, Weigering};
 
@@ -305,13 +305,8 @@ impl Stand {
 
     /// De partijtegels en tellers van Meerderheid op de wand, met de eigen keuze van de wand.
     pub fn videowand_meerderheid(&self) -> Wandmeerderheid {
-        let sets: Vec<_> = self.cijfers.sets_in(Onderdeel::EersteKamer).collect();
-        let set = sets
-            .iter()
-            .find(|s| s.soort == Soort::Doorrekening)
-            .or_else(|| sets.iter().filter(|s| !s.historisch).max_by_key(|s| (s.soort.bronrang(), &s.tijd)))
-            .or(sets.first())
-            .copied();
+        let set = self.cijfers.set(crate::doorrekening::DOORREKENING)
+            .or_else(|| self.cijfers.hoogste_set(Onderdeel::EersteKamer));
         let tk = self.coalitiecontext.as_ref().and_then(|c| c.tweede_kamer.as_ref());
         let mut info: BTreeMap<&str, (&str, &str)> =
             self.cijfers.partijen.iter().map(|p| (p.sleutel.as_str(), (p.kort.as_str(), p.kleur.as_str()))).collect();

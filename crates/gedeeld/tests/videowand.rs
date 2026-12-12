@@ -4,7 +4,7 @@
 //! `Stand::controleer_afzender` vóór `Stand::voer_uit`; deze proef doet hetzelfde. De cijfers
 //! zijn voorbeeldgegevens.
 
-use gedeeld::cijfers::Invoer;
+use gedeeld::cijfers::{Invoer, Soort};
 use gedeeld::kaart::NEDERLAND;
 use gedeeld::kamer::Fractie;
 use gedeeld::onderdeel::Onderdeel;
@@ -161,6 +161,32 @@ fn ingezoomd_zonder_partij_kiest_sterkte_de_grootste_partij_van_die_provincie() 
     p.doe(&wand(), tik(Some(Onderdeel::PV26))).unwrap();
     p.doe(&wand(), Opdracht::TikVideowandKaartmodus { modus: Kaartmodus::Partijsterkte }).unwrap();
     assert_eq!(p.stand.videowand.kaartbeeld.partij.as_deref(), Some("glpvda"));
+}
+
+#[test]
+fn een_lege_ek_uitslag_verdringt_de_prognose_pas_bij_de_eerste_zetels() {
+    let mut p = Proef::nieuw();
+    p.doe(&regie(), Opdracht::MaakSet {
+        setsoort: Soort::Uitslag,
+        label: "Uitslag".into(),
+        onderdeel: Some(Onderdeel::EersteKamer),
+    }).unwrap();
+    let m = p.stand.videowand_meerderheid();
+    assert_eq!((m.set.as_deref(), m.ek), (Some("ek2027"), 39));
+
+    p.doe(&regie(), Opdracht::ZetZetels { set: "uitslag".into(), partij: "vvd".into(), zetels: 22 }).unwrap();
+    let m = p.stand.videowand_meerderheid();
+    assert_eq!((m.set.as_deref(), m.ek), (Some("uitslag"), 22));
+}
+
+#[test]
+fn zonder_actuele_ek_cijfers_telt_de_wand_geen_historische_zetels() {
+    let mut p = Proef::nieuw();
+    for set in &mut p.stand.cijfers.sets {
+        set.historisch = true;
+    }
+    let m = p.stand.videowand_meerderheid();
+    assert_eq!((m.set, m.ek, m.tk), (None, 0, Some(80)));
 }
 
 #[test]

@@ -26,3 +26,9 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 - `PRODUCT.md`: product context for design work (users, laptop setup, fastest actions).
 - `DESIGN.md`: the visual system of the Regie dashboard and `/tablet`, design **DaVinci Deck** (clean-slate rebuild in `dashboard/src/deck.css`, replacing the legacy "Studio" / "Omroepsoftware" / "Mengpaneel" CSS layers).
+
+## Regels met automatische controle
+
+| Regel | Afdwinging |
+| --- | --- |
+| Kies automatisch alleen actuele uitslagen met zetels. Bij Meerderheid op de Videowand en tablet gaat de Doorrekening voor. | `Cijfers::hoogste_set` en `hoogsteSet`. CI draait `crates/gedeeld/tests/videowand.rs` en `dashboard/src/tablet/tablet.test.ts`. |
