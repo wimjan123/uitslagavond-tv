@@ -23,10 +23,11 @@ fn status(s: &Stand) -> BTreeMap<&'static str, String> {
     let ja = |b: bool| if b { "ja" } else { "nee" }.to_string();
     let preset = |p: Option<u16>| p.map(|n| n.to_string()).unwrap_or_default();
     let klaar = s.klaar.as_ref();
+    let voorbeeld = s.heeft_voorbeeld();
     BTreeMap::from([
-        ("klaar_versie", klaar.map(|k| k.versie.to_string()).unwrap_or_default()),
-        ("klaar_door", klaar.map(|k| k.gewijzigd_door.clone()).unwrap_or_default()),
-        ("kan_tonen", ja(klaar.is_some() && !s.staat_klaar_in_beeld())),
+        ("klaar_versie", voorbeeld.then(|| s.voorbeeldversie.to_string()).unwrap_or_default()),
+        ("klaar_door", voorbeeld.then(|| s.voorbeeld_door.clone()).unwrap_or_default()),
+        ("kan_tonen", ja(s.kan_tonen())),
         ("in_beeld", ja(s.ether.is_some())),
         ("kan_bijwerken", ja(s.kan_bijwerken())),
         ("standpunt", s.camera.standpunt.clone()),

@@ -364,3 +364,28 @@ fn de_gaten_van_baarle_nassau_horen_niet_bij_nederland() {
     }
     assert!(in_een_gat >= 10, "maar {in_een_gat} van de {} gaten", hoofdvlak.len() - 1);
 }
+
+#[test]
+fn een_provincieklik_vervangt_zoom_en_balk_samen_ook_zonder_cijfers() {
+    let mut p = Proef::nieuw();
+    let klik = |provincie| Opdracht::ZetProvincieKlaar { provincie };
+    p.doe(&regie(), klik(Some(Onderdeel::PV26))).unwrap();
+    let klaar = p.stand.klaar.as_ref().unwrap();
+    assert_eq!(klaar.standpunt(), "kaart-PV26");
+    assert_eq!(klaar.graphic.provincie(), Some(Onderdeel::PV26));
+    let gezien = p.stand.voorbeeldversie;
+
+    p.doe(&regie(), klik(Some(Onderdeel::PV31))).unwrap();
+    assert!(p.stand.klaar.is_none());
+    assert_eq!(p.stand.camera.klaar_standpunt.as_deref(), Some("kaart-PV31"));
+    assert_eq!(p.doe(&regie(), Opdracht::Toon { versie: Some(gezien) }), Err(Weigering::GewijzigdDoor("Regie".into())));
+    assert!(p.stand.ether.is_none());
+
+    p.doe(&regie(), klik(Some(Onderdeel::PV20))).unwrap();
+    let voor = p.stand.clone();
+    assert!(p.doe(&regie(), klik(Some(Onderdeel::EersteKamer))).is_err());
+    assert_eq!(p.stand, voor);
+    p.doe(&regie(), Opdracht::Toon { versie: Some(voor.voorbeeldversie) }).unwrap();
+    assert_eq!(p.stand.camera.standpunt, "kaart-PV20");
+    assert_eq!(p.stand.ether.unwrap().graphic.provincie(), Some(Onderdeel::PV20));
+}

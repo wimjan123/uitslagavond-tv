@@ -30,9 +30,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libudev-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Test gedeeld met de Renderer-client
-        run: cargo test --locked -p gedeeld --features volger
-      - run: cargo test --workspace --locked --exclude gedeeld
+      - name: Test de Stand en de server
+        run: cargo test --locked -p gedeeld -p server
+      - run: cargo test --workspace --locked --exclude gedeeld --exclude server
       - name: TypeScript-typen zijn bijgewerkt
         run: |
           git status --porcelain dashboard/src/typen

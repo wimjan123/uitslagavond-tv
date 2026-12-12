@@ -14,7 +14,7 @@ use ts_rs::TS;
 use crate::cijfers::{CijferWeigering, Onderdeel};
 use crate::kaart::{self, Wereld};
 use crate::sjabloon::Kamerteller;
-use crate::{Afzender, Graphic, Herkomst, Kaartbeeld, Kaartmodus, Opdracht, Rol, Stand, Uitzendmodus, Weigering};
+use crate::{Afzender, Graphic, Herkomst, Kaartbeeld, Kaartmodus, Opdracht, Rol, Stand, Weigering};
 
 /// Wat de Videowand toont.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,14 +126,6 @@ impl Stand {
         }
     }
 
-    fn alleen_provinciale_staten(&self) -> Result<(), Weigering> {
-        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
-            Ok(())
-        } else {
-            Err(Weigering::AlleenProvincialeStaten)
-        }
-    }
-
     /// Voert een Opdracht voor de Videowand uit; `None` als het er geen is.
     pub(crate) fn voer_uit_videowand(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Option<Result<(), Weigering>> {
         let uitkomst = match opdracht {
@@ -160,32 +152,13 @@ impl Stand {
 
     /// Zoomt in op een Provincie met haar PS-zetelbalk, of (zonder) terug naar heel Nederland.
     fn wand_op_provincie(&mut self, provincie: Option<Onderdeel>, h: &Herkomst) -> Result<(), Weigering> {
-        self.alleen_provinciale_staten()?;
-        let letter = provincie.map_or_else(nederland, kaart::provinciesleutel);
-        if !self.standpunt(&letter).is_some_and(|s| s.wereld == Wereld::Kaart) {
-            return Err(Weigering::GeenKaartstandpunt(letter));
-        }
-        let zetelbalk = provincie.map(|o| self.wand_zetelbalk(o, h)).transpose()?.flatten();
+        let (letter, zetelbalk) = self.provinciebeeld(provincie, h)?;
         let w = &mut self.videowand;
         w.stand = Wandstand::Kaart;
         w.standpunt = letter;
         w.zetelbalk = zetelbalk;
         w.sinds = h.volgnummer;
         Ok(())
-    }
-
-    /// De Zetelbalk van de hoogste set van een Provincie (zoals de provinciebalk van de Regie),
-    /// met de cijfers ingevuld; `None` zonder set.
-    fn wand_zetelbalk(&self, provincie: Onderdeel, h: &Herkomst) -> Result<Option<Graphic>, Weigering> {
-        let Some(set) = self.cijfers.hoogste_set(provincie) else { return Ok(None) };
-        let graphic = Graphic::Zetelbalk {
-            restzetel_voetnoot: false,
-            kabinetsteller: false,
-            set: set.id.clone(),
-            grootste: None,
-            cijfers: None,
-        };
-        self.vul_cijfers_in(&graphic, h.tijd_ms).map(Some)
     }
 
     /// De Provincie die op de wand is opgetild.
@@ -288,7 +261,7 @@ impl Stand {
         });
         let zetelbalk = match (eigen, provincie) {
             (Some(g), _) => Some(g.clone()),
-            (None, Some(o)) => self.wand_zetelbalk(o, h)?,
+            (None, Some(o)) => self.provinciebalk(o, h)?,
             (None, None) => None,
         };
         let w = &mut self.videowand;

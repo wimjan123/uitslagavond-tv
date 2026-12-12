@@ -55,7 +55,7 @@ export function tabletKaartbeeld(basis: Kaartbeeld | null | undefined, modus: Ka
 }
 
 /** Eén tik op de Kaart: Standpunt en Kaartbeeld samen klaar in het Voorbeeld. */
-export function kaartOpdracht(standpunt: string, kaartbeeld: Kaartbeeld): Opdracht {
+export function kaartOpdracht(standpunt: string, kaartbeeld: Kaartbeeld): Extract<Opdracht, { soort: "ZetKaartKlaar" }> {
   return { soort: "ZetKaartKlaar", standpunt, kaartbeeld };
 }
 

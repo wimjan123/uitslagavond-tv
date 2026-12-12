@@ -455,14 +455,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       setSjabloonKeuze("Zetelbalk");
       setSetId(klik.graphic.set);
       zetRestzetelVoetnoot(false);
-      await regie.stuur({ soort: "ZetCameraKlaar", letter: klik.standpunt }, KLAAR_BIJ);
-      await regie.stuur({ soort: "ZetKlaar", graphic: klik.graphic, standpunt: klik.standpunt }, KLAAR_BIJ);
     } else {
       setZonderGraphic(true);
-      // neutraal: geen Graphic van een eerder onderdeel over deze zoom
-      await regie.stuur({ soort: "WisKlaar" }, KLAAR_BIJ);
-      await regie.stuur({ soort: "ZetCameraKlaar", letter: klik.standpunt }, KLAAR_BIJ);
     }
+    await regie.stuur({ soort: "ZetProvincieKlaar", provincie: o ?? undefined }, KLAAR_BIJ);
   }
 
   async function klikPreset(p: Preset) {

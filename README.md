@@ -50,7 +50,7 @@ target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --vol
        -H "Content-Type: application/json" -d '{"soort":"Toon"}' http://127.0.0.1:7400/api/opdracht
   ```
 
-  Andere Opdrachten: `ZetKlaar` (met een `graphic`, zoals `{"sjabloon":"Titelkaart","kop":"...","regel":"..."}`), `WijzigKlaar`, `Bijwerken` en `UitBeeld`. Stuur bij `Toon` de `versie` mee die de knop liet zien; is de klaargezette Graphic intussen gewijzigd, dan weigert de server met de naam van wie hem wijzigde.
+  Andere Opdrachten: `ZetKlaar` (met een `graphic`, zoals `{"sjabloon":"Titelkaart","kop":"...","regel":"..."}`), `WijzigKlaar`, `Bijwerken` en `UitBeeld`. Stuur bij `Toon` als `versie` de `voorbeeldversie` uit de bekeken Stand mee. Een Stream Deck leest die als `klaar_versie`. Verandert een klaargezette laag of de overgang, dan weigert de server de oude versie en noemt hij de laatste bewerker.
 
   Voor de Stream Deck met Bitfocus Companion: de knoppen voor Presets, Standpunten en de Vrije camera, en de status op de knoppen (`GET /api/knoppen`) staan in [docs/stream-deck.md](docs/stream-deck.md).
 
