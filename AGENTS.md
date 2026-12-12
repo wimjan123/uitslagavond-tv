@@ -26,3 +26,11 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 - `PRODUCT.md`: product context for design work (users, laptop setup, fastest actions).
 - `DESIGN.md`: the visual system of the Regie dashboard and `/tablet`, design **DaVinci Deck** (clean-slate rebuild in `dashboard/src/deck.css`, replacing the legacy "Studio" / "Omroepsoftware" / "Mengpaneel" CSS layers).
+
+## Regels met automatische controle
+
+| Regel | Afdwinging |
+| --- | --- |
+| Kies automatisch alleen actuele uitslagen met zetels. Bij Meerderheid op de Videowand en tablet gaat de Doorrekening voor. | `Cijfers::hoogste_set` en `hoogsteSet`. CI draait `crates/gedeeld/tests/videowand.rs` en `dashboard/src/tablet/tablet.test.ts`. |
+| Gebruik het actieve zaalprofiel voor Sjablonen en Stoelkleuren. De zittende Tweede Kamer uit Open Data heeft haar eigen vaste omvang. | `vul_in_voor` en `stoelkleuren_voor` vereisen het profiel. `Kamerteller::zittende_tweede_kamer` levert teller en schaal samen. CI draait `stemming_sjablonen.rs`, `videowand.rs` en de beeldproef voor Meerderheid. |
+| Zet een provincie met haar uitslag in één opdracht klaar. Geef bij Take vanuit de Regie de versie van het hele Voorbeeld mee. | `ZetProvincieKlaar` koppelt zoom en Zetelbalk. `RegieOpdracht` vereist een versie en `Stand::voer_uit` controleert die. CI test dit in `tablet.rs`, `drie_lagen.rs`, `videowand.rs` en `knoppen.rs`. |

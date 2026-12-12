@@ -86,6 +86,6 @@ export function kanStuurPreview(stand: Pick<Stand, "uitzendmodus" | "klaar" | "k
   return !!stand.klaar_kaartbeeld;
 }
 
-export const zetStand = (stand: Wandstand): Opdracht => ({ soort: "ZetVideowandStand", stand });
-export const vergrendel = (aan: boolean): Opdracht => ({ soort: "VergrendelVideowand", aan });
-export const STUUR_PREVIEW: Opdracht = { soort: "StuurPreviewNaarVideowand" };
+export const zetStand = (stand: Wandstand) => ({ soort: "ZetVideowandStand", stand } satisfies Opdracht);
+export const vergrendel = (aan: boolean) => ({ soort: "VergrendelVideowand", aan } satisfies Opdracht);
+export const STUUR_PREVIEW = { soort: "StuurPreviewNaarVideowand" } satisfies Opdracht;

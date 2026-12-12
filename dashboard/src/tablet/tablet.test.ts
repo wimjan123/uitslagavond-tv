@@ -111,6 +111,16 @@ test("de Meerderheid koppelt aan de Doorrekening zodra die er is", () => {
   assert.deepEqual([pro?.ek, pro?.tk], [15, 25], "GL-PvdA in de EK en PRO in de TK delen één tegel");
 });
 
+test("zonder actuele EK-cijfers toont de tablet geen oude of lege uitslag", () => {
+  const oud = { ...set("oud", "EersteKamer", { vvd: 20 }, "uitslag"), historisch: true };
+  const leeg = set("nieuw", "EersteKamer", {}, "prognose");
+  for (const sets of [[oud, leeg], [leeg]]) {
+    const m = tabletMeerderheid(ps(sets));
+    assert.equal(m.bron, "geen");
+    assert.equal(m.telling.ek, 0);
+  }
+});
+
 test("zonder Doorrekening volgt de Meerderheid de actieve directe Eerste Kamer-set", () => {
   const peiling = set("ek-peiling", "EersteKamer", { vvd: 20, bbb: 10 }, "peiling");
   const exitpoll = set("ek-exit", "EersteKamer", { vvd: 18, bbb: 14 }, "exitpoll");

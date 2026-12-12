@@ -4,7 +4,7 @@
 //! `Stand::controleer_afzender` vóór `Stand::voer_uit`; deze proef doet hetzelfde. De cijfers
 //! zijn voorbeeldgegevens.
 
-use gedeeld::cijfers::Invoer;
+use gedeeld::cijfers::{Invoer, Soort};
 use gedeeld::kaart::NEDERLAND;
 use gedeeld::kamer::Fractie;
 use gedeeld::onderdeel::Onderdeel;
@@ -164,6 +164,45 @@ fn ingezoomd_zonder_partij_kiest_sterkte_de_grootste_partij_van_die_provincie() 
 }
 
 #[test]
+fn een_lege_ek_uitslag_verdringt_de_prognose_pas_bij_de_eerste_zetels() {
+    let mut p = Proef::nieuw();
+    p.doe(&regie(), Opdracht::MaakSet {
+        setsoort: Soort::Uitslag,
+        label: "Uitslag".into(),
+        onderdeel: Some(Onderdeel::EersteKamer),
+    }).unwrap();
+    let m = p.stand.videowand_meerderheid();
+    assert_eq!((m.set.as_deref(), m.ek.zetels), (Some("ek2027"), 39));
+
+    p.doe(&regie(), Opdracht::ZetZetels { set: "uitslag".into(), partij: "vvd".into(), zetels: 22 }).unwrap();
+    let m = p.stand.videowand_meerderheid();
+    assert_eq!((m.set.as_deref(), m.ek.zetels), (Some("uitslag"), 22));
+}
+
+#[test]
+fn zonder_actuele_ek_cijfers_telt_de_wand_geen_historische_zetels() {
+    let mut p = Proef::nieuw();
+    for set in &mut p.stand.cijfers.sets {
+        set.historisch = true;
+    }
+    let m = p.stand.videowand_meerderheid();
+    assert_eq!((m.set, m.ek.zetels, m.tk.map(|t| t.zetels)), (None, 0, Some(80)));
+}
+
+#[test]
+fn een_kleine_lokale_zaal_verandert_de_zittende_tweede_kamer_niet() {
+    let mut p = Proef::nieuw();
+    p.doe(&regie(), Opdracht::ZetUitzendmodus { modus: Uitzendmodus::TweedeKamer }).unwrap();
+    p.stand.gebruik_zaalprofiel(gedeeld::zaalprofiel::eerste_kamer_proef());
+    assert_eq!(p.stand.cijfers.zaalzetels_tk, Some(75));
+    p.doe(&regie(), Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }).unwrap();
+    p.doe(&wand(), Opdracht::TikVideowandPartij { partij: "cda".into() }).unwrap();
+    let m = p.stand.videowand_meerderheid();
+    let tk = m.tk.unwrap();
+    assert_eq!((tk.zetels, tk.drempel, tk.totaal), (70, 76, 150));
+}
+
+#[test]
 fn meerderheid_heeft_een_eigen_selectie_met_ek_en_tk_tellers() {
     let mut p = Proef::nieuw();
     p.doe(&regie(), Opdracht::ZetVideowandStand { stand: Wandstand::Meerderheid }).unwrap();
@@ -174,20 +213,21 @@ fn meerderheid_heeft_een_eigen_selectie_met_ek_en_tk_tellers() {
         tegels,
         [("glpvda", 20, 0, false), ("vvd", 18, 40, true), ("bbb", 16, 0, false), ("d66", 12, 30, true), ("cda", 9, 10, true)]
     );
-    assert_eq!((m.ek, m.ek_drempel), (39, 38));
-    assert_eq!((m.tk, m.tk_drempel), (Some(80), 76));
+    assert_eq!((m.ek.zetels, m.ek.drempel), (39, 38));
+    let tk = m.tk.unwrap();
+    assert_eq!((tk.zetels, tk.drempel), (80, 76));
 
     let buiten = p.buiten_de_wand();
     p.doe(&wand(), Opdracht::TikVideowandPartij { partij: "cda".into() }).unwrap();
     p.doe(&wand(), Opdracht::TikVideowandPartij { partij: "glpvda".into() }).unwrap();
     assert_eq!(p.stand.videowand.partijen.as_deref(), Some(&["vvd".to_string(), "d66".into(), "glpvda".into()][..]));
     let m = p.stand.videowand_meerderheid();
-    assert_eq!((m.ek, m.tk), (50, Some(70)));
+    assert_eq!((m.ek.zetels, m.tk.map(|t| t.zetels)), (50, Some(70)));
     assert_eq!(p.buiten_de_wand(), buiten, "de selectie van de wand raakt Preview en Live niet");
 
     p.doe(&wand(), Opdracht::TikVideowandHerstelKabinet).unwrap();
     assert!(p.stand.videowand.partijen.is_none());
-    assert_eq!(p.stand.videowand_meerderheid().ek, 39);
+    assert_eq!(p.stand.videowand_meerderheid().ek.zetels, 39);
     assert_eq!(
         p.doe(&wand(), Opdracht::TikVideowandPartij { partij: "onbekend".into() }),
         Err(Weigering::Cijfers(gedeeld::cijfers::CijferWeigering::OnbekendePartij("onbekend".into())))
@@ -323,4 +363,29 @@ fn de_gaten_van_baarle_nassau_horen_niet_bij_nederland() {
         }
     }
     assert!(in_een_gat >= 10, "maar {in_een_gat} van de {} gaten", hoofdvlak.len() - 1);
+}
+
+#[test]
+fn een_provincieklik_vervangt_zoom_en_balk_samen_ook_zonder_cijfers() {
+    let mut p = Proef::nieuw();
+    let klik = |provincie| Opdracht::ZetProvincieKlaar { provincie };
+    p.doe(&regie(), klik(Some(Onderdeel::PV26))).unwrap();
+    let klaar = p.stand.klaar.as_ref().unwrap();
+    assert_eq!(klaar.standpunt(), "kaart-PV26");
+    assert_eq!(klaar.graphic.provincie(), Some(Onderdeel::PV26));
+    let gezien = p.stand.voorbeeldversie;
+
+    p.doe(&regie(), klik(Some(Onderdeel::PV31))).unwrap();
+    assert!(p.stand.klaar.is_none());
+    assert_eq!(p.stand.camera.klaar_standpunt.as_deref(), Some("kaart-PV31"));
+    assert_eq!(p.doe(&regie(), Opdracht::Toon { versie: Some(gezien) }), Err(Weigering::GewijzigdDoor("Regie".into())));
+    assert!(p.stand.ether.is_none());
+
+    p.doe(&regie(), klik(Some(Onderdeel::PV20))).unwrap();
+    let voor = p.stand.clone();
+    assert!(p.doe(&regie(), klik(Some(Onderdeel::EersteKamer))).is_err());
+    assert_eq!(p.stand, voor);
+    p.doe(&regie(), Opdracht::Toon { versie: Some(voor.voorbeeldversie) }).unwrap();
+    assert_eq!(p.stand.camera.standpunt, "kaart-PV20");
+    assert_eq!(p.stand.ether.unwrap().graphic.provincie(), Some(Onderdeel::PV20));
 }

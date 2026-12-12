@@ -60,8 +60,8 @@ De server geeft per veld een korte tekst, zodat Companion een knop kan kleuren o
 | `kan_tonen` | `ja` als er iets klaarstaat dat nog niet in de Ether staat |
 | `in_beeld` | `ja` als er een Graphic in de Ether staat |
 | `kan_bijwerken` | `ja` als de Graphic in de Ether een nieuwere versie heeft |
-| `klaar_versie` | de versie van de klaargezette Graphic, leeg als niets klaarstaat |
-| `klaar_door` | wie de klaargezette Graphic het laatst zette of wijzigde |
+| `klaar_versie` | de versie van het hele Voorbeeld, leeg als niets klaarstaat |
+| `klaar_door` | wie het Voorbeeld het laatst wijzigde |
 | `preset_klaar` | het nummer van de Preset die klaarstaat, anders leeg |
 | `preset_live` | het nummer van de Preset in de Ether, anders leeg |
 | `standpunt` | de letter van het laatst gekozen Standpunt of de laatste Camerarit |
@@ -83,7 +83,7 @@ Het dashboard stuurt bij Toon mee welke versie het scherm liet zien. Een knop ka
 {"soort":"Toon","versie":$(custom:klaar_versie)}
 ```
 
-- Wijzigt iemand de klaargezette Graphic tussen het ophalen en de knopdruk, dan weigert de server met "gewijzigd door" en de naam, net als op het dashboard. Na de volgende ronde van de Trigger laat de knop de nieuwe versie zien en lukt Toon.
+- Wijzigt iemand de Graphic, camera, het Stoelbeeld, het Kaartbeeld of de overgang tussen het ophalen en de knopdruk, dan weigert de server met "gewijzigd door" en de naam, net als op het dashboard. Na de volgende ronde van de Trigger laat de knop de nieuwe versie zien en lukt Toon.
 - Staat er niets klaar, dan is de variabele leeg, is de body geen geldige JSON en weigert de server ook.
 - Een knop zonder `versie` toont altijd wat klaarstaat. Dat is handig voor één bediener die het Voorbeeld zelf in beeld heeft.
 

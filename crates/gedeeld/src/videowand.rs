@@ -11,9 +11,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::cijfers::{CijferWeigering, Onderdeel, Soort};
+use crate::cijfers::{CijferWeigering, Onderdeel};
 use crate::kaart::{self, Wereld};
-use crate::{Afzender, Graphic, Herkomst, Kaartbeeld, Kaartmodus, Opdracht, Rol, Stand, Uitzendmodus, Weigering};
+use crate::sjabloon::Kamerteller;
+use crate::{Afzender, Graphic, Herkomst, Kaartbeeld, Kaartmodus, Opdracht, Rol, Stand, Weigering};
 
 /// Wat de Videowand toont.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,11 +78,9 @@ pub struct Wandmeerderheid {
     /// De Eerste Kamer-set: de Doorrekening zodra die er is, anders de hoogste directe set.
     pub set: Option<String>,
     pub tegels: Vec<Wandtegel>,
-    pub ek: u32,
-    pub ek_drempel: u32,
-    /// De Zetels in de zittende Tweede Kamer; `None` zonder Open Data.
-    pub tk: Option<u32>,
-    pub tk_drempel: u32,
+    pub ek: Kamerteller,
+    /// Zonder Open Data ontbreekt de teller van de zittende Tweede Kamer.
+    pub tk: Option<Kamerteller>,
 }
 
 /// Eén Partij op de wand, met haar Zetels in beide Kamers.
@@ -127,14 +126,6 @@ impl Stand {
         }
     }
 
-    fn alleen_provinciale_staten(&self) -> Result<(), Weigering> {
-        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
-            Ok(())
-        } else {
-            Err(Weigering::AlleenProvincialeStaten)
-        }
-    }
-
     /// Voert een Opdracht voor de Videowand uit; `None` als het er geen is.
     pub(crate) fn voer_uit_videowand(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Option<Result<(), Weigering>> {
         let uitkomst = match opdracht {
@@ -161,32 +152,13 @@ impl Stand {
 
     /// Zoomt in op een Provincie met haar PS-zetelbalk, of (zonder) terug naar heel Nederland.
     fn wand_op_provincie(&mut self, provincie: Option<Onderdeel>, h: &Herkomst) -> Result<(), Weigering> {
-        self.alleen_provinciale_staten()?;
-        let letter = provincie.map_or_else(nederland, kaart::provinciesleutel);
-        if !self.standpunt(&letter).is_some_and(|s| s.wereld == Wereld::Kaart) {
-            return Err(Weigering::GeenKaartstandpunt(letter));
-        }
-        let zetelbalk = provincie.map(|o| self.wand_zetelbalk(o, h)).transpose()?.flatten();
+        let (letter, zetelbalk) = self.provinciebeeld(provincie, h)?;
         let w = &mut self.videowand;
         w.stand = Wandstand::Kaart;
         w.standpunt = letter;
         w.zetelbalk = zetelbalk;
         w.sinds = h.volgnummer;
         Ok(())
-    }
-
-    /// De Zetelbalk van de hoogste set van een Provincie (zoals de provinciebalk van de Regie),
-    /// met de cijfers ingevuld; `None` zonder set.
-    fn wand_zetelbalk(&self, provincie: Onderdeel, h: &Herkomst) -> Result<Option<Graphic>, Weigering> {
-        let Some(set) = self.cijfers.hoogste_set(provincie) else { return Ok(None) };
-        let graphic = Graphic::Zetelbalk {
-            restzetel_voetnoot: false,
-            kabinetsteller: false,
-            set: set.id.clone(),
-            grootste: None,
-            cijfers: None,
-        };
-        self.vul_cijfers_in(&graphic, h.tijd_ms).map(Some)
     }
 
     /// De Provincie die op de wand is opgetild.
@@ -289,7 +261,7 @@ impl Stand {
         });
         let zetelbalk = match (eigen, provincie) {
             (Some(g), _) => Some(g.clone()),
-            (None, Some(o)) => self.wand_zetelbalk(o, h)?,
+            (None, Some(o)) => self.provinciebalk(o, h)?,
             (None, None) => None,
         };
         let w = &mut self.videowand;
@@ -305,13 +277,8 @@ impl Stand {
 
     /// De partijtegels en tellers van Meerderheid op de wand, met de eigen keuze van de wand.
     pub fn videowand_meerderheid(&self) -> Wandmeerderheid {
-        let sets: Vec<_> = self.cijfers.sets_in(Onderdeel::EersteKamer).collect();
-        let set = sets
-            .iter()
-            .find(|s| s.soort == Soort::Doorrekening)
-            .or_else(|| sets.iter().filter(|s| !s.historisch).max_by_key(|s| (s.soort.bronrang(), &s.tijd)))
-            .or(sets.first())
-            .copied();
+        let set = self.cijfers.set(crate::doorrekening::DOORREKENING)
+            .or_else(|| self.cijfers.hoogste_set(Onderdeel::EersteKamer));
         let tk = self.coalitiecontext.as_ref().and_then(|c| c.tweede_kamer.as_ref());
         let mut info: BTreeMap<&str, (&str, &str)> =
             self.cijfers.partijen.iter().map(|p| (p.sleutel.as_str(), (p.kort.as_str(), p.kleur.as_str()))).collect();
@@ -347,13 +314,19 @@ impl Stand {
             }
         }
         tegels.sort_by(|a, b| b.ek.cmp(&a.ek).then(b.tk.cmp(&a.tk)).then_with(|| a.kort.cmp(&b.kort)));
-        let som = |f: fn(&Wandtegel) -> u32| tegels.iter().filter(|t| t.gekozen).map(f).sum::<u32>();
+        let totaal = set.and_then(|s| self.cijfers.zetelaantal_van_set(s))
+            .unwrap_or_else(|| self.cijfers.zetelaantal(Onderdeel::EersteKamer));
         Wandmeerderheid {
             set: set.map(|s| s.id.clone()),
-            ek: som(|t| t.ek),
-            ek_drempel: u32::from(self.cijfers.meerderheid(Onderdeel::EersteKamer)),
-            tk: tk.map(|_| som(|t| t.tk)),
-            tk_drempel: u32::from(self.cijfers.meerderheid(Onderdeel::TweedeKamer)),
+            ek: Kamerteller {
+                naam: "Eerste Kamer".into(),
+                zetels: tegels.iter().filter(|t| t.gekozen).map(|t| t.ek).sum(),
+                totaal: u32::from(totaal),
+                drempel: u32::from(totaal / 2 + 1),
+                verschil: None,
+            },
+            tk: self.coalitiecontext.as_ref()
+                .and_then(|c| Kamerteller::zittende_tweede_kamer(c, self.wand_keuze())),
             tegels,
         }
     }

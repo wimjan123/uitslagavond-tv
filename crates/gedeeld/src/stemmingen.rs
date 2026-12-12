@@ -670,20 +670,20 @@ impl Stemmingsuitslag {
         inkorten(korter.as_deref().unwrap_or(t), crate::MAX_KOP)
     }
 
-    /// De kleur per Stoel, in de volgorde van [`crate::Stoel::alle`]: de stemkleur, of grijs
-    /// zonder stem. `None` voor een uitslag zonder Stoelen (van vóór #56).
-    pub fn stoelkleuren(&self) -> Option<Vec<crate::Kleur>> {
+    /// Alleen een volledige uitslag past op de Stoelen van het actieve profiel.
+    pub(crate) fn stoelkleuren_voor(&self, profiel: &crate::zaalprofiel::Zaalprofiel) -> Result<Vec<crate::Kleur>, crate::Weigering> {
         use crate::sjabloon::{GRIJS, STEM_TEGEN, STEM_VOOR};
-        (self.stoelen.len() == crate::zaalprofiel::STANDAARD.stoelaantal).then(|| {
-            self.stoelen
-                .iter()
-                .map(|s| match s {
-                    Some(Stem::Voor) => STEM_VOOR,
-                    Some(Stem::Tegen) => STEM_TEGEN,
-                    None => GRIJS,
-                })
-                .collect()
-        })
+        if self.stoelen.len() != profiel.stoelaantal {
+            return Err(crate::Weigering::StoelkleurenAantal {
+                verwacht: profiel.stoelaantal,
+                gekregen: self.stoelen.len(),
+            });
+        }
+        Ok(self.stoelen.iter().map(|s| match s {
+            Some(Stem::Voor) => STEM_VOOR,
+            Some(Stem::Tegen) => STEM_TEGEN,
+            None => GRIJS,
+        }).collect())
     }
 }
 

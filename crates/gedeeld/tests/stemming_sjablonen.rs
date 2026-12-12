@@ -107,6 +107,54 @@ impl Proef {
 }
 
 #[test]
+fn een_stemming_kleurt_de_actieve_zaal_zowel_los_als_bij_take() {
+    let mut p = Proef::nieuw();
+    p.stand.gebruik_zaalprofiel(gedeeld::zaalprofiel::eerste_kamer_proef());
+    p.doe(Opdracht::ZetStemmingIndeling { indeling: Indeling::Uitslagindeling });
+    p.stem_en_leg_vast(false);
+    let mut verwacht = vec![STEM_VOOR; 75];
+    for &stoel in &p.stand.zaalprofiel.stoelvolgorde[..20] {
+        verwacht[stoel] = STEM_TEGEN;
+    }
+    p.doe(Opdracht::Toon { versie: None });
+    assert_eq!(p.stand.stoelkleuren, verwacht);
+
+    p.doe(Opdracht::KleurUit);
+    p.doe(Opdracht::ZetStoelbeeldDirect {
+        stoelbeeld: gedeeld::Stoelbeeld {
+            bron: gedeeld::Stoelbron::Stemming { stemming: "m1".into() },
+            overgang: None,
+            kleurkracht: None,
+            label: None,
+        },
+    });
+    assert_eq!(p.stand.stoelkleuren, verwacht);
+}
+
+#[test]
+fn een_stoelenplan_dat_niet_in_de_zaal_past_wist_de_kleuren_niet() {
+    let mut p = Proef::nieuw();
+    p.stand.gebruik_zaalprofiel(gedeeld::zaalprofiel::eerste_kamer_proef());
+    p.stem_en_leg_vast(false);
+    p.doe(Opdracht::ZetStoelkleuren { kleuren: vec![STEM_VOOR; 75] });
+    let voor = p.stand.clone();
+    let opdracht = Opdracht::ZetStoelbeeldDirect {
+        stoelbeeld: gedeeld::Stoelbeeld {
+            bron: gedeeld::Stoelbron::Stemming { stemming: "m1".into() },
+            overgang: None,
+            kleurkracht: None,
+            label: None,
+        },
+    };
+    let h = Herkomst { door: "Regie", volgnummer: p.volgnummer + 1, tijd_ms: 0 };
+    assert_eq!(
+        p.stand.voer_uit(&opdracht, &h),
+        Err(gedeeld::Weigering::StoelkleurenAantal { verwacht: 75, gekregen: 150 })
+    );
+    assert_eq!(p.stand, voor);
+}
+
+#[test]
 fn hoofdelijk_in_de_uitslagindeling_vult_de_kamerleden_voorlopig_op_volgorde_van_de_kieslijst() {
     let mut p = Proef::nieuw();
     p.doe(Opdracht::ZetStemmingIndeling { indeling: Indeling::Uitslagindeling });
@@ -123,7 +171,7 @@ fn hoofdelijk_in_de_uitslagindeling_vult_de_kamerleden_voorlopig_op_volgorde_van
     for &i in &links[1..20] {
         verwacht[i] = STEM_TEGEN;
     }
-    assert_eq!(g.stoelkleuren().expect("kleurt de Stoelen"), verwacht);
+    assert_eq!(g.stoelkleuren_voor(&p.stand.zaalprofiel).expect("kleurt de Stoelen"), verwacht);
 
     // De Namenlijst: de Kamerleden van SP op kieslijstvolgorde, met hun eigen stem.
     let sp: Vec<(&str, Stem)> = uitslag
@@ -150,7 +198,7 @@ fn een_gewone_stemming_in_de_uitslagindeling_kleurt_elke_fractie_als_een_blok() 
     for &i in &links[..20] {
         verwacht[i] = STEM_TEGEN;
     }
-    assert_eq!(g.stoelkleuren().unwrap(), verwacht);
+    assert_eq!(g.stoelkleuren_voor(&p.stand.zaalprofiel).unwrap(), verwacht);
 }
 
 #[test]
@@ -174,7 +222,7 @@ fn in_het_stoelenplan_krijgt_alleen_de_stoel_van_de_afwijkende_stem_de_andere_kl
     let Graphic::UitslagStemming { uitslag } = &g else { panic!("{g:?}") };
     assert_eq!(uitslag.indeling, Indeling::Stoelenplan, "standaard het Stoelenplan");
     assert!(!uitslag.voorlopig);
-    let kleuren = g.stoelkleuren().unwrap();
+    let kleuren = g.stoelkleuren_voor(&p.stand.zaalprofiel).unwrap();
     let kleur = |s: Stoel| kleuren[s.index().unwrap()];
     assert_eq!(kleur(stoelen[0].0), STEM_VOOR, "Eerste stemt anders dan SP");
     assert_eq!(kleur(stoelen[1].0), STEM_TEGEN, "Tweede stemt met SP");
@@ -191,7 +239,7 @@ use gedeeld::sjabloon::{Inhoud, IngevuldBlok, Stijl, tekst_op, vast_sjabloon};
 fn vul_in(g: &Graphic, stand: &Stand) -> Vec<IngevuldBlok> {
     let i = g.invulling();
     let sjabloon = vast_sjabloon(&i.sjabloon).unwrap_or_else(|| panic!("geen vast Sjabloon {}", i.sjabloon));
-    sjabloon.vul_in(&i, &stand.cijfers, &Stijl::default())
+    sjabloon.vul_in_voor(&i, &stand.cijfers, &Stijl::default(), &stand.zaalprofiel)
 }
 
 #[test]

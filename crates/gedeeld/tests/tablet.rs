@@ -233,3 +233,31 @@ fn een_kaarttik_vervangt_een_klaargezette_graphic_zodat_take_alleen_de_kaart_too
     assert_eq!(p.stand.ether_kaartbeeld, Some(sterkte("beta")));
     assert_eq!(p.stand.camera.standpunt, "kaart-PV26");
 }
+
+#[test]
+fn een_vertraagde_take_van_een_graphic_zet_geen_tabletzoom_in_de_ether() {
+    let mut p = ps();
+    let graphic = Graphic::Titelkaart { kop: "Regie".into(), regel: String::new() };
+    p.doe(&regie(), Opdracht::ZetKlaar { graphic, standpunt: None }).unwrap();
+    let gezien = p.stand.klaar.as_ref().unwrap().versie;
+    p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: "kaart-PV26".into(), kaartbeeld: sterkte("beta") }).unwrap();
+    let voor = p.stand.clone();
+    assert_eq!(p.doe(&regie(), Opdracht::Toon { versie: Some(gezien) }), Err(Weigering::GewijzigdDoor("Tablet".into())));
+    assert_eq!(p.stand, voor);
+}
+
+#[test]
+fn ook_zonder_graphic_geldt_take_alleen_voor_de_bekeken_kaart() {
+    let mut p = ps();
+    p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: "kaart-PV26".into(), kaartbeeld: sterkte("alfa") }).unwrap();
+    let gezien = p.stand.voorbeeldversie;
+    p.doe(&tablet(), Opdracht::ZetKaartKlaar { standpunt: "kaart-PV26".into(), kaartbeeld: sterkte("beta") }).unwrap();
+    let voor = p.stand.clone();
+    assert_eq!(p.doe(&regie(), Opdracht::Toon { versie: Some(gezien) }), Err(Weigering::GewijzigdDoor("Tablet".into())));
+    assert_eq!(p.stand, voor);
+
+    let gezien = p.stand.voorbeeldversie;
+    p.doe(&regie(), Opdracht::VergrendelVideowand { aan: true }).unwrap();
+    p.doe(&regie(), Opdracht::Toon { versie: Some(gezien) }).unwrap();
+    assert_eq!(p.stand.ether_kaartbeeld, Some(sterkte("beta")));
+}

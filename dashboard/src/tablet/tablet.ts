@@ -55,7 +55,7 @@ export function tabletKaartbeeld(basis: Kaartbeeld | null | undefined, modus: Ka
 }
 
 /** Eén tik op de Kaart: Standpunt en Kaartbeeld samen klaar in het Voorbeeld. */
-export function kaartOpdracht(standpunt: string, kaartbeeld: Kaartbeeld): Opdracht {
+export function kaartOpdracht(standpunt: string, kaartbeeld: Kaartbeeld): Extract<Opdracht, { soort: "ZetKaartKlaar" }> {
   return { soort: "ZetKaartKlaar", standpunt, kaartbeeld };
 }
 
@@ -144,7 +144,7 @@ export function tabletMeerderheid(
   const sets = eersteKamerSets(stand.cijfers);
   const doorrekening = sets.find((s) => s.soort === DOORREKENING);
   const direct = sets.filter((s) => s.soort !== DOORREKENING);
-  const set = doorrekening ?? direct.find((s) => s.id === actief?.set) ?? hoogsteSet(direct) ?? direct[0];
+  const set = doorrekening ?? direct.find((s) => s.id === actief?.set) ?? hoogsteSet(direct);
   const bron: Meerderheidsbron = !set ? "geen" : set === doorrekening ? "doorrekening" : "direct";
   const { tegels, tk } = meerderheidTegels(stand, set, actief);
   const gekozen = meerderheidskeuze(stand, actief);

@@ -286,3 +286,44 @@ async fn knop_kleur_uit_geeft_de_stoelen_hun_eigen_leer_terug() {
     let (status, _) = druk(&server, "/api/opdracht", Some(json!({"soort": "KleurUit"}))).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn knopstatus_en_take_volgen_ook_een_losse_camera() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    voer_uit(&server, Opdracht::ZetCameraKlaar { letter: Some("G".into()) }).await;
+    let gezien = veld(&server, "klaar_versie").await;
+    assert_eq!(veld(&server, "kan_tonen").await, "ja");
+    assert_eq!(veld(&server, "klaar_door").await, "Stream Deck");
+    voer_uit(&server, Opdracht::ZetCameraKlaar { letter: Some("Q".into()) }).await;
+    let nu = veld(&server, "klaar_versie").await;
+    assert_ne!(nu, gezien);
+
+    let toon = |versie: String| json!({"soort": "Toon", "versie": versie.parse::<u64>().unwrap()});
+    let (status, _) = druk(&server, "/api/opdracht", Some(toon(gezien))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(veld(&server, "standpunt").await, "A");
+    druk_ok(&server, "/api/opdracht", toon(nu)).await;
+    assert_eq!(veld(&server, "standpunt").await, "Q");
+    assert_eq!(veld(&server, "klaar_versie").await, "");
+}
+
+#[tokio::test]
+async fn een_oude_stand_met_losse_camera_krijgt_bij_laden_een_versie() {
+    let map = tempfile::tempdir().unwrap();
+    let server = start(map.path()).await;
+    voer_uit(&server, Opdracht::ZetCameraKlaar { letter: Some("G".into()) }).await;
+    server.stop().await;
+    let pad = map.path().join("stand.json");
+    let mut oud: Value = serde_json::from_slice(&std::fs::read(&pad).unwrap()).unwrap();
+    let lagen = oud["stand"].as_object_mut().unwrap();
+    lagen.remove("voorbeeldversie");
+    lagen.remove("voorbeeld_door");
+    std::fs::write(&pad, oud.to_string()).unwrap();
+
+    let server = start(map.path()).await;
+    let versie = veld(&server, "klaar_versie").await.parse::<u64>().unwrap();
+    assert_eq!(versie, oud["volgnummer"].as_u64().unwrap());
+    druk_ok(&server, "/api/opdracht", json!({"soort": "Toon", "versie": versie})).await;
+    assert_eq!(veld(&server, "standpunt").await, "G");
+}

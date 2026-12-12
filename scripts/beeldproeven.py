@@ -15,7 +15,7 @@ PROEVEN = {
     "zetels": ["proef_beeld::de_zetelstrook_eerste_kamer", "proef_beeld::de_doorrekening"],
     "kabinet": ["proef_beeld::de_kleine_kabinetsteller", "proef_beeld::de_kabinetsstand"],
     "coalitie": ["proef_beeld::de_meerderheidsbalk"],
-    "videowand": ["proef_videowand::proef_videowand_een_tik"],
+    "videowand": ["proef_videowand::proef_videowand_een_tik", "proef_videowand::proef_videowand_meerderheid"],
 }
 
 # Deze proeven hebben een apart geëxporteerd 3D-model en een echte GPU nodig.

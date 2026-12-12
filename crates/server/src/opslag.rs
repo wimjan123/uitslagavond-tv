@@ -49,6 +49,13 @@ impl Opslag {
             Ok(tekst) => {
                 let mut s: GenummerdeStand = serde_json::from_str(&tekst)
                     .with_context(|| format!("{} is geen geldige Stand", pad.display()))?;
+                // Oudere bestanden hebben alleen een versie op de Graphic.
+                if s.stand.voorbeeldversie == 0 && s.stand.heeft_voorbeeld() {
+                    s.stand.voorbeeldversie = s.volgnummer;
+                    if let Some(k) = &s.stand.klaar {
+                        s.stand.voorbeeld_door = k.gewijzigd_door.clone();
+                    }
+                }
                 s.stand.stijl = s.stand.stijl.na_laden();
                 s.stand.vul_vaste_ritten_aan();
                 gedeeld::camera::ververs_vaste_standpunten(&mut s.stand.standpunten);

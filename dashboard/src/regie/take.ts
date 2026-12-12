@@ -88,7 +88,7 @@ export function voerUit(regie: Regie, actie: Actie): void {
       return;
     case "Toon":
       if (!s || !heeftIetsKlaar(s)) return;
-      void regie.stuur({ soort: "Toon", versie: s.klaar?.versie }, TAKE);
+      void regie.stuur({ soort: "Toon", versie: s.voorbeeldversie }, TAKE);
       return;
     case "Bijwerken":
       void regie.stuur({ soort: "Bijwerken" }, TAKE);

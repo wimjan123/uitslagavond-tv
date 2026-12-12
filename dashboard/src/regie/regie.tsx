@@ -50,6 +50,10 @@ export interface ConceptAntwoord {
   fout?: string;
 }
 
+// Het dashboard neemt altijd de versie over die de Regie zag.
+type Toon = Extract<Opdracht, { soort: "Toon" }>;
+type RegieOpdracht = Exclude<Opdracht, Toon> | Required<Toon>;
+
 export interface Regie {
   sleutel: string;
   werkplek: string;
@@ -60,7 +64,7 @@ export interface Regie {
   bewerkingen: Bewerking[];
   beelden: Record<Monitor, string | null>;
   melding: Melding | null;
-  stuur(opdracht: Opdracht, bij: string): Promise<Antwoord>;
+  stuur(opdracht: RegieOpdracht, bij: string): Promise<Antwoord>;
   bewerk(set: string | null): void;
   stuurFoto(id: string, foto: Blob | null, bij: string): Promise<Antwoord>;
   haalFoto(id: string): Promise<string | null>;

@@ -129,7 +129,7 @@ pub enum Soort {
 }
 
 impl Soort {
-    pub fn bronrang(self) -> u8 {
+    pub(crate) fn bronrang(self) -> u8 {
         match self {
             Self::Peiling => 0,
             Self::Exitpoll => 1,

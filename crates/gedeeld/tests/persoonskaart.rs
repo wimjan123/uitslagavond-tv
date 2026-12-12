@@ -247,7 +247,7 @@ fn het_sjabloon_toont_naam_foto_partij_functie_en_regels() {
     let graphic = &p.stand.klaar.as_ref().unwrap().graphic;
     let invulling = graphic.invulling();
     assert_eq!(invulling.sjabloon, "persoonskaart");
-    let blokken = vast_sjabloon("persoonskaart").unwrap().vul_in(&invulling, &p.stand.cijfers, &Stijl::default());
+    let blokken = vast_sjabloon("persoonskaart").unwrap().vul_in_voor(&invulling, &p.stand.cijfers, &Stijl::default(), &gedeeld::zaalprofiel::STANDAARD);
     let teksten: Vec<&str> = blokken
         .iter()
         .filter_map(|b| match &b.inhoud {
@@ -271,7 +271,7 @@ fn het_sjabloon_toont_naam_foto_partij_functie_en_regels() {
     // zonder vrije regel verdwijnt ook het oranje streepje ervoor
     p.zet_klaar(kamerlid("sanne"), "").unwrap();
     let invulling = p.stand.klaar.as_ref().unwrap().graphic.invulling();
-    let zonder = vast_sjabloon("persoonskaart").unwrap().vul_in(&invulling, &p.stand.cijfers, &Stijl::default());
+    let zonder = vast_sjabloon("persoonskaart").unwrap().vul_in_voor(&invulling, &p.stand.cijfers, &Stijl::default(), &gedeeld::zaalprofiel::STANDAARD);
     assert_eq!(streepjes_zichtbaar(&zonder), met_regel - 1);
 }
 

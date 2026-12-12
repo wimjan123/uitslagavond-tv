@@ -118,12 +118,9 @@ impl Stand {
             self.cameraritten = bewaard.cameraritten;
             self.presets = bewaard.presets;
         }
-        self.klaar = None;
-        self.klaar_stoelbeeld = None;
-        self.klaar_stoelkleuren.clear();
+        self.wis_klaar();
         self.ether_stoelbeeld = None;
         self.ether_kleurkracht = None;
-        self.klaar_kaartbeeld = None;
         self.ether_kaartbeeld = None;
         self.camera = Default::default();
         self.ververs_kaartstandpunten();
@@ -136,6 +133,14 @@ impl Stand {
             && self.stoelkleuren.is_empty()
             && self.ether_stoelbeeld.is_none()
             && self.ether_kaartbeeld.is_none()
+    }
+
+    pub(crate) fn alleen_provinciale_staten(&self) -> Result<(), Weigering> {
+        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
+            Ok(())
+        } else {
+            Err(Weigering::AlleenProvincialeStaten)
+        }
     }
 
     pub(crate) fn alleen_tweede_kamer(&self) -> Result<(), Weigering> {

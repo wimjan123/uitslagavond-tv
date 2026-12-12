@@ -24,7 +24,7 @@ fn titelkaart() -> Graphic {
 fn vul_in(graphic: &Graphic, stand: &Stand) -> Vec<gedeeld::sjabloon::IngevuldBlok> {
     let invulling = graphic.invulling();
     let sjabloon = vast_sjabloon(&invulling.sjabloon).expect("vast Sjabloon");
-    sjabloon.vul_in(&invulling, &stand.cijfers, &stand.stijl)
+    sjabloon.vul_in_voor(&invulling, &stand.cijfers, &stand.stijl, &stand.zaalprofiel)
 }
 
 /// De kop van de Titelkaart: de tekst met de inhoud van het veld `kop`.
@@ -139,7 +139,7 @@ fn een_blok_met_een_eigen_kleur_of_lettertype_volgt_de_stijl_niet_meer() {
     let mut stijl = Stijl::default();
     stijl.kleuren.accent = kleur("#00ff00");
     stijl.lettertypes.tekst = "Ander.ttf".into();
-    let uit = sjabloon.vul_in(&Invulling::default(), &Default::default(), &stijl);
+    let uit = sjabloon.vul_in_voor(&Invulling::default(), &Default::default(), &stijl, &gedeeld::zaalprofiel::STANDAARD);
     let letters: Vec<_> = uit
         .iter()
         .map(|b| match &b.inhoud {
@@ -204,7 +204,7 @@ fn een_partijlogo_zonder_logo_toont_de_korte_naam_in_de_partijkleur() {
         Kleurkeuze::Stijl(Stijlkleur::Tekst),
     )]);
     let logo = |p| {
-        s.vul_in(&met_partij(p), &stand.cijfers, &stand.stijl)
+        s.vul_in_voor(&met_partij(p), &stand.cijfers, &stand.stijl, &stand.zaalprofiel)
             .remove(0)
             .inhoud
     };
@@ -244,7 +244,7 @@ fn getallen_tonen_zetels_en_winst_met_plusteken() {
     };
     let s = eigen(vec![getal(Getalbron::Zetels), getal(Getalbron::Winst)]);
     let teksten = |p| -> Vec<String> {
-        s.vul_in(&met_partij(p), &stand.cijfers, &stand.stijl)
+        s.vul_in_voor(&met_partij(p), &stand.cijfers, &stand.stijl, &stand.zaalprofiel)
             .into_iter()
             .map(|b| match b.inhoud {
                 Inhoud::Getal { waarde, .. } => waarde.tekst(),
@@ -296,7 +296,7 @@ fn de_zetelbalk_toont_de_partijen_op_volgorde_en_een_rest_voor_wat_ontbreekt_aan
     let Inhoud::Zetelbalk {
         delen, meerderheidslijn, ..
     } = s
-        .vul_in(&met_partij("a"), &stand.cijfers, &stand.stijl)
+        .vul_in_voor(&met_partij("a"), &stand.cijfers, &stand.stijl, &stand.zaalprofiel)
         .remove(0)
         .inhoud
     else {
@@ -366,7 +366,7 @@ fn ongeveer(a: [f32; 4], b: [f32; 4]) -> bool {
 /// Het verloop van een Vlak met deze kleur, dekking en dit verloop, in de standaardstijl.
 fn verloop_van(kleur: Stijlkleur, dekking: u8, v: Verloop) -> IngevuldVerloop {
     let s = eigen(vec![blok(vlak_met(dekking, Some(v), 0, None, None), Kleurkeuze::Stijl(kleur))]);
-    match s.vul_in(&Invulling::default(), &Default::default(), &Stijl::default()).remove(0).inhoud {
+    match s.vul_in_voor(&Invulling::default(), &Default::default(), &Stijl::default(), &gedeeld::zaalprofiel::STANDAARD).remove(0).inhoud {
         Inhoud::Vlak { verloop: Some(v), .. } => v,
         i => panic!("geen verloop: {i:?}"),
     }
@@ -465,7 +465,7 @@ fn de_teksten_in_een_naambalk_blijven_op_een_regel_en_andere_teksten_niet() {
         tekst(Tekstbron::Vast("los".into()), Stijlletter::Tekst, 40),
         Kleurkeuze::Stijl(Stijlkleur::Tekst),
     )]);
-    let los = s.vul_in(&Invulling::default(), &Default::default(), &Stijl::default());
+    let los = s.vul_in_voor(&Invulling::default(), &Default::default(), &Stijl::default(), &gedeeld::zaalprofiel::STANDAARD);
     assert!(matches!(los[0].inhoud, Inhoud::Tekst { een_regel: false, .. }));
 }
 

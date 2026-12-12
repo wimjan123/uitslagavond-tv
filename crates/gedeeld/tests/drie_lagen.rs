@@ -215,3 +215,23 @@ fn uitgebreide_preset_met_stoelbeeld_bewerken_en_verplaatsen() {
     p.doe(Opdracht::ZetOvergang { overgang: Some(OvergangSoort::Overvloeien), overvloei_ms: Some(10) }).unwrap();
     assert_eq!(p.stand.camera.overvloei_ms, OVERVLOEI_MIN_MS);
 }
+
+#[test]
+fn een_losse_laag_of_overgang_maakt_een_take_van_dezelfde_graphic_ongeldig() {
+    for wijziging in [
+        Opdracht::ZetCameraKlaar { letter: Some("Q".into()) },
+        Opdracht::ZetOvergang { overgang: Some(OvergangSoort::Knippen), overvloei_ms: None },
+        Opdracht::ZetStoelbeeldKlaar {
+            stoelbeeld: Some(Stoelbeeld { bron: Stoelbron::Uit, overgang: None, kleurkracht: None, label: None }),
+        },
+    ] {
+        let mut p = Proef::nieuw();
+        let graphic = Graphic::Titelkaart { kop: "Regie".into(), regel: String::new() };
+        p.doe(Opdracht::ZetKlaar { graphic, standpunt: None }).unwrap();
+        let gezien = p.stand.klaar.as_ref().unwrap().versie;
+        p.doe(wijziging).unwrap();
+        let voor = p.stand.clone();
+        assert_eq!(p.doe(Opdracht::Toon { versie: Some(gezien) }), Err(Weigering::GewijzigdDoor("Regie".into())));
+        assert_eq!(p.stand, voor);
+    }
+}

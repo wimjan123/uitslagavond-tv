@@ -191,7 +191,7 @@ fn de_onbesliste_zetel_staat_achteraan_en_de_melding_staat_in_beeld() {
         };
         let blokken = vast_sjabloon(id)
             .unwrap()
-            .vul_in(&invulling, &cijfers, &Stijl::default());
+            .vul_in_voor(&invulling, &cijfers, &Stijl::default(), &gedeeld::zaalprofiel::eerste_kamer_proef());
         let delen = blokken
             .iter()
             .find_map(|b| match &b.inhoud {
@@ -246,10 +246,11 @@ fn de_restzetelvoetnoot_volgt_de_keuze_per_graphic() {
             let g: Graphic = serde_json::from_value(serde_json::json!({
                 "sjabloon": sjabloon, "set": DOORREKENING, "namen": true, "zetels": true, "restzetel_voetnoot": aan
             })).unwrap();
-            let blokken = vast_sjabloon(&g.sjabloon_id()).unwrap().vul_in(
+            let blokken = vast_sjabloon(&g.sjabloon_id()).unwrap().vul_in_voor(
                 &g.invulling(),
                 &cijfers,
                 &Stijl::default(),
+                &gedeeld::zaalprofiel::eerste_kamer_proef(),
             );
             assert_eq!(
                 blokken

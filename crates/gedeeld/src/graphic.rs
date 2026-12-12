@@ -489,10 +489,6 @@ impl Graphic {
 
     /// De kleuren van de Stoelen bij deze Graphic. `None`: de Zaal houdt de kleuren van de
     /// vorige Graphic.
-    pub fn stoelkleuren(&self) -> Option<Vec<crate::Kleur>> {
-        self.stoelkleuren_voor(&crate::zaalprofiel::STANDAARD)
-    }
-
     pub fn stoelkleuren_voor(&self, profiel: &crate::zaalprofiel::Zaalprofiel) -> Option<Vec<crate::Kleur>> {
         // de Zetels van een Provincie horen niet op de Stoelen van de Zaal
         if self.provincie().is_some() {
@@ -501,7 +497,7 @@ impl Graphic {
         match self {
             Graphic::UitslagStemming { uitslag }
             | Graphic::HoofdelijkeStemming { uitslag }
-            | Graphic::FractiesVoorEnTegen { uitslag } => uitslag.stoelkleuren(),
+            | Graphic::FractiesVoorEnTegen { uitslag } => uitslag.stoelkleuren_voor(profiel).ok(),
             Graphic::PartijUitgelicht { partij, cijfers, .. } => cijfers.as_ref().map(|c| c.stoelkleuren_van_in(partij, profiel)),
             Graphic::Coalitie { partijen, cijfers, .. } | Graphic::Coalitiebalk { partijen, cijfers, .. } => {
                 cijfers.as_ref().map(|c| c.coalitiekleuren_in(partijen, profiel))
