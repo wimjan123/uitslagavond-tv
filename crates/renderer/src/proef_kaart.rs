@@ -130,7 +130,7 @@ impl Proef {
 
     /// De camera van de Ether (en het Voorbeeld) op deze plek, met een nieuwe snede.
     fn camera(&mut self, punt: Camerapunt) {
-        self.camera_op_tik(punt, self.tik + 10);
+        self.camera_op_tik(punt, self.tik + 2);
     }
 
     fn camera_op_tik(&mut self, punt: Camerapunt, tik: u64) {
@@ -140,6 +140,13 @@ impl Proef {
     }
 
     fn stappen(&mut self, n: usize) {
+        for _ in 0..n {
+            self.app.world_mut().resource_mut::<Camerabeelden>().proefstap(&mut self.tik);
+            stap(&mut self.app);
+        }
+    }
+
+    fn zonder_tikken(&mut self, n: usize) {
         for _ in 0..n {
             stap(&mut self.app);
         }
@@ -233,7 +240,7 @@ fn nederland_totaal_toont_de_kaart_op_de_verlichte_zee() {
     assert!(verschil(kleur_bij(&b, (40, 1040)), zee) < 4.0, "zee in de hoek: {:?}", kleur_bij(&b, (40, 1040)));
     let licht = kleur_bij(&b, (460, 320));
     assert!(licht[2] > zee[2] + 20.0, "licht op de Noordzee: {licht:?}");
-    p.stappen(120);
+    p.zonder_tikken(120);
     let stil = p.beeld();
     assert!(b == stil, "zonder nieuwe cameratik staat ook de achtergrond stil");
     p.camera_op_tik(nl, 250);
@@ -697,6 +704,50 @@ fn legenda_en_labels_vloeien_mee_met_de_kaart() {
 
 #[test]
 #[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_opbouw_wacht_op_cameratikken_in_nederland_en_in_de_provincie() {
+    use crate::volging::Verbinding;
+    let mut p = Proef::nieuw();
+    p.app.insert_resource(Verbinding::Verbonden);
+    let stand = ps_stand_met(Kaartbeeld::default());
+    let mut leeg = stand.clone();
+    leeg.cijfers.sets.clear();
+    let nl = kaartpunt(kaart::NEDERLAND, 1);
+    p.stand(1, leeg);
+    p.camera(nl);
+    p.stappen(10);
+    p.stand(2, stand);
+    p.stappen(15);
+    let groningen = |p: &mut Proef| kaartset(p).labels[0].rij.dekking;
+    let voor = groningen(&mut p);
+    assert!((0.3..0.7).contains(&voor));
+    let land = p.beeld();
+    // Geen nieuwe tikken, ook nog geen melding van een verbroken verbinding.
+    p.zonder_tikken(100);
+    assert!(p.beeld() == land, "geen nieuwe provincies, kleuren of zetels zonder cameratik");
+    p.camera_op_tik(nl, p.tik + 500);
+    p.stappen(1);
+    assert!((voor..voor + 0.1).contains(&groningen(&mut p)), "geen inhaalslag bij herstel");
+    p.stappen(130);
+    assert_eq!(groningen(&mut p), 1.0);
+
+    let ut = kaartpunt("kaart-PV26", 1);
+    p.camera(ut);
+    p.stappen(90);
+    let provincie = p.beeld();
+    p.app.insert_resource(Verbinding::Verbroken("proef".into()));
+    p.zonder_tikken(60);
+    assert!(p.beeld() == provincie, "de zetelverdeling blijft staan");
+    p.app.insert_resource(Verbinding::Verbonden);
+    p.zonder_tikken(5);
+    assert!(p.beeld() == provincie, "wacht op het eerste camerabeeld na herstel");
+    p.stappen(50);
+    let volledig = p.beeld();
+    assert!(wit_in(&volledig, [960.0, 870.0], 500, 100) > wit_in(&provincie, [960.0, 870.0], 500, 100),
+        "de namen en zetels komen na herstel verder in beeld");
+}
+
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
 fn een_correctie_en_een_extra_provincie_onderbreken_de_opbouw_niet() {
     let mut p = Proef::nieuw();
     let mut stand = ps_stand_met(Kaartbeeld::default());
@@ -834,7 +885,7 @@ fn van_nederland_naar_utrecht_en_terug() {
             neem(&mut p.app, &vak);
             beelden.push_back((i, vak));
         }
-        p.stappen(1);
+        stap(&mut p.app);
         if i == 85 {
             let set = kaartset(&mut p);
             let zichtbaar = |p| set.labels.iter().find(|l| l.provincie == p).unwrap().rij.dekking;

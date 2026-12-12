@@ -796,8 +796,7 @@ fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<gedeeld::Kaartbeeld> {
 
 #[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
 fn werk_kaart_bij(
-    tijd: Res<Time>,
-    klok: Option<Res<crate::camera::Camerabeelden>>,
+    klok: Res<crate::beeld::Kaartklok>,
     standen: Res<Standen>,
     plekken: Res<Cameraplekken>,
     overvloei: Res<OvervloeiStand>,
@@ -816,9 +815,8 @@ fn werk_kaart_bij(
     };
     let ps = stand.uitzendmodus == Uitzendmodus::ProvincialeStaten;
     let stijl = &stand.stijl.kaart;
-    let seconden = klok.and_then(|k| k.uitzendtijd(std::time::Instant::now())).unwrap_or_else(|| tijd.elapsed_secs_f64());
-    let fase = std::f32::consts::TAU * (seconden.rem_euclid(24.0) / 24.0) as f32;
-    let dt = tijd.delta_secs();
+    let fase = std::f32::consts::TAU * (klok.seconden.rem_euclid(24.0) / 24.0) as f32;
+    let dt = klok.stap;
     let tempo = f32::from(stand.stijl.snelheid.max(1)) / 100.0;
     for mut set in &mut sets {
         let set = &mut *set;

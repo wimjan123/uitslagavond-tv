@@ -97,6 +97,16 @@ impl Camerabeelden {
         Some(tik / f64::from(TIKKEN_PER_SECONDE))
     }
 
+    /// Herhaal de laatste camerastand op de klok van een beeldproef van 50 Hz.
+    /// Eén sample per beeld maakt de proef onafhankelijk van de snelheid van de GPU.
+    #[cfg(test)]
+    pub(crate) fn proefstap(&mut self, tik: &mut u64) {
+        let laatste = *self.reeks.back().expect("een camerastand voor de beeldproef");
+        *tik += 2;
+        self.reeks.clear();
+        self.neem(Camerabeeld { tik: *tik, ..laatste }, Instant::now());
+    }
+
     /// Neemt een stand aan die op `ontvangen` binnenkwam.
     pub fn neem(&mut self, beeld: Camerabeeld, ontvangen: Instant) {
         let verschil = beeld.tik as f64 - self.tikken(ontvangen);
