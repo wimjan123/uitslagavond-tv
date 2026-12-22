@@ -10,10 +10,12 @@ import { presetTitel, statusVan } from "../presets/presets";
 import { ietsLive, liveTekst, volgendeTekst } from "../regie/beeldtekst";
 import type { Beeldtekst } from "../regie/beeldtekst";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
+import { arNaam, gelijkAr, liveAr, studiocamera, studiocameras } from "../regie/ar";
 import { PROVINCIEBALK, provincieStatus } from "../regie/provinciebalk";
 import { useBeelden, useRegie } from "../regie/regie";
 import { useSvgkaart } from "../regie/svgkaart";
 import { allesUit, kan, voerUit, zetKeuzeKlaar } from "../regie/take";
+import type { Arbeeld } from "../typen/Arbeeld";
 import type { Stand } from "../typen/Stand";
 
 const geenFocus = (e: React.MouseEvent) => e.preventDefault();
@@ -23,7 +25,7 @@ export function UitzendingScherm({ opVoorbereiden }: { opVoorbereiden: () => voi
   const stand = regie.stand?.stand;
   const ongedaan = geldigHerstel(useHerstel(), stand);
   const verbonden = regie.staat === "verbonden";
-  const [lijst, setLijst] = useState<"presets" | "provincies">("presets");
+  const [lijst, setLijst] = useState<"presets" | "provincies" | "ar">("presets");
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
 
   if (!stand) return <p className="wachten">Wachten op de server…</p>;
@@ -64,7 +66,7 @@ export function UitzendingScherm({ opVoorbereiden }: { opVoorbereiden: () => voi
             disabled={!verbonden || !kan("UitBeeld", stand)}
             onMouseDown={geenFocus}
             onClick={() => voerUit(regie, "UitBeeld")}
-            title="Haalt de tekst en cijfers van tv. De camera en de kleuren blijven."
+            title="Haalt de tekst, de cijfers en het AR-paneel van tv. De camera en de kleuren blijven."
           >
             <Square size={18} /> Uit beeld <kbd className="key">X</kbd>
           </button>
@@ -88,14 +90,21 @@ export function UitzendingScherm({ opVoorbereiden }: { opVoorbereiden: () => voi
         </div>
       </div>
 
-      <section className="uz-lijst" aria-label={lijst === "presets" ? "Presets" : "Provincies"}>
+      <section className="uz-lijst" aria-label={{ presets: "Presets", provincies: "Provincies", ar: "AR in de studio" }[lijst]}>
         {ps && (
           <div className="keuzebalk" role="group" aria-label="Wat wil je klaarzetten">
             <button type="button" aria-pressed={lijst === "presets"} onMouseDown={geenFocus} onClick={() => setLijst("presets")}>Presets</button>
             <button type="button" aria-pressed={lijst === "provincies"} onMouseDown={geenFocus} onClick={() => setLijst("provincies")}>Provincies</button>
+            {stand.studio && (
+              <button type="button" aria-pressed={lijst === "ar"} onMouseDown={geenFocus} onClick={() => setLijst("ar")}>AR in de studio</button>
+            )}
           </div>
         )}
-        {ps && lijst === "provincies" ? <Provincies stand={stand} /> : <Presets stand={stand} opVoorbereiden={opVoorbereiden} />}
+        {ps && lijst === "provincies" ? (
+          <Provincies stand={stand} />
+        ) : ps && stand.studio && lijst === "ar" ? (
+          <ArInStudio stand={stand} />
+        ) : <Presets stand={stand} opVoorbereiden={opVoorbereiden} />}
       </section>
     </div>
   );
@@ -169,6 +178,68 @@ function Presets({ stand, opVoorbereiden }: { stand: Stand; opVoorbereiden: () =
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** Wat er op het AR-paneel komt, en vanaf welke studiocamera. Allebei gaan pas live met Take. */
+function ArInStudio({ stand }: { stand: Stand }) {
+  const regie = useRegie();
+  const verbonden = regie.staat === "verbonden";
+  const camera = studiocamera(stand);
+  const live = liveAr(stand);
+  const cameraLive = live && stand.camera.standpunt;
+  // een andere camera houdt het paneel dat klaarstaat of live is
+  const inhoud: Arbeeld = stand.klaar_ar ?? live ?? { soort: "Nederland" };
+  const beelden: { ar: Arbeeld; onder: string }[] = [
+    { ar: { soort: "Nederland" }, onder: "Hele kaart" },
+    ...PROVINCIEBALK.flatMap(({ onderdeel }) =>
+      onderdeel ? [{ ar: { soort: "Provincie" as const, provincie: onderdeel }, onder: provincieStatus(stand, onderdeel).soort ?? "Nog geen cijfers" }] : [],
+    ),
+    { ar: { soort: "Leeg" }, onder: "Paneel zakt weg" },
+  ];
+  const vak = (sleutel: string, naam: string, onder: string | null, st: { klaar: boolean; live: boolean }, klik: () => void) => (
+    <button
+      key={sleutel}
+      type="button"
+      className={`uz-provincie${st.live ? " is-live" : ""}${st.klaar && !st.live ? " is-klaar" : ""}`}
+      disabled={!verbonden}
+      onMouseDown={geenFocus}
+      onClick={klik}
+    >
+      <span className="uz-provincie-naam">{naam}</span>
+      {onder && <span className="uz-provincie-stand">{onder}</span>}
+      {(st.live || st.klaar) && <span className="uz-vlag">{st.live ? "Live" : "Volgende"}</span>}
+    </button>
+  );
+  return (
+    <div className="uz-ar">
+      <div className="uz-ar-rij">
+        {beelden.map(({ ar, onder }) =>
+          vak(arNaam(ar), arNaam(ar).replace("AR: ", ""), onder, { klaar: !!stand.klaar_ar && gelijkAr(stand.klaar_ar, ar), live: !!live && gelijkAr(live, ar) }, () =>
+            void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar, standpunt: camera }),
+          ),
+        )}
+      </div>
+      <div className="uz-ar-kop">
+        <h3>Studiocamera</h3>
+        <label className="uz-ar-beweging" onMouseDown={geenFocus} title="Laat zien of het paneel op tafel blijft staan. Werkt meteen, ook live.">
+          <input
+            type="checkbox"
+            checked={!!stand.studio?.beweegt}
+            disabled={!verbonden}
+            onChange={(e) => void regie.stuur({ soort: "ZetStudiobeweging", aan: e.target.checked }, "studio")}
+          />
+          Laat de camera langzaam bewegen (werkt meteen, ook live)
+        </label>
+      </div>
+      <div className="uz-ar-rij">
+        {studiocameras(stand).map((s) =>
+          vak(s.letter, s.naam, null, { klaar: stand.camera.klaar_standpunt === s.letter, live: cameraLive === s.letter }, () =>
+            void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar: inhoud, standpunt: s.letter }),
+          ),
+        )}
+      </div>
     </div>
   );
 }

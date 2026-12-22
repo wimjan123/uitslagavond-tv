@@ -3703,6 +3703,52 @@ input[type="checkbox"] {
   padding: 0 14px;
 }
 
+.uz-ar {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 2px 16px;
+}
+
+.uz-ar-kop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.uz-ar h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.uz-ar-rij {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.uz-ar-rij .uz-provincie {
+  height: 66px;
+}
+
+.uz-ar-beweging {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.uz-ar-beweging input {
+  width: 20px;
+  height: 20px;
+}
+
 .uz-preset:hover:not(:disabled),
 .uz-provincie:hover:not(:disabled) {
   background: var(--bg-tile-hover);

@@ -11,4 +11,4 @@ richting: [number, number, number],
 /**
  * Snelheid in centimeter per seconde.
  */
-cm_per_s: number, };
+cm_per_s: number, } | { "soort": "Statief", overscan: number, zweeft: boolean, };

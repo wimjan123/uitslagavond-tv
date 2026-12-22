@@ -12,6 +12,14 @@ _Avoid_: Kamer (dubbelzinnig met het instituut), plenair model
 De weergave van Nederland met de 12 Provincies en hun gemeenten, als tweede wereld naast de Zaal waar de camera op kan inzoomen.
 _Avoid_: landkaart, map, Nederlandkaart
 
+**Studio**:
+De virtuele studio in Provinciale Staten, als derde wereld naast de Zaal en de Kaart: vaste camerastanden uit een Studiopakket, elk met een beeld en zijn diepte. Een oefenplek voor AR zonder echte studio.
+_Avoid_: decor, set (dat zijn cijfers), virtuele zaal
+
+**AR-paneel**:
+De glazen plaat op de tafel in de Studio met de Kaart of één Provincie, die met Take uit de tafel komt en met Uit beeld weer wegzakt. Wat ervoor staat, dekt het af. Volgt steeds de laatste cijfers.
+_Avoid_: hologram, AR-graphic (het is geen Graphic)
+
 **Stoel**:
 Eén fysieke zitplek in een Zaal (een losse stoel in de Tweede Kamer, of een halve bank dan wel de voorzittersstoel in de Eerste Kamer) met een vaste positie.
 _Avoid_: zitplaats

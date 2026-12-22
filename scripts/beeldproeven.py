@@ -15,6 +15,7 @@ PROEVEN = {
     "zetels": ["proef_beeld::de_zetelstrook_eerste_kamer", "proef_beeld::de_doorrekening"],
     "kabinet": ["proef_beeld::de_kleine_kabinetsteller", "proef_beeld::de_kabinetsstand"],
     "coalitie": ["proef_beeld::de_meerderheidsbalk"],
+    "ar": ["proef_ar::wat_voor_het_paneel"],
     "videowand": ["proef_videowand::proef_videowand_een_tik", "proef_videowand::proef_videowand_meerderheid"],
 }
 
@@ -42,6 +43,8 @@ def groepen(pad):
     naam = Path(pad).stem
     if naam in {"videowand", "proef_videowand"}:
         return {"videowand"}
+    if naam in {"ar", "proef_ar"} or "/src/ar/" in pad:
+        return {"ar"}
     if naam in {"kaart", "kaartbeeld", "proef_kaart", "proef_provincie"} or "/src/kaart/" in pad:
         return {"kaart", "labels"}
     if naam in {"camera", "camerarit", "vaste_ritten", "lens", "ruimte", "zaal", "zaalprofiel"}:

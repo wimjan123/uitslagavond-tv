@@ -3,4 +3,4 @@
 /**
  * De 3D-wereld van een Standpunt, Camerarit of camerabeeld.
  */
-export type Wereld = "Zaal" | "Kaart";
+export type Wereld = "Zaal" | "Kaart" | "Studio";

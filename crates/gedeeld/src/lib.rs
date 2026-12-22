@@ -38,6 +38,7 @@ pub mod zaalprofiel;
 pub mod zetelbalk;
 #[cfg(feature = "volger")]
 pub mod volger;
+pub mod ar;
 
 use crate::camera::{
     CameraOvergang, Camerabeeld, Camerakeuze, Camerastand, MAX_STANDPUNTNAAM, NaAankomst,
@@ -187,6 +188,17 @@ pub struct Stand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ether_kaartbeeld: Option<Kaartbeeld>,
+    /// De virtuele studio voor AR, uit het Studiopakket van de server ([`ar`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub studio: Option<ar::Studio>,
+    /// Wat er na Toon op het AR-paneel staat, en wat er nu op staat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub klaar_ar: Option<ar::Arbeeld>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ether_ar: Option<ar::Arbeeld>,
     /// Het eigen beeld van de Videowand, los van Ether en Voorbeeld (ADR 0001, #74).
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
@@ -236,6 +248,9 @@ impl Default for Stand {
             ether_kleurkracht: None,
             klaar_kaartbeeld: None,
             ether_kaartbeeld: None,
+            studio: None,
+            klaar_ar: None,
+            ether_ar: None,
             videowand: videowand::Videowand::default(),
             voorbeeldversie: 0,
             voorbeeld_door: String::new(),
@@ -693,7 +708,18 @@ pub enum Opdracht {
     /// Verplaatst Preset `nummer` naar positie `naar` (1-gebaseerd) en hernummert 1..=N voor sneltoetsen 1–9.
     VerplaatsPreset { nummer: u16, naar: u16 },
 
-    /// De provinciebalk zet de zoom en de bijbehorende Zetelbalk in één keer klaar.
+    /// Zet een AR-beeld in de virtuele studio klaar. Zonder `standpunt` blijft de camera van de
+    /// studio die er al staat.
+    ZetArKlaar {
+        ar: ar::Arbeeld,
+        #[serde(default)]
+        #[ts(optional)]
+        standpunt: Option<String>,
+    },
+    /// Laat de camera's van de studio langzaam draaien en zoomen, of zet ze stil.
+    ZetStudiobeweging { aan: bool },
+
+    /// De provinciebalk zet de zoom en de uitslag in staven in één keer klaar.
     ZetProvincieKlaar {
         #[serde(default)]
         #[ts(optional)]
@@ -850,6 +876,10 @@ pub enum Weigering {
     VideowandVergrendeld,
     #[error("de Videowand stuurt alleen aanraking")]
     NietVanafVideowand,
+    #[error("er is geen studio geladen: start de server met --studio")]
+    GeenStudio,
+    #[error("er is geen studiocamera {0}")]
+    GeenStudiostandpunt(String),
     #[error("dit kan alleen in Provinciale Staten")]
     AlleenProvincialeStaten,
 }
@@ -872,6 +902,7 @@ struct Voorbeeldlagen {
     stoelbeeld: Option<Stoelbeeld>,
     kleuren: Vec<Kleur>,
     kaartbeeld: Option<Kaartbeeld>,
+    ar: Option<ar::Arbeeld>,
     standpunt: Option<String>,
     overgang: Option<OvergangSoort>,
     overvloei_ms: u16,
@@ -884,6 +915,7 @@ impl Stand {
             stoelbeeld: self.klaar_stoelbeeld.clone(),
             kleuren: self.klaar_stoelkleuren.clone(),
             kaartbeeld: self.klaar_kaartbeeld.clone(),
+            ar: self.klaar_ar,
             standpunt: self.camera.klaar_standpunt.clone(),
             overgang: self.camera.overgang,
             overvloei_ms: self.camera.overvloei_ms,
@@ -891,7 +923,8 @@ impl Stand {
     }
 
     fn losse_lagen_klaar(&self) -> bool {
-        self.klaar_stoelbeeld.is_some() || self.klaar_kaartbeeld.is_some() || self.camera.klaar_standpunt.is_some()
+        self.klaar_stoelbeeld.is_some() || self.klaar_kaartbeeld.is_some()
+            || self.klaar_ar.is_some() || self.camera.klaar_standpunt.is_some()
     }
 
     pub fn heeft_voorbeeld(&self) -> bool {
@@ -908,6 +941,7 @@ impl Stand {
 
     fn wis_klaar(&mut self) {
         self.klaar = None;
+        self.klaar_ar = None;
         self.klaar_kaartbeeld = None;
         self.klaar_stoelbeeld = None;
         self.klaar_stoelkleuren.clear();
@@ -1047,6 +1081,13 @@ impl Stand {
                         self.kies_standpunt(&letter, knip, h);
                     }
                 }
+                if let Some(ar) = self.klaar_ar.take() {
+                    // een AR-beeld komt in plaats van de Graphic, tenzij die er net bij kwam
+                    if !graphic_verandert {
+                        self.ether = None;
+                    }
+                    self.ether_ar = (ar != ar::Arbeeld::Leeg).then_some(ar);
+                }
             }
             Opdracht::TerugInBeeld { graphic, standpunt } => {
                 if self.ether.is_some() {
@@ -1105,7 +1146,8 @@ impl Stand {
             Opdracht::ZetCoalitieTkContext { id, aan } => self.zet_coalitie_tk_context(*id, *aan, h)?,
             Opdracht::VerversOpenData => return Err(Weigering::GeenOpenData),
             Opdracht::UitBeeld => {
-                if self.ether.take().is_none() {
+                let (graphic, ar) = (self.ether.take(), self.ether_ar.take());
+                if graphic.is_none() && ar.is_none() {
                     return Err(Weigering::NietsInBeeld);
                 }
             }
@@ -1419,14 +1461,18 @@ impl Stand {
                 self.klaar_kaartbeeld = Some(kaartbeeld.clone());
             }
             Opdracht::ZetProvincieKlaar { provincie } => {
-                let (letter, balk) = self.provinciebeeld(*provincie, h)?;
+                let (letter, balk) = self.provinciebeeld(*provincie, true, h)?;
+                let kaartbeeld = self.kaartbeeld_bij_provincie(provincie.is_some());
                 self.wis_klaar();
+                self.klaar_kaartbeeld = kaartbeeld;
                 if let Some(graphic) = balk {
                     self.zet_klaar(graphic, Some(letter), h);
                 } else {
                     self.camera.klaar_standpunt = Some(letter);
                 }
             }
+            Opdracht::ZetArKlaar { ar, standpunt } => self.zet_ar_klaar(*ar, standpunt.as_deref())?,
+            Opdracht::ZetStudiobeweging { aan } => self.zet_studiobeweging(*aan, h)?,
             Opdracht::ZetKaartbeeldDirect { kaartbeeld } => {
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
                 self.ether_kaartbeeld = kaartbeeld.clone();
@@ -1441,6 +1487,7 @@ impl Stand {
                 self.ether_stoelbeeld = None;
                 self.ether_kleurkracht = None;
                 self.ether_kaartbeeld = None;
+                self.ether_ar = None;
                 self.kleurovergang = self.stijl_van_ether().kleurovergang;
             }
             Opdracht::BewaarPresetUitgebreid {
@@ -2352,15 +2399,45 @@ impl Stand {
         }
     }
 
-    /// Dezelfde zoom en uitslag voor de provinciebalk en de Videowand.
-    fn provinciebeeld(&self, provincie: Option<Onderdeel>, h: &Herkomst) -> Result<(String, Option<Graphic>), Weigering> {
+    /// Dezelfde zoom en uitslag voor de provinciebalk (met `staven`) en de Videowand (als
+    /// Zetelbalk).
+    fn provinciebeeld(&self, provincie: Option<Onderdeel>, staven: bool, h: &Herkomst) -> Result<(String, Option<Graphic>), Weigering> {
         self.alleen_provinciale_staten()?;
         let letter = provincie.map_or_else(|| kaart::NEDERLAND.into(), kaart::provinciesleutel);
         if !self.standpunt(&letter).is_some_and(|s| s.wereld == kaart::Wereld::Kaart) {
             return Err(Weigering::GeenKaartstandpunt(letter));
         }
-        let zetelbalk = provincie.map(|o| self.provinciebalk(o, h)).transpose()?.flatten();
-        Ok((letter, zetelbalk))
+        let uitslag = provincie
+            .map(|o| if staven { self.provinciestaven(o, h) } else { self.provinciebalk(o, h) })
+            .transpose()?
+            .flatten();
+        Ok((letter, uitslag))
+    }
+
+    /// Het Kaartbeeld dat meegaat met een klik op een Provincie: zonder kleuring de grootste
+    /// Partij. De plaat met staven noemt de Provincie al, dus daar vallen de labels en de legenda
+    /// weg; bij heel Nederland komen ze terug. Een andere kleuring laat de klik staan.
+    fn kaartbeeld_bij_provincie(&self, provincie: bool) -> Option<Kaartbeeld> {
+        let nu = self.kaartbeeld_voor_voorbeeld();
+        let basis = nu.clone().unwrap_or_default();
+        if basis.modus != Kaartmodus::GrootstePartij {
+            return self.klaar_kaartbeeld.clone();
+        }
+        let nieuw = Kaartbeeld { labels: !provincie, legenda: !provincie, ..basis };
+        (self.klaar_kaartbeeld.is_some() || nu.as_ref() != Some(&nieuw)).then_some(nieuw)
+    }
+
+    /// De Uitslag per Partij met de hoogste actuele uitslag van de Provincie, of `None` zonder
+    /// cijfers.
+    fn provinciestaven(&self, provincie: Onderdeel, h: &Herkomst) -> Result<Option<Graphic>, Weigering> {
+        let Some(set) = self.cijfers.hoogste_set(provincie) else { return Ok(None) };
+        let graphic = Graphic::UitslagPerPartij {
+            restzetel_voetnoot: false,
+            set: set.id.clone(),
+            grootste: None,
+            cijfers: None,
+        };
+        self.vul_cijfers_in(&graphic, h.tijd_ms).map(Some)
     }
 
     /// De Zetelbalk met de hoogste actuele uitslag van de Provincie, of `None` zonder cijfers.
@@ -2404,6 +2481,10 @@ impl Stand {
         self.camera.sinds = h.volgnummer;
         self.camera.vrij = false;
         self.camera.proef = None;
+        // buiten de studio is er geen paneel
+        if self.wereld_van(letter) != kaart::Wereld::Studio {
+            self.ether_ar = None;
+        }
     }
 
     /// Opslaan van een nieuwe Stijl. De Graphic in de Ether houdt haar eigen kopie

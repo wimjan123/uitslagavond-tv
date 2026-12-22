@@ -5,6 +5,7 @@ import { presetTitel, statusVan } from "../presets/presets.ts";
 import type { Graphic } from "../typen/Graphic";
 import type { Stand } from "../typen/Stand";
 import { BOVEN_HET_PANEEL, BOVEN_HET_PANEEL_NAAM, gerichteBewegingNaam, isGerichteRit } from "./camerarit.ts";
+import { arNaam, liveAr } from "./ar.ts";
 import { BLIJF, kaartbeeldNaam, wereldVan } from "./kaart.ts";
 import { onderdelen } from "../cijfers/onderdelen.ts";
 import { provincieVanGraphic } from "./provinciebalk.ts";
@@ -57,6 +58,7 @@ export function volgendeTekst(stand: Stand): Beeldtekst | null {
   const regels = tekst([
     preset && presetTitel(preset, stand),
     ...graphicTitels(stand, graphic),
+    stand.klaar_ar && arNaam(stand.klaar_ar),
     stand.klaar_kaartbeeld && `Kaart: ${kaartbeeldNaam(stand.klaar_kaartbeeld, stand.cijfers.partijen)}`,
     stoelen && (stoelen.bron.soort === "Uit" ? "Stoelen zonder kleur" : `Stoelen: ${stoelen.label?.trim() || "gekleurd"}`),
   ]);
@@ -69,16 +71,19 @@ export function volgendeTekst(stand: Stand): Beeldtekst | null {
 export function liveTekst(stand: Stand): Beeldtekst | null {
   const preset = stand.presets.find((p) => statusVan(p, stand).live);
   const graphic = stand.ether?.graphic;
+  const ar = liveAr(stand);
   const opKaart = !stand.camera.vrij && wereldVan(stand, stand.camera.standpunt) === "Kaart";
   return tekst([
     preset && presetTitel(preset, stand),
     ...graphicTitels(stand, graphic),
+    ar && arNaam(ar),
+    ar && plekNaam(stand, stand.camera.standpunt),
     opKaart && stand.ether_kaartbeeld && `Kaart: ${kaartbeeldNaam(stand.ether_kaartbeeld, stand.cijfers.partijen)}`,
-    !opKaart && stand.stoelkleuren.length > 0 && !graphic && "Gekleurde stoelen",
+    !opKaart && !ar && stand.stoelkleuren.length > 0 && !graphic && "Gekleurde stoelen",
   ]);
 }
 
 /** Of er iets live is dat Alles uit weghaalt. */
 export function ietsLive(stand: Stand): boolean {
-  return !!stand.ether || stand.stoelkleuren.length > 0 || !!stand.ether_kaartbeeld;
+  return !!stand.ether || stand.stoelkleuren.length > 0 || !!stand.ether_kaartbeeld || !!stand.ether_ar;
 }

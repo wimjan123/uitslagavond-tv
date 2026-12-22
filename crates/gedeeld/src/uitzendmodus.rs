@@ -122,6 +122,7 @@ impl Stand {
         self.ether_stoelbeeld = None;
         self.ether_kleurkracht = None;
         self.ether_kaartbeeld = None;
+        self.ether_ar = None;
         self.camera = Default::default();
         self.ververs_kaartstandpunten();
         Ok(())
@@ -133,6 +134,7 @@ impl Stand {
             && self.stoelkleuren.is_empty()
             && self.ether_stoelbeeld.is_none()
             && self.ether_kaartbeeld.is_none()
+            && self.ether_ar.is_none()
     }
 
     pub(crate) fn alleen_provinciale_staten(&self) -> Result<(), Weigering> {

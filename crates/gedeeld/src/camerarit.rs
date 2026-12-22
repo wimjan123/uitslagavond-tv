@@ -454,7 +454,7 @@ impl Stand {
         h: &Herkomst,
     ) -> Result<(), Weigering> {
         let schuiven = match na_aankomst {
-            NaAankomst::Stil => [0.0; 4],
+            NaAankomst::Stil | NaAankomst::Statief { .. } => [0.0; 4],
             NaAankomst::Schuiven { richting: [x, y, z], cm_per_s } => [x, y, z, cm_per_s],
         };
         let getallen = [overgang.duur_s, overgang.zacht_starten, overgang.zacht_stoppen];

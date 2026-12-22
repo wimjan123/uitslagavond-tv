@@ -46,6 +46,8 @@ pub const NEDERLAND_PANEEL: &str = "kaart-NL-paneel";
 pub const VAK_NEDERLAND: [f32; 4] = [0.35, 0.06, 0.65, 0.90];
 pub const VAK_PANEEL: [f32; 4] = [0.02, 0.095, 0.58, 0.86];
 pub const VAK_PROVINCIE: [f32; 4] = [0.05, 0.09, 0.9, 0.55];
+/// Links van een hoge plaat, zoals die van Provincie in staven; de breedte volgt uit de plaat.
+pub const VAK_NAAST_PLAAT: [f32; 4] = [0.04, 0.12, 0.0, 0.78];
 /// Hoeveel van het vak het gebied hooguit vult.
 const MARGE: f32 = 0.95;
 /// Hoe ver een opgetilde Provincie van een Blok van de Graphic wegblijft, in pixels bij 1080p.
@@ -63,6 +65,8 @@ pub enum Wereld {
     #[default]
     Zaal,
     Kaart,
+    /// De virtuele studio met het AR-paneel ([`crate::ar`]).
+    Studio,
 }
 
 /// De sleutel van het vaste Kaart-Standpunt van een Provincie.
@@ -283,6 +287,11 @@ pub fn vaste_standpunten(indeling: &Kaartindeling) -> Vec<Standpunt> {
 /// [`PROVINCIE_MARGE`] van elk Blok wegblijft, gemeten aan hoe groot de Provincie erin past. Zonder
 /// Blokken in het vak, of als ze dan te klein zou worden, is het gewoon [`VAK_PROVINCIE`].
 pub fn provincievak(code: Onderdeel, bezet: &[Plek]) -> [f32; 4] {
+    // naast een hoge plaat rechts is de hele linkerkant vrij
+    if let Some(plaat) = bezet.iter().find(|p| p.x >= 700 && p.hoogte >= 600) {
+        let [l, t, _, h] = VAK_NAAST_PLAAT;
+        return [l, t, (plaat.x - PROVINCIE_MARGE) as f32 / 1920.0 - l, h];
+    }
     let [l, t, b, h] = VAK_PROVINCIE;
     let vak = [l * 1920.0, t * 1080.0, (l + b) * 1920.0, (t + h) * 1080.0];
     let m = PROVINCIE_MARGE as f32;

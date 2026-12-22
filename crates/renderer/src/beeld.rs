@@ -81,7 +81,8 @@ pub struct OvervloeiStand {
     laatste_sinds: u64,
     resterend: f32,
     duur: f32,
-    /// Bij een wereldwissel: de wereld waar de Ether heen gaat.
+    /// Bij een wereldwissel: de wereld waar de Ether vandaan komt en heen gaat.
+    van: Wereld,
     naar: Option<Wereld>,
 }
 
@@ -92,6 +93,27 @@ impl OvervloeiStand {
         let naar = self.naar.filter(|_| self.resterend > 0.0)?;
         let f = 1.0 - (self.resterend / self.duur.max(0.01)).clamp(0.0, 1.0);
         Some((naar, f * f * (3.0 - 2.0 * f)))
+    }
+
+    /// Hoe dekkend een wereld in de Ether over de werelden eronder ligt; `zichtbaar` is of de camera
+    /// er staat. De Zaal ligt onderop, dan de Kaart, dan de studio: bij een wissel vloeit de
+    /// bovenste van de twee op of weg en blijft de onderste staan.
+    pub fn dekking(&self, wereld: Wereld, zichtbaar: bool) -> f32 {
+        let Some((naar, f)) = self.wereldwissel() else { return f32::from(u8::from(zichtbaar)) };
+        let hoogte = |w: Wereld| match w {
+            Wereld::Zaal => 0,
+            Wereld::Kaart => 1,
+            Wereld::Studio => 2,
+        };
+        if wereld != self.van && wereld != naar {
+            0.0
+        } else if hoogte(wereld) < hoogte(self.van).max(hoogte(naar)) {
+            1.0
+        } else if wereld == naar {
+            f
+        } else {
+            1.0 - f
+        }
     }
 }
 
@@ -142,6 +164,7 @@ fn animeer_overvloei(
             let s = &huidig.stand;
             let (naar, _) = s.wereld_en_provincie_van(&s.camera.standpunt);
             let van = plekken.ether.map_or(Wereld::Zaal, |p| p.wereld);
+            staat.van = van;
             staat.naar = (naar != van).then_some(naar);
         }
     }
@@ -404,4 +427,24 @@ fn toon_info(
         Verbinding::Verbroken(_) => "geen verbinding".to_string(),
     };
     info.0 = format!("{:?} · volgnummer {volgnummer} · {staat}", rolinfo.rol);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bij_een_wereldwissel_vloeit_alleen_de_bovenste_wereld() {
+        let wissel = |van, naar| OvervloeiStand { resterend: 0.25, duur: 1.0, van, naar: Some(naar), ..default() };
+        let f = 0.84375; // driekwart onderweg, met zacht begin en eind
+        let dek = |o: &OvervloeiStand| [Wereld::Kaart, Wereld::Studio].map(|w| o.dekking(w, false));
+        assert_eq!(dek(&wissel(Wereld::Zaal, Wereld::Kaart)), [f, 0.0]);
+        assert_eq!(dek(&wissel(Wereld::Kaart, Wereld::Zaal)), [1.0 - f, 0.0]);
+        assert_eq!(dek(&wissel(Wereld::Zaal, Wereld::Studio)), [0.0, f]);
+        // de Kaart blijft onder de studio staan tot die er helemaal overheen ligt, en andersom
+        assert_eq!(dek(&wissel(Wereld::Kaart, Wereld::Studio)), [1.0, f]);
+        assert_eq!(dek(&wissel(Wereld::Studio, Wereld::Kaart)), [1.0, 1.0 - f]);
+        let rust = OvervloeiStand::default();
+        assert_eq!((rust.dekking(Wereld::Studio, true), rust.dekking(Wereld::Kaart, false)), (1.0, 0.0));
+    }
 }
