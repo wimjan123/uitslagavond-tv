@@ -44,6 +44,11 @@ pub struct Cijfers {
     pub vergelijk_met: Option<String>,
     /// Wat het invoerbestand de laatste keer bracht, voor de melding in het dashboard.
     pub laatste_invoer: Option<Invoermelding>,
+    /// Per invoerbestand de [vingerafdruk](Invoer::vingerafdruk) van wat al is ingelezen. Zo leest
+    /// de server een ongewijzigd bestand na een herstart niet opnieuw over de invoer van de Regie.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(skip)]
+    pub gelezen: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
@@ -399,6 +404,10 @@ pub struct Invoer {
     /// Wat bij het lezen al onleesbaar bleek.
     #[serde(default)]
     pub onleesbaar: Vec<Overgeslagen>,
+    /// Herkent de inhoud van het bestand waar dit uit komt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub vingerafdruk: Option<String>,
 }
 
 /// Een Partij zoals ze in het invoerbestand staat.
@@ -467,7 +476,7 @@ impl Invoer {
     /// Leest het invoerbestand. Een Partij of set die niet klopt komt in `onleesbaar`; is het
     /// hele bestand geen JSON, dan staat alleen dat in `onleesbaar`.
     pub fn uit_json(tekst: &str) -> Invoer {
-        let mut invoer = Invoer::default();
+        let mut invoer = Invoer { vingerafdruk: Some(vingerafdruk(tekst)), ..Default::default() };
         let waarde: serde_json::Value = match serde_json::from_str(tekst) {
             Ok(w) => w,
             Err(e) => {
@@ -550,6 +559,14 @@ impl Invoer {
     }
 }
 
+/// FNV-1a: blijft gelijk tussen versies van Rust, anders dan `DefaultHasher`.
+fn vingerafdruk(tekst: &str) -> String {
+    let h = tekst.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{h:016x}")
+}
+
 fn lijst(w: Option<&serde_json::Value>) -> &[serde_json::Value] {
     w.and_then(|w| w.as_array()).map_or(&[], Vec::as_slice)
 }
@@ -609,7 +626,7 @@ pub fn tijdelijke_kleur<'a>(in_gebruik: impl Iterator<Item = &'a str> + Clone) -
 /// Waarom de server een Opdracht over partijen of cijfersets niet uitvoert.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum CijferWeigering {
-    #[error("Nog {0} provincies zonder cijfers")]
+    #[error("Nog {} zonder cijfers", if *.0 == 1 { "1 provincie".into() } else { format!("{} provincies", .0) })]
     DoorrekeningOntbreekt(usize),
     #[error("de Doorrekening wordt automatisch berekend")]
     AutomatischeDoorrekening,
@@ -977,6 +994,14 @@ impl Cijfers {
             }
         }
         self.laatste_invoer = Some(m);
+        if let Some(v) = &invoer.vingerafdruk {
+            self.gelezen.insert(bestand.into(), v.clone());
+        }
+    }
+
+    /// Of precies deze inhoud van `bestand` de laatste was die is ingelezen.
+    pub fn al_gelezen(&self, bestand: &str, invoer: &Invoer) -> bool {
+        invoer.vingerafdruk.is_some() && self.gelezen.get(bestand) == invoer.vingerafdruk.as_ref()
     }
 
     fn lees_partijen(&mut self, partijen: &[InvoerPartij], m: &mut Invoermelding) {

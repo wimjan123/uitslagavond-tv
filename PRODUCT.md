@@ -12,7 +12,8 @@ Dashboard and tablet: one web app in TypeScript with React, served by the Rust s
 
 ## Users
 
-- **Regie**: the operators in the control room of a Dutch broadcaster. They prepare and show graphics, type in election figures and votes, and steer the camera through the 3D Zaal, live on air. One or two people, chosen per broadcast (issue #21). Each works on their own Werkplek (a laptop with a name, no login) with the same full dashboard and no roles; who does what is agreed between them. Two people may edit the same figure set: per field the last change wins, and each sees which set the other has open. "Toon" only shows the Graphic the pressing screen had in view; if it changed in between, the server refuses and the button says who changed it.
+- **Regie**: the operators in the control room of a Dutch broadcaster. They prepare and show graphics, type in election figures and votes, and steer the camera through the 3D Zaal, live on air. One or two people, chosen per broadcast (issue #21). Each works on their own Werkplek (a laptop with a name, no login) with the same dashboard and no roles: everyone can open every screen; who does what is agreed between them. Two people may edit the same figure set: per field the last change wins, and each sees which set the other has open. "Toon" only shows the Graphic the pressing screen had in view; if it changed in between, the server refuses and the button says who changed it.
+- **Redactie**: editors who fill in and check election figures. They may have little computer experience, so their screen uses plain language, one task at a time, and cannot put anything on air (owner request, 2026-12-22).
 - **Presentator**: the presenter in the studio. Uses a tablet to put a Preset ready (the Regie then shows it) and to add or remove parties in the Coalitiebouwer.
 
 ## Product Purpose
@@ -29,7 +30,11 @@ A broadcast graphics system built around the real Zaal of the Tweede Kamer, with
 - **The Regie works on a laptop** (owner answer, 2026-11-20). Compact screen, mouse/trackpad and keyboard.
 - Fastest actions, in the owner's words: putting a Preset ready and showing it, entering or updating figures, and camera and Standpunten.
 - Flow: drie zelfstandige, koppelbare lagen op zowel Preview als Live — **Camera** (Standpunt of Camerarit), **Stoelbeeld** (alleen de 150 Stoelen met eigen Kleurovergang en Kleurkracht) en **Graphic** (2D-overlay). De Regie zet één of meer lagen klaar in Preview, kiest de overgang (**Beweeg**, **Fade** of **Knip**), en drukt "Take". Ongewijzigde lagen lopen op Live door (zodat een Graphic of Stoelbeeld over een lopende Camerarit heen kan starten). Geen rundown.
-- Twee hoofdwerkruimtes: **Regie** (grote 720p Preview + Take + Live in OBS-stijl, met daaronder Presets, Zaal & Camera, Stemmingen, Coalitie en Cijfers) en **Studio** (volle schermhoogte voor Sjablonen, Programmastijl en Camera-opnames, met alleen een smalle Live-balk bovenin). **Systeem** zit achter de statusindicator rechtsboven.
+- Drie schermen onder één balk, elk met een eigen adres (keuze William, 2026-12-22, omdat het dashboard te vol en benauwd was):
+  - **Uitzending** (`/uitzending`): voor de regie tijdens de uitzending. Volgende en Live groot, Take, Uit beeld, Alles uit en de Presets of Provincies. Verder niets.
+  - **Redactie** (`/redactie`): cijfers invullen en controleren, zonder iets dat live kan gaan.
+  - **Voorbereiden** (`/voorbereiden`): al het gereedschap, met de werkruimtes Presets, Zaal & Camera (of Zaal & Kaart), Stemmingen, Coalitie (of Meerderheid), Cijfers en Studio.
+- **Systeem** zit achter de statusknop rechtsboven, die in één zin zegt of alles werkt.
 - Tijdens het invullen van een Graphic of het bewerken van een Sjabloon toont het scherm een persoonlijk on-demand 720p **Conceptbeeld** uit de Preview-renderer, zonder de gedeelde Preview van een andere Werkplek te overschrijven.
 - Ether and Reserve follow the same Stand from one server. Renderers can drop out; the dashboard must show that.
 
@@ -46,7 +51,7 @@ A broadcast graphics system built around the real Zaal of the Tweede Kamer, with
 
 ## Brand Commitments
 
-None for the broadcast itself (configurable programme Stijl); for the Regie dashboard and tablet, the owner wants a calm, solid, high-craft studio production tool inspired by **DaVinci Resolve** and **OBS Studio** — significantly simpler than Figma, never crowded with tiny buttons, with at most one level of progressive disclosure, and letting the 16:9 broadcast imagery lead.
+None for the broadcast itself (configurable programme Stijl); for the Regie dashboard and tablet, the owner wants a calm, solid, high-craft studio production tool inspired by **DaVinci Resolve** and **OBS Studio** — significantly simpler than Figma, never crowded with tiny buttons, easy for editors and for a busy regie alike, with at most one level of progressive disclosure, and letting the 16:9 broadcast imagery lead.
 
 ## Evidence on Hand
 
@@ -58,4 +63,5 @@ None for the broadcast itself (configurable programme Stijl); for the Regie dash
 1. Speed on air beats completeness: the three fastest actions are never more than one click away.
 2. What is on air and what is ready must be impossible to confuse.
 3. Recognise before reading: parties by logo and colour, sections by symbol.
-4. Every change is safe to make live: locks, clear states, and nothing goes on air without "toon".
+4. A new control goes in Voorbereiden, unless the regie needs it in every broadcast.
+5. Every change is safe to make live: locks, clear states, and nothing goes on air without "toon".

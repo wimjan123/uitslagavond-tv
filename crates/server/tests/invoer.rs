@@ -8,6 +8,8 @@ use gedeeld::{BerichtVanServer, GenummerdeStand, Opdracht};
 use server::{Instellingen, Server};
 
 const SLEUTEL: &str = "proefsleutel";
+/// Ruim langer dan de server nodig heeft om de bestanden te bekijken en in te lezen.
+const RUIM_GEKEKEN: Duration = Duration::from_millis(1500);
 
 async fn start(map: &Path, invoer: &Path) -> Server {
     Server::start(Instellingen {
@@ -110,11 +112,11 @@ async fn een_gewijzigd_invoerbestand_komt_binnen_en_een_vergrendelde_set_blijft_
         "de set is vergrendeld"
     );
 
-    // Na een herstart staat het slot er nog, en het gewijzigde bestand komt er nog steeds niet in.
-    let voor_herstart = s.volgnummer;
+    // Na een herstart staat het slot er nog, en een gewijzigd bestand komt er nog steeds niet in.
     server.stop().await;
+    std::fs::write(&invoer, bestand(89, 61)).unwrap();
     let server = start(&map.path().join("server"), &invoer).await;
-    let s = wacht_op(&server, |s| s.volgnummer > voor_herstart).await;
+    let s = wacht_op(&server, |n| n.volgnummer > s.volgnummer).await;
     assert_eq!(
         s.stand
             .cijfers
@@ -135,6 +137,36 @@ async fn een_gewijzigd_invoerbestand_komt_binnen_en_een_vergrendelde_set_blijft_
     ));
     std::fs::write(&invoer, bestand(91, 59)).unwrap();
     wacht_op(&server, |s| alfa(s) == Some(91)).await;
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn een_herstart_laat_de_invoer_van_de_regie_staan_tot_het_bestand_verandert() {
+    let met_kabinet = |alfa, beta, kabinet: &str| {
+        bestand(alfa, beta).replacen('{', &format!(r#"{{ "kabinet": [{kabinet}],"#), 1)
+    };
+    let map = tempfile::tempdir().unwrap();
+    let invoer = map.path().join("cijfers.json");
+    let opslag = map.path().join("server");
+    std::fs::write(&invoer, met_kabinet(80, 70, r#""alfa", "beta""#)).unwrap();
+    let server = start(&opslag, &invoer).await;
+    wacht_op(&server, |s| alfa(s) == Some(80)).await;
+    opdracht(&server, &Opdracht::ZetZetels { set: "exit".into(), partij: "alfa".into(), zetels: 79 }).await;
+    opdracht(&server, &Opdracht::ZetKabinet { partijen: vec!["beta".into()] }).await;
+    server.stop().await;
+
+    let server = start(&opslag, &invoer).await;
+    tokio::time::sleep(RUIM_GEKEKEN).await;
+    let s = stand(&server).await;
+    assert_eq!(alfa(&s), Some(79), "het oude bestand overschrijft de zetels niet");
+    assert_eq!(s.stand.kabinet, ["beta"], "het oude bestand overschrijft het Kabinet niet");
+    server.stop().await;
+
+    // Een bestand dat veranderde terwijl de server uit stond, komt wel binnen.
+    std::fs::write(&invoer, met_kabinet(82, 68, r#""alfa""#)).unwrap();
+    let server = start(&opslag, &invoer).await;
+    let s = wacht_op(&server, |s| alfa(s) == Some(82)).await;
+    assert_eq!(s.stand.kabinet, ["alfa"]);
     server.stop().await;
 }
 
@@ -192,11 +224,11 @@ async fn invoermap_verwerkt_alleen_gewijzigde_bestanden_en_bewaart_sets_en_slotj
     assert_eq!(s.stand.cijfers.set("archief").unwrap().zetels_van("alfa"), 78);
     assert!(s.stand.cijfers.set("open").is_some());
     std::fs::remove_file(&eerste).unwrap();
-    let voor_herstart = s.volgnummer;
     server.stop().await;
 
     let server = start(&opslag, &invoer).await;
-    let s = wacht_op(&server, |s| s.volgnummer > voor_herstart).await;
+    tokio::time::sleep(RUIM_GEKEKEN).await;
+    let s = stand(&server).await;
     assert_eq!(alfa(&s), Some(81));
     assert!(s.stand.cijfers.set("exit").unwrap().vergrendeld);
     assert_eq!(s.stand.cijfers.set("archief").unwrap().zetels_van("alfa"), 78);
@@ -224,7 +256,7 @@ async fn doorrekening_weigert_voorbereiding_en_take_bij_ontbrekende_provincie() 
     })).unwrap();
     let blokkade = |antwoord| {
         let BerichtVanServer::Geweigerd { reden } = antwoord else { panic!("Doorrekening toegestaan") };
-        assert_eq!(reden, "Nog 1 provincies zonder cijfers");
+        assert_eq!(reden, "Nog 1 provincie zonder cijfers");
     };
     blokkade(opdracht(&server, &klaar).await);
 

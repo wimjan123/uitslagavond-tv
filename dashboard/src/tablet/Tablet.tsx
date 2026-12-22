@@ -4,14 +4,14 @@
 // De tablet zet alleen klaar in Preview; de Regie drukt op Take (de server weigert Toon).
 import { useEffect, useMemo, useState } from "react";
 import { doorrekeningMelding, hoogsteSet, setsIn } from "../cijfers/onderdelen";
-import { Check, LogOut, RotateCcw, Sparkles } from "lucide-react";
+import { Check, LogOut, RotateCcw } from "lucide-react";
 import { EK_MEERDERHEID, TK_MEERDERHEID, TK_ZETELS } from "../coalitie/meerderheid";
 import { RegieBron, useRegie } from "../regie/regie";
 import type { Toegang } from "../regie/regie";
 import { KAARTMODI, NEDERLAND, kaartbeeldCompleet, kaartbeeldNaam, provincieVan, provinciesleutel, wereldVan } from "../regie/kaart";
 import { useSvgkaart } from "../regie/svgkaart";
 import { presetTitel, statusVan } from "../presets/presets";
-import { Schets } from "../presets/Schets";
+import { PresetBeeld } from "../presets/PresetBeeld";
 import type { Kaartmodus } from "../typen/Kaartmodus";
 import type { Onderdeel } from "../typen/Onderdeel";
 import type { Stand } from "../typen/Stand";
@@ -68,6 +68,7 @@ export function TabletApp() {
 
 function TabletScherm() {
   const regie = useRegie();
+  const svgkaart = useSvgkaart(regie.sleutel);
   const stand = regie.stand?.stand;
   const [gekozenTab, setTab] = useState<TabletTab>("presets");
   const tab = geldigeTab(gekozenTab, stand?.uitzendmodus);
@@ -137,14 +138,7 @@ function TabletScherm() {
                     onClick={() => void regie.stuur({ soort: "ZetPresetKlaar", nummer: p.nummer }, "tablet")}
                   >
                     <div className="preset-thumb">
-                      {p.zonder_graphic ? (
-                        <div className="monitor-placeholder" style={{ background: "#121826", color: "var(--text-2)" }}>
-                          <Sparkles size={22} color="var(--amber)" />
-                          <span>{p.kaartbeeld ? "Kaartbeeld" : "Stoelbeeld"}</span>
-                        </div>
-                      ) : (
-                        <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
-                      )}
+                      <PresetBeeld preset={p} stand={stand} kaart={svgkaart} />
                       <div className="preset-thumb-badges">
                         <span className="preset-num">{p.nummer}</span>
                         <div>

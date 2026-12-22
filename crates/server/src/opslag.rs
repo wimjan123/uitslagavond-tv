@@ -69,10 +69,13 @@ impl Opslag {
     /// Schrijft de Stand naar schijf. Eerst naar een los bestand, dan hernoemen: zo staat er
     /// na een stroomstoring altijd een hele Stand.
     pub fn schrijf_stand(&self, stand: &GenummerdeStand) -> anyhow::Result<()> {
+        // Eerst de hele tekst: rechtstreeks naar het bestand is een schrijfactie per teken JSON,
+        // en dat kostte bij elke Opdracht een halve seconde.
+        let mut tekst = serde_json::to_vec_pretty(stand)?;
+        tekst.push(b'\n');
         let tijdelijk = self.map.join(format!("{STAND}.nieuw"));
         let mut f = File::create(&tijdelijk).context("Stand schrijven")?;
-        serde_json::to_writer_pretty(&mut f, stand)?;
-        f.write_all(b"\n")?;
+        f.write_all(&tekst)?;
         f.sync_all()?;
         fs::rename(&tijdelijk, self.map.join(STAND)).context("Stand vastleggen")?;
         Ok(())

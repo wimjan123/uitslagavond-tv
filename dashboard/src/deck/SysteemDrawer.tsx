@@ -32,7 +32,7 @@ export function SysteemDrawer({ opSluit }: { opSluit: () => void }) {
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <div>
                 <div style={{ fontWeight: 600 }}>{regie.werkplek}</div>
-                <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>
+                <div style={{ fontSize: 12, color: "var(--text-3)" }}>
                   Server {regie.staat} · versie <span className="mono">{regie.rendererstatus.versie || "—"}</span>
                 </div>
               </div>

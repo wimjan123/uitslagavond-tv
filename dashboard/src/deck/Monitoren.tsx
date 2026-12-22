@@ -6,28 +6,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, ExternalLink, Layers, Map as KaartIcoon, Maximize2, Minimize2, Play, Sparkles } from "lucide-react";
 import { graphicTekst, sjabloonNaam, takeStandpunt } from "../graphic";
-import { BOVEN_HET_PANEEL, BOVEN_HET_PANEEL_NAAM, gerichteBewegingNaam, isGerichteRit } from "../regie/camerarit";
+import { cameraNaam } from "../regie/beeldtekst";
 import { CAMERA, heeftIetsKlaar, klaarStaatInBeeld } from "../regie/take";
-import { kaartbeeldNaam, middelsteLaag } from "../regie/kaart";
-import { useRegie } from "../regie/regie";
+import { BLIJF, kaartbeeldNaam, middelsteLaag } from "../regie/kaart";
+import { useBeelden, useRegie } from "../regie/regie";
 import type { Stand } from "../typen/Stand";
 import { Schets } from "../presets/Schets";
 import { useSvgkaart } from "../regie/svgkaart";
-
-const BLIJF = "blijf";
-
-function cameraNaam(stand: Stand, letter: string | undefined): { naam: string; isRit: boolean; letter: string } {
-  const l = letter || stand.camera.standpunt;
-  if (l === BLIJF) return { naam: "Camera loopt door", isRit: false, letter: l };
-  if (l === BOVEN_HET_PANEEL) return { naam: BOVEN_HET_PANEEL_NAAM, isRit: false, letter: l };
-  const gericht = gerichteBewegingNaam(l, stand.zaalplattegrond);
-  if (gericht) return { naam: gericht, isRit: isGerichteRit(l), letter: l };
-  const sp = stand.standpunten.find((p) => p.letter === l);
-  if (sp) return { naam: `${sp.toets ?? sp.letter} · ${sp.naam}`, isRit: false, letter: l };
-  const rit = stand.cameraritten.find((r) => r.letter === l);
-  if (rit) return { naam: `${rit.toets ?? rit.letter} · ${rit.naam}`, isRit: true, letter: l };
-  return { naam: l, isRit: false, letter: l };
-}
 
 function stoelenLabel(stand: Stand, soort: "preview" | "live"): string | null {
   if (soort === "preview") {
@@ -59,6 +44,7 @@ interface MonitorenProps {
 
 export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) {
   const regie = useRegie();
+  const beelden = useBeelden();
   const svgkaart = useSvgkaart(regie.sleutel);
   const stand = regie.stand?.stand;
   const [focus, setFocus] = useState<"geen" | "Voorbeeld" | "Ether">("geen");
@@ -141,11 +127,11 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                 <div className="monitor-tally preview">
                   <span className={`dot ${klaarVoorTake ? "ok" : ""}`} />
                   <span>PREVIEW · VOLGENDE</span>
-                  <span className={`chip ${klaarVoorTake ? "preview" : ""}`} style={{ height: 19, fontSize: 10.5, textTransform: "none", letterSpacing: 0 }}>
+                  <span className={`chip ${klaarVoorTake ? "preview" : ""}`} style={{ height: 19, fontSize: 12, textTransform: "none", letterSpacing: 0 }}>
                     {klaarVoorTake ? "Klaar voor Take" : "Gelijk aan Live"}
                   </span>
-                  {stand?.camera.oefenen && <span className="chip amber" style={{ height: 19, fontSize: 10.5 }}>Oefenen</span>}
-                  {stand?.camera.opname && <span className="chip live" style={{ height: 19, fontSize: 10.5 }}>Opname</span>}
+                  {stand?.camera.oefenen && <span className="chip amber" style={{ height: 19, fontSize: 12 }}>Oefenen</span>}
+                  {stand?.camera.opname && <span className="chip live" style={{ height: 19, fontSize: 12 }}>Opname</span>}
                 </div>
                 <div className="monitor-actions">
                   {pCam?.isRit && (
@@ -184,8 +170,8 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
               </div>
 
               <div className="monitor-frame">
-                {regie.beelden.Voorbeeld ? (
-                  <img className="monitor-img" src={regie.beelden.Voorbeeld} alt="Preview 720p" draggable={false} />
+                {beelden.Voorbeeld ? (
+                  <img className="monitor-img" src={beelden.Voorbeeld} alt="Preview 720p" draggable={false} />
                 ) : stand?.klaar ? (
                   <div className="monitor-schets-wrap">
                     <Schets graphic={stand.klaar.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={svgkaart} />
@@ -229,7 +215,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                 <div className="monitor-tally live">
                   <span className="dot live" />
                   <span>LIVE · OP ZENDER</span>
-                  <span className={`chip ${ietsOpZender ? "live" : ""}`} style={{ height: 19, fontSize: 10.5, textTransform: "none", letterSpacing: 0 }}>
+                  <span className={`chip ${ietsOpZender ? "live" : ""}`} style={{ height: 19, fontSize: 12, textTransform: "none", letterSpacing: 0 }}>
                     {stand?.ether
                       ? "Graphic actief"
                       : lKaart
@@ -238,8 +224,8 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   </span>
                 </div>
                 <div className="monitor-actions">
-                  <span className="mono" style={{ fontSize: 10.5, color: "var(--text-3)", marginRight: 2 }}>
-                    {regie.beelden.Ether ? "720p" : "Schets"}
+                  <span className="mono" style={{ fontSize: 12, color: "var(--text-3)", marginRight: 2 }}>
+                    {beelden.Ether ? "720p" : "Schets"}
                   </span>
                   <button
                     type="button"
@@ -254,8 +240,8 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
               </div>
 
               <div className="monitor-frame">
-                {regie.beelden.Ether ? (
-                  <img className="monitor-img" src={regie.beelden.Ether} alt="Live 720p" draggable={false} />
+                {beelden.Ether ? (
+                  <img className="monitor-img" src={beelden.Ether} alt="Live 720p" draggable={false} />
                 ) : stand?.ether ? (
                   <div className="monitor-schets-wrap">
                     <Schets graphic={stand.ether.graphic} kleuren={stand.ether.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={svgkaart} />

@@ -1,7 +1,7 @@
 // De status van Server, Ether, Reserve en Voorbeeld in het onderdeel Systeem: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { statusVan } from "./systeem.ts";
+import { statusVan, statuszin } from "./systeem.ts";
 import type { Renderermelding } from "./systeem.ts";
 
 const melding = (m: Partial<Renderermelding> = {}): Renderermelding => ({
@@ -50,4 +50,13 @@ test("zonder server is de status van de Renderers onbekend", () => {
   assert.equal(naar.Server.toon, "fout");
   assert.equal(naar.Ether.toon, "onbekend");
   assert.deepEqual(naar.Ether.machines, []);
+});
+
+test("de status in één zin noemt het ergste eerst", () => {
+  const machine = { machine: "studio-1", versie: "0.1.0" };
+  const beide = [{ rol: "Ether" as const, ...machine }, { rol: "Voorbeeld" as const, ...machine }];
+  assert.deepEqual(statuszin("verbonden", melding({ verbonden: beide }), 0), { toon: "goed", tekst: "Alles werkt" });
+  assert.deepEqual(statuszin("verbonden", melding({ verbonden: beide }), 2), { toon: "let-op", tekst: "2 meldingen" });
+  assert.deepEqual(statuszin("verbonden", melding({ verbonden: [beide[1]] }), 2), { toon: "fout", tekst: "Live-beeld staat uit" });
+  assert.equal(statuszin("geen verbinding", melding(), 0).tekst, "Geen verbinding");
 });

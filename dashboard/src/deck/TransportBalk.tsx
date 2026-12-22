@@ -1,29 +1,22 @@
 // Horizontale OBS/DaVinci Transportbalk onder de monitoren:
-// [ Beweeg | Fade (duur) | Knip ] · [ TAKE Spatie ] · [ Take out X ] · [ Kleur uit Z ] · [ ▾ Meer ] · [ Undo ] · [ Videowand ] · [ Status ]
+// [ Beweeg | Fade (duur) | Knip ] · [ TAKE Spatie ] · [ Uit beeld X ] · [ Kleur uit Z ] · [ ▾ Meer ] · [ Undo ]
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Eraser, Lock, LockOpen, Play, RefreshCw, RotateCcw, SkipForward, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ChevronDown, Eraser, Play, RefreshCw, RotateCcw, SkipForward, Sparkles, Square, Trash2 } from "lucide-react";
 import { allesUit, kan, klaarStaatInBeeld, TAKE, voerUit, wisKlaar, zetOvergang } from "../regie/take";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
 import { useRegie } from "../regie/regie";
 import { FADE_MELDING_MS, nieuweWereldwissel, takeWordtFade } from "../regie/kaart";
 import type { OvergangSoort } from "../typen/OvergangSoort";
-import { videowandStatus } from "../regie/videowand";
 import { takeStandpunt } from "../graphic";
 
 const FADE_DUREN = [300, 600, 1000, 1500, 2000];
 
-export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSysteem: () => void; opOpenVideowand: () => void }) {
+export function TransportBalk() {
   const regie = useRegie();
   const stand = regie.stand?.stand;
   const ongedaan = geldigHerstel(useHerstel(), stand);
   const [meerOpen, setMeerOpen] = useState(false);
-  const [klok, setKlok] = useState(() => tijdNu());
   const meerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setKlok(tijdNu()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   // Na een wissel tussen Zaal en Kaart op Beweeg meldt de Take-knop kort de automatische Fade
   const [fadeMelding, setFadeMelding] = useState(false);
@@ -67,19 +60,6 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
   // vooraf: Take gaat straks van wereld wisselen terwijl de overgang op Beweeg staat
   const wordtFade = !!stand && takeWordtFade(stand, takeStandpunt(stand));
   const toonFade = fadeMelding || (wordtFade && kanTake);
-
-  // Status pill indicators
-  const verbonden = regie.staat === "verbonden";
-  const heeftEther = regie.renderers.includes("Ether");
-  const heeftReserve = regie.renderers.includes("Reserve");
-  const geweigerd = regie.rendererstatus.geweigerd.length > 0;
-  const dataWaarschuwing = !!(
-    (stand?.cijfers.laatste_invoer?.waarschuwingen.length ?? 0) > 0 ||
-    (stand?.kamer.laatste_ophaal?.fracties_nieuw.length ?? 0) > 0 ||
-    (stand?.zaalmelding.zonder_stoel.length ?? 0) > 0
-  );
-  const pillKlas = !verbonden || geweigerd ? "err" : !heeftEther || dataWaarschuwing ? "warn" : "";
-  const wand = videowandStatus(stand, regie.rendererstatus);
 
   return (
     <div className="transport-bar" role="toolbar" aria-label="Uitzendbesturing">
@@ -137,7 +117,7 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
         )}
       </div>
 
-      {/* Midden: TAKE · Take out · Kleur uit · Meer */}
+      {/* Midden: TAKE · Uit beeld · Kleur uit · Meer */}
       <div className="transport-center">
         <button
           type="button"
@@ -169,7 +149,7 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
             title="Werk de huidige live Graphic vloeiend bij (B)"
           >
             <RefreshCw size={13} />
-            <span>Update</span>
+            <span>Bijwerken</span>
             <kbd className="key">B</kbd>
           </button>
         )}
@@ -183,7 +163,7 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
           title="Haalt alleen de 2D-Graphic uit Live; camera en stoelen blijven (X)"
         >
           <Square size={12} />
-          <span>Take out</span>
+          <span>Uit beeld</span>
           <kbd className="key">X</kbd>
         </button>
 
@@ -225,7 +205,7 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
                 }}
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                  <RefreshCw size={13} /> Update live Graphic
+                  <RefreshCw size={13} /> Live Graphic bijwerken
                 </span>
                 <kbd className="key">B</kbd>
               </button>
@@ -289,7 +269,7 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
         </div>
       </div>
 
-      {/* Rechts: 20s Undo + Systeem Status Pill */}
+      {/* Rechts: 20 seconden herstel */}
       <div className="transport-group">
         {ongedaan && (
           <button
@@ -304,50 +284,7 @@ export function TransportBalk({ opOpenSysteem, opOpenVideowand }: { opOpenSystee
             <kbd className="key">Ctrl+Z</kbd>
           </button>
         )}
-
-        {wand.zichtbaar && (
-          <button
-            type="button"
-            className={`status-pill wand-pil${wand.vergrendeld ? " is-vergrendeld" : ""}`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={opOpenVideowand}
-            title={`Videowand: ${wand.samenvatting}${wand.vergrendeld ? " · aanraking vergrendeld" : ""}`}
-            aria-label={`Videowand openen, ${wand.verbonden ? "verbonden" : "niet verbonden"}${wand.vergrendeld ? ", aanraking vergrendeld" : ""}`}
-          >
-            <span className={`dot ${wand.stip}`} />
-            <span>Videowand</span>
-            {wand.vergrendeld ? <Lock size={12} aria-hidden /> : <LockOpen size={12} aria-hidden />}
-          </button>
-        )}
-
-        <button
-          type="button"
-          className={`status-pill${pillKlas ? ` ${pillKlas}` : ""}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={opOpenSysteem}
-          title="Systeem, Renderers en Werkplek openen"
-        >
-          <span className={`dot ${!verbonden ? "live" : heeftEther ? "ok" : "warn"}`} />
-          <span>{verbonden ? "Server" : regie.staat}</span>
-          <span className="status-sep">·</span>
-          <span>Live {heeftEther ? "ok" : "uit"}</span>
-          {heeftReserve && (
-            <>
-              <span className="status-sep">·</span>
-              <span>Res</span>
-            </>
-          )}
-          <span className="status-sep">·</span>
-          <span className="mono">{klok}</span>
-        </button>
       </div>
     </div>
   );
 }
-
-function tijdNu(): string {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
-}
-
-export { X };

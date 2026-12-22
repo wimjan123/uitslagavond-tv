@@ -159,7 +159,7 @@ export function CoalitieWerkruimte() {
               if (g) void regie.stuur({ soort: "ZetKlaar", graphic: g, standpunt: effectiefStandpunt }, BIJ);
             }}
           >
-            <Send size={13} /> Zet in Preview
+            <Send size={13} /> Zet klaar
           </button>
         </div>
       </div>

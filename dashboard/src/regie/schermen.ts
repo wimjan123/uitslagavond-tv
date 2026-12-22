@@ -1,0 +1,28 @@
+// De drie schermen van het dashboard: Uitzending voor de regie, Redactie voor de cijfers en
+// Voorbereiden met al het gereedschap. Elk scherm heeft een eigen adres, zodat een laptop er
+// altijd mee opent. Er zijn geen rollen: iedereen kan overal heen.
+import type { Actie } from "./toetsen.ts";
+
+export type Scherm = "uitzending" | "redactie" | "voorbereiden";
+
+export const SCHERMEN: readonly { id: Scherm; naam: string; uitleg: string }[] = [
+  { id: "uitzending", naam: "Uitzending", uitleg: "Presets klaarzetten en live zetten" },
+  { id: "redactie", naam: "Redactie", uitleg: "Cijfers invullen en controleren" },
+  { id: "voorbereiden", naam: "Voorbereiden", uitleg: "Presets maken, camera, vormgeving en alle andere instellingen" },
+];
+
+/** Het scherm bij een adres zoals `/redactie`, of `null` bij een ander adres. */
+export function schermVanPad(pad: string): Scherm | null {
+  const naam = pad.replace(/^\/+|\/+$/g, "");
+  return SCHERMEN.find((s) => s.id === naam)?.id ?? null;
+}
+
+/**
+ * Of een sneltoets in dit scherm werkt. Uitzending kent alleen toetsen die er als knop staan: een
+ * verkeerde letter mag de camera van Live niet verplaatsen. In Redactie werkt er geen enkele.
+ */
+export function toetsWerktIn(scherm: Scherm, actie: Actie): boolean {
+  if (scherm === "voorbereiden") return true;
+  if (scherm === "redactie") return false;
+  return typeof actie === "object" ? actie.soort === "Preset" : ["Toon", "UitBeeld", "Bijwerken", "Herstel"].includes(actie);
+}

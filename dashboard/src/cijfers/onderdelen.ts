@@ -83,7 +83,7 @@ export function vergelijkingsset(cijfers: Cijfers, onderdeel: Onderdeel): Cijfer
 
 export function doorrekeningMelding(cijfers: Cijfers): string {
   const ontbrekend = cijfers.doorrekening ? Object.keys(cijfers.doorrekening.ontbrekend).length : provincies.length;
-  if (ontbrekend > 0) return `Nog ${ontbrekend} provincies zonder cijfers`;
+  if (ontbrekend > 0) return `Nog ${ontbrekend} ${ontbrekend === 1 ? "provincie" : "provincies"} zonder cijfers`;
   const prognose = cijfers.sets.find((s) => s.soort === "doorrekening");
   const onbeslist = prognose?.doorrekening?.onbeslist;
   if (onbeslist) {

@@ -7,7 +7,7 @@ import type { Graphic } from "../typen/Graphic";
 import type { Sjabloon } from "../typen/Sjabloon";
 import type { Stijl } from "../typen/Stijl";
 import type { Stoelbeeld } from "../typen/Stoelbeeld";
-import { useRegie } from "../regie/regie";
+import { useBeelden, useRegie } from "../regie/regie";
 import { Schets } from "../presets/Schets";
 
 interface ConceptCanvasProps {
@@ -20,6 +20,7 @@ interface ConceptCanvasProps {
 
 export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "Concept" }: ConceptCanvasProps) {
   const regie = useRegie();
+  const beelden = useBeelden();
   const stand = regie.stand?.stand;
   const [zaalUrl, setZaalUrl] = useState<string | null>(null);
   const [stoelkleuren, setStoelkleuren] = useState<string[]>([]);
@@ -41,7 +42,7 @@ export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "C
       actief = false;
       if (gemaakt) URL.revokeObjectURL(gemaakt);
     };
-  }, [regie.beelden.Ether !== null]);
+  }, [beelden.Ether !== null]);
 
   // Privé server-validatie + stoelkleuren voor Stoelbeeld
   useEffect(() => {
@@ -64,7 +65,7 @@ export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "C
     };
   }, [JSON.stringify(graphic), JSON.stringify(stoelbeeld), sjabloon?.id, JSON.stringify(stijl)]);
 
-  const bg = zaalUrl ?? regie.beelden.Ether ?? regie.beelden.Voorbeeld;
+  const bg = zaalUrl ?? beelden.Ether ?? beelden.Voorbeeld;
   const kleuren = stijl?.kleuren ?? stand?.stijl.kleuren;
   const plattegrond = stand?.zaalplattegrond;
   const getekendeStoelen = plattegrond
@@ -111,7 +112,7 @@ export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "C
             borderRadius: 4,
             background: "rgba(201, 55, 61, 0.9)",
             color: "#fff",
-            fontSize: 11,
+            fontSize: 12,
           }}
         >
           {fout}

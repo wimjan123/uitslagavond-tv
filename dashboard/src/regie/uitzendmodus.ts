@@ -12,7 +12,7 @@ export function zichtbareWerkruimtes(modus: Uitzendmodus | undefined): { id: Pag
   const ps = modus === "ProvincialeStaten";
   const midden: { id: Pagina; naam: string }[] = ps ? [] : [{ id: "stemmingen", naam: "Stemmingen" }];
   return [
-    { id: "regie", naam: "Regie" },
+    { id: "regie", naam: "Presets" },
     { id: "zaal", naam: ps ? "Zaal & Kaart" : "Zaal & Camera" },
     ...midden,
     { id: "coalitie", naam: ps ? "Meerderheid" : "Coalitie" },
