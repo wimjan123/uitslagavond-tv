@@ -96,8 +96,8 @@ fn standaard_kleinste_letter() -> u16 {
     KLEINSTE_LETTER
 }
 
-/// De kleuren van de Kaart (variant B van het kaartprototype): de zee eromheen, de
-/// provinciegrenzen, een gebied zonder cijfers, en de schalen van het Kaartbeeld. Een Stijl van
+/// De kleuren van de Kaart: de zee eromheen, de rand van elke Provincie, een gebied zonder
+/// cijfers, de schalen van het Kaartbeeld en de achtergrond. Een Stijl van
 /// vóór de schaalkleuren krijgt de standaard.
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
 #[ts(export)]
@@ -125,6 +125,14 @@ pub struct Kaartstijl {
     #[serde(default = "Kaartstijl::standaard_sterkte_vanaf")]
     #[ts(as = "Option<u8>", optional)]
     pub sterkte_vanaf: u8,
+    /// Het zachte licht in de achtergrond.
+    #[serde(default = "Kaartstijl::standaard_gloed")]
+    #[ts(as = "Option<String>", optional)]
+    pub gloed: Kleur,
+    /// Hoe sterk de bewegende glasscherven in de achtergrond zijn, van 0 (geen) tot 100.
+    #[serde(default)]
+    #[ts(as = "Option<u8>", optional)]
+    pub scherven: u8,
 }
 
 impl Kaartstijl {
@@ -136,7 +144,13 @@ impl Kaartstijl {
         winst: Kleur { r: 0x2f, g: 0xa8, b: 0x4f },
         verlies: Kleur { r: 0xd8, g: 0x34, b: 0x3a },
         sterkte_vanaf: 12,
+        gloed: Kleur { r: 0x24, g: 0x55, b: 0x78 },
+        scherven: 0,
     };
+
+    fn standaard_gloed() -> Kleur {
+        Self::STANDAARD.gloed
+    }
 
     fn standaard_binnen() -> Kleur {
         Self::STANDAARD.binnen

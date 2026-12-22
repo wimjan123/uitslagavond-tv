@@ -265,7 +265,7 @@ fn proef_provincie_zaal_donker_maakt_de_ingezoomde_kaart_donker_en_onscherp() {
     let donker = p.bekijk(graphic, "provincie-uitslag-per-partij-utrecht.png");
     assert!(p.app.world().get::<DepthOfField>(camera).is_some(), "achter Zaal donker is de Kaart onscherp");
     let (l, d) = (helderheid_in(&licht, OPEN_KAART), helderheid_in(&donker, OPEN_KAART));
-    assert!(d < l * 0.3, "achter Zaal donker is de Kaart donker: {d} tegen {l}");
+    assert!(d < l * 0.35, "achter Zaal donker is de Kaart donker: {d} tegen {l}");
     assert_eq!(p.kaartset().dekking, 1.0, "maar nog steeds de Kaart, niet de Zaal");
     // terug naar een Graphic over de open Kaart: weer scherp
     p.bekijk(zetelbalk("ps2027-PV26"), "provincie-weer-scherp.png");

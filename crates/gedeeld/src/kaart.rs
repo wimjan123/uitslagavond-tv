@@ -1,7 +1,7 @@
 //! De Kaart: de tweede 3D-wereld naast de Zaal in Uitzendmodus Provinciale Staten (ADR 0005).
 //! Nederland met 12 Provincies en 341 gemeenten uit het gedeelde RD-kaartbestand
 //! (`assets/kaart-2027.json`, zie `scripts/kaartbestand.md`), met een vaste studiocamera
-//! voor het overzicht en de provincies: schuin van boven, 6 km dik, de gekozen Provincie 7 km opgetild.
+//! voor het overzicht en de provincies: schuin van boven, 8 km dik, de gekozen Provincie 7 km opgetild.
 //!
 //! De assen van de Kaart: 1 eenheid is 1 km, x naar het oosten, y omhoog en -z naar het noorden,
 //! met de oorsprong op RD (155 000, 463 000). Een [`Camerastand`] op de Kaart gebruikt dezelfde
@@ -21,12 +21,12 @@ pub const KAARTBESTAND: &str = include_str!("../../../assets/kaart-2027.json");
 
 /// De RD-coördinaat van de oorsprong van de Kaart, in meter.
 pub const OORSPRONG: [f64; 2] = [155_000.0, 463_000.0];
-/// Hoe dik de Kaart is, in km (variant B).
-pub const DIKTE: f32 = 6.0;
-/// Hoe ver de gekozen Provincie omhoog komt, in km (variant B).
+/// Hoe dik de Kaart is, in km.
+pub const DIKTE: f32 = 8.0;
+/// Hoe ver de gekozen Provincie omhoog komt, in km.
 pub const LIFT: f32 = 7.0;
 /// Een lange lens houdt het noorden en het zuiden dichter bij dezelfde schaal.
-pub const HELLING_GRADEN: f32 = -38.0;
+pub const HELLING_GRADEN: f32 = -50.0;
 /// Een lichte draai laat de zijkant van het land zien.
 pub const DRAAI_GRADEN: f32 = -7.0;
 /// Verticale beeldhoek op de Kaart.

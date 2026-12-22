@@ -46,7 +46,9 @@ export const STANDAARD_STIJL: Stijl = {
     "binnen": "#d9dce3",
     "winst": "#2fa84f",
     "verlies": "#d8343a",
-    "sterkte_vanaf": 12
+    "sterkte_vanaf": 12,
+    "gloed": "#245578",
+    "scherven": 0
   },
   "kleinste_letter": 22
 };

@@ -1,9 +1,9 @@
 //! De Kaart: de tweede 3D-wereld naast de Zaal in Uitzendmodus Provinciale Staten (ADR 0005),
 //! met een verlichte vloer en schaduw onder het land.
 //!
-//! Zodra de Stand in Provinciale Staten staat, bouwt de Renderer de Kaart uit het ingebouwde
-//! RD-kaartbestand ([`gedeeld::kaart::KAARTBESTAND`]): per gemeente een bovenvlak uit de
-//! driehoeken van het bestand en zijwanden langs de ringen, per Provincie de grenzen als lijnen.
+//! Zodra de Stand in Provinciale Staten staat, bouwt de Renderer de Kaart uit de ingebouwde
+//! [`vormen`]: per gemeente een bovenvlak, en per Provincie een lichte schuine rand, zijwanden en
+//! de gemeentegrenzen als groeven, die bij het inzoomen verschijnen.
 //! Elk beeld (de Ether, en in de rol Voorbeeld ook het Voorbeeld) krijgt een eigen Kaartset: een
 //! kopie van de Kaart op een eigen [`RenderLayers`]-laag, met een eigen camera die in een beeld
 //! tekent. Dat beeld ligt onder de Graphics over de Zaal en is alleen zichtbaar als de camera van
@@ -19,6 +19,7 @@
 
 pub(crate) mod bijschrift;
 mod studio;
+mod vormen;
 mod zetels;
 
 use std::collections::BTreeMap;
@@ -28,13 +29,10 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::gizmos::GizmoAsset;
-use bevy::gizmos::config::{GizmoLineConfig, GizmoLineJoint};
-use bevy::gizmos::retained::Gizmo;
-use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
+use self::vormen::Soort;
 use gedeeld::camera::Camerastand;
 use gedeeld::kaartbeeld::{self, Kaartkleuren, Legenda};
 use gedeeld::onderdeel::Onderdeel;
@@ -54,16 +52,19 @@ use crate::volging::Standen;
 const LAAG_ETHER: usize = 10;
 const LAAG_KLAAR: usize = 11;
 const LAAG_VIDEOWAND: usize = 12;
-/// De omgeving houdt een vleug van de uitslag, met de kleur van de zee als basis.
-const DIMMEN: f32 = 0.955;
-const GRIJS: f32 = 0.82;
+/// Naast de gekozen Provincie zijn alle andere neutraal en bijna in de kleur van de zee: hun rand
+/// tekent het land, en alleen de gekozen Provincie heeft een partijkleur.
+const DIMMEN: f32 = 0.35;
 /// Een gebied zonder cijfers schuift een kwart naar de zee.
 const ZONDER_CIJFERS: f32 = 0.25;
-/// Grenslijnen in pixels bij 1080 beeldlijnen, en hun dekking.
-const GRENS: f32 = 1.6;
-const GRENS_GEKOZEN: f32 = 2.2;
-const GRENS_DEKKING: f32 = 0.92;
-const GRENS_GEDIMD: f32 = 0.055;
+/// De schuine rand van een Provincie: haar eigen kleur met zoveel van de grenskleur erin, en hoe
+/// licht de rand van een Provincie zonder cijfers of buiten de aandacht nog is.
+const RAND_MENG: f32 = 0.42;
+/// De gemeentegrenzen: hoe donker tegen de kleur van de Provincie, en hun dekking.
+const GROEF_DONKER: f32 = 0.30;
+const GROEF_DEKKING: f32 = 0.62;
+/// Hoe zichtbaar de buurlanden zijn als een Provincie in beeld staat.
+const BUREN_DEKKING: f32 = 0.45;
 /// Seconden bij snelheid 100. Het land komt los nadat de camera is gaan bewegen.
 const KLEUR_DUUR: f32 = 0.58;
 const LIFT_DUUR: f32 = 1.25;
@@ -75,8 +76,6 @@ fn vloei(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// De grenzen liggen net boven het bovenvlak.
-const GRENS_HOOGTE: f32 = DIKTE + 0.08;
 /// Letters van legenda en labels, in pixels bij 1080 beeldlijnen.
 const LEGENDA_TITEL: f32 = 24.0;
 const LEGENDA_TEKST: f32 = 21.0;
@@ -114,119 +113,44 @@ impl Plugin for KaartPlugin {
     }
 }
 
-// ======================= het kaartbestand =======================
+// ======================= de omtrek =======================
 
-#[derive(Deserialize)]
-struct Bestand {
-    gemeenten: Vec<Gebied>,
-    provincies: Vec<Gebied>,
-}
-
-#[derive(Deserialize)]
-struct Gebied {
-    code: String,
-    #[serde(default)]
-    provincie: Option<Onderdeel>,
-    polygonen: Vec<Vlak>,
-}
-
-#[derive(Deserialize)]
-struct Vlak {
-    ringen: Vec<Vec<[f64; 2]>>,
-    #[serde(default)]
-    driehoeken: Vec<u32>,
-}
-
-/// De vormen van één gemeente, in de assen van de Kaart (km).
-pub struct Gemeentevorm {
-    pub code: String,
-    pub provincie: Onderdeel,
-    /// Het bovenvlak op hoogte [`DIKTE`]: punten en driehoeken (tegen de klok in van boven).
-    pub boven: (Vec<[f32; 3]>, Vec<u32>),
-    /// De zijwanden van 0 tot [`DIKTE`]: vier punten per randstuk.
-    pub wand: (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>),
-}
-
-/// De hele Kaart als vormen, zonder Bevy.
-pub struct Kaartgeometrie {
-    pub gemeenten: Vec<Gemeentevorm>,
-    /// Per Provincie de ringen van haar grens op hoogte 0.
-    pub grenzen: Vec<(Onderdeel, Vec<Vec<Vec3>>)>,
-}
-
-impl Kaartgeometrie {
-    pub fn uit_json(json: &str) -> serde_json::Result<Self> {
-        let b: Bestand = serde_json::from_str(json)?;
-        let gemeenten = b
-            .gemeenten
-            .iter()
-            .map(|g| Gemeentevorm {
-                code: g.code.clone(),
-                provincie: g.provincie.unwrap_or_default(),
-                boven: bovenvlak(&g.polygonen),
-                wand: wanden(&g.polygonen),
-            })
-            .collect();
-        let grenzen = b
-            .provincies
-            .iter()
-            .filter_map(|p| {
-                let code = serde_json::from_value(serde_json::Value::String(p.code.clone())).ok()?;
-                let ringen = p
-                    .polygonen
-                    .iter()
-                    .flat_map(|v| &v.ringen)
-                    .map(|r| {
-                        r.iter()
-                            .chain(r.first())
-                            .map(|&rd| {
-                                let [x, z] = kaart::naar_kaart(rd);
-                                Vec3::new(x, 0.0, z)
-                            })
-                            .collect()
-                    })
-                    .collect();
-                Some((code, ringen))
-            })
-            .collect();
-        Ok(Kaartgeometrie { gemeenten, grenzen })
+/// Uit het kaartbestand: de Provincie van elke gemeente, en de ringen van elke Provincie op hoogte
+/// 0, voor de schaduwen.
+fn lees_kaartbestand() -> (BTreeMap<String, Onderdeel>, Vec<(Onderdeel, Vec<Vec<Vec3>>)>) {
+    #[derive(Deserialize)]
+    struct Bestand {
+        gemeenten: Vec<Gemeente>,
+        provincies: Vec<Gebied>,
     }
-}
-
-fn bovenvlak(vlakken: &[Vlak]) -> (Vec<[f32; 3]>, Vec<u32>) {
-    let (mut punten, mut driehoeken) = (Vec::new(), Vec::new());
-    for v in vlakken {
-        let begin = punten.len() as u32;
-        punten.extend(v.ringen.iter().flatten().map(|&rd| {
-            let [x, z] = kaart::naar_kaart(rd);
-            [x, DIKTE, z]
-        }));
-        driehoeken.extend(v.driehoeken.iter().map(|i| begin + i));
+    #[derive(Deserialize)]
+    struct Gemeente {
+        code: String,
+        provincie: Onderdeel,
     }
-    (punten, driehoeken)
-}
-
-fn wanden(vlakken: &[Vlak]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>) {
-    let (mut punten, mut normalen, mut driehoeken) = (Vec::new(), Vec::new(), Vec::new());
-    for ring in vlakken.iter().flat_map(|v| &v.ringen) {
-        for (i, &a) in ring.iter().enumerate() {
-            let b = ring[(i + 1) % ring.len()];
-            let ([ax, az], [bx, bz]) = (kaart::naar_kaart(a), kaart::naar_kaart(b));
-            let n = Vec3::new(bz - az, 0.0, ax - bx).normalize_or_zero();
-            let begin = punten.len() as u32;
-            punten.extend([[ax, 0.0, az], [bx, 0.0, bz], [bx, DIKTE, bz], [ax, DIKTE, az]]);
-            normalen.extend([n.to_array(); 4]);
-            driehoeken.extend([0, 1, 2, 0, 2, 3].map(|k| begin + k));
-        }
+    #[derive(Deserialize)]
+    struct Gebied {
+        code: Onderdeel,
+        polygonen: Vec<Vlak>,
     }
-    (punten, normalen, driehoeken)
-}
-
-fn mesh(punten: Vec<[f32; 3]>, normalen: Vec<[f32; 3]>, driehoeken: Vec<u32>) -> Mesh {
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, punten)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normalen)
-        .with_inserted_indices(Indices::U32(driehoeken))
+    #[derive(Deserialize)]
+    struct Vlak {
+        ringen: Vec<Vec<[f64; 2]>>,
+    }
+    let b: Bestand = serde_json::from_str(kaart::KAARTBESTAND).expect("ingebouwd kaartbestand");
+    let punt = |&rd: &[f64; 2]| {
+        let [x, z] = kaart::naar_kaart(rd);
+        Vec3::new(x, 0.0, z)
+    };
+    let omtrekken = b
+        .provincies
+        .iter()
+        .map(|p| {
+            let ringen = p.polygonen.iter().flat_map(|v| &v.ringen);
+            (p.code, ringen.map(|r| r.iter().chain(r.first()).map(punt).collect()).collect())
+        })
+        .collect();
+    (b.gemeenten.into_iter().map(|g| (g.code, g.provincie)).collect(), omtrekken)
 }
 
 // ======================= kleuren =======================
@@ -244,22 +168,26 @@ fn meng(a: LinearRgba, b: LinearRgba, t: f32) -> LinearRgba {
 }
 
 /// De kleur van een bovenvlak: de kleur uit het Kaartbeeld, of neutraal en een kwart naar de zee
-/// zonder cijfers. Gedimd: bijna terug naar de kleur van de zee.
+/// zonder cijfers. Gedimd: zonder partijkleur, richting de zee.
 pub fn eindkleur(kleur: Option<Kleur>, gedimd: bool, stijl: &Kaartstijl) -> LinearRgba {
     let zee = lineair(stijl.zee);
-    let mut c = match kleur {
+    if gedimd {
+        return meng(lineair(stijl.neutraal), zee, DIMMEN);
+    }
+    match kleur {
         Some(k) => lineair(k),
         None => meng(lineair(stijl.neutraal), zee, ZONDER_CIJFERS),
-    };
-    if gedimd {
-        let grijs = (c.red + c.green + c.blue) / 3.0;
-        c = meng(meng(c, LinearRgba::rgb(grijs, grijs, grijs), GRIJS), zee, DIMMEN);
     }
-    c
+}
+
+/// De kleur van de schuine rand bij een bovenvlak: lichter, met iets van de grenskleur.
+fn randkleur(c: LinearRgba, stijl: &Kaartstijl) -> LinearRgba {
+    meng(c, lineair(stijl.grens), RAND_MENG)
 }
 
 /// De doelkleur van elke gemeente: de kleur van haar Provincie, of bij de opgetilde Provincie
-/// haar eigen gemeentekleur als die Provincie gemeentecijfers heeft.
+/// haar eigen gemeentekleur als die Provincie gemeentecijfers heeft. Daarna komen de kleuren van de
+/// twaalf Provincies, voor hun rand en zijwand.
 pub fn doelkleuren(
     gemeenten: &[(String, Onderdeel)],
     kleuren: &Kaartkleuren,
@@ -278,6 +206,9 @@ pub fn doelkleuren(
             let kleur = if eigen { kleuren.gemeenten.get(code).copied() } else { kleuren.provincies.get(p).copied() };
             eindkleur(kleur, gedimd, stijl)
         })
+        .chain(Onderdeel::PROVINCIES.iter().map(|p| {
+            eindkleur(kleuren.provincies.get(p).copied(), focus.is_some_and(|f| f != *p), stijl)
+        }))
         .collect()
 }
 
@@ -294,8 +225,16 @@ struct Vormen {
     gemeenten: Vec<(String, Onderdeel)>,
     provincie_index: Vec<usize>,
     boven: Vec<Handle<Mesh>>,
-    wand: Vec<Handle<Mesh>>,
-    grenzen: Vec<(Onderdeel, Vec<Vec<Vec3>>)>,
+    /// Per Provincie de rand, de zijwand en de groeven.
+    provincies: Vec<[Handle<Mesh>; 3]>,
+    buren: [Handle<Mesh>; 2],
+}
+
+/// De materialen van een Provincie.
+struct Provinciemateriaal {
+    rand: Handle<StandardMaterial>,
+    zij: Handle<StandardMaterial>,
+    groeven: Handle<StandardMaterial>,
 }
 
 /// Een camera met een Bron (de hoofdcamera of de camera van de Ether in de rol Voorbeeld) die
@@ -309,12 +248,11 @@ pub struct Kaartset {
     pub bron: Bron,
     camera: Entity,
     knoop: Entity,
-    provincies: Vec<(Onderdeel, Entity, Entity)>,
-    /// Bovenvlak en zijwand delen het materiaal. Het licht zit in de mesh van de wand.
+    provincies: Vec<(Onderdeel, Entity, Provinciemateriaal)>,
     vlakken: Vec<Handle<StandardMaterial>>,
-    grens_stand: [f32; 12],
-    /// Hoeveel pixels een pixel van 1080p is.
-    schaal: f32,
+    /// De materialen van de buurlanden, en hoe zichtbaar ze zijn (0 tot 1).
+    buren: [Handle<StandardMaterial>; 2],
+    buren_stand: f32,
     vloer: Handle<studio::Achtergrond>,
     schaduwen: Vec<(Entity, Handle<StandardMaterial>)>,
     snede: Option<u32>,
@@ -400,22 +338,13 @@ pub struct Label {
     pub maat: [f32; 2],
 }
 
-fn standaard_materiaal(materialen: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
+fn materiaal(materialen: &mut Assets<StandardMaterial>, doorzichtig: bool) -> Handle<StandardMaterial> {
     materialen.add(StandardMaterial {
         unlit: true,
-        cull_mode: None,
-        base_color: Color::BLACK,
+        base_color: Color::BLACK.with_alpha(if doorzichtig { 0.0 } else { 1.0 }),
+        alpha_mode: if doorzichtig { AlphaMode::Blend } else { AlphaMode::Opaque },
         ..default()
     })
-}
-
-fn grensbeeld(ringen: &[Vec<Vec3>], kleur: Kleur, dekking: f32) -> GizmoAsset {
-    let mut g = GizmoAsset::default();
-    let kleur = Color::srgba_u8(kleur.r, kleur.g, kleur.b, (dekking * 255.0) as u8);
-    for r in ringen {
-        g.linestrip(r.iter().copied(), kleur);
-    }
-    g
 }
 
 #[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
@@ -428,7 +357,6 @@ fn bouw_kaart(
     mut materialen: ResMut<Assets<StandardMaterial>>,
     mut vloeren: ResMut<Assets<studio::Achtergrond>>,
     mut beelden: ResMut<Assets<Image>>,
-    mut gizmos: ResMut<Assets<GizmoAsset>>,
     mut bestanden: ResMut<Bestanden>,
     cameras: Query<(Entity, &Bron), (With<Camera3d>, Without<HeeftKaart>)>,
 ) {
@@ -438,27 +366,35 @@ fn bouw_kaart(
     }
     let v = vormen.0.get_or_insert_with(|| {
         let begin = std::time::Instant::now();
-        let geo = Kaartgeometrie::uit_json(kaart::KAARTBESTAND).expect("ingebouwd kaartbestand");
         let mut gemeenten = Vec::new();
-        let (mut boven, mut wand) = (Vec::new(), Vec::new());
-        for g in geo.gemeenten {
-            gemeenten.push((g.code, g.provincie));
-            let (p, d) = g.boven;
-            let n = vec![[0.0, 1.0, 0.0]; p.len()];
-            boven.push(meshes.add(mesh(p, n, d)));
-            let (p, n, d) = g.wand;
-            let licht = studio::wandlicht(&p, &n);
-            wand.push(meshes.add(mesh(p, n, d).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, licht)));
+        let mut boven = Vec::new();
+        let mut delen = BTreeMap::new();
+        let (provincie_van, omtrekken) = lees_kaartbestand();
+        for v in vormen::lees() {
+            let (naam, soort) = (v.naam.clone(), v.soort);
+            let m = meshes.add(v.mesh());
+            if let Some(p) = provincie_van.get(&naam) {
+                gemeenten.push((naam, *p));
+                boven.push(m);
+            } else {
+                delen.insert((naam, soort as u8), m);
+            }
         }
+        let deel = |naam: &str, soort: Soort| delen.get(&(naam.to_owned(), soort as u8)).expect("vorm in kaartvorm").clone();
+        let provincies = Onderdeel::PROVINCIES
+            .iter()
+            .map(|p| [Soort::Rand, Soort::Zij, Soort::Groeven].map(|s| deel(&format!("{p:?}"), s)))
+            .collect();
+        let buren = [Soort::Boven, Soort::Rand].map(|s| deel("BUREN", s));
         let vloer = meshes.add(studio::vloer());
-        let schaduw_land = studio::Schaduw::bak(geo.grenzen.iter().flat_map(|(_, r)| r), &mut meshes, &mut beelden);
+        let schaduw_land = studio::Schaduw::bak(omtrekken.iter().flat_map(|(_, r)| r), &mut meshes, &mut beelden);
         let schaduwen = Onderdeel::PROVINCIES.iter().map(|p| {
-            let (_, r) = geo.grenzen.iter().find(|(q, _)| p == q).expect("provincie in kaartbestand");
+            let (_, r) = omtrekken.iter().find(|(q, _)| p == q).expect("provincie in kaartbestand");
             studio::Schaduw::bak(r.iter(), &mut meshes, &mut beelden)
         }).collect();
         info!("Kaart gebouwd in {} ms", begin.elapsed().as_millis());
-        let provincie_index = gemeenten.iter().map(|(_, p)| Onderdeel::PROVINCIES.iter().position(|q| p == q).unwrap()).collect();
-        Arc::new(Vormen { provincie_index, gemeenten, boven, wand, grenzen: geo.grenzen, vloer, schaduw_land, schaduwen })
+        let provincie_index = gemeenten.iter().map(|(_, p)| Onderdeel::PROVINCIES.iter().position(|q| p == q).unwrap()).chain(0..12).collect();
+        Arc::new(Vormen { provincie_index, gemeenten, boven, provincies, buren, vloer, schaduw_land, schaduwen })
     });
     let v = v.clone();
     let (breedte, hoogte) =
@@ -474,7 +410,7 @@ fn bouw_kaart(
         beeld.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let beeld = beelden.add(beeld);
         let zee = lineair(stand.stijl.kaart.zee);
-        let vloer = vloeren.add(studio::Achtergrond { zee_fase: Vec4::ZERO });
+        let vloer = vloeren.add(studio::Achtergrond::default());
         commands.spawn((Mesh3d(v.vloer.clone()), MeshMaterial3d(vloer.clone()), laag.clone(),
             Transform::from_xyz(0.0, -0.05, 0.0)));
         v.schaduw_land.plaats(&mut commands, &laag, &mut materialen, true);
@@ -513,29 +449,29 @@ fn bouw_kaart(
                 Visibility::Hidden,
             ))
             .id();
-        let schaal = hoogte as f32 / crate::HOOGTE as f32;
+        let buren = [materiaal(&mut materialen, true), materiaal(&mut materialen, true)];
+        for (mesh, mat) in v.buren.iter().zip(&buren) {
+            commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_xyz(0.0, -DIKTE * 0.6, 0.0), laag.clone()));
+        }
         let mut provincies = Vec::new();
-        for p in Onderdeel::PROVINCIES {
+        for (p, meshes) in Onderdeel::PROVINCIES.into_iter().zip(&v.provincies) {
+            let mat = Provinciemateriaal {
+                rand: materiaal(&mut materialen, false),
+                zij: materiaal(&mut materialen, false),
+                groeven: materiaal(&mut materialen, true),
+            };
             let groep = commands.spawn((Transform::default(), Visibility::default(), laag.clone())).id();
-            let ringen = v.grenzen.iter().find(|(c, _)| *c == p).map(|(_, r)| r.as_slice()).unwrap_or_default();
-            let vol = gizmos.add(grensbeeld(ringen, stand.stijl.kaart.grens, GRENS_DEKKING));
-            let grens = commands
-                .spawn((
+            // de groeven liggen net boven het bovenvlak
+            for ((mesh, mat), y) in meshes.iter().zip([&mat.rand, &mat.zij, &mat.groeven]).zip([0.0, 0.0, 0.04]) {
+                commands.spawn((
                     ChildOf(groep),
-                    Gizmo {
-                        handle: vol,
-                        line_config: GizmoLineConfig {
-                            width: GRENS * schaal,
-                            joints: GizmoLineJoint::Round(4),
-                            ..default()
-                        },
-                        depth_bias: -0.002,
-                    },
-                    Transform::from_xyz(0.0, GRENS_HOOGTE, 0.0),
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(mat.clone()),
+                    Transform::from_xyz(0.0, y, 0.0),
                     laag.clone(),
-                ))
-                .id();
-            provincies.push((p, groep, grens));
+                ));
+            }
+            provincies.push((p, groep, mat));
         }
         let schaduw_tekst = commands.spawn((
             ChildOf(knoop),
@@ -554,15 +490,18 @@ fn bouw_kaart(
             .map(|p| maak_label(&mut commands, &mut bestanden, knoop, p, &stand.stijl))
             .collect();
         let mut vlakken = Vec::new();
-        for (i, (_, p)) in v.gemeenten.iter().enumerate() {
-            let groep = provincies.iter().find(|(q, ..)| q == p).map(|(_, g, _)| *g);
-            let mat = standaard_materiaal(&mut materialen);
-            for m in [&v.boven[i], &v.wand[i]] {
-                let mut e = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone()), Transform::default(), laag.clone()));
-                if let Some(g) = groep {
-                    e.insert(ChildOf(g));
-                }
-            }
+        for (i, (mesh, &p)) in v.boven.iter().zip(&v.provincie_index).enumerate() {
+            let mat = materiaal(&mut materialen, false);
+            // Elk vlak ligt een paar centimeter anders: op gelijke hoogte beslist de tekenvolgorde
+            // welke kleur een naad krijgt, en die wisselt per beeld.
+            let y = 0.001 + i as f32 * 0.00002;
+            commands.spawn((
+                ChildOf(provincies[p].1),
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(mat.clone()),
+                Transform::from_xyz(0.0, y, 0.0),
+                laag.clone(),
+            ));
             vlakken.push(mat);
         }
         commands.spawn(Kaartset {
@@ -571,8 +510,8 @@ fn bouw_kaart(
             knoop,
             provincies,
             vlakken,
-            grens_stand: [1.0; 12],
-            schaal,
+            buren,
+            buren_stand: 0.0,
             vloer,
             schaduwen,
             snede: None,
@@ -583,7 +522,7 @@ fn bouw_kaart(
             gemeenten_leeg: true,
             winnaars: BTreeMap::new(),
             kleuren: BTreeMap::new(),
-            kleur_van: vec![LinearRgba::BLACK; v.gemeenten.len()],
+            kleur_van: vec![LinearRgba::BLACK; v.provincie_index.len()],
             lift_tijd: 0.0,
             vorige_focus: None,
             rit_tijd: 1.0,
@@ -594,8 +533,8 @@ fn bouw_kaart(
             label_dekking: 1.0,
             vertrek_dekking: 1.0,
             lift_van: vec![0.0; 12],
-            huidig: vec![LinearRgba::BLACK; v.gemeenten.len()],
-            doel: vec![LinearRgba::BLACK; v.gemeenten.len()],
+            huidig: vec![LinearRgba::BLACK; v.provincie_index.len()],
+            doel: vec![LinearRgba::BLACK; v.provincie_index.len()],
             lift: vec![0.0; 12],
             focus: None,
             grens: Some(stand.stijl.kaart.grens),
@@ -804,11 +743,9 @@ fn werk_kaart_bij(
     mut sets: Query<&mut Kaartset>,
     mut cameras: Query<(&mut Camera, &mut Transform, &mut Projection), Without<Kaartset>>,
     mut knopen: Query<(&mut Visibility, &mut ImageNode)>,
-    mut groepen: Query<(&mut Transform, &mut Visibility), (Without<Camera>, Without<Gizmo>, Without<ImageNode>)>,
-    mut grenzen: Query<&mut Gizmo>,
+    mut groepen: Query<(&mut Transform, &mut Visibility), (Without<Camera>, Without<ImageNode>)>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
     mut vloeren: ResMut<Assets<studio::Achtergrond>>,
-    mut gizmos: ResMut<Assets<GizmoAsset>>,
 ) {
     let (Some(v), Some(stand)) = (vormen.0.as_ref(), standen.huidig.as_ref().map(|s| &s.stand)) else {
         return;
@@ -860,8 +797,9 @@ fn werk_kaart_bij(
             continue;
         }
         if let Some(mut vloer) = vloeren.get_mut(&set.vloer) {
-            let zee = lineair(stijl.zee);
-            vloer.zee_fase = Vec4::new(zee.red, zee.green, zee.blue, fase);
+            let srgb = |k: Kleur, w: f32| Color::srgb_u8(k.r, k.g, k.b).to_srgba().to_vec3().extend(w);
+            vloer.zee_fase = srgb(stijl.zee, fase);
+            vloer.gloed_scherven = srgb(stijl.gloed, f32::from(stijl.scherven.min(100)) / 100.0);
         }
         // de focus volgt de camera; op de Zaal blijft de Kaart zoals hij was
         let focus = if punt.wereld == Wereld::Kaart { punt.provincie } else { set.focus };
@@ -961,18 +899,40 @@ fn werk_kaart_bij(
         let voortgang = set.start.map(|start| vloei((set.kleur_tijd - start) / KLEUR_DUUR));
         for i in 0..set.huidig.len() {
             let (h, d) = (set.huidig[i], set.doel[i]);
-            if h == d && !snap {
+            if h == d && !snap && !grens_anders {
                 continue;
             }
             let k = voortgang[v.provincie_index[i]];
             let n = if k == 1.0 { d } else { meng(set.kleur_van[i], d, k) };
             set.huidig[i] = n;
-            if let Some(mut m) = materialen.get_mut(&set.vlakken[i]) {
-                m.base_color = n.into();
+            let mut kleur = |mat: &Handle<StandardMaterial>, c: LinearRgba| {
+                if let Some(mut m) = materialen.get_mut(mat) {
+                    m.base_color = c.with_alpha(m.base_color.alpha()).into();
+                }
+            };
+            if let Some(vlak) = set.vlakken.get(i) {
+                kleur(vlak, n);
+            } else {
+                let mat = &set.provincies[i - set.vlakken.len()].2;
+                kleur(&mat.rand, randkleur(n, stijl));
+                kleur(&mat.zij, n);
+                kleur(&mat.groeven, n * GROEF_DONKER);
             }
         }
-        // lift en grenzen
-        for (i, &(p, groep, grens)) in set.provincies.iter().enumerate() {
+        // de buurlanden komen op zodra een Provincie in beeld staat
+        let stap = if snap { 1.0 } else { dt * tempo / LIFT_DUUR };
+        let buren = if focus.is_some() { (set.buren_stand + stap).min(1.0) } else { (set.buren_stand - stap).max(0.0) };
+        if buren != set.buren_stand || grens_anders || snap {
+            set.buren_stand = buren;
+            let land = eindkleur(None, true, stijl);
+            for (mat, c) in set.buren.iter().zip([land, randkleur(land, stijl)]) {
+                if let Some(mut m) = materialen.get_mut(mat) {
+                    m.base_color = c.with_alpha(BUREN_DEKKING * vloei(buren)).into();
+                }
+            }
+        }
+        for (i, (p, groep, mat)) in set.provincies.iter().enumerate() {
+            let (p, groep) = (*p, *groep);
             let lift = if focus == Some(p) {
                 set.lift_van[i] + (LIFT - set.lift_van[i]) * vloei((set.lift_tijd - 0.18) / 0.82)
             } else {
@@ -983,33 +943,15 @@ fn werk_kaart_bij(
                 if let Ok((mut t, _)) = groepen.get_mut(groep) {
                     t.translation.y = lift;
                 }
+                if let Some(mut m) = materialen.get_mut(&mat.groeven) {
+                    m.base_color.set_alpha(GROEF_DEKKING * lift / LIFT);
+                }
                 let (schaduw, materiaal) = &set.schaduwen[i];
                 if let Ok((mut t, mut z)) = groepen.get_mut(*schaduw)
                     && let Some(mut mat) = materialen.get_mut(materiaal)
                 {
                     *z = if lift > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
                     v.schaduwen[i].verplaats(&mut t, &mut mat, lift);
-                }
-            }
-            // Laat de grenzen meedimmen, ook als een nieuwe rit de vorige onderbreekt.
-            // Alleen een veranderde dekking of stijl vraagt een nieuw lijnbeeld.
-            let vorig = set.grens_stand[i];
-            let stap = if snap { 1.0 } else { dt * tempo / KLEUR_DUUR };
-            let helder = if focus.is_some_and(|f| f != p) {
-                (vorig - stap).max(0.0)
-            } else {
-                (vorig + stap).min(1.0)
-            };
-            set.grens_stand[i] = helder;
-            if let Ok(mut g) = grenzen.get_mut(grens) {
-                if grens_anders || helder != vorig {
-                    let ringen = v.grenzen.iter().find(|(c, _)| *c == p).map(|(_, r)| r.as_slice()).unwrap_or_default();
-                    let alpha = GRENS_GEDIMD + (GRENS_DEKKING - GRENS_GEDIMD) * vloei(helder);
-                    let _ = gizmos.insert(&g.handle, grensbeeld(ringen, stijl.grens, alpha));
-                }
-                let breedte = (GRENS + (GRENS_GEKOZEN - GRENS) * lift / LIFT) * set.schaal;
-                if g.line_config.width != breedte {
-                    g.line_config.width = breedte;
                 }
             }
         }
@@ -1333,77 +1275,8 @@ fn werk_legenda_en_labels_bij(
 mod tests {
     use super::*;
 
-    fn geometrie() -> &'static Kaartgeometrie {
-        static G: std::sync::LazyLock<Kaartgeometrie> =
-            std::sync::LazyLock::new(|| Kaartgeometrie::uit_json(kaart::KAARTBESTAND).unwrap());
-        &G
-    }
-
-    fn vorm(code: &str) -> &'static Gemeentevorm {
-        geometrie().gemeenten.iter().find(|g| g.code == code).unwrap()
-    }
-
-    /// De oppervlakte van een bovenvlak uit zijn driehoeken (km², positief als ze van boven tegen
-    /// de klok in lopen).
-    fn oppervlakte((p, d): &(Vec<[f32; 3]>, Vec<u32>)) -> f64 {
-        d.chunks(3)
-            .map(|t| {
-                let [a, b, c] = [t[0], t[1], t[2]].map(|i| p[i as usize]);
-                // van boven gezien: x naar rechts, -z naar boven
-                let (ax, ay, bx, by, cx, cy) = (a[0], -a[2], b[0], -b[2], c[0], -c[2]);
-                f64::from((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2.0
-            })
-            .sum()
-    }
-
     #[test]
-    fn de_kaart_heeft_341_gemeenten_met_een_bovenvlak_en_wanden() {
-        let g = geometrie();
-        assert_eq!(g.gemeenten.len(), 341);
-        assert_eq!(g.grenzen.len(), 12);
-        let driehoeken: usize = g.gemeenten.iter().map(|v| v.boven.1.len() / 3).sum();
-        assert_eq!(driehoeken, 100_804);
-        for v in &g.gemeenten {
-            assert!(!v.boven.1.is_empty() && !v.wand.2.is_empty(), "{}", v.code);
-            assert!(v.boven.0.iter().all(|p| p[1] == DIKTE));
-            assert!(Onderdeel::PROVINCIES.contains(&v.provincie), "{}", v.code);
-            assert!(oppervlakte(&v.boven) > 0.0, "{}: bovenvlak kijkt omhoog", v.code);
-        }
-    }
-
-    #[test]
-    fn de_waddeneilanden_en_de_enclaves_van_baarle_nassau_zijn_er() {
-        // Texel, Vlieland, Terschelling, Ameland en Schiermonnikoog
-        for code in ["GM0448", "GM0096", "GM0093", "GM0060", "GM0088"] {
-            assert!(oppervlakte(&vorm(code).boven) > 10.0, "{code}");
-        }
-        // Baarle-Nassau heeft gaten (Baarle-Hertog): de wanden lopen ook langs de gaten, en het
-        // bovenvlak is kleiner dan de buitenringen
-        let baarle = vorm("GM0744");
-        let ringen: usize = baarle.wand.0.len() / 4;
-        assert!(ringen > 100, "randstukken langs buitenring en gaten: {ringen}");
-        let bestand: Bestand = serde_json::from_str(kaart::KAARTBESTAND).unwrap();
-        let b = bestand.gemeenten.iter().find(|g| g.code == "GM0744").unwrap();
-        let gaten: usize = b.polygonen.iter().map(|v| v.ringen.len() - 1).sum();
-        assert_eq!(gaten, 22);
-        assert_eq!(b.polygonen.len(), 9);
-        let buiten: f64 = b
-            .polygonen
-            .iter()
-            .map(|v| {
-                let r = &v.ringen[0];
-                (0..r.len()).map(|i| {
-                    let (a, c) = (r[i], r[(i + 1) % r.len()]);
-                    a[0] * c[1] - c[0] * a[1]
-                }).sum::<f64>() / 2.0 / 1e6
-            })
-            .sum();
-        let boven = oppervlakte(&baarle.boven);
-        assert!(boven < buiten - 1.0, "de gaten zijn open: {boven} tegen {buiten}");
-    }
-
-    #[test]
-    fn de_andere_provincies_vervagen_naar_de_zee() {
+    fn de_andere_provincies_verliezen_hun_partijkleur() {
         let stijl = Kaartstijl::default();
         let rood: Kleur = "#c4122f".parse().unwrap();
         let vol = eindkleur(Some(rood), false, &stijl);
@@ -1412,7 +1285,7 @@ mod tests {
         let zee = lineair(stijl.zee);
         let afstand = |a: LinearRgba, b: LinearRgba| (a.red - b.red).abs() + (a.green - b.green).abs() + (a.blue - b.blue).abs();
         assert!(afstand(gedimd, zee) < afstand(vol, zee) * 0.25, "gedimd naar de zee");
-        assert!((gedimd.red - gedimd.green).abs() < (vol.red - vol.green).abs() * 0.2, "grijs");
+        assert_eq!(gedimd, eindkleur(None, true, &stijl), "geen vleug van de uitslag");
         // zonder cijfers: neutraal, een kwart naar de zee
         let leeg = eindkleur(None, false, &stijl);
         assert!(afstand(leeg, lineair(stijl.neutraal)) > 0.0 && afstand(leeg, zee) < afstand(lineair(stijl.neutraal), zee));
@@ -1433,7 +1306,10 @@ mod tests {
         k.provincies.insert(Onderdeel::PV27, groen);
         k.gemeenten.insert("GM0344".into(), rood);
         let nl = doelkleuren(&gemeenten, &k, None, &stijl);
-        assert!(nl.iter().all(|&c| c == lineair(groen)), "heel Nederland: per Provincie");
+        assert!(nl[..3].iter().all(|&c| c == lineair(groen)), "heel Nederland: per Provincie");
+        assert_eq!(nl.len(), 3 + 12, "en daarna de Provincies zelf");
+        assert_eq!(nl[3 + 6], lineair(groen), "de rand van Utrecht");
+        assert_eq!(nl[3], eindkleur(None, false, &stijl), "de rand van Groningen, zonder cijfers");
         let utrecht = doelkleuren(&gemeenten, &k, Some(Onderdeel::PV26), &stijl);
         assert_eq!(utrecht[0], lineair(rood), "gemeente met cijfers");
         assert_eq!(utrecht[1], eindkleur(None, false, &stijl), "gemeente nog niet binnen: neutraal");
