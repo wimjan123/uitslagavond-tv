@@ -1,6 +1,6 @@
 //! Tracking op beeld: waar staat en kijkt de camera, alleen uit het videobeeld.
 //!
-//! Er is één [`Referentie`]: een breed beeld van de studio waarvan de camera bekend is, met de
+//! Er is minstens één [`Referentie`]: een breed beeld van de studio waarvan de camera bekend is, met de
 //! afstand van elk punt dat vaststaat (0 voor mensen, ledschermen en andere dingen die bewegen).
 //! Daaruit kiest de [`Tracker`] een paar honderd herkenbare punten. In elk videobeeld zoekt hij die
 //! op en rekent hij uit bij welke camera ze op die plek staan.
@@ -101,22 +101,43 @@ const VOLGEND: f64 = 0.25;
 const ZOEK_ELKE: u32 = 10;
 
 pub struct Tracker {
+    /// Van alle referenties achter elkaar; `van` zegt per referentie welke van haar zijn.
     punten: Vec<zoeken::Punt>,
-    referentie: Referentie,
-    klein: zoeken::Klein,
+    van: Vec<std::ops::Range<usize>>,
+    referenties: Vec<Referentie>,
+    klein: Vec<zoeken::Klein>,
     opstelling: Opstelling,
     vorige: Option<Kijk>,
     daarvoor: Option<Kijk>,
     gemist: u32,
+    /// Op welke referentie hij nu leunt. Nooit op twee tegelijk: de een past altijd net iets anders
+    /// dan de ander, en dan tellen haar punten als tegenbewijs.
+    actief: usize,
+    /// Welke referentie bij het zoeken aan de beurt is.
+    zoekbeurt: usize,
     /// Het vorige beeld op een paar duizend plekken, om een knip te herkennen.
     steekproef: Vec<u8>,
 }
 
+/// Een punt van de referentie dat in een beeld is teruggevonden.
+#[derive(Clone, Copy, Debug)]
+pub struct Waarneming {
+    pub punt: usize,
+    pub pixel: DVec2,
+}
+
 impl Tracker {
-    pub fn nieuw(referentie: Referentie, opstelling: Opstelling) -> Self {
-        let punten = zoeken::kies_punten(&referentie);
-        let klein = zoeken::Klein::van(&referentie);
-        Tracker { punten, referentie, klein, opstelling, vorige: None, daarvoor: None, gemist: 0, steekproef: Vec::new() }
+    /// Met één of meer referenties. De eerste is de plek van een camera op een statief.
+    pub fn nieuw(referenties: Vec<Referentie>, opstelling: Opstelling) -> Self {
+        assert!(!referenties.is_empty(), "minstens één referentie");
+        let (mut punten, mut van) = (Vec::new(), Vec::new());
+        for (i, r) in referenties.iter().enumerate() {
+            let begin = punten.len();
+            zoeken::kies_punten(r, i, &mut punten);
+            van.push(begin..punten.len());
+        }
+        let klein = referenties.iter().map(zoeken::Klein::van).collect();
+        Tracker { punten, van, referenties, klein, opstelling, vorige: None, daarvoor: None, gemist: 0, actief: 0, zoekbeurt: 0, steekproef: Vec::new() }
     }
 
     /// Hoeveel herkenbare punten de referentie heeft.
@@ -124,9 +145,21 @@ impl Tracker {
         self.punten.len()
     }
 
+    /// Per punt uit welke referentie het komt, waar het daarin staat en waar in de studio.
+    pub fn punten(&self) -> impl Iterator<Item = (usize, DVec2, DVec3)> + '_ {
+        self.punten.iter().map(|p| (p.referentie, p.pixel, p.plek))
+    }
+
+    /// Alle punten die in dit beeld te vinden zijn binnen `straal` pixels van waar ze bij deze camera
+    /// horen, ook als ze niet precies passen.
+    pub fn waarnemingen(&self, beeld: &Beeld, kijk: &Kijk, straal: i32) -> Vec<Waarneming> {
+        let (gezien, _) = zoeken::zoek_punten(&self.punten, &self.referenties, beeld, kijk, straal, usize::MAX, false);
+        gezien.into_iter().map(|g| Waarneming { punt: g.nummer, pixel: g.pixel }).collect()
+    }
+
     /// Vergeet de vorige beelden, bijvoorbeeld na een knip.
     pub fn opnieuw(&mut self) {
-        (self.vorige, self.daarvoor, self.gemist) = (None, None, 0);
+        (self.vorige, self.daarvoor, self.gemist, self.zoekbeurt) = (None, None, 0, 0);
     }
 
     /// Zoekt de camera bij dit videobeeld.
@@ -140,11 +173,21 @@ impl Tracker {
             (v, _) => v,
         };
         let gevonden = verwacht
-            .and_then(|k| self.pas(beeld, k, &[(10, 60), (2, 260)], VOLGEND))
-            // een ruk aan de camera: ruimer zoeken vanaf de laatste stand
-            .or_else(|| self.vorige.and_then(|k| self.pas(beeld, k, &[(40, 90), (10, 120), (2, 260)], 0.5)))
+            .and_then(|k| self.pas(self.actief, beeld, k, &[(10, 60), (2, 260)], VOLGEND))
+            // een ruk aan de camera: ruimer zoeken vanaf de laatste stand. Of hij is zo ver in- of
+            // uitgezoomd dat een andere referentie nu beter past.
+            .or_else(|| {
+                let k = self.vorige?;
+                let (n, eerst) = (self.referenties.len(), self.actief);
+                let (i, o) = (0..n).map(|i| (eerst + i) % n).find_map(|i| Some((i, self.pas(i, beeld, k, &[(40, 90), (10, 120), (2, 260)], 0.5)?)))?;
+                self.actief = i;
+                Some(o)
+            })
             // kwijt: niet elk beeld overal zoeken, want dat duurt langer dan een beeld
-            .or_else(|| (self.gemist < 3 || self.gemist.is_multiple_of(ZOEK_ELKE)).then(|| self.zoek_overal(beeld)).flatten());
+            .or_else(|| {
+                let snel = self.gemist < 2 * self.referenties.len() as u32;
+                (snel || self.gemist.is_multiple_of(ZOEK_ELKE)).then(|| self.zoek_overal(beeld)).flatten()
+            });
         if let Some((kijk, punten, fout_px)) = gevonden {
             self.daarvoor = self.vorige.filter(|_| self.gemist == 0);
             self.vorige = Some(kijk);
@@ -158,7 +201,7 @@ impl Tracker {
                 Meting { status: Status::Onzeker, kijk, punten: 0, fout_px: 0.0 }
             }
             _ => {
-                let kijk = self.vorige.unwrap_or(self.referentie.kijk);
+                let kijk = self.vorige.unwrap_or(self.referenties[0].kijk);
                 (self.vorige, self.daarvoor) = (None, None);
                 Meting { status: Status::Kwijt, kijk, punten: 0, fout_px: 0.0 }
             }
@@ -179,29 +222,33 @@ impl Tracker {
         knip
     }
 
-    fn zoek_overal(&self, beeld: &Beeld) -> Option<(Kijk, usize, f64)> {
-        let verhouding = beeld.breedte as f64 / beeld.hoogte as f64;
+    /// Zoekt in één referentie; de volgende keer is de volgende aan de beurt.
+    fn zoek_overal(&mut self, beeld: &Beeld) -> Option<(Kijk, usize, f64)> {
         let rijdt = self.opstelling == Opstelling::Rijdt;
-        self.klein
-            .zoek(beeld, &self.referentie.kijk, verhouding, rijdt)
+        let i = self.zoekbeurt % self.referenties.len();
+        self.zoekbeurt += 1;
+        let gevonden = self.klein[i]
+            .zoek(beeld, &self.referenties[i].kijk, &self.punten[self.van[i].clone()], rijdt)
             .into_iter()
-            .filter_map(|k| self.pas(beeld, k, &[(48, 160), (24, 160), (8, 200), (2, 260), (2, 261)], if rijdt { 0.5 } else { 0.45 }))
+            .filter_map(|k| self.pas(i, beeld, k, &[(48, 160), (24, 160), (8, 200), (2, 260), (2, 261)], if rijdt { 0.5 } else { 0.45 }))
             // veel punten die precies passen; een verkeerde stand past altijd net niet
-            .max_by(|a, b| (a.1 as f64 / (0.1 + a.2)).total_cmp(&(b.1 as f64 / (0.1 + b.2))))
+            .max_by(|a, b| (a.1 as f64 / (0.1 + a.2)).total_cmp(&(b.1 as f64 / (0.1 + b.2))))?;
+        self.actief = i;
+        Some(gevonden)
     }
 
-    /// Verfijnt een geschatte camera in stappen: per stap hoeveel pixels rond elk punt hij zoekt,
+    /// Verfijnt een geschatte camera op één referentie, in stappen: per stap hoeveel pixels rond elk punt hij zoekt,
     /// en hoeveel punten. Aan het eind moet `deel` van wat er te zien hoort te zijn ook passen.
-    fn pas(&self, beeld: &Beeld, begin: Kijk, stappen: &[(i32, usize)], deel: f64) -> Option<(Kijk, usize, f64)> {
+    fn pas(&self, referentie: usize, beeld: &Beeld, begin: Kijk, stappen: &[(i32, usize)], deel: f64) -> Option<(Kijk, usize, f64)> {
         let mut kijk = begin;
         let mut uit = None;
         let opnieuw = deel > VOLGEND;
         for (i, &(straal, hoeveel)) in stappen.iter().enumerate() {
             let laatste = i + 1 == stappen.len();
-            let (gezien, te_zien) = zoeken::zoek_punten(&self.punten, &self.referentie, beeld, &kijk, straal, hoeveel, opnieuw && straal > 2);
+            let (gezien, te_zien) = zoeken::zoek_punten(&self.punten[self.van[referentie].clone()], &self.referenties, beeld, &kijk, straal, hoeveel, opnieuw && straal > 2);
             // rijen lampjes lijken op elkaar: wie de camera nog zoekt, let daar niet op
             let grens = if laatste { 1.0 } else { 0.1 * f64::from(straal) + 0.8 };
-            let o = oplossen::los_op(&gezien, &kijk, self.referentie.kijk.positie, self.opstelling, grens, beeld, !opnieuw, laatste)?;
+            let o = oplossen::los_op(&gezien, &kijk, self.referenties[0].kijk.positie, self.opstelling, grens, beeld, !opnieuw, laatste)?;
             // een toevallige oplossing past bij een deel van de punten, een goede bij de meeste
             let genoeg = if laatste { (gezien.len() * 13 / 20).max((te_zien as f64 * deel) as usize).max(MIN_PUNTEN) } else { (gezien.len() / 4).max(8) };
             if o.1 < genoeg || (laatste && o.2 > if opnieuw && self.opstelling == Opstelling::Rijdt { 0.7 } else { MAX_FOUT }) {

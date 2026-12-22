@@ -1,12 +1,18 @@
 //! Tekent waar het AR-paneel komt te staan in een los beeld, om een treffer met het oog te keuren:
 //!
-//!     cargo run --release -p tracking --example teken -- <beeld> <pakket> <referentie> <uit.png>
+//!     cargo run --release -p tracking --example teken -- <beeld> <pakket> <referenties> <uit.png>
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let (referentie, grijs) = lees(std::path::Path::new(&a[1]), &a[2]);
-    let mut t = tracking::Tracker::nieuw(referentie, tracking::Opstelling::Rijdt);
-    let m = t.volg(&grijs(std::path::Path::new(&a[0])));
+    let (referenties, grijs) = lees(std::path::Path::new(&a[1]), &a[2]);
+    let aantal = referenties.len();
+    let mut t = tracking::Tracker::nieuw(referenties, tracking::Opstelling::Rijdt);
+    let beeld = grijs(std::path::Path::new(&a[0]));
+    // elke zoekbeurt probeert de volgende referentie
+    let Some(m) = (0..aantal).map(|_| t.volg(&beeld)).find(|m| m.status == tracking::Status::Vast) else {
+        eprintln!("niet herkend, dus niets getekend");
+        std::process::exit(1);
+    };
     println!("{:?}, {} punten, {:.2} px", m.status, m.punten, m.fout_px);
     let mut b = image::open(&a[0]).expect("beeld").to_rgb8();
     let mut lijn = |p: [f64; 3], q: [f64; 3], kleur: [u8; 3]| {

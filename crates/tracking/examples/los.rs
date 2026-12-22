@@ -1,14 +1,22 @@
-//! Zoekt in elk beeld apart, om te zien welke shots bij een referentie horen.
+//! Zoekt in losse beelden, elk zonder voorgeschiedenis, om te zien welke shots bij een referentie
+//! horen. Leest paden van de invoer en schrijft per treffer een regel:
+//!
+//!     ls beelden/*.jpg | cargo run --release -p tracking --example los -- <pakket> <referenties> [rijdt]
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let (referentie, grijs) = lees(std::path::Path::new(&a[1]), &a[2]);
-    let mut t = tracking::Tracker::nieuw(referentie, if a.iter().any(|a| a == "rijdt") { tracking::Opstelling::Rijdt } else { tracking::Opstelling::Statief });
-    for i in 0..a[3].parse::<usize>().unwrap() {
+    let (referenties, grijs) = lees(std::path::Path::new(&a[0]), &a[1]);
+    let (begin, aantal) = (referenties[0].kijk.positie, referenties.len());
+    let mut t = tracking::Tracker::nieuw(referenties, if a.iter().any(|a| a == "rijdt") { tracking::Opstelling::Rijdt } else { tracking::Opstelling::Statief });
+    for pad in std::io::stdin().lines().map_while(Result::ok) {
         t.opnieuw();
-        let m = t.volg(&grijs(&std::path::Path::new(&a[0]).join(format!("{i:04}.png"))));
+        let b = grijs(std::path::Path::new(&pad));
+        // elke referentie komt een keer aan de beurt
+        let m = (0..aantal).map(|_| t.volg(&b)).find(|m| m.status == tracking::Status::Vast);
+        let Some(m) = m else { continue };
         if m.status == tracking::Status::Vast {
-            let p = m.kijk.in_beeld([-0.44, 1.25, 0.1].into(), 1920, 1080).unwrap_or_default();
-            println!("{i} {} punten, {:.2} px, zoom {:.3}, paneel op {:.0},{:.0}", m.punten, m.fout_px, m.kijk.half, p.x, p.y);
+            let d = m.kijk.positie - begin;
+            println!("{pad} {} {:.2} {:.3} {:.2} {:.2} {:.2}", m.punten, m.fout_px, m.kijk.half, d.x, d.y, d.z);
         }
     }
 }

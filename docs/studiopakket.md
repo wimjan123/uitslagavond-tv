@@ -43,7 +43,7 @@ De map bevat `studio.json` en per camerastand twee bestanden:
 
 ## Bewegende camera's
 
-Een camera met bewegend beeld heeft een video en een referentie. Met de referentie zoekt de [tracking](adr/0008-tracking-op-beeld-in-de-renderer.md) in elk videobeeld waar de camera staat.
+Een camera met bewegend beeld heeft een video en een of meer referenties. Daarmee zoekt de [tracking](adr/0008-tracking-op-beeld-in-de-renderer.md) in elk videobeeld waar de camera staat.
 
 ```json
 "referenties": [
@@ -61,7 +61,7 @@ Een camera met bewegend beeld heeft een video en een referentie. Met de referent
     "naam": "Draait en zoomt",
     "video": "camera-1.mp4",
     "fps": 50,
-    "referentie": "tafel",
+    "referenties": ["tafel"],
     "rijdt": false,
     "stand": { "positie": [2.1, 1.7, 6.5], "draai": 0.31, "helling": -0.007, "beeldhoek": 0.257 }
   }
@@ -69,6 +69,7 @@ Een camera met bewegend beeld heeft een video en een referentie. Met de referent
 ```
 
 - **Referentie:** één scherp beeld waarvan de camera bekend is. Neem hem breed, zodat alles erop staat waar de camera naartoe kan draaien. In de dieptekaart is alles wat kan bewegen 0: mensen, ledschermen, glazen, stoelen en ook een zenderlogo. Zet bij een camera die rijdt ook glanzende vlakken op 0, zoals een tafelblad: een spiegeling schuift dan mee. Op een vaste plek staan spiegelingen stil en helpen ze juist. Op die plekken zoekt de tracking niet.
+- **Meer referenties:** zoomt een camera ver in en uit, of staat hij in het ene shot ergens anders dan in het andere, geef hem dan per kader een referentie. De tracking leunt steeds op één ervan en stapt over als die niet meer past. Zoeken duurt per extra referentie langer. Bij een camera op een vaste plek geldt de plek van de eerste.
 - **`rijdt`:** `false` voor een camera op een vaste plek die draait en zoomt. Dat is nauwkeuriger en sneller terug te vinden. Bij `true` mag hij ook van zijn plek; dan moeten de afstanden in de referentie kloppen.
 - **`stand`** van een camera is ongeveer waar hij staat. De tracking bepaalt de echte stand.
 - De video is 16:9 en gaat naar 1080p. De Renderer leest hem met `ffmpeg` en speelt hem in een lus.
@@ -76,5 +77,16 @@ Een camera met bewegend beeld heeft een video en een referentie. Met de referent
 Meten hoe goed de tracking is, met beelden waarvan de echte camera bekend is:
 
 ```sh
-cargo run --release -p tracking --example meet -- <map met beelden en echt.json> <pakket> <referentie> [rijdt] [los]
+cargo run --release -p tracking --example meet -- <map met beelden en echt.json> <pakket> <referenties> [rijdt] [los]
 ```
+
+### Afstanden verbeteren met echte beelden
+
+Een model van de studio klopt nooit precies. Rijdt de camera, dan raakt de tracking daardoor beelden kwijt. Met een reeks echte beelden van die camera, van verschillende momenten, zijn de afstanden te verbeteren:
+
+```sh
+ls beelden/*.jpg | cargo run --release -p tracking --example waarneem -- <pakket> <referenties> w.json
+python3 scripts/ijk-referentie.py w.json <pakket> <referenties> <nieuwe map>
+```
+
+Begin altijd bij het model en doe dit één keer. Ga niet af op de fout in pixels die de tracking zelf meldt: bijna alle punten liggen op de achterwand, en die kunnen perfect passen terwijl de voorgrond tientallen pixels verkeerd ligt. Kijk met `teken` naar iets op de voorgrond dat niet meetelt, zoals de rand van de tafel, en houd een deel van de beelden apart om op te toetsen.

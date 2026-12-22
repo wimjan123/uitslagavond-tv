@@ -6,17 +6,23 @@ use crate::{Beeld, Kijk, Referentie};
 
 /// Een punt in de studio dat goed te herkennen is.
 pub struct Punt {
+    /// Zijn plaats in de lijst van de tracker.
+    pub nummer: usize,
+    /// Uit welke referentie het komt.
+    pub referentie: usize,
     pub plek: DVec3,
     /// Twee punten ernaast op hetzelfde vlak, voor hoe het stukje beeld vervormt.
     naast: [DVec3; 2],
     /// De plek in de referentie.
-    pixel: DVec2,
+    pub pixel: DVec2,
     /// Of het er in de buurt maar één keer is.
     uniek: bool,
 }
 
 /// Een punt dat in het videobeeld is teruggevonden.
+#[derive(Clone)]
 pub struct Gezien {
+    pub nummer: usize,
     pub plek: DVec3,
     pub pixel: DVec2,
     /// Hoe goed het stukje beeld lijkt, 0 tot 1.
@@ -31,11 +37,11 @@ const PER_VAK: usize = 3;
 const STAP: f64 = 6.0;
 const LIJKT: f32 = 0.72;
 
-pub fn kies_punten(r: &Referentie) -> Vec<Punt> {
+/// Voegt de herkenbare punten van een referentie toe aan de lijst.
+pub fn kies_punten(r: &Referentie, referentie: usize, punten: &mut Vec<Punt>) {
     let (b, h) = (r.beeld.breedte, r.beeld.hoogte);
     let marge = HALF as usize + 4;
     let diepte = |x: usize, y: usize| r.diepte[y * b + x];
-    let mut punten = Vec::new();
     for vy in (marge..h - marge).step_by(VAK) {
         for vx in (marge..b - marge).step_by(VAK) {
             let mut beste: Vec<(f32, usize, usize)> = Vec::new();
@@ -66,11 +72,10 @@ pub fn kies_punten(r: &Referentie) -> Vec<Punt> {
                     r.kijk.punt(DVec2::new(i as f64 + 0.5, j as f64 + 0.5), f64::from(diepte(i, j)), b, h)
                 };
                 let s = STAP as i32;
-                punten.push(Punt { plek: op(0, 0), naast: [op(s, 0), op(0, s)], pixel, uniek: !herhaalt(&r.beeld, x, y) });
+                punten.push(Punt { nummer: punten.len(), referentie, plek: op(0, 0), naast: [op(s, 0), op(0, s)], pixel, uniek: !herhaalt(&r.beeld, x, y) });
             }
         }
     }
-    punten
 }
 
 /// De kleinste eigenwaarde van de structuur rond een pixel: hoog bij een hoek, laag langs een lijn.
@@ -123,7 +128,7 @@ fn vast_en_vlak(r: &Referentie, x: usize, y: usize) -> bool {
 
 /// Zoekt elk zichtbaar punt binnen `straal` pixels van waar het bij deze camera hoort te staan.
 /// Hooguit `hoeveel` punten, gelijk verdeeld. Geeft ook hoeveel punten er te zien hadden moeten zijn.
-pub fn zoek_punten<'a>(punten: &'a [Punt], r: &Referentie, beeld: &Beeld, kijk: &Kijk, straal: i32, hoeveel: usize, uniek: bool) -> (Vec<Gezien>, usize) {
+pub fn zoek_punten<'a>(punten: &'a [Punt], r: &[Referentie], beeld: &Beeld, kijk: &Kijk, straal: i32, hoeveel: usize, uniek: bool) -> (Vec<Gezien>, usize) {
     let te_zien: Vec<&'a Punt> = punten
         .iter()
         .filter(|p| p.uniek || !uniek)
@@ -136,7 +141,7 @@ pub fn zoek_punten<'a>(punten: &'a [Punt], r: &Referentie, beeld: &Beeld, kijk: 
     let gemiddeld = te_zien.iter().map(ver).sum::<f64>() / te_zien.len().max(1) as f64;
     let (dichtbij, verweg): (Vec<&'a Punt>, Vec<&'a Punt>) = te_zien.into_iter().partition(|p| ver(p) < 0.8 * gemiddeld);
     let kies = |p: &[&'a Punt], n: usize| -> Vec<&'a Punt> { p.iter().step_by(p.len().div_ceil(n.max(1)).max(1)).copied().collect() };
-    let mut gekozen = kies(&dichtbij, hoeveel / 2);
+    let mut gekozen = kies(&dichtbij, hoeveel.div_ceil(2));
     gekozen.extend(kies(&verweg, hoeveel - gekozen.len()));
     let draden = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
     let deel = gekozen.len().div_ceil(draden).max(1);
@@ -150,7 +155,7 @@ pub fn zoek_punten<'a>(punten: &'a [Punt], r: &Referentie, beeld: &Beeld, kijk: 
     (gezien, gekozen.len())
 }
 
-fn zoek(p: &Punt, r: &Referentie, beeld: &Beeld, kijk: &Kijk, straal: i32) -> Option<Gezien> {
+fn zoek(p: &Punt, r: &[Referentie], beeld: &Beeld, kijk: &Kijk, straal: i32) -> Option<Gezien> {
     let (b, h) = (beeld.breedte, beeld.hoogte);
     let midden = kijk.in_beeld(p.plek, b, h)?;
     let marge = f64::from(HALF + 3);
@@ -169,7 +174,7 @@ fn zoek(p: &Punt, r: &Referentie, beeld: &Beeld, kijk: &Kijk, straal: i32) -> Op
     for (k, w) in stuk.iter_mut().enumerate() {
         let (dx, dy) = ((k % ZIJDE) as f64 - f64::from(HALF), (k / ZIJDE) as f64 - f64::from(HALF));
         let q = p.pixel + ix * dx + iy * dy;
-        *w = r.beeld.tussen(q.x as f32, q.y as f32)?;
+        *w = r[p.referentie].beeld.tussen(q.x as f32, q.y as f32)?;
     }
     let kracht = normaliseer(&mut stuk)?;
     if kracht < 3.0 {
@@ -206,7 +211,7 @@ fn zoek(p: &Punt, r: &Referentie, beeld: &Beeld, kijk: &Kijk, straal: i32) -> Op
     let mut plek = DVec2::new(f64::from(beste.1) + 0.5, f64::from(beste.2) + 0.5);
     let gelijkenis = verfijn(&stuk, beeld, &mut plek)?;
     (gelijkenis > LIJKT && (plek - midden).length() < f64::from(straal) * 1.5 + 1.5)
-        .then_some(Gezien { plek: p.plek, pixel: plek, gelijkenis: f64::from(gelijkenis) })
+        .then_some(Gezien { nummer: p.nummer, plek: p.plek, pixel: plek, gelijkenis: f64::from(gelijkenis) })
 }
 
 /// Trekt het gemiddelde eraf en maakt de lengte 1. Geeft de spreiding.
@@ -356,7 +361,8 @@ impl Klein {
 
     /// Probeert richtingen en zoomstanden binnen de referentie en geeft de best passende camera's,
     /// de beste eerst.
-    pub fn zoek(&self, video: &Beeld, r: &Kijk, verhouding: f64, rijdt: bool) -> Vec<Kijk> {
+    pub fn zoek(&self, video: &Beeld, r: &Kijk, punten: &[Punt], rijdt: bool) -> Vec<Kijk> {
+        let verhouding = video.breedte as f64 / video.hoogte as f64;
         let grof = video.verklein((video.breedte / 96).max(1));
         let fijn = video.verklein((video.breedte / 240).max(1));
         let mut gokken = Vec::new();
@@ -384,15 +390,40 @@ impl Klein {
             uit
         };
         let elke = (self.punten.len() / 700).max(1);
-        let mut kandidaten = samen(gokken, &|g| (self.score(&grof, &g.kijk(r), elke), g));
-        kandidaten.truncate(24);
+        // Een egaal stuk wand lijkt overal op. Een stand telt pas mee als er genoeg herkenbare punten
+        // in beeld zijn om hem straks ook te kunnen controleren.
+        let genoeg = |k: &Kijk| {
+            let te_zien = |p: &&Punt| {
+                k.in_beeld(p.plek, video.breedte, video.hoogte)
+                    .is_some_and(|q| q.x > 0.0 && q.y > 0.0 && q.x < video.breedte as f64 && q.y < video.hoogte as f64)
+            };
+            punten.iter().filter(te_zien).take(crate::MIN_PUNTEN * 3 / 2).count() == crate::MIN_PUNTEN * 3 / 2
+        };
+        let gescoord = samen(gokken, &|g| {
+            let k = g.kijk(r);
+            (if genoeg(&k) { self.score(&grof, &k, elke) } else { -1.0 }, g)
+        });
+        // de beste, maar geen vijf keer bijna dezelfde
+        let mut kandidaten: Vec<(f32, Gok)> = Vec::new();
+        for (s, g) in gescoord {
+            let half = r.half * g.0[2];
+            let nieuw = |k: &(f32, Gok)| {
+                (k.1.0[0] - g.0[0]).abs() > 0.15 * half * verhouding || (k.1.0[1] - g.0[1]).abs() > 0.2 * half || (k.1.0[2] / g.0[2]).ln().abs() > 0.15
+            };
+            if s > 0.0 && kandidaten.iter().all(nieuw) {
+                kandidaten.push((s, g));
+                if kandidaten.len() == 24 {
+                    break;
+                }
+            }
+        }
         // de beste stap voor stap beter, eerst in het grove beeld en dan in het fijnere
         let assen = if rijdt { 6 } else { 3 };
         let mut begin: Vec<Gok> = kandidaten.into_iter().map(|k| k.1).collect();
         if rijdt {
             // dezelfde richting, bekeken vanaf plekken eromheen
             let midden = 1.0 / 7.0;
-            begin.truncate(8);
+            begin.truncate(12);
             begin = begin
                 .iter()
                 .flat_map(|g| {
@@ -406,7 +437,7 @@ impl Klein {
                 })
                 .collect();
         }
-        let mut beste = samen(begin, &|g| {
+        let beste = samen(begin, &|g| {
             let mut g = g;
             let mut s = -1.0;
             for (beeld, elke, begin, eind) in [(&grof, elke, 1.0, 0.24), (&fijn, elke / 2 + 1, 0.4, 0.06)] {
@@ -437,7 +468,16 @@ impl Klein {
             }
             (s, g)
         });
+        // ook hier: verschillende standen, zodat één verkeerde top niet alles vult
+        let mut anders: Vec<(f32, Gok)> = Vec::new();
+        for b in beste {
+            let ver = |k: &(f32, Gok)| (k.1.0[0] - b.1.0[0]).abs() + (k.1.0[1] - b.1.0[1]).abs() > 0.01 || (k.1.0[2] / b.1.0[2]).ln().abs() > 0.02 || (3..6).any(|i| (k.1.0[i] - b.1.0[i]).abs() > 0.15);
+            if anders.iter().all(ver) {
+                anders.push(b);
+            }
+        }
+        let mut beste = anders;
         beste.truncate(if rijdt { 8 } else { 4 });
-        beste.into_iter().filter(|(s, _)| *s > 0.5).map(|(_, g)| g.kijk(r)).collect()
+        beste.into_iter().filter(|(s, _)| *s > 0.4).map(|(_, g)| g.kijk(r)).filter(|k| genoeg(k)).collect()
     }
 }

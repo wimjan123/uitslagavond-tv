@@ -307,10 +307,10 @@ fn speel_camera(
         }
         let (Some(map), Some(p)) = (&bron.map, &bron.pakket) else { continue };
         let Some(c) = p.cameras.iter().find(|c| c.nummer == nummer) else { continue };
-        match pakket::lees_referentie(map, p, &c.referentie) {
-            Ok(referentie) => {
+        match c.referenties.iter().map(|r| pakket::lees_referentie(map, p, r)).collect::<Result<Vec<_>, _>>() {
+            Ok(referenties) => {
                 let opstelling = if c.rijdt { tracking::Opstelling::Rijdt } else { tracking::Opstelling::Statief };
-                let feed = feed::Feed::start(nummer, &map.join(&c.video), c.fps, referentie, opstelling);
+                let feed = feed::Feed::start(nummer, &map.join(&c.video), c.fps, referenties, opstelling);
                 bron.feeds.push(Lopend { feed, video: None, meting: None, ongebruikt: 0.0 });
             }
             Err(e) => {

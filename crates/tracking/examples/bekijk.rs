@@ -1,17 +1,19 @@
 //! Laat zien wat de tracker van een map met beelden maakt, zonder dat de echte stand bekend is:
 //!
-//!     cargo run --release -p tracking --example bekijk -- <map> <pakket> <referentie> <aantal> [uit.csv] [rijdt]
+//!     cargo run --release -p tracking --example bekijk -- <map> <pakket> <referenties> <aantal> [uit.csv] [rijdt]
 
 use std::path::Path;
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let (referentie, _) = lees(Path::new(&a[1]), &a[2]);
-    let mut t = tracking::Tracker::nieuw(referentie, if a.iter().any(|a| a == "rijdt") { tracking::Opstelling::Rijdt } else { tracking::Opstelling::Statief });
+    let (referenties, _) = lees(Path::new(&a[1]), &a[2]);
+    let mut t = tracking::Tracker::nieuw(referenties, if a.iter().any(|a| a == "rijdt") { tracking::Opstelling::Rijdt } else { tracking::Opstelling::Statief });
     println!("{} punten in de referentie", t.aantal_punten());
     let mut regels = String::new();
-    for i in 0..a[3].parse::<usize>().unwrap() {
-        let b = image::open(Path::new(&a[0]).join(format!("{i:04}.png"))).expect("beeld").to_luma8();
+    let mut paden: Vec<_> = std::fs::read_dir(&a[0]).expect("map").map(|p| p.expect("bestand").path()).filter(|p| p.extension().is_some_and(|e| e == "png" || e == "jpg")).collect();
+    paden.sort();
+    for (i, pad) in paden.iter().take(a[3].parse().unwrap()).enumerate() {
+        let b = image::open(pad).expect("beeld").to_luma8();
         let nu = std::time::Instant::now();
         let m = t.volg(&tracking::Beeld::nieuw(b.width() as usize, b.height() as usize, b.into_raw()));
         let ms = nu.elapsed().as_secs_f64() * 1000.0;

@@ -41,14 +41,14 @@ impl Drop for Feed {
 }
 
 impl Feed {
-    pub fn start(nummer: u16, video: &Path, fps: f64, referentie: Referentie, opstelling: Opstelling) -> Feed {
+    pub fn start(nummer: u16, video: &Path, fps: f64, referenties: Vec<Referentie>, opstelling: Opstelling) -> Feed {
         let (stuur, ontvang) = sync_channel(2);
         let stop = Arc::new(AtomicBool::new(false));
         let (video, gestopt) = (video.to_path_buf(), stop.clone());
         std::thread::Builder::new()
             .name(format!("camera-{nummer}"))
             .spawn(move || {
-                let mut tracker = Tracker::nieuw(referentie, opstelling);
+                let mut tracker = Tracker::nieuw(referenties, opstelling);
                 info!("camera {nummer}: {} herkenbare punten", tracker.aantal_punten());
                 while !gestopt.load(Ordering::Relaxed) {
                     if let Err(e) = speel(&video, fps, &mut tracker, &stuur, &gestopt) {
