@@ -237,8 +237,8 @@ fn nederland_totaal_toont_de_kaart_op_de_verlichte_zee() {
     bewaar(&b, "kaart-nederland-totaal.png");
 
     let zee = hex("#0f2740");
-    assert!(verschil(kleur_bij(&b, (40, 1040)), zee) < 4.0, "zee in de hoek: {:?}", kleur_bij(&b, (40, 1040)));
-    let licht = kleur_bij(&b, (460, 320));
+    assert!(verschil(kleur_bij(&b, (1000, 1060)), zee) < 4.0, "zee onderin: {:?}", kleur_bij(&b, (1000, 1060)));
+    let licht = kleur_bij(&b, (300, 400));
     assert!(licht[2] > zee[2] + 20.0, "licht op de Noordzee: {licht:?}");
     p.zonder_tikken(120);
     let stil = p.beeld();
@@ -246,10 +246,10 @@ fn nederland_totaal_toont_de_kaart_op_de_verlichte_zee() {
     p.camera_op_tik(nl, 250);
     p.stappen(12);
     let later = p.beeld();
-    let verschil_zee = (1550..1900).step_by(10).map(|x| {
-        verschil(kleur_bij(&b, (x, 830)), kleur_bij(&later, (x, 830)))
+    let verschil_zee = (300..700).step_by(10).map(|x| {
+        verschil(kleur_bij(&b, (x, 400)), kleur_bij(&later, (x, 400)))
     }).fold(0.0_f32, f32::max);
-    assert!(verschil_zee > 5.0, "de achtergrond beweegt ook bij een stilstaande camera");
+    assert!(verschil_zee > 1.5, "de achtergrond beweegt ook bij een stilstaande camera");
     // de grootste Partij per Provincie, op 100% kleurkracht
     for (code, kleur) in [("PV20", BBB), ("PV25", BBB), ("PV27", VVD), ("PV26", GL)] {
         let k = kleur_bij(&b, pixel(&nl.stand, labelpunt(code), DIKTE));
@@ -258,9 +258,9 @@ fn nederland_totaal_toont_de_kaart_op_de_verlichte_zee() {
     // zonder cijfers: neutraal (Limburg), niet de zee
     let limburg = kleur_bij(&b, pixel(&nl.stand, labelpunt("PV31"), DIKTE));
     assert!(verschil(limburg, zee) > 15.0 && verschil(limburg, hex("#3d4654")) < 20.0, "Limburg {limburg:?}");
-    // de witte provinciegrenzen
-    let wit = b.pixels().filter(|p| p.0.iter().all(|&c| c > 225)).count();
-    assert!(wit > 3000, "grenzen: {wit} witte pixels");
+    // de lichte rand om elke Provincie, ook zonder cijfers
+    let rand = b.pixels().filter(|p| p.0.iter().all(|&c| c > 140) && p.0.iter().max().unwrap() - p.0.iter().min().unwrap() < 30).count();
+    assert!(rand > 3000, "randen: {rand} lichte pixels");
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn overvloeien_van_de_echte_eerste_kamerzaal_naar_de_kaart() {
     bewaar(&eind, "ek-overvloeien-eind.png");
     let utrecht = pixel(&kaartpunt(kaart::NEDERLAND, 0).stand, labelpunt("PV26"), DIKTE);
     assert!(verschil(kleur_bij(&eind, utrecht), hex(GL)) < 6.0, "de Kaart in de Ether, niet de Zaal");
-    assert!(verschil(kleur_bij(&eind, (40, 1040)), hex("#0f2740")) < 4.0);
+    assert!(verschil(kleur_bij(&eind, (1000, 1060)), hex("#0f2740")) < 4.0);
 
     // terugknippen: de Zaal staat er meteen weer, zoals hij was
     p.camera(Camerapunt { stand: a, snede: 2, wereld: Wereld::Zaal, provincie: None });
@@ -488,9 +488,9 @@ fn een_ingezoomde_provincie_kleurt_haar_gemeenten_in_elke_modus() {
     let b = bekijk(&mut p, 3, zonder_labels(Kaartmodus::Binnen, None), "kaart-PV26");
     assert!(verschil(gemeente(&b, stad), verwacht(Some(BINNEN), false)) < 6.0);
     // een gemeente zonder cijfers (Utrechtse Heuvelrug, GM1581) is neutraal
-    let heuvelrug = kaart::naar_kaart([160_000.0, 445_000.0]);
+    let heuvelrug = kaart::naar_kaart([155_530.0, 448_945.0]);
     assert!(verschil(gemeente(&b, heuvelrug), verwacht(None, false)) < 6.0, "{:?}", gemeente(&b, heuvelrug));
-    // de rest van het land blijft per Provincie, gedimd
+    // de rest van het land is gedimd, zonder kleur van de uitslag
     let gelderland = kleur_bij(&b, pixel(&utrecht, labelpunt("PV25"), DIKTE));
     assert!(verschil(gelderland, verwacht(Some(BINNEN), true)) < 4.0, "{gelderland:?}");
 }

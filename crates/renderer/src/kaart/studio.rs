@@ -9,35 +9,13 @@ use bevy::prelude::*;
 use gedeeld::kaart::{DIKTE, LIFT};
 use image::{DynamicImage, GrayImage, RgbaImage};
 
-/// De wand vangt linksboven het sleutellicht en loopt naar de voet donker weg.
-pub(super) fn wandlicht(punten: &[[f32; 3]], normalen: &[[f32; 3]]) -> Vec<[f32; 4]> {
-    punten
-        .iter()
-        .zip(normalen)
-        .map(|(p, n)| {
-            let licht = (0.46 - 0.28 * n[0] - 0.12 * n[2]) * (0.26 + 0.74 * p[1] / DIKTE);
-            [licht * 0.88, licht * 0.96, licht * 1.08, 1.0]
-        })
-        .collect()
+/// De vloer onder het land, veel groter dan ooit in beeld komt. De shader tekent erop in beeldruimte.
+pub(super) fn vloer() -> Mesh {
+    Plane3d::default().mesh().size(6000.0, 6000.0).build()
 }
 
-/// Twee brede lichtbundels op de vloer. Buiten de lichtbundels sluit de kleur
-/// precies aan op de achtergrond van de camera, ook bij een vrije camerarit.
-pub(super) fn vloer() -> Mesh {
-    let mut vlak = Plane3d::default().mesh().size(900.0, 900.0).subdivisions(95).build();
-    let punten = vlak.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
-    let kleuren: Vec<_> = punten
-        .iter()
-        .map(|&[x, _, z]| {
-            let spot = |x: f32, z: f32| (1.0 - x * x - z * z).max(0.0).powi(3);
-            let links = spot((x + 80.0) / 300.0, (z + 96.0) / 270.0);
-            let rechts = spot((x - 120.0) / 235.0, (z - 80.0) / 250.0);
-            [1.0 + 1.2 * links + rechts, 1.0 + 3.2 * links + 0.95 * rechts, 1.0 + 2.45 * links + 1.4 * rechts, 1.0]
-        })
-        .collect();
-    vlak.insert_attribute(Mesh::ATTRIBUTE_COLOR, kleuren);
-    vlak
-}
+/// Een schaduw in een blauwe studio is donkerblauw, niet zwart.
+const SCHADUW: LinearRgba = LinearRgba::rgb(0.004, 0.006, 0.022);
 
 pub(super) struct Schaduw {
     vlak: Handle<Mesh>,
@@ -73,8 +51,8 @@ impl Schaduw {
                 rij[paar[0]..paar[1]].fill(255);
             }
         }
-        let zacht = image::imageops::fast_blur(&masker, 6.0);
-        let rgba = RgbaImage::from_fn(pixels.x, pixels.y, |x, y| image::Rgba([0, 0, 0, zacht[(x, y)][0]]));
+        let zacht = image::imageops::fast_blur(&masker, 8.0);
+        let rgba = RgbaImage::from_fn(pixels.x, pixels.y, |x, y| image::Rgba([255, 255, 255, zacht[(x, y)][0]]));
         let mut beeld = Image::from_dynamic(DynamicImage::ImageRgba8(rgba), false, RenderAssetUsages::RENDER_WORLD);
         beeld.sampler = ImageSampler::linear();
         Self {
@@ -93,7 +71,7 @@ impl Schaduw {
     ) -> (Entity, Handle<StandardMaterial>) {
         let mat = materialen.add(StandardMaterial {
             unlit: true,
-            base_color: Color::WHITE.with_alpha(if op_zee { 0.85 } else { 0.0 }),
+            base_color: SCHADUW.with_alpha(if op_zee { 0.72 } else { 0.0 }).into(),
             base_color_texture: Some(self.masker.clone()),
             alpha_mode: AlphaMode::Blend,
             ..default()
@@ -113,7 +91,7 @@ impl Schaduw {
 
     pub(super) fn verplaats(&self, t: &mut Transform, mat: &mut StandardMaterial, lift: f32) {
         t.translation = self.midden + Vec3::new(0.6 * lift, DIKTE + 0.02, 0.9 * lift);
-        mat.base_color.set_alpha(0.82 * lift / LIFT);
+        mat.base_color.set_alpha(0.66 * lift / LIFT);
     }
 }
 
@@ -130,10 +108,14 @@ pub(super) fn achtergrond(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Achtergrond>::default());
 }
 
-#[derive(Asset, TypePath, bevy::render::render_resource::AsBindGroup, Clone, Debug)]
+/// De achtergrond in sRGB: de zee met de fase van de beweging, en de gloed met hoe sterk de
+/// glasscherven zijn (0 tot 1).
+#[derive(Asset, TypePath, bevy::render::render_resource::AsBindGroup, Clone, Debug, Default)]
 pub(super) struct Achtergrond {
     #[uniform(0)]
     pub zee_fase: Vec4,
+    #[uniform(0)]
+    pub gloed_scherven: Vec4,
 }
 
 impl Material for Achtergrond {

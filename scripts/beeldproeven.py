@@ -34,7 +34,7 @@ def groepen(pad):
         return {"stijl", "kaart", "keten"}
     if pad in {"scripts/renderer-beeld.sh", "crates/server/src/main.rs", "crates/server/src/lib.rs"}:
         return {"keten"}
-    if pad.startswith(("assets/kaart-", "zaal/", "crates/server/src/camera.")):
+    if pad.startswith(("assets/kaart", "zaal/", "crates/server/src/camera.")):
         return {"kaart"}
     if not pad.startswith(("crates/renderer/", "crates/gedeeld/")):
         return set()

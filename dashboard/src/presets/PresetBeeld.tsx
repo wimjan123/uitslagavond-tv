@@ -7,22 +7,25 @@ import { plekNaam } from "../regie/beeldtekst";
 import { provincieVan, wereldVan } from "../regie/kaart";
 import type { Cijfers } from "../typen/Cijfers";
 import type { Kaartbeeld } from "../typen/Kaartbeeld";
+import type { Kaartstijl } from "../typen/Kaartstijl";
 import type { Onderdeel } from "../typen/Onderdeel";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
 import type { Svgkaart } from "../typen/Svgkaart";
+import { STANDAARD_STIJL } from "../typen/standaardStijl";
 import { Schets } from "./Schets";
 
-const GEEN_CIJFERS = "#33496b";
-const BINNEN = "#d6eefb";
+// de server vult de standaard altijd helemaal in
+const STANDAARD = STANDAARD_STIJL.kaart!;
 
 /** De kleur van een Provincie op het kleine beeld; de schalen per Partij blijven hier neutraal. */
-function provinciekleur(cijfers: Cijfers, kb: Kaartbeeld | undefined, o: Onderdeel): string {
+function provinciekleur(cijfers: Cijfers, kb: Kaartbeeld | undefined, stijl: Kaartstijl, o: Onderdeel): string {
   const set = kb && hoogsteSet(setsIn(cijfers, o));
-  if (!set) return GEEN_CIJFERS;
-  if (kb.modus !== "GrootstePartij") return BINNEN;
+  if (!set) return stijl.neutraal;
+  const binnen = stijl.binnen ?? STANDAARD.binnen!;
+  if (kb.modus !== "GrootstePartij") return binnen;
   const [grootste] = Object.entries(set.zetels).sort((a, b) => b[1] - a[1])[0] ?? [];
-  return cijfers.partijen.find((p) => p.sleutel === grootste)?.kleur ?? BINNEN;
+  return cijfers.partijen.find((p) => p.sleutel === grootste)?.kleur ?? binnen;
 }
 
 export const PresetBeeld = memo(function PresetBeeld({ preset: p, stand, kaart }: { preset: Preset; stand: Stand; kaart: Svgkaart | null }) {
@@ -31,17 +34,18 @@ export const PresetBeeld = memo(function PresetBeeld({ preset: p, stand, kaart }
   }
   if (kaart && (p.kaartbeeld || (p.standpunt && wereldVan(stand, p.standpunt) === "Kaart"))) {
     const [x, y, b, h] = kaart.view_box;
+    const stijl = stand.stijl.kaart ?? STANDAARD;
     const uitgelicht = provincieVan(stand, p.standpunt);
     return (
-      <svg className="schets" viewBox={`${x} ${y - h * 0.06} ${b} ${h * 1.12}`} role="img" aria-label="Klein beeld: Kaart van Nederland" style={{ background: stand.stijl.kleuren.vlak }}>
+      <svg className="schets" viewBox={`${x} ${y - h * 0.06} ${b} ${h * 1.12}`} role="img" aria-label="Klein beeld: Kaart van Nederland" style={{ background: stijl.zee }}>
         {kaart.provincies.map((q) => (
           <path
             key={q.code}
             d={q.pad}
             fillRule="evenodd"
-            fill={provinciekleur(stand.cijfers, p.kaartbeeld, q.code)}
+            fill={provinciekleur(stand.cijfers, p.kaartbeeld, stijl, q.code)}
             opacity={uitgelicht && uitgelicht !== q.code ? 0.35 : 1}
-            stroke={stand.stijl.kleuren.vlak}
+            stroke={stijl.zee}
             strokeWidth={1}
             vectorEffect="non-scaling-stroke"
           />

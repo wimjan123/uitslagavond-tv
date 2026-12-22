@@ -37,6 +37,28 @@ Een gemeentelijk vlak heeft daarnaast `driehoeken`. Dit is een vlakke lijst met 
 
 Neem `svg_view_box` over als SVG-`viewBox` met de vier getallen gescheiden door spaties. Zet `svg_pad` in `d` van één `<path>` per gebied en gebruik `fill-rule="evenodd"` voor de gaten. De padcoördinaten zijn al `[x, -y]`. Koppel klik- en tikinteractie aan de `code` van het pad. Gebruik de detailgeometrie als je een RD-punt op de Videowand wilt opzoeken.
 
+## De 3D-vormen
+
+[assets/kaartvorm-2027.bin](../assets/kaartvorm-2027.bin) bevat de blokken die de Renderer tekent. Maak het opnieuw na een wijziging van het kaartbestand:
+
+```sh
+uv run --script scripts/kaart-naar-vorm.py
+```
+
+Het script trekt 260 meter naad van elke Provincie af, maakt de hoeken rond en laat eilanden en gaten kleiner dan 2,5 km² weg. De kleine Belgische enclaves in Baarle-Nassau zijn daardoor dicht. Daarna maakt het een ronde rand van 800 meter en snijdt het de gemeenten uit het bovenvlak. Dezelfde invoer geeft hetzelfde bestand.
+
+Het bestand begint met `KV01` en het aantal vormen. Alle getallen zijn little-endian. Elke vorm heeft:
+
+| Bytes | Betekenis |
+| --- | --- |
+| 7 | Code van de gemeente of Provincie, of `BUREN`, aangevuld met nullen |
+| 1 | `0` bovenvlak, `1` rand, `2` zijwand, `3` gemeentegrenzen |
+| 4 en 4 | Aantal punten en aantal indices |
+| 10 per punt | x en y vanaf RD (155 000, 463 000) in stappen van 12,5 meter, hoogte in meters onder de bovenkant (`i16`), normaal (3 × `i8`) en een lege byte. Lager dan -1000 staat op de vloer. |
+| 2 per index | Driehoeken, tegen de klok in van buiten gezien |
+
 ## Bronvermelding
 
 Kaart © Kadaster / CBS, CBS Gebiedsindelingen. Vereenvoudigd, getrianguleerd en aangepast voor de herindeling van 2027. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+Buurlanden: [Natural Earth](https://www.naturalearthdata.com/) 5.1.2, publiek domein.
