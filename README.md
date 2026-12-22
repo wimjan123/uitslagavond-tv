@@ -37,6 +37,7 @@ target/debug/uitslagavond-renderer --rol voorbeeld --server 127.0.0.1:7400 --zaa
 target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --volledig-scherm      # aan het aanraakscherm
 ```
 
+- **AR in de studio** (Provinciale Staten): geef de server en de Renderers met `--studio <map>` (of `UITSLAGAVOND_STUDIO`) hetzelfde [Studiopakket](docs/studiopakket.md). In `/uitzending` staat dan de keuze **AR in de studio**: kies wat er op het paneel komt en vanaf welke camera, en zet het live met Take.
 - Zonder `--zaal` (of `UITSLAGAVOND_ZAAL`) tekent de Renderer alleen de graphics op een effen achtergrond.
 - Open `http://<server>:7400/` en vul de eerste keer een naam voor de Werkplek (zonder inlog) en de sleutel in. Het dashboard heeft drie schermen, elk met een eigen adres dat je op een laptop kunt vastzetten:
   - `/uitzending` voor de regie: klik een Preset of Provincie aan (of toets 1 tot en met 9) om hem klaar te zetten, en zet hem live met Take of spatie. X haalt uit beeld, B zet nieuwe cijfers live, Enter toont nooit iets.

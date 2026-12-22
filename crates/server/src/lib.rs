@@ -139,6 +139,15 @@ impl Server {
         inst: Instellingen,
         profielen: gedeeld::uitzendmodus::Zaalprofielen,
     ) -> anyhow::Result<Server> {
+        Self::start_met_studio(inst, profielen, None).await
+    }
+
+    /// Met de virtuele studio uit een Studiopakket, voor AR.
+    pub async fn start_met_studio(
+        inst: Instellingen,
+        profielen: gedeeld::uitzendmodus::Zaalprofielen,
+        studio: Option<gedeeld::ar::Studio>,
+    ) -> anyhow::Result<Server> {
         anyhow::ensure!(
             profielen.eerste_kamer.stoelaantal == 75 && profielen.eerste_kamer.meerderheid == 38,
             "het zaalprofiel voor Provinciale Staten moet 75 Stoelen en Meerderheid 38 hebben"
@@ -163,6 +172,7 @@ impl Server {
         );
         begin.stand.zaalprofielen = profielen;
         begin.stand.gebruik_zaalprofiel(profiel);
+        begin.stand.gebruik_studio(studio);
         begin.stand.herbereken_doorrekening(begin.volgnummer);
         begin.stand.herbereken_coalitiecontext();
         let (uitzending, _) = watch::channel(begin.clone());

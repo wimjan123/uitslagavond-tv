@@ -843,6 +843,10 @@ pub enum Bloksoort {
     Kolommengrafiek {
         letter: Letterkeuze,
         naamletter: Letterkeuze,
+        /// Op een glazen plaat met de partijlogo's op de as (zonder logo de korte naam in een
+        /// cirkel) en het verschil in groen of rood boven de Zetels, zonder omtrek.
+        #[serde(default)]
+        glas: bool,
     },
     /// De Kabinetsteller: de Zetels van het Kabinet in de Eerste Kamer richting de Meerderheid
     /// (38), en met `tweede_kamer` ook in de zittende Tweede Kamer richting 76. Per Kamer het
@@ -1060,6 +1064,10 @@ pub enum Tekstbron {
     Coalitieregel,
     /// Aantal Zetels en Meerderheid uit het zaalprofiel.
     Zaalzetels,
+    /// Het onderdeel van de set met zijn Zetels: "Noord-Holland, 55 zetels".
+    Onderdeelzetels,
+    /// De naam van de set, met "verschil met" en de vergelijkingsset als die er is.
+    SetMetVergelijking,
     Persoonsnaam,
     PartijVanPersoon,
 }
@@ -1497,6 +1505,8 @@ pub enum Inhoud {
         kolommen: Vec<Zeteldeel>,
         /// De naam van de vergelijkingsset, voor de uitleg bij de omtrek.
         vergelijking: Option<String>,
+        /// Per kolom het partijlogo, voor de grafiek op glas. `None`: de gewone grafiek.
+        logos: Option<Vec<Option<String>>>,
         letter: String,
         naamletter: String,
         tekstkleur: Kleur,
@@ -2045,6 +2055,22 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             coalitie::namen(&korte)
         }
         Tekstbron::Coalitieregel => telling().regel(),
+        Tekstbron::Onderdeelzetels => set()
+            .map(|s| {
+                let naam = match s.onderdeel {
+                    crate::Onderdeel::TweedeKamer => "Tweede Kamer".to_owned(),
+                    crate::Onderdeel::EersteKamer => "Eerste Kamer".to_owned(),
+                    o => crate::kaart::indeling().provincies.iter().find(|p| p.code == o).map(|p| p.naam.clone()).unwrap_or_default(),
+                };
+                format!("{naam}, {} zetels", s.zetels.values().map(|z| u32::from(*z)).sum::<u32>())
+            })
+            .unwrap_or_default(),
+        Tekstbron::SetMetVergelijking => set()
+            .map(|s| match vorige_set().filter(|v| v.id != s.id) {
+                Some(v) => format!("{}, verschil met {}", s.label, v.label),
+                None => s.label.clone(),
+            })
+            .unwrap_or_default(),
         Tekstbron::Zaalzetels => format!("{totaal_zetels} zetels · meerderheid {meerderheid}"),
         Tekstbron::Persoonsnaam => i
             .persoon
@@ -2301,7 +2327,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 vlakkleur: stijl.kleur(Stijlkleur::Vlak),
             }
         }
-        Bloksoort::Kolommengrafiek { letter, naamletter } => {
+        Bloksoort::Kolommengrafiek { letter, naamletter, glas } => {
             let tegen = set().zip(vorige_set()).filter(|(s, v)| s.id != v.id);
             let regels = tegen
                 .and_then(|(s, v)| cijfers.winst_en_verlies_tegen(&s.id, &v.id))
@@ -2321,7 +2347,9 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                     k
                 })
                 .collect();
+            let logo = |d: &Zeteldeel| d.partij.as_deref().and_then(|p| cijfers.partij(p)).and_then(|p| p.logo.clone());
             Inhoud::Kolommengrafiek {
+                logos: glas.then(|| kolommen.iter().map(logo).collect()),
                 kolommen,
                 vergelijking: tegen.map(|(_, v)| v.label.clone()),
                 letter: letter.in_stijl(stijl),
@@ -2570,6 +2598,7 @@ pub fn vaste_sjablonen() -> Vec<Sjabloon> {
         zetelbalk_sjabloon(),
         twee_sets(),
         uitslag_per_partij(),
+        provincie_in_staven(),
         winst_en_verlies(),
         partij_uitgelicht(),
         coalitie_in_de_zaal(),
@@ -2587,6 +2616,8 @@ pub const ZETELVERDELING: &str = "zetelverdeling";
 pub const ZETELBALK: &str = "zetelbalk";
 pub const TWEE_SETS: &str = "twee-sets";
 pub const UITSLAG_PER_PARTIJ: &str = "uitslag-per-partij";
+/// De Uitslag per Partij van een Provincie: staven op glas naast haar Kaart.
+pub const PROVINCIE_IN_STAVEN: &str = "provincie-in-staven";
 pub const WINST_EN_VERLIES: &str = "winst-en-verlies";
 pub const PARTIJ_UITGELICHT: &str = "partij-uitgelicht";
 /// De `id`'s van de Sjablonen van de Coalitiebouwer.
@@ -3210,10 +3241,64 @@ fn uitslag_per_partij() -> Sjabloon {
                 soort: Bloksoort::Kolommengrafiek {
                     letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
                     naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
+                    glas: false,
                 },
                 kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
                 animatie: vervaag(200),
             },
+        ],
+        kleurovergang: None,
+    }
+}
+
+/// Provincie in staven: links de opgetilde Provincie, rechts op een glazen plaat haar uitslag als
+/// staande kolommen met de partijlogo's eronder en het verschil met de vergelijkingsset erboven.
+fn provincie_in_staven() -> Sjabloon {
+    let midden = |y, hoogte, bron, letter, grootte, kleur, na| Blok {
+        plek: plek(812, y, 982, hoogte),
+        soort: Bloksoort::Tekst { bron, letter: Letterkeuze::Stijl(letter), grootte, uitlijning: Uitlijning::Midden, een_regel: true },
+        kleur: Kleurkeuze::Stijl(kleur),
+        animatie: vervaag(na),
+    };
+    Sjabloon {
+        id: PROVINCIE_IN_STAVEN.into(),
+        naam: "Provincie in staven".into(),
+        groep: "Uitslagavond".into(),
+        snelheid: 100,
+        achtergrond: Achtergrond::Zaal,
+        stoelen: Stoelen::Gegevens,
+        standpunt: None,
+        blokken: vec![
+            Blok {
+                plek: plek(782, 72, 1042, 936),
+                soort: vlak_met(
+                    62,
+                    Some(Verloop {
+                        naar: Kleurkeuze::Stijl(Stijlkleur::Vlak),
+                        naar_dekking: 78,
+                        richting: 180,
+                        van: 0,
+                        tot: 60,
+                    }),
+                    0,
+                    Some(Rand { kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst), dekking: 45, dikte: 3 }),
+                    None,
+                ),
+                kleur: Kleurkeuze::Stijl(Stijlkleur::Achtergrond),
+                animatie: Animatie { erin: Erin::OpenenVanuitLijn, eruit: Eruit::SluitenNaarLijn, start_na_ms: 0 },
+            },
+            midden(100, 80, Tekstbron::Onderdeelzetels, Stijlletter::Kop, 56, Stijlkleur::Hoofd, 200),
+            Blok {
+                plek: plek(782, 196, 1042, 710),
+                soort: Bloksoort::Kolommengrafiek {
+                    letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
+                    naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
+                    glas: true,
+                },
+                kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
+                animatie: vervaag(200),
+            },
+            midden(930, 46, Tekstbron::SetMetVergelijking, Stijlletter::Tekst, 30, Stijlkleur::Tekst, 300),
         ],
         kleurovergang: None,
     }

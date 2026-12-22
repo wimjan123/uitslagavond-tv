@@ -28,6 +28,9 @@ struct Opties {
     /// Map met het zaalprofiel van de Eerste Kamer. Zonder map geldt het synthetische proefprofiel.
     #[arg(long, env = "UITSLAGAVOND_EERSTE_KAMER_ZAAL")]
     eerste_kamer_zaal: Option<PathBuf>,
+    /// Map met een Studiopakket: de virtuele studio waarin de AR-beelden staan.
+    #[arg(long, env = "UITSLAGAVOND_STUDIO")]
+    studio: Option<PathBuf>,
     /// Een JSON-invoerbestand of een map met JSON-bestanden voor partijlijst en sets.
     /// De server leest het bij elke wijziging opnieuw in.
     #[arg(long)]
@@ -70,7 +73,8 @@ async fn main() -> anyhow::Result<()> {
         .transpose()?.unwrap_or_else(gedeeld::zaalprofiel::standaard);
     let eerste_kamer = o.eerste_kamer_zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad)
         .transpose()?.unwrap_or_else(gedeeld::zaalprofiel::eerste_kamer_proef);
-    let server = Server::start_met_zaalprofielen(Instellingen {
+    let studio = o.studio.as_deref().map(gedeeld::ar::Studio::laad).transpose().map_err(anyhow::Error::msg)?;
+    let server = Server::start_met_studio(Instellingen {
         adres: o.adres,
         map: o.map,
         sleutel: o.sleutel,
@@ -83,7 +87,7 @@ async fn main() -> anyhow::Result<()> {
             peildatum: o.peildatum,
             debat_direct: Some(o.debat_direct),
         }),
-    }, gedeeld::uitzendmodus::Zaalprofielen { tweede_kamer: profiel, eerste_kamer })
+    }, gedeeld::uitzendmodus::Zaalprofielen { tweede_kamer: profiel, eerste_kamer }, studio)
     .await?;
     wacht_op_stop().await?;
     tracing::info!("stoppen");

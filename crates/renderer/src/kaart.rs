@@ -153,6 +153,34 @@ fn lees_kaartbestand() -> (BTreeMap<String, Onderdeel>, Vec<(Onderdeel, Vec<Vec<
     (b.gemeenten.into_iter().map(|g| (g.code, g.provincie)).collect(), omtrekken)
 }
 
+/// De vormen van een Provincie voor het AR-paneel: het bovenvlak van al haar gemeenten samen, de
+/// rand, de zijwand en de groeven.
+pub(crate) fn provincievormen() -> Vec<(Onderdeel, [Mesh; 4])> {
+    let (provincie_van, _) = lees_kaartbestand();
+    let mut boven: BTreeMap<Onderdeel, vormen::Vorm> = BTreeMap::new();
+    let mut delen = BTreeMap::new();
+    for v in vormen::lees() {
+        if let Some(p) = provincie_van.get(&v.naam) {
+            match boven.entry(*p) {
+                std::collections::btree_map::Entry::Vacant(leeg) => {
+                    leeg.insert(v);
+                }
+                std::collections::btree_map::Entry::Occupied(mut vol) => vol.get_mut().voeg_toe(v),
+            }
+        } else {
+            delen.insert((v.naam.clone(), v.soort as u8), v);
+        }
+    }
+    Onderdeel::PROVINCIES
+        .into_iter()
+        .map(|p| {
+            let mut deel = |s: Soort| delen.remove(&(format!("{p:?}"), s as u8)).expect("vorm in kaartvorm").mesh();
+            let [rand, zij, groeven] = [Soort::Rand, Soort::Zij, Soort::Groeven].map(&mut deel);
+            (p, [boven.remove(&p).expect("gemeenten in kaartvorm").mesh(), rand, zij, groeven])
+        })
+        .collect()
+}
+
 // ======================= kleuren =======================
 
 fn lineair(k: Kleur) -> LinearRgba {
@@ -181,7 +209,7 @@ pub fn eindkleur(kleur: Option<Kleur>, gedimd: bool, stijl: &Kaartstijl) -> Line
 }
 
 /// De kleur van de schuine rand bij een bovenvlak: lichter, met iets van de grenskleur.
-fn randkleur(c: LinearRgba, stijl: &Kaartstijl) -> LinearRgba {
+pub(crate) fn randkleur(c: LinearRgba, stijl: &Kaartstijl) -> LinearRgba {
     meng(c, lineair(stijl.grens), RAND_MENG)
 }
 
@@ -438,7 +466,7 @@ fn bouw_kaart(
         let knoop = commands
             .spawn((
                 UiTargetCamera(bron_camera),
-                GlobalZIndex(-1),
+                GlobalZIndex(-2),
                 Node {
                     position_type: PositionType::Absolute,
                     width: Val::Percent(100.0),
@@ -765,11 +793,10 @@ fn werk_kaart_bij(
         }
         set.zichtbaar = zichtbaar;
         // bij een overvloeier tussen Zaal en Kaart schuift de Kaart over de Zaal heen of eraf
-        let dekking = match overvloei.wereldwissel() {
-            Some((naar, f)) if ps && set.bron == Bron::Ether => {
-                if naar == Wereld::Kaart { f } else { 1.0 - f }
-            }
-            _ => f32::from(u8::from(zichtbaar)),
+        let dekking = if ps && set.bron == Bron::Ether {
+            overvloei.dekking(Wereld::Kaart, zichtbaar)
+        } else {
+            f32::from(u8::from(zichtbaar))
         };
         set.dekking = dekking;
         if let Ok((mut z, mut beeld)) = knopen.get_mut(set.knoop) {

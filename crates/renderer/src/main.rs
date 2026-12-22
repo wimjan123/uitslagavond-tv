@@ -18,6 +18,7 @@
 
 mod afwerking;
 mod animatie;
+mod ar;
 mod beeld;
 mod bestanden;
 mod blokken;
@@ -42,6 +43,8 @@ mod voorbeeld;
 mod vrijstaand;
 mod zaal;
 
+#[cfg(test)]
+mod proef_ar;
 #[cfg(test)]
 mod proef_beeld;
 #[cfg(test)]
@@ -103,6 +106,9 @@ struct Opties {
     /// Map met de Zaal uit `zaal/maak.sh`.
     #[arg(long, env = "UITSLAGAVOND_ZAAL")]
     zaal: Option<PathBuf>,
+    /// Map met het Studiopakket voor AR, hetzelfde als bij de server.
+    #[arg(long, env = "UITSLAGAVOND_STUDIO")]
+    studio: Option<PathBuf>,
     /// Meet zoveel seconden de tijd per beeld (zonder venster) en stop dan met een rapport.
     #[arg(long, requires = "zonder_venster", conflicts_with = "beeld")]
     meet: Option<u64>,
@@ -245,7 +251,7 @@ fn main() -> AppExit {
             volledig_scherm: o.volledig_scherm,
         });
     }
-    app.add_plugins(camera::CameraPlugin);
+    app.add_plugins((camera::CameraPlugin, ar::ArPlugin { studio: o.studio }));
     app.add_plugins(volging::VolgingPlugin {
         server: o.server,
         sleutel: o.sleutel,

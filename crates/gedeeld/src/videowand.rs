@@ -152,7 +152,7 @@ impl Stand {
 
     /// Zoomt in op een Provincie met haar PS-zetelbalk, of (zonder) terug naar heel Nederland.
     fn wand_op_provincie(&mut self, provincie: Option<Onderdeel>, h: &Herkomst) -> Result<(), Weigering> {
-        let (letter, zetelbalk) = self.provinciebeeld(provincie, h)?;
+        let (letter, zetelbalk) = self.provinciebeeld(provincie, false, h)?;
         let w = &mut self.videowand;
         w.stand = Wandstand::Kaart;
         w.standpunt = letter;

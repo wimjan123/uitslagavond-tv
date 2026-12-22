@@ -1407,6 +1407,28 @@ pub fn bouw_inhoud(
         ),
         Inhoud::Kolommengrafiek {
             kolommen,
+            logos: Some(logos),
+            letter,
+            naamletter,
+            tekstkleur,
+            naamkleur,
+            ..
+        } => bouw_staven_op_glas(
+            commands,
+            bestanden,
+            beelden,
+            knoop,
+            binnen,
+            Strookletters { cijfers: letter, naam: naamletter, tekst: kleur(*tekstkleur), naam_kleur: kleur(*naamkleur), vlak: k },
+            kolommen,
+            logos,
+            b,
+            h,
+            dekking,
+        ),
+        Inhoud::Kolommengrafiek {
+            kolommen,
+            logos: None,
             vergelijking,
             letter,
             naamletter,
@@ -2153,6 +2175,128 @@ fn bouw_kolommen(
             };
             let t = tekst_deel(commands, bestanden, onder, &tekst, l.cijfers, naam_g, kl, Uitlijning::Midden, dekking);
             commands.entity(t).insert(TextLayout::no_wrap());
+        }
+    }
+}
+
+/// De kleuren van winst en verlies boven een staaf: licht genoeg voor de donkere plaat.
+const WINST_OP_GLAS: Color = Color::srgb(0.36, 0.82, 0.55);
+const VERLIES_OP_GLAS: Color = Color::srgb(1.0, 0.36, 0.42);
+
+/// De Kolommengrafiek op een glazen plaat: per Partij een staaf op een as met haar logo erop, de
+/// Zetels erboven en daarboven het verschil met de vergelijkingsset.
+#[allow(clippy::too_many_arguments)]
+fn bouw_staven_op_glas(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    beelden: &Assets<Image>,
+    knoop: Entity,
+    binnen: Entity,
+    l: Strookletters,
+    kolommen: &[Zeteldeel],
+    logos: &[Option<String>],
+    b: f32,
+    h: f32,
+    dekking: f32,
+) {
+    if kolommen.is_empty() {
+        return;
+    }
+    let rand = 24.0;
+    let cw = (b - 2.0 * rand) / kolommen.len() as f32;
+    let bw = (cw * 0.56).min(96.0).round();
+    let logo = (cw * 0.98).min(84.0).round();
+    let letter = (cw * 0.62).clamp(24.0, 46.0).round();
+    // onder de as steekt het logo uit; boven de hoogste staaf passen de Zetels en het verschil
+    let as_y = (h - 34.0 - logo * 0.8).round();
+    let top = 30.0 + 2.5 * letter;
+    let hoogste = kolommen.iter().map(|d| d.zetels).max().unwrap_or(1).max(1);
+    let schaal = ((as_y - top) / f32::from(hoogste)).max(0.0);
+    let streep = |commands: &mut Commands, y: f32, hoog: f32, k: Color| {
+        commands.spawn((
+            ChildOf(binnen),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(rand * 0.5),
+                top: Val::Px(y.round()),
+                width: Val::Px(b - rand),
+                height: Val::Px(hoog),
+                ..default()
+            },
+            BackgroundColor(k.with_alpha(k.alpha() * dekking)),
+            Deel { kleur: k },
+        ));
+    };
+    for i in 1..=3 {
+        streep(commands, as_y - (as_y - top) * i as f32 / 3.0, 2.0, l.naam_kleur.with_alpha(0.22));
+    }
+    streep(commands, as_y, 3.0, l.naam_kleur);
+    for (i, d) in kolommen.iter().enumerate() {
+        let links = rand + i as f32 * cw;
+        let pk = kleur(d.kleur).with_alpha(f32::from(d.dekking) / 100.0);
+        // het verschil, de Zetels en de staaf staan samen op de as en groeien samen
+        let stapel = commands
+            .spawn((
+                ChildOf(binnen),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(links.round()),
+                    width: Val::Px(cw.round()),
+                    bottom: Val::Px(h - as_y),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ))
+            .id();
+        let mut getal = |commands: &mut Commands, tekst: &str, k: Color| {
+            let t = tekst_deel(commands, bestanden, stapel, tekst, l.cijfers, letter, k, Uitlijning::Midden, dekking);
+            commands.entity(t).insert((TextLayout::no_wrap(), bevy::text::LineHeight::RelativeToFont(1.12)));
+            t
+        };
+        if let Some(w) = d.winst.filter(|w| w.verschil != 0) {
+            let k = if w.verschil > 0 { WINST_OP_GLAS } else { VERLIES_OP_GLAS };
+            getal(commands, &winsttekst(w.verschil), k);
+        }
+        let zetels = getal(commands, "0", l.naam_kleur);
+        commands.spawn((
+            ChildOf(stapel),
+            Node { width: Val::Px(bw), height: Val::Px(0.0), ..default() },
+            BackgroundColor(pk.with_alpha(pk.alpha() * dekking)),
+            Deel { kleur: pk },
+            Groei {
+                doel: (f32::from(d.zetels) * schaal).round(),
+                start: 0.35 + i as f32 * 0.03,
+                duur: 0.8,
+                zetels: d.zetels,
+                getal: Some(zetels),
+            },
+        ));
+        let vak = commands
+            .spawn((
+                ChildOf(binnen),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px((links + (cw - logo) / 2.0).round()),
+                    top: Val::Px((as_y - logo * 0.2).round()),
+                    width: Val::Px(logo),
+                    height: Val::Px(logo),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+            ))
+            .id();
+        let beeld = logos.get(i).cloned().flatten().and_then(|n| beeld_of_wacht(commands, bestanden, knoop, &n));
+        if let Some(beeld) = beeld {
+            beeld_deel(commands, vak, beeld, beelden, logo, logo, false, dekking, 1.0);
+        } else {
+            // zonder logo: de korte naam in een cirkel in de partijkleur
+            commands.entity(vak).insert((BackgroundColor(pk.with_alpha(pk.alpha() * dekking)), Deel { kleur: pk }));
+            let g = (logo * 0.30).round();
+            let t = tekst_deel(commands, bestanden, vak, &d.kort, l.cijfers, g, leesbaar_op(d.kleur), Uitlijning::Midden, dekking);
+            commands.entity(t).insert((TextLayout::no_wrap(), Node { flex_shrink: 0.0, ..default() }, Krimp { grootte: g, breedte: logo * 0.84 }));
         }
     }
 }

@@ -27,17 +27,25 @@ pub struct Vorm {
     pub soort: Soort,
     pub punten: Vec<[f32; 3]>,
     pub normalen: Vec<[f32; 3]>,
-    pub driehoeken: Vec<u16>,
+    pub driehoeken: Vec<u32>,
 }
 
 impl Vorm {
+    /// Voegt een andere vorm toe, zodat ze samen één mesh zijn.
+    pub fn voeg_toe(&mut self, v: Vorm) {
+        let begin = self.punten.len() as u32;
+        self.punten.extend(v.punten);
+        self.normalen.extend(v.normalen);
+        self.driehoeken.extend(v.driehoeken.iter().map(|i| i + begin));
+    }
+
     pub fn mesh(self) -> Mesh {
         let licht: Vec<_> = self.punten.iter().zip(&self.normalen).map(|(p, n)| licht(self.soort, p[1], Vec3::from(*n))).collect();
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.punten)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normalen)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, licht)
-            .with_inserted_indices(Indices::U16(self.driehoeken))
+            .with_inserted_indices(Indices::U32(self.driehoeken))
     }
 }
 
@@ -82,7 +90,7 @@ pub fn lees() -> Vec<Vorm> {
                 v.punten.push([f32::from(i(0)) * EENHEID, y, -f32::from(i(2)) * EENHEID]);
                 v.normalen.push([n(6), n(8), -n(7)]);
             }
-            v.driehoeken.extend(b.neem(hoeken * 2).chunks_exact(2).map(|h| u16::from_le_bytes([h[0], h[1]])));
+            v.driehoeken.extend(b.neem(hoeken * 2).chunks_exact(2).map(|h| u32::from(u16::from_le_bytes([h[0], h[1]]))));
             v
         })
         .collect()
@@ -128,7 +136,7 @@ mod tests {
         v.driehoeken
             .chunks(3)
             .map(|t| {
-                let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(v.punten[usize::from(i)]));
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(v.punten[i as usize]));
                 (b - a).cross(c - a).y / 2.0
             })
             .sum()

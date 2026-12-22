@@ -179,6 +179,9 @@ pub enum NaAankomst {
         /// Snelheid in centimeter per seconde.
         cm_per_s: f32,
     },
+    /// Op een statief in de virtuele studio: de camera draait en zoomt, maar gaat niet van zijn
+    /// plek. Met `zweeft` doet hij dat vanzelf ([`crate::ar::zweef`]).
+    Statief { overscan: f32, zweeft: bool },
 }
 
 /// De toetsen voor eigen Standpunten, in de volgorde waarin een nieuw Standpunt ze krijgt.
@@ -1507,6 +1510,8 @@ impl Stand {
         let overgang = match wereld {
             Wereld::Zaal => CameraOvergang::default(),
             Wereld::Kaart => CameraOvergang { duur_s: crate::kaart::ZOOM_S, ..CameraOvergang::default() },
+            // de studio bestaat alleen vanaf de camera's van het pakket
+            Wereld::Studio => return Err(Weigering::VastStandpunt(self.camera.standpunt.clone())),
         };
         self.standpunten.push(Standpunt {
             letter,
@@ -1526,7 +1531,7 @@ impl Stand {
         let stand = geldige_stand(stand)?;
         let standpunt = self.standpunt_mut(letter)?;
         // de vaste Kaart-Standpunten rekent de server uit het kaartbestand
-        if standpunt.vast && standpunt.wereld == Wereld::Kaart {
+        if standpunt.vast && standpunt.wereld != Wereld::Zaal {
             return Err(Weigering::VastStandpunt(letter.into()));
         }
         standpunt.stand = stand;
@@ -1559,6 +1564,7 @@ impl Stand {
             let na = self.standpunten.iter().take_while(|s| s.vast).count();
             self.standpunten.splice(na..na, crate::kaart::standpunten().iter().cloned());
         }
+        self.ververs_studiostandpunten();
     }
 
     /// De eerste van J, K en L die geen eigen Standpunt en geen Camerarit heeft.

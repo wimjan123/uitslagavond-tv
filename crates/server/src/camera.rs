@@ -498,6 +498,9 @@ impl Beweging {
             let afstand = cm_per_s / 100.0 * geschoven(sec);
             stand.positie = self.klem(add(stand.positie, scale(norm(richting), afstand)), ruimte);
         }
+        if let NaAankomst::Statief { overscan, zweeft: true } = self.na_aankomst {
+            stand = gedeeld::ar::zweef(stand, overscan, (verstreken - self.tikken) as f32 / TIKKEN_PER_SECONDE as f32);
+        }
         stand
     }
 
@@ -525,7 +528,8 @@ impl Beweging {
         let na = match (&self.rit, self.na_aankomst) {
             (Some(r), _) if r.herhalen => return u64::MAX,
             (Some(r), _) => r.standen.len() as u64 - 1,
-            (None, NaAankomst::Stil) => 0,
+            (None, NaAankomst::Statief { zweeft: true, .. }) => return u64::MAX,
+            (None, NaAankomst::Stil | NaAankomst::Statief { .. }) => 0,
             (None, NaAankomst::Schuiven { .. }) => (SCHUIVEN_S * TIKKEN_PER_SECONDE as f32) as u64,
         };
         self.begin + self.tikken + na
@@ -722,7 +726,7 @@ impl Doel {
     /// De beweging erheen vanaf `van`, en of dat een knip is.
     fn beweging(&self, tik: u64, van: Camerastand, knip: bool, ruimte: &Ruimte) -> (Beweging, bool) {
         let (mut b, knipt) = self.beweging_in_de_zaal(tik, van, knip, ruimte);
-        b.kaart = self.wereld().0 == Wereld::Kaart;
+        b.kaart = self.wereld().0 != Wereld::Zaal;
         (b, knipt)
     }
 
@@ -771,12 +775,14 @@ impl Doel {
     /// klaargezette Camerarit (stilstaand, zodat de rit pas bij Take op Live begint; ADR 0005).
     fn beginbeeld(&self, tik: u64) -> Beweging {
         let mut b = self.beginbeeld_in_de_zaal(tik);
-        b.kaart = self.wereld().0 == Wereld::Kaart;
+        b.kaart = self.wereld().0 != Wereld::Zaal;
         b
     }
 
     fn beginbeeld_in_de_zaal(&self, tik: u64) -> Beweging {
         match self {
+            // het Voorbeeld staat stil, behalve in de studio: daar zie je of het paneel blijft staan
+            Doel::Standpunt(s) if s.wereld == Wereld::Studio => Beweging::knip(tik, s.stand, s.na_aankomst),
             Doel::Standpunt(s) => Beweging::knip(tik, s.stand, NaAankomst::Stil),
             Doel::Rit(r) => {
                 let baan = r.baan();
@@ -841,9 +847,12 @@ impl Spoor {
 
     /// Een stap van de Vrije camera, in de wereld waar hij staat.
     fn stap_vrij(&mut self, stuur: &Stuur, ruimte: &Ruimte) {
-        let ruimte = (self.wereld == Wereld::Zaal).then_some(ruimte);
+        let ruimte = (self.wereld != Wereld::Kaart).then_some(ruimte);
         if let Some(v) = &mut self.vrij {
             v.stap(stuur, ruimte);
+            if let (Wereld::Studio, NaAankomst::Statief { overscan, .. }) = (self.wereld, self.beweging.na_aankomst) {
+                v.stand = gedeeld::ar::op_statief(self.beweging.naar, overscan, v.stand);
+            }
         }
     }
 

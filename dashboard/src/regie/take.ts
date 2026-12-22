@@ -43,7 +43,7 @@ export function kanBijwerken(s: Stand): boolean {
 export function heeftIetsKlaar(s: Stand | undefined): boolean {
   if (!s) return false;
   const graphicVerandert = !!s.klaar && !klaarStaatInBeeld(s);
-  return graphicVerandert || !!s.klaar_stoelbeeld || !!s.klaar_kaartbeeld || !!s.camera.klaar_standpunt;
+  return graphicVerandert || !!s.klaar_stoelbeeld || !!s.klaar_kaartbeeld || !!s.klaar_ar || !!s.camera.klaar_standpunt;
 }
 
 export function kan(actie: TakeActie, s: Stand | undefined): boolean {
@@ -54,7 +54,7 @@ export function kan(actie: TakeActie, s: Stand | undefined): boolean {
     case "Bijwerken":
       return kanBijwerken(s) && !meerderheidSlaatOm(s);
     case "UitBeeld":
-      return !!s.ether;
+      return !!s.ether || !!s.ether_ar;
     case "KleurUit":
       return s.stoelkleuren.length > 0;
     case "SlaOpbouwOver":
@@ -64,7 +64,7 @@ export function kan(actie: TakeActie, s: Stand | undefined): boolean {
   }
 }
 
-type Klaarzetten = Extract<Opdracht, { soort: "ZetPresetKlaar" | "ZetProvincieKlaar" }>;
+type Klaarzetten = Extract<Opdracht, { soort: "ZetPresetKlaar" | "ZetProvincieKlaar" | "ZetArKlaar" }>;
 
 /** De keuze die nog onderweg is naar de server. */
 let onderweg: Promise<Antwoord> | null = null;

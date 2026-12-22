@@ -231,6 +231,17 @@ pub const VELD_GEGEVENS: &str = "gegevens";
 pub const VELD_VRIJE_REGEL: &str = "regel";
 
 impl Graphic {
+    /// De Uitslag per Partij van een Provincie staat naast haar Kaart, die van een Kamer over het
+    /// hele beeld.
+    fn sjabloon_uitslag_per_partij(&self) -> &'static str {
+        let onderdeel = self.zetelstand().map(|z| z.set.onderdeel);
+        if onderdeel.is_some_and(|o| crate::onderdeel::Onderdeel::PROVINCIES.contains(&o)) {
+            crate::sjabloon::PROVINCIE_IN_STAVEN
+        } else {
+            crate::sjabloon::UITSLAG_PER_PARTIJ
+        }
+    }
+
     /// Het vaste Sjabloon van deze Graphic en wat de Graphic erin invult.
     pub fn invulling(&self) -> crate::sjabloon::Invulling {
         let mut i = self.invulling_zonder_verloop();
@@ -305,7 +316,7 @@ impl Graphic {
                 let (sjabloon, vorige) = match self {
                     Graphic::Zetelbalk { .. } => (crate::sjabloon::ZETELBALK, None),
                     Graphic::UitslagPerPartij { cijfers, .. } => (
-                        crate::sjabloon::UITSLAG_PER_PARTIJ,
+                        self.sjabloon_uitslag_per_partij(),
                         cijfers.as_ref().and_then(|c| c.vorige.as_ref()).map(|v| v.id.clone()),
                     ),
                     _ => unreachable!(),
@@ -551,7 +562,7 @@ impl Graphic {
             Graphic::Persoonskaart { .. } => "persoonskaart",
             Graphic::Zetelbalk { .. } => s::ZETELBALK,
             Graphic::TweeSets { .. } => s::TWEE_SETS,
-            Graphic::UitslagPerPartij { .. } => s::UITSLAG_PER_PARTIJ,
+            Graphic::UitslagPerPartij { .. } => self.sjabloon_uitslag_per_partij(),
             Graphic::WinstEnVerlies { .. } => s::WINST_EN_VERLIES,
             Graphic::PartijUitgelicht { .. } => s::PARTIJ_UITGELICHT,
             Graphic::Coalitie { .. } => s::COALITIE,
