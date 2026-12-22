@@ -638,7 +638,7 @@ mod tests {
         let utrecht = labelpunt(&nl, Onderdeel::PV26, DIKTE);
         app.world_mut().resource_mut::<Standen>().huidig = Some(gedeeld::GenummerdeStand { volgnummer: 2, stand });
         app.world_mut().resource_mut::<Cameraplekken>().videowand =
-            Some(Camerapunt { stand: nl, snede: 0, wereld: Wereld::Kaart, provincie: None });
+            Some(Camerapunt { stand: nl, snede: 0, wereld: Wereld::Kaart, provincie: None, feed: None });
         let venster = app.world_mut().spawn_empty().id();
         let vinger = |phase, x: f32, y: f32| TouchInput { phase, position: Vec2::new(x, y), window: venster, force: None, id: 7 };
         app.world_mut().write_message(vinger(TouchPhase::Started, utrecht[0], utrecht[1]));

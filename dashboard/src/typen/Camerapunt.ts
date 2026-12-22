@@ -15,4 +15,9 @@ wereld?: Wereld,
 /**
  * Op de Kaart: de opgetilde Provincie van het Standpunt.
  */
-provincie?: Onderdeel, };
+provincie?: Onderdeel, 
+/**
+ * In de studio: de camera met bewegend beeld ([`crate::ar::Studiocamera`]). Dan bepaalt de
+ * Renderer de stand uit het beeld en is `stand` alleen het begin.
+ */
+feed?: number, };

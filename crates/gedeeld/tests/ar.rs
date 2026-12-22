@@ -1,13 +1,15 @@
 //! AR in de virtuele studio: klaarzetten, Take, een andere camera en weer weg.
 
-use gedeeld::ar::{Arbeeld, Studio, op_statief, zweef};
+use gedeeld::ar::{Arbeeld, LEDWAND_PX, Studio, camera_van_sleutel, op_statief, zweef};
 use gedeeld::camera::{Camerastand, NaAankomst};
 use gedeeld::cijfers::Invoer;
 use gedeeld::kaart::Wereld;
 use gedeeld::onderdeel::Onderdeel;
+use gedeeld::sjabloon::Inhoud;
 use gedeeld::{Graphic, Herkomst, Opdracht, Stand, Uitzendmodus, Weigering};
 
 const CIJFERS: &str = include_str!("../../../cijfers/repetitie-ps-2027/04-00-volledig/20-stand.json");
+const STEMWAARDEN: &str = include_str!("../../../cijfers/repetitie-ps-2027/15-stemwaarden.json");
 const PARTIJEN: &str = include_str!("../../../cijfers/repetitie-ps-2027/10-partijen.json");
 
 fn studio() -> Studio {
@@ -16,7 +18,9 @@ fn studio() -> Studio {
         "standen": [
             {"nummer": 3, "naam": "Totaal", "overscan": 1.15, "stand": {"positie": [0.0, 2.0, 8.0], "draai": 0.0, "helling": 0.0, "beeldhoek": 0.6}},
             {"nummer": 6, "naam": "Tafel", "overscan": 1.15, "stand": {"positie": [2.0, 1.7, 6.5], "draai": 0.3, "helling": 0.0, "beeldhoek": 0.26}}
-        ]
+        ],
+        "cameras": [{"nummer": 1, "naam": "Proefcamera", "stand": {"positie": [2.0, 1.7, 6.5], "draai": 0.3, "helling": 0.0, "beeldhoek": 0.26}}],
+        "ledwand": {"positie": [0.0, 1.75, -4.4], "breedte": 3.0, "hoogte": 2.0}
     }))
     .unwrap()
 }
@@ -28,10 +32,11 @@ impl Proef {
         let mut p = Proef(Stand::default(), 0);
         p.doe(Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }).unwrap();
         p.0.gebruik_studio(Some(studio()));
-        for json in [PARTIJEN, CIJFERS] {
+        for json in [PARTIJEN, STEMWAARDEN, CIJFERS] {
             let invoer: Invoer = serde_json::from_str(json).unwrap();
             p.0.cijfers.lees_invoer("proef.json", "20:00", &invoer);
         }
+        p.0.herbereken_doorrekening(1);
         p
     }
 
@@ -161,4 +166,35 @@ fn bewegen_aan_laat_ook_de_camera_van_live_bewegen() {
     // na een herstart van de server blijft de keuze staan
     p.0.gebruik_studio(Some(studio()));
     assert!(p.0.studio.as_ref().unwrap().beweegt);
+}
+
+#[test]
+fn een_camera_met_bewegend_beeld_gaat_live_zoals_een_vaste() {
+    let mut p = Proef::nieuw();
+    p.take(NH, Some("camera-1"));
+    assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (Some(NH), "camera-1"));
+    assert_eq!((camera_van_sleutel("camera-1"), camera_van_sleutel("studio-6")), (Some(1), None));
+    // de tracking bepaalt de stand: vanzelf bewegen is er alleen voor de vaste camera's
+    p.doe(Opdracht::ZetStudiobeweging { aan: true }).unwrap();
+    assert_eq!(p.0.standpunt("camera-1").unwrap().na_aankomst, NaAankomst::Stil);
+    // zonder dat pakket blijft Live niet op een camera staan die er niet meer is
+    p.0.gebruik_studio(Some(Studio { cameras: Vec::new(), ..studio() }));
+    assert!(p.0.standpunt(&p.0.camera.standpunt).is_some());
+}
+
+#[test]
+fn de_ledwand_toont_de_eerste_kamer_met_de_laatste_cijfers() {
+    let mut p = Proef::nieuw();
+    assert!(p.0.ledwandblokken().is_empty(), "uit tot de Regie hem aanzet");
+    p.doe(Opdracht::ZetLedwand { aan: true }).unwrap();
+    let blokken = p.0.ledwandblokken();
+    assert!(blokken.iter().all(|b| b.plek.x >= 0 && b.plek.x + b.plek.breedte as i32 <= LEDWAND_PX.0 as i32 && b.plek.onder() <= LEDWAND_PX.1 as i32));
+    let kolommen = blokken.iter().find_map(|b| match &b.inhoud {
+        Inhoud::Kolommengrafiek { kolommen, logos: Some(_), .. } => Some(kolommen),
+        _ => None,
+    });
+    let set = p.0.cijfers.set("doorrekening").or_else(|| p.0.cijfers.hoogste_set(Onderdeel::EersteKamer)).unwrap();
+    assert_eq!(kolommen.unwrap().iter().map(|k| k.zetels).sum::<u16>(), set.zetels.values().sum::<u16>());
+    p.0.gebruik_studio(Some(Studio { ledwand: None, ..studio() }));
+    assert_eq!(p.doe(Opdracht::ZetLedwand { aan: true }), Err(Weigering::GeenLedwand));
 }

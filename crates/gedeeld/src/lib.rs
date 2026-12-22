@@ -716,6 +716,8 @@ pub enum Opdracht {
         #[ts(optional)]
         standpunt: Option<String>,
     },
+    /// Zet de Eerste Kamer op de ledwand van de studio, of haalt die weg. Werkt meteen.
+    ZetLedwand { aan: bool },
     /// Laat de camera's van de studio langzaam draaien en zoomen, of zet ze stil.
     ZetStudiobeweging { aan: bool },
 
@@ -878,6 +880,8 @@ pub enum Weigering {
     NietVanafVideowand,
     #[error("er is geen studio geladen: start de server met --studio")]
     GeenStudio,
+    #[error("deze studio heeft geen ledwand")]
+    GeenLedwand,
     #[error("er is geen studiocamera {0}")]
     GeenStudiostandpunt(String),
     #[error("dit kan alleen in Provinciale Staten")]
@@ -1472,6 +1476,7 @@ impl Stand {
                 }
             }
             Opdracht::ZetArKlaar { ar, standpunt } => self.zet_ar_klaar(*ar, standpunt.as_deref())?,
+            Opdracht::ZetLedwand { aan } => self.zet_ledwand(*aan)?,
             Opdracht::ZetStudiobeweging { aan } => self.zet_studiobeweging(*aan, h)?,
             Opdracht::ZetKaartbeeldDirect { kaartbeeld } => {
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
@@ -2564,6 +2569,10 @@ pub struct RendererOpMachine {
     pub rol: Rol,
     pub machine: String,
     pub versie: String,
+    /// Hoe goed hij de camera volgt, als hij een camera met bewegend beeld toont.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tracking: Option<ar::Trackingmelding>,
 }
 
 /// Wie een Opdracht stuurt of de Stand volgt. Komt in het logboek.
@@ -2624,6 +2633,12 @@ pub enum BerichtAanServer {
         #[serde(default)]
         #[ts(optional)]
         set: Option<String>,
+    },
+    /// Hoe goed een Renderer de camera volgt, of `None` zonder camera met bewegend beeld.
+    Tracking {
+        #[serde(default)]
+        #[ts(optional)]
+        melding: Option<ar::Trackingmelding>,
     },
 }
 

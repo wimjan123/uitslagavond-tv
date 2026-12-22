@@ -703,6 +703,11 @@ impl Doel {
         })
     }
 
+    fn feed(&self) -> Option<u16> {
+        let Doel::Standpunt(s) = self else { return None };
+        gedeeld::ar::camera_van_sleutel(&s.letter).filter(|_| s.wereld == Wereld::Studio)
+    }
+
     /// De wereld van het doel en op de Kaart de opgetilde Provincie.
     fn wereld(&self) -> (Wereld, Option<Onderdeel>) {
         match self {
@@ -803,6 +808,8 @@ pub struct Spoor {
     /// De wereld waarin de camera staat, en op de Kaart de opgetilde Provincie.
     pub wereld: Wereld,
     pub provincie: Option<Onderdeel>,
+    /// In de studio: de camera met bewegend beeld.
+    pub feed: Option<u16>,
 }
 
 impl Spoor {
@@ -819,6 +826,7 @@ impl Spoor {
             snede: self.snede,
             wereld: self.wereld,
             provincie: self.provincie,
+            feed: self.feed,
         }
     }
 
@@ -832,6 +840,7 @@ impl Spoor {
         self.vrij = None;
         self.wereld = wereld;
         self.provincie = provincie;
+        self.feed = doel.feed();
         if knipt {
             self.snede = self.snede.wrapping_add(1);
         }
@@ -840,6 +849,7 @@ impl Spoor {
     /// Meteen op het beginbeeld van een Doel, zoals het Voorbeeld van een klaargezette Graphic.
     fn knip_naar_begin(&mut self, tik: u64, doel: &Doel) {
         (self.wereld, self.provincie) = doel.wereld();
+        self.feed = doel.feed();
         self.beweging = doel.beginbeeld(tik);
         self.vrij = None;
         self.snede = self.snede.wrapping_add(1);
@@ -909,6 +919,7 @@ impl Cameraregie {
             snede: 0,
             wereld: Wereld::Zaal,
             provincie: None,
+            feed: None,
         };
         let doel = Doel::of_a(stand, &stand.camera.standpunt);
         let van = ether.stand(tik, &ruimte);

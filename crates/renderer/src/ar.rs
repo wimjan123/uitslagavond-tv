@@ -5,8 +5,12 @@
 //! daarin het AR-paneel: een glazen plaat op de tafel met de vormen van de Kaart rechtop. Omdat elk
 //! punt van de studio op zijn echte afstand staat, dekt een schouder of glas het paneel vanzelf af.
 //!
+//! Bij een camera met bewegend beeld ([`feed`]) komt de stand uit de tracking van dat beeld. Is die de
+//! camera kwijt, dan verdwijnt het paneel meteen: liever geen AR dan een paneel dat verkeerd staat.
+//!
 //! De tekst van het paneel is een eigen UI-beeld dat op de plaat ligt.
 
+mod feed;
 mod pakket;
 
 use std::f32::consts::FRAC_PI_2;
@@ -16,8 +20,12 @@ use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::camera::{ClearColorConfig, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, TextureFormat};
-use gedeeld::ar::{Arbeeld, Paneeltekst};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::render::render_resource::{
+    AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+};
+use gedeeld::ar::{Arbeeld, LEDWAND_PX, Ledwand, Paneeltekst, Trackingmelding, Trackingstand};
 use gedeeld::camera::Camerastand;
 use gedeeld::kaart::{DIKTE, Wereld, indeling, naar_kaart};
 use gedeeld::kaartbeeld::Kaartbeeld;
@@ -43,6 +51,8 @@ const VERHOUDING: f32 = 1.12;
 const PANEEL_PX: f32 = 920.0;
 /// Hoeveel echte pixels de tekst per UI-pixel krijgt.
 const SCHERPTE: f32 = 1.5;
+/// Hoe dicht de kleur van het glas is: de rest is de studio erachter.
+const GLASTINT: f32 = 0.62;
 /// Zoveel draait het paneel van de camera weg, zodat je de dikte van het land ziet.
 const WEGDRAAIEN: f32 = 0.32;
 /// Seconden bij snelheid 100: de plaat komt omhoog, en de inhoud wisselt.
@@ -64,11 +74,12 @@ impl Plugin for ArPlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
             .resource_mut::<Assets<Shader>>()
-            .insert(SHADER.id(), Shader::from_wesl(include_str!("ar/plaat.wesl"), "uitslagavond_renderer/plaat.wesl"))
+            .insert(SHADER.id(), Shader::from_wesl(include_str!("ar/studiobeeld.wesl"), "uitslagavond_renderer/studiobeeld.wesl"))
             .expect("ingebouwde studioplaat");
-        app.add_plugins(MaterialPlugin::<Plaat>::default())
-            .insert_resource(Studiobron { map: self.studio.clone(), pakket: None, lader: None, platen: Vec::new() })
-            .add_systems(Update, (laad_studio, bouw_ar).chain())
+        app.add_plugins(MaterialPlugin::<Studiobeeld>::default())
+            .insert_resource(Studiobron { map: self.studio.clone(), ..default() })
+            .init_resource::<Trackinguitgang>()
+            .add_systems(Update, (laad_studio, bouw_ar, speel_camera, werk_ledwand_bij).chain())
             .add_systems(
                 PostUpdate,
                 werk_ar_bij.after(crate::camera::ZetCamera).before(TransformSystems::Propagate).before(bevy::ui::UiSystems::Prepare),
@@ -78,25 +89,62 @@ impl Plugin for ArPlugin {
 
 const SHADER: Handle<Shader> = bevy::asset::uuid_handle!("5b0c5a4e-0f0a-4a56-9d0c-7a4c1c1f9a53");
 
-/// Het beeld van een camerastand met zijn diepte.
+/// Wat een vlak met het studiobeeld doet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Rol3d {
+    /// De studio zelf, met zijn diepte.
+    Achtergrond,
+    /// Het glas van het paneel, met de studio er wazig achter.
+    Glas,
+    /// De spiegeling van het paneel in de tafel; `beeld` is dan het spiegelbeeld.
+    Spiegeling,
+}
+
+/// Het beeld van de studio vanaf een camerastand, of een videobeeld.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
-struct Plaat {
+#[bind_group_data(Rol3d)]
+struct Studiobeeld {
     #[uniform(0)]
     rechts: Vec4,
     #[uniform(0)]
     op: Vec4,
     #[uniform(0)]
     vooruit: Vec4,
+    #[uniform(0)]
+    glas: Vec4,
+    #[uniform(0)]
+    soort: Vec4,
     #[texture(1)]
     #[sampler(2)]
     beeld: Handle<Image>,
     #[texture(3, sample_type = "u_int")]
     diepte: Handle<Image>,
+    #[texture(4)]
+    kleur: Handle<Image>,
+    rol: Rol3d,
 }
 
-impl Material for Plaat {
+impl From<&Studiobeeld> for Rol3d {
+    fn from(b: &Studiobeeld) -> Self {
+        b.rol
+    }
+}
+
+impl Material for Studiobeeld {
     fn fragment_shader() -> bevy::shader::ShaderRef {
         bevy::shader::ShaderRef::Handle(SHADER)
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        match self.rol {
+            Rol3d::Achtergrond => AlphaMode::Opaque,
+            Rol3d::Glas => AlphaMode::Blend,
+            Rol3d::Spiegeling => AlphaMode::Premultiplied,
+        }
+    }
+
+    fn depth_bias(&self) -> f32 {
+        if self.rol == Rol3d::Spiegeling { -5.0 } else { 0.0 }
     }
 
     fn enable_shadows() -> bool {
@@ -106,18 +154,61 @@ impl Material for Plaat {
     fn enable_prepass() -> bool {
         false
     }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.entry_point = Some(
+                match key.bind_group_data {
+                    Rol3d::Achtergrond => "achtergrond",
+                    Rol3d::Glas => "glas",
+                    Rol3d::Spiegeling => "spiegeling",
+                }
+                .into(),
+            );
+        }
+        Ok(())
+    }
 }
 
-#[derive(Resource)]
+/// Waar de Renderer zijn tracking meldt; leeg zonder server.
+#[derive(Resource, Default)]
+pub struct Trackinguitgang(pub Option<gedeeld::volger::Trackingzender>);
+
+#[derive(Resource, Default)]
 struct Studiobron {
     map: Option<PathBuf>,
     pakket: Option<pakket::Pakket>,
     lader: Option<pakket::Lader>,
     /// Per camerastand van het pakket de plaat, zodra die binnen is.
-    platen: Vec<Option<Handle<Plaat>>>,
+    platen: Vec<Option<Handle<Studiobeeld>>>,
+    /// De camera's met bewegend beeld die nu draaien: die van de Ether, en die klaarstaat.
+    feeds: Vec<Lopend>,
+    /// Camera's waarvan de bestanden niet te lezen zijn.
+    kapot: Vec<u16>,
+    gemeld: (Option<Trackingmelding>, f32),
+}
+
+/// Een camera met bewegend beeld die draait.
+struct Lopend {
+    feed: feed::Feed,
+    /// Het laatste videobeeld en de camera die erbij hoort, vanaf het eerste beeld.
+    video: Option<Handle<Studiobeeld>>,
+    meting: Option<tracking::Meting>,
+    /// Hoe lang niemand hem nodig heeft, in seconden.
+    ongebruikt: f32,
 }
 
 impl Studiobron {
+    fn lopend(&self, nummer: u16) -> Option<&Lopend> {
+        self.feeds.iter().find(|l| l.feed.nummer == nummer)
+    }
+
     /// De camerastand van het pakket waar deze camera staat: een camera in de studio gaat niet van
     /// zijn plek.
     fn bij(&self, stand: &Camerastand) -> Option<(usize, &pakket::Pakketstand)> {
@@ -126,7 +217,7 @@ impl Studiobron {
     }
 
     fn plek(&self) -> pakket::Plek {
-        self.pakket.as_ref().map_or(pakket::Plek { positie: [0.0; 3], breedte: 0.9 }, |p| p.plek)
+        self.pakket.as_ref().map_or(pakket::Plek { positie: [0.0; 3], breedte: 0.9, voor: 0.6 }, |p| p.plek)
     }
 }
 
@@ -139,7 +230,7 @@ fn laad_studio(
     standen: Res<Standen>,
     mut bron: ResMut<Studiobron>,
     mut beelden: ResMut<Assets<Image>>,
-    mut platen: ResMut<Assets<Plaat>>,
+    mut platen: ResMut<Assets<Studiobeeld>>,
 ) {
     if bron.pakket.is_none() {
         let gevraagd = standen.huidig.as_ref().is_some_and(|s| s.stand.studio.is_some() && s.stand.uitzendmodus == Uitzendmodus::ProvincialeStaten);
@@ -164,16 +255,170 @@ fn laad_studio(
         let r = draaiing(&s.stand, s.kanteling);
         let half = (s.stand.beeldhoek / 2.0).tan() * s.overscan;
         let verhouding = b.beeld.width() as f32 / b.beeld.height() as f32;
-        let plaat = platen.add(Plaat {
+        let geen_kleur = beelden.add(leeg_beeld(TextureFormat::Rg8Unorm));
+        let plaat = platen.add(Studiobeeld {
             rechts: (r * Vec3::X).extend(half * verhouding),
             op: (r * Vec3::Y).extend(half),
             vooruit: (r * Vec3::NEG_Z).extend(p.diepte_stap_m),
             beeld: beelden.add(b.beeld),
             diepte: beelden.add(b.diepte),
+            kleur: geen_kleur,
+            glas: Vec4::ZERO,
+            soort: Vec4::ZERO,
+            rol: Rol3d::Achtergrond,
         });
         bron.platen[b.index] = Some(plaat);
         info!("studiocamera {} van {} geladen", b.index + 1, bron.platen.len());
     }
+}
+
+/// Eén pixel van nul: voor een textuur die een vlak niet gebruikt.
+fn leeg_beeld(formaat: TextureFormat) -> Image {
+    let bytes = formaat.block_copy_size(None).expect("eenvoudig formaat") as usize;
+    Image::new(Extent3d::default(), TextureDimension::D2, vec![0; bytes], formaat, bevy::asset::RenderAssetUsages::RENDER_WORLD)
+}
+
+/// Start de camera's die in beeld zijn of klaarstaan, en zet elk nieuw videobeeld klaar met zijn
+/// stand. Een camera die klaarstaat loopt ook in de Ether al mee, zodat hij er bij Take meteen is.
+#[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
+fn speel_camera(
+    tijd: Res<Time>,
+    standen: Res<Standen>,
+    rolinfo: Res<Rolinfo>,
+    plekken: Res<Cameraplekken>,
+    uitgang: Res<Trackinguitgang>,
+    mut bron: ResMut<Studiobron>,
+    mut beelden: ResMut<Assets<Image>>,
+    mut platen: ResMut<Assets<Studiobeeld>>,
+) {
+    if rolinfo.rol == Rol::Videowand {
+        return;
+    }
+    let bron = &mut *bron;
+    let ps = standen.huidig.as_ref().is_some_and(|s| s.stand.uitzendmodus == Uitzendmodus::ProvincialeStaten);
+    let nodig = [plekken.ether, plekken.voorbeeld].map(|p| p.filter(|p| ps && p.wereld == Wereld::Studio).and_then(|p| p.feed));
+    for l in &mut bron.feeds {
+        l.ongebruikt = if nodig.contains(&Some(l.feed.nummer)) { 0.0 } else { l.ongebruikt + tijd.delta_secs() };
+    }
+    bron.feeds.retain(|l| l.ongebruikt < 3.0);
+    for nummer in nodig.into_iter().flatten() {
+        if bron.lopend(nummer).is_some() || bron.kapot.contains(&nummer) {
+            continue;
+        }
+        let (Some(map), Some(p)) = (&bron.map, &bron.pakket) else { continue };
+        let Some(c) = p.cameras.iter().find(|c| c.nummer == nummer) else { continue };
+        match pakket::lees_referentie(map, p, &c.referentie) {
+            Ok(referentie) => {
+                let opstelling = if c.rijdt { tracking::Opstelling::Rijdt } else { tracking::Opstelling::Statief };
+                let feed = feed::Feed::start(nummer, &map.join(&c.video), c.fps, referentie, opstelling);
+                bron.feeds.push(Lopend { feed, video: None, meting: None, ongebruikt: 0.0 });
+            }
+            Err(e) => {
+                error!("camera {nummer}: {e}");
+                bron.kapot.push(nummer);
+            }
+        }
+    }
+    for l in &mut bron.feeds {
+        let Some(b) = l.feed.nieuwste() else { continue };
+        let vlak = |data: Vec<u8>, deel: usize, formaat| {
+            let maat = Extent3d { width: (feed::BREEDTE / deel) as u32, height: (feed::HOOGTE / deel) as u32, depth_or_array_layers: 1 };
+            let mut i = Image::new(maat, TextureDimension::D2, data, formaat, bevy::asset::RenderAssetUsages::RENDER_WORLD);
+            i.sampler = bevy::image::ImageSampler::linear();
+            i
+        };
+        let helder = beelden.add(vlak(b.helder, 1, TextureFormat::R8Unorm));
+        let kleur = beelden.add(vlak(b.kleur, 2, TextureFormat::Rg8Unorm));
+        if let Some(mut v) = l.video.as_ref().and_then(|v| platen.get_mut(v)) {
+            (v.beeld, v.kleur) = (helder, kleur);
+        } else {
+            l.video = Some(platen.add(Studiobeeld {
+                rechts: Vec4::ZERO,
+                op: Vec4::ZERO,
+                vooruit: Vec4::ZERO,
+                glas: Vec4::ZERO,
+                soort: Vec4::X,
+                beeld: helder,
+                diepte: beelden.add(leeg_beeld(TextureFormat::R16Uint)),
+                kleur,
+                rol: Rol3d::Achtergrond,
+            }));
+        }
+        l.meting = Some(b.meting);
+    }
+
+    // de status van de camera in de Ether, vanaf het eerste beeld
+    let melding = nodig[0].and_then(|n| bron.lopend(n)).and_then(|l| {
+        let m = l.meting?;
+        Some(Trackingmelding {
+            camera: l.feed.nummer,
+            stand: match m.status {
+                tracking::Status::Vast => Trackingstand::Vast,
+                tracking::Status::Onzeker => Trackingstand::Onzeker,
+                tracking::Status::Kwijt => Trackingstand::Kwijt,
+            },
+            punten: m.punten as u16,
+        })
+    });
+    bron.gemeld.1 += tijd.delta_secs();
+    let stand_anders = melding.map(|m| (m.camera, m.stand)) != bron.gemeld.0.map(|m| (m.camera, m.stand));
+    if (stand_anders || (bron.gemeld.1 > 1.0 && melding != bron.gemeld.0))
+        && let Some(z) = &uitgang.0
+    {
+        z.stuur(melding);
+        bron.gemeld = (melding, 0.0);
+    }
+}
+
+/// De camera die de tracking vond, als stand van een Bevy-camera.
+fn gevonden(m: &tracking::Meting) -> (Transform, f32) {
+    let k = &m.kijk;
+    let r = Mat3::from_cols(k.draaiing.x_axis.as_vec3(), k.draaiing.y_axis.as_vec3(), k.draaiing.z_axis.as_vec3());
+    (Transform::from_translation(k.positie.as_vec3()).with_rotation(Quat::from_mat3(&r)), 2.0 * k.half.atan() as f32)
+}
+
+// ======================= de ledwand =======================
+
+/// Het beeld op de ledwand van de studio, voor alle beelden samen.
+#[derive(Resource)]
+struct Ledbeeld {
+    camera: Entity,
+    wortel: Entity,
+    getoond: Vec<gedeeld::sjabloon::IngevuldBlok>,
+    logos: usize,
+}
+
+fn werk_ledwand_bij(
+    mut commands: Commands,
+    standen: Res<Standen>,
+    mut bestanden: ResMut<Bestanden>,
+    beelden: Res<Assets<Image>>,
+    led: Option<ResMut<Ledbeeld>>,
+    mut cameras: Query<&mut Camera>,
+    wachtend: Query<&crate::blokken::WachtOpBeeld>,
+) {
+    let (Some(mut led), Some(stand)) = (led, standen.huidig.as_ref().map(|s| &s.stand)) else { return };
+    let aan = stand.studio.as_ref().is_some_and(|s| s.ledwand_aan) && stand.uitzendmodus == Uitzendmodus::ProvincialeStaten;
+    if let Ok(mut c) = cameras.get_mut(led.camera)
+        && c.is_active != aan
+    {
+        c.is_active = aan;
+    }
+    // een logo dat later binnenkomt: opnieuw opbouwen
+    let binnen = wachtend.iter().filter(|w| bestanden.beeld(&w.0).is_some()).count();
+    if !aan || !(standen.is_changed() || led.is_added() || binnen > 0) {
+        return;
+    }
+    let blokken = stand.ledwandblokken();
+    if blokken == led.getoond && binnen == 0 {
+        return;
+    }
+    commands.entity(led.wortel).despawn_related::<Children>();
+    for (i, blok) in blokken.iter().enumerate() {
+        crate::blokken::bouw_blok(&mut commands, &mut bestanden, &beelden, led.wortel, i, blok, 1.0);
+    }
+    led.logos = binnen;
+    led.getoond = blokken;
 }
 
 #[derive(Component)]
@@ -199,7 +444,17 @@ struct Arset {
     achter: Entity,
     paneel: Entity,
     land: Entity,
-    glas: Vec<(Handle<StandardMaterial>, f32)>,
+    /// De lijst van het paneel, met de dekking van elke lat.
+    lijst: Vec<(Handle<StandardMaterial>, f32)>,
+    glas: Handle<Studiobeeld>,
+    /// Het beeld waar het glas nu doorheen kijkt.
+    achter_glas: Option<Handle<Studiobeeld>>,
+    spiegelcamera: Entity,
+    spiegeling: Entity,
+    spiegelbeeld: Handle<Studiobeeld>,
+    ledwand: Option<Entity>,
+    /// Bij bewegend beeld: of het paneel al naar deze camera gedraaid is.
+    gericht: bool,
     schaduw: Handle<StandardMaterial>,
     provincies: Vec<Paneelprovincie>,
     tekst_camera: Entity,
@@ -247,6 +502,9 @@ fn bouw_ar(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
     mut beelden: ResMut<Assets<Image>>,
+    mut platen: ResMut<Assets<Studiobeeld>>,
+    led: Option<Res<Ledbeeld>>,
+    mut ledtextuur: Local<Option<Handle<Image>>>,
     mut vormen: Local<Vec<(Onderdeel, [Handle<Mesh>; 4])>>,
     cameras: Query<(Entity, &Bron), (With<Camera3d>, Without<HeeftStudio>)>,
 ) {
@@ -270,6 +528,8 @@ fn bouw_ar(
         if vormen.is_empty() {
             vormen.extend(provincievormen().into_iter().map(|(p, m)| (p, m.map(|m| meshes.add(m)))));
         }
+        // wat de spiegeling in de tafel niet mag zien, staat op een eigen laag
+        let alleen_camera = RenderLayers::layer(laag + 2);
         let laag = RenderLayers::layer(laag);
         let doel = beelden.add(Image::new_target_texture(breedte, hoogte, TextureFormat::Rgba8UnormSrgb, None));
         let camera = commands
@@ -279,7 +539,7 @@ fn bouw_ar(
                 RenderTarget::from(doel.clone()),
                 Tonemapping::None,
                 Msaa::Sample4,
-                laag.clone(),
+                laag.union(&alleen_camera),
                 Transform::default(),
                 Projection::Perspective(PerspectiveProjection { near: 0.1, far: 100.0, ..default() }),
             ))
@@ -295,32 +555,79 @@ fn bouw_ar(
             .id();
         // het studiobeeld vult het hele beeld; de shader zet elk punt op zijn diepte
         let achter = commands
-            .spawn((ChildOf(camera), Mesh3d(meshes.add(Rectangle::new(40.0, 40.0))), Transform::from_xyz(0.0, 0.0, -5.0), NoFrustumCulling, laag.clone(), Visibility::Hidden))
+            .spawn((ChildOf(camera), Mesh3d(meshes.add(Rectangle::new(40.0, 40.0))), Transform::from_xyz(0.0, 0.0, -5.0), NoFrustumCulling, alleen_camera.clone(), Visibility::Hidden))
             .id();
 
         let plek = bron.plek();
         let (b, h) = (plek.breedte, plek.breedte * VERHOUDING);
         let paneel = commands.spawn((Transform::from_translation(plek.positie.into()), Visibility::Hidden, laag.clone())).id();
-        let kleuren = &stand.stijl.kleuren;
         let licht = Color::srgb_u8(214, 226, 255);
-        let mut glas = Vec::new();
+        let mut lijst = Vec::new();
         let mut deel = |commands: &mut Commands, maat: Vec3, plek: Vec3, kleur: Color| {
             let mat = effen(&mut materialen, kleur, AlphaMode::Blend);
-            glas.push((mat.clone(), kleur.alpha()));
+            lijst.push((mat.clone(), kleur.alpha()));
             commands.spawn((ChildOf(paneel), Mesh3d(meshes.add(Cuboid::from_size(maat))), MeshMaterial3d(mat), Transform::from_translation(plek), laag.clone()));
         };
-        let mut plaatkleur = srgb(kleuren.vlak);
-        plaatkleur.set_alpha(0.74);
-        deel(&mut commands, Vec3::new(b, h, 0.004), Vec3::new(0.0, h / 2.0, -0.004), plaatkleur);
-        let lijst = 0.006;
+        let dik = 0.006;
         for (maat, plek, dekking) in [
-            (Vec3::new(b, lijst, 0.016), Vec3::new(0.0, h, 0.0), 0.95),
-            (Vec3::new(b, lijst, 0.016), Vec3::new(0.0, lijst / 2.0, 0.0), 0.55),
-            (Vec3::new(lijst, h, 0.016), Vec3::new(-b / 2.0, h / 2.0, 0.0), 0.6),
-            (Vec3::new(lijst, h, 0.016), Vec3::new(b / 2.0, h / 2.0, 0.0), 0.6),
+            (Vec3::new(b, dik, 0.016), Vec3::new(0.0, h, 0.0), 0.95),
+            (Vec3::new(b, dik, 0.016), Vec3::new(0.0, dik / 2.0, 0.0), 0.55),
+            (Vec3::new(dik, h, 0.016), Vec3::new(-b / 2.0, h / 2.0, 0.0), 0.6),
+            (Vec3::new(dik, h, 0.016), Vec3::new(b / 2.0, h / 2.0, 0.0), 0.6),
         ] {
             deel(&mut commands, maat, plek, licht.with_alpha(dekking));
         }
+        let leeg = |beelden: &mut Assets<Image>, rol| Studiobeeld {
+            rechts: Vec4::ZERO,
+            op: Vec4::ZERO,
+            vooruit: Vec4::ZERO,
+            glas: Vec4::ZERO,
+            soort: Vec4::ZERO,
+            beeld: beelden.add(leeg_beeld(TextureFormat::Rgba8UnormSrgb)),
+            diepte: beelden.add(leeg_beeld(TextureFormat::R16Uint)),
+            kleur: beelden.add(leeg_beeld(TextureFormat::Rg8Unorm)),
+            rol,
+        };
+        let glas = platen.add(leeg(&mut beelden, Rol3d::Glas));
+        commands.spawn((
+            ChildOf(paneel),
+            Mesh3d(meshes.add(Rectangle::new(b, h))),
+            MeshMaterial3d(glas.clone()),
+            Transform::from_xyz(0.0, h / 2.0, -0.004),
+            laag.clone(),
+        ));
+        // het spiegelbeeld: dezelfde scène, bekeken door een camera die onder de tafel gespiegeld is
+        let spiegeldoel = beelden.add(Image::new_target_texture(breedte / 2, hoogte / 2, TextureFormat::Rgba8UnormSrgb, None));
+        let spiegelcamera = commands
+            .spawn((
+                Camera3d::default(),
+                Camera { order: if van == Bron::Ether { -8 } else { -7 }, clear_color: ClearColorConfig::Custom(Color::NONE), is_active: false, ..default() },
+                RenderTarget::from(spiegeldoel.clone()),
+                Tonemapping::None,
+                Msaa::Off,
+                laag.clone(),
+                Transform::default(),
+                Projection::Perspective(PerspectiveProjection { near: 0.1, far: 100.0, ..default() }),
+            ))
+            .id();
+        let spiegelbeeld = platen.add(Studiobeeld { beeld: spiegeldoel, ..leeg(&mut beelden, Rol3d::Spiegeling) });
+        let diep = plek.voor.max(0.05);
+        // de voet van het paneel is de bovenkant van het vlak
+        let spiegeling = commands
+            .spawn((
+                Mesh3d(meshes.add(Plane3d::default().mesh().size(b * 1.5, diep))),
+                MeshMaterial3d(spiegelbeeld.clone()),
+                Transform::from_translation(Vec3::from(plek.positie) + Vec3::new(0.0, 0.003, diep / 2.0)),
+                alleen_camera.clone(),
+                Visibility::Hidden,
+            ))
+            .id();
+        let ledwand = stand.studio.as_ref().and_then(|s| s.ledwand).map(|w| {
+            let textuur = ledtextuur.get_or_insert_with(|| {
+                beelden.add(Image::new_target_texture(LEDWAND_PX.0, LEDWAND_PX.1, TextureFormat::Rgba8UnormSrgb, None))
+            });
+            maak_ledwand(&mut commands, &mut meshes, &mut materialen, textuur.clone(), w, &alleen_camera)
+        });
         let schaduw = materialen.add(StandardMaterial {
             unlit: true,
             base_color: Color::NONE,
@@ -334,7 +641,7 @@ fn bouw_ar(
             Mesh3d(meshes.add(Plane3d::default().mesh().size(b * 1.35, 0.42))),
             MeshMaterial3d(schaduw.clone()),
             Transform::from_xyz(0.0, 0.004, 0.02),
-            laag.clone(),
+            alleen_camera.clone(),
         ));
 
         let land = commands.spawn((ChildOf(paneel), Transform::default(), Visibility::default(), laag.clone())).id();
@@ -397,7 +704,14 @@ fn bouw_ar(
             achter,
             paneel,
             land,
+            lijst,
             glas,
+            achter_glas: None,
+            spiegelcamera,
+            spiegeling,
+            spiegelbeeld,
+            ledwand,
+            gericht: false,
             schaduw,
             provincies,
             tekst_camera,
@@ -412,6 +726,60 @@ fn bouw_ar(
             gebouwd: None,
         });
     }
+    if let (None, Some(textuur)) = (led, ledtextuur.as_ref()) {
+        let camera = commands
+            .spawn((
+                Camera2d,
+                Camera { order: -9, clear_color: ClearColorConfig::Custom(Color::BLACK), is_active: false, ..default() },
+                RenderTarget::from(textuur.clone()),
+                Tonemapping::None,
+                Msaa::Off,
+                RenderLayers::none(),
+            ))
+            .id();
+        // de Blokken zijn in pixels van het ledbeeld; in de rol Voorbeeld maakt de UI alles kleiner
+        let schaal = if klein { crate::BREEDTE as f32 / crate::voorbeeld::KLEIN.0 as f32 } else { 1.0 };
+        let wortel = commands
+            .spawn((
+                UiTargetCamera(camera),
+                Node { position_type: PositionType::Absolute, width: Val::Px(LEDWAND_PX.0 as f32), height: Val::Px(LEDWAND_PX.1 as f32), ..default() },
+                UiTransform {
+                    scale: Vec2::splat(schaal),
+                    // schalen gaat om het midden: schuif de hoek terug naar linksboven
+                    translation: Val2::px(LEDWAND_PX.0 as f32 * (schaal - 1.0) / 2.0, LEDWAND_PX.1 as f32 * (schaal - 1.0) / 2.0),
+                    ..default()
+                },
+            ))
+            .id();
+        commands.insert_resource(Ledbeeld { camera, wortel, getoond: Vec::new(), logos: 0 });
+    }
+}
+
+/// Het ledbeeld als vlak op de wand van de studio. De wand in het studiobeeld heeft zijn eigen
+/// diepte, dus wie ervoor zit, dekt het af.
+fn maak_ledwand(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materialen: &mut Assets<StandardMaterial>,
+    textuur: Handle<Image>,
+    w: Ledwand,
+    laag: &RenderLayers,
+) -> Entity {
+    commands
+        .spawn((
+            Mesh3d(meshes.add(Rectangle::new(w.breedte, w.hoogte))),
+            MeshMaterial3d(materialen.add(StandardMaterial {
+                unlit: true,
+                // een ledwand in de studio is iets donkerder dan het beeld zelf
+                base_color: Color::srgb(0.90, 0.90, 0.92),
+                base_color_texture: Some(textuur),
+                ..default()
+            })),
+            Transform::from_translation(w.positie.into()),
+            laag.clone(),
+            Visibility::Hidden,
+        ))
+        .id()
 }
 
 /// Hoeveel groter de tekst in het UI-beeld is dan in het ontwerp.
@@ -528,7 +896,9 @@ fn werk_ar_bij(
     mut knopen: Query<(&mut Visibility, &mut ImageNode)>,
     mut delen: Query<(&mut Transform, &mut Visibility), (Without<Camera>, Without<ImageNode>)>,
     schalen: Query<&Uischaal>,
+    led: Option<Res<Ledbeeld>>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
+    mut platen: ResMut<Assets<Studiobeeld>>,
 ) {
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
     let ps = stand.uitzendmodus == Uitzendmodus::ProvincialeStaten;
@@ -550,7 +920,7 @@ fn werk_ar_bij(
                 beeld.color = Color::WHITE.with_alpha(dekking);
             }
         }
-        for camera in [set.camera, set.tekst_camera] {
+        for camera in [set.camera, set.tekst_camera, set.spiegelcamera] {
             if let Ok((mut c, ..)) = cameras.get_mut(camera)
                 && c.is_active != (dekking > 0.0)
             {
@@ -562,37 +932,77 @@ fn werk_ar_bij(
             continue;
         }
         let plek = bron.plek();
+        let lopend = punt.feed.and_then(|n| bron.lopend(n));
+        let meting = lopend.and_then(|l| l.meting.as_ref());
+        let vast = meting.is_some_and(|m| m.status != tracking::Status::Kwijt);
         if zichtbaar {
-            let (index, kanteling, eigen) = bron.bij(&punt.stand).map_or((None, 0.0, None), |(i, s)| (Some(i), s.kanteling, s.plek));
-            if let Ok((_, mut p, mut t)) = cameras.get_mut(set.camera) {
-                let r = draaiing(&punt.stand, kanteling);
-                t.set_if_neq(Transform::from_translation(punt.stand.positie.into()).with_rotation(r));
-                if let Projection::Perspective(q) = &mut *p
-                    && q.fov != punt.stand.beeldhoek
+            let (mut plaat, mut stand_nu, mut eigen) = (None, None, None);
+            if punt.feed.is_some() {
+                plaat = lopend.and_then(|l| l.video.clone());
+                stand_nu = meting.filter(|_| vast).map(gevonden);
+            } else if let Some((i, s)) = bron.bij(&punt.stand) {
+                (plaat, eigen) = (bron.platen[i].clone(), s.plek);
+                let r = draaiing(&punt.stand, s.kanteling);
+                stand_nu = Some((Transform::from_translation(punt.stand.positie.into()).with_rotation(r), punt.stand.beeldhoek));
+            }
+            if set.snede != Some(punt.snede) || net_in_beeld {
+                (set.snede, set.gericht) = (Some(punt.snede), false);
+            }
+            if let Some((nieuw, beeldhoek)) = stand_nu {
+                // na een knip kijkt het paneel naar de nieuwe camera; daarna blijft het staan
+                if !set.gericht
+                    && let Ok((mut t, _)) = delen.get_mut(set.paneel)
                 {
-                    q.fov = punt.stand.beeldhoek;
+                    t.translation = eigen.unwrap_or(plek.positie).into();
+                    let naar = nieuw.translation - t.translation;
+                    let hoek = naar.x.atan2(naar.z);
+                    t.rotation = Quat::from_rotation_y(hoek - WEGDRAAIEN.copysign(hoek));
+                    let voet = t.translation;
+                    if let Ok((mut q, _)) = delen.get_mut(set.spiegeling) {
+                        q.translation = voet + Vec3::new(0.0, 0.003, plek.voor.max(0.05) / 2.0);
+                    }
+                    set.gericht = true;
+                }
+                // dezelfde camera, gespiegeld in het tafelblad
+                let m = Mat3::from_diagonal(Vec3::new(1.0, -1.0, 1.0)) * Mat3::from_quat(nieuw.rotation) * Mat3::from_diagonal(Vec3::new(-1.0, 1.0, 1.0));
+                let mut onder = nieuw.translation;
+                onder.y = 2.0 * plek.positie[1] - onder.y;
+                let gespiegeld = Transform { translation: onder, rotation: Quat::from_mat3(&m), scale: Vec3::new(-1.0, 1.0, 1.0) };
+                for (camera, waar) in [(set.camera, nieuw), (set.spiegelcamera, gespiegeld)] {
+                    if let Ok((_, mut p, mut t)) = cameras.get_mut(camera) {
+                        t.set_if_neq(waar);
+                        if let Projection::Perspective(q) = &mut *p
+                            && q.fov != beeldhoek
+                        {
+                            q.fov = beeldhoek;
+                        }
+                    }
                 }
             }
-            let plaat = index.and_then(|i| bron.platen[i].clone());
             if let Ok((_, mut z)) = delen.get_mut(set.achter) {
                 z.set_if_neq(if plaat.is_some() { Visibility::Inherited } else { Visibility::Hidden });
             }
             if let Some(plaat) = plaat {
-                commands.entity(set.achter).insert(MeshMaterial3d(plaat));
-            }
-            // na een knip kijkt het paneel naar de nieuwe camera; daarna blijft het staan
-            if (set.snede != Some(punt.snede) || net_in_beeld)
-                && let Ok((mut t, _)) = delen.get_mut(set.paneel)
-            {
-                t.translation = eigen.unwrap_or(plek.positie).into();
-                let naar = Vec3::from(punt.stand.positie) - t.translation;
-                let hoek = naar.x.atan2(naar.z);
-                t.rotation = Quat::from_rotation_y(hoek - WEGDRAAIEN.copysign(hoek));
-                set.snede = Some(punt.snede);
+                if set.achter_glas.as_ref() != Some(&plaat) {
+                    commands.entity(set.achter).insert(MeshMaterial3d(plaat.clone()));
+                }
+                set.achter_glas = Some(plaat);
             }
         }
+        if let Some(w) = set.ledwand
+            && let Ok((_, mut z)) = delen.get_mut(w)
+        {
+            let aan = punt.feed.is_none() && stand.studio.as_ref().is_some_and(|s| s.ledwand_aan)
+                // zonder cijfers blijft de gewone wand staan
+                && led.as_ref().is_some_and(|l| !l.getoond.is_empty());
+            z.set_if_neq(if aan { Visibility::Inherited } else { Visibility::Hidden });
+        }
+        // zonder houvast geen paneel, en ook niet laten zakken: het zou op de verkeerde plek zakken
+        if punt.feed.is_some() && !vast {
+            (set.getoond, set.plaat, set.gebouwd) = (None, 0.0, None);
+        }
 
-        let doel = stand.ar_in_beeld(set.bron == Bron::Klaar).filter(|_| zichtbaar);
+        let doel = stand.ar_in_beeld(set.bron == Bron::Klaar).filter(|_| zichtbaar && (punt.feed.is_none() || vast));
         if set.bron == Bron::Klaar {
             // het Voorbeeld toont meteen hoe het na Take staat
             if doel != set.getoond {
@@ -619,8 +1029,10 @@ fn werk_ar_bij(
             }
         }
         let Some(ar) = set.getoond else {
-            if let Ok((_, mut z)) = delen.get_mut(set.paneel) {
-                z.set_if_neq(Visibility::Hidden);
+            for deel in [set.paneel, set.spiegeling] {
+                if let Ok((_, mut z)) = delen.get_mut(deel) {
+                    z.set_if_neq(Visibility::Hidden);
+                }
             }
             continue;
         };
@@ -631,6 +1043,27 @@ fn werk_ar_bij(
             z.set_if_neq(Visibility::Inherited);
             t.scale = Vec3::new(1.0, omhoog.max(0.001), 1.0);
         }
+        if let Ok((_, mut z)) = delen.get_mut(set.spiegeling) {
+            z.set_if_neq(Visibility::Inherited);
+        }
+        // het glas kijkt door naar hetzelfde beeld als de achtergrond
+        if let Some(achter) = set.achter_glas.as_ref().and_then(|a| platen.get(a)).cloned() {
+            let tint: LinearRgba = srgb(stand.stijl.kleuren.vlak).into();
+            let nieuw = Studiobeeld {
+                glas: Vec4::new(tint.red, tint.green, tint.blue, GLASTINT),
+                soort: Vec4::new(achter.soort.x, set.plaat, 0.0, 0.0),
+                rol: Rol3d::Glas,
+                ..achter
+            };
+            if let Some(mut g) = platen.get_mut(&set.glas) {
+                *g = nieuw;
+            }
+        }
+        if platen.get(&set.spiegelbeeld).is_some_and(|m| m.soort.y != omhoog)
+            && let Some(mut m) = platen.get_mut(&set.spiegelbeeld)
+        {
+            m.soort.y = omhoog;
+        }
         let mut dek = |mat: &Handle<StandardMaterial>, kleur: Color| {
             if materialen.get(mat).is_some_and(|m| m.base_color != kleur)
                 && let Some(mut m) = materialen.get_mut(mat)
@@ -639,9 +1072,8 @@ fn werk_ar_bij(
             }
         };
         let zicht = (set.plaat * 3.0).min(1.0);
-        for (i, (mat, vol)) in set.glas.iter().enumerate() {
-            let kleur = if i == 0 { srgb(stand.stijl.kleuren.vlak) } else { Color::srgb_u8(214, 226, 255) };
-            dek(mat, kleur.with_alpha(vol * zicht));
+        for (mat, vol) in &set.lijst {
+            dek(mat, Color::srgb_u8(214, 226, 255).with_alpha(vol * zicht));
         }
         dek(&set.schaduw, Color::BLACK.with_alpha(0.55 * omhoog));
 

@@ -31,3 +31,50 @@ De map bevat `studio.json` en per camerastand twee bestanden:
 - `plek` is het midden van de voet van het AR-paneel, en hoe breed het is. Een camerastand kan een eigen `plek` hebben, bijvoorbeeld omdat het paneel anders voor de presentator staat.
 - `overscan` zegt hoeveel groter het beeld is dan wat de camera toont. Met 1,15 is het beeld 2208 bij 1242 pixels voor 1080p. Binnen die rand kan de camera draaien en zoomen; van zijn plek kan hij niet, want dan klopt het beeld niet meer.
 - De eerste camerastand is de camera waarmee AR begint.
+
+## Tafel en ledwand
+
+- `plek.voor` is hoe ver de tafel vóór het paneel doorloopt, in meter. Zo ver is het paneel in het tafelblad te zien.
+- `ledwand` (mag ontbreken) is het midden, de breedte en de hoogte van de wand achter de presentator, een centimeter vóór de wand in het beeld:
+
+```json
+"ledwand": { "positie": [0.0, 1.75, -4.455], "breedte": 3.0, "hoogte": 2.035 }
+```
+
+## Bewegende camera's
+
+Een camera met bewegend beeld heeft een video en een referentie. Met de referentie zoekt de [tracking](adr/0008-tracking-op-beeld-in-de-renderer.md) in elk videobeeld waar de camera staat.
+
+```json
+"referenties": [
+  {
+    "naam": "tafel",
+    "beeld": "ref-tafel.jpg",
+    "diepte": "ref-tafel-diepte.png",
+    "kanteling": 0.0,
+    "stand": { "positie": [2.1, 1.7, 6.5], "draai": 0.31, "helling": -0.007, "beeldhoek": 0.43 }
+  }
+],
+"cameras": [
+  {
+    "nummer": 1,
+    "naam": "Draait en zoomt",
+    "video": "camera-1.mp4",
+    "fps": 50,
+    "referentie": "tafel",
+    "rijdt": false,
+    "stand": { "positie": [2.1, 1.7, 6.5], "draai": 0.31, "helling": -0.007, "beeldhoek": 0.257 }
+  }
+]
+```
+
+- **Referentie:** één scherp beeld waarvan de camera bekend is. Neem hem breed, zodat alles erop staat waar de camera naartoe kan draaien. In de dieptekaart is alles wat kan bewegen 0: mensen, ledschermen, glazen, stoelen en ook een zenderlogo. Zet bij een camera die rijdt ook glanzende vlakken op 0, zoals een tafelblad: een spiegeling schuift dan mee. Op een vaste plek staan spiegelingen stil en helpen ze juist. Op die plekken zoekt de tracking niet.
+- **`rijdt`:** `false` voor een camera op een vaste plek die draait en zoomt. Dat is nauwkeuriger en sneller terug te vinden. Bij `true` mag hij ook van zijn plek; dan moeten de afstanden in de referentie kloppen.
+- **`stand`** van een camera is ongeveer waar hij staat. De tracking bepaalt de echte stand.
+- De video is 16:9 en gaat naar 1080p. De Renderer leest hem met `ffmpeg` en speelt hem in een lus.
+
+Meten hoe goed de tracking is, met beelden waarvan de echte camera bekend is:
+
+```sh
+cargo run --release -p tracking --example meet -- <map met beelden en echt.json> <pakket> <referentie> [rijdt] [los]
+```

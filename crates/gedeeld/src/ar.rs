@@ -45,16 +45,69 @@ pub struct Studiostand {
     pub overscan: f32,
 }
 
+/// Een camera met bewegend beeld: een opname uit het Studiopakket, en later een echte camera.
+#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
+#[ts(export)]
+pub struct Studiocamera {
+    pub nummer: u16,
+    pub naam: String,
+    /// Ongeveer waar de camera staat, tot de tracking hem gevonden heeft.
+    pub stand: Camerastand,
+}
+
+/// Waar de ledwand van de studio staat: het midden, en hoe groot hij is, in meter.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq)]
+#[ts(export)]
+pub struct Ledwand {
+    pub positie: [f32; 3],
+    pub breedte: f32,
+    pub hoogte: f32,
+}
+
+/// Hoe goed een Renderer de camera in het beeld volgt.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[ts(export)]
+pub enum Trackingstand {
+    /// Het paneel staat vast in het beeld.
+    Vast,
+    /// Even geen houvast: het paneel gaat door op de laatste beweging.
+    Onzeker,
+    /// De camera is niet te vinden, en het paneel is weg.
+    Kwijt,
+}
+
+/// Wat een Renderer over zijn tracking meldt, hooguit een paar keer per seconde.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[ts(export)]
+pub struct Trackingmelding {
+    pub camera: u16,
+    pub stand: Trackingstand,
+    /// Hoeveel herkenbare punten van de studio passen.
+    pub punten: u16,
+}
+
 /// De virtuele studio die de server uit het Studiopakket las.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
 #[ts(export)]
 pub struct Studio {
     pub naam: String,
     pub standen: Vec<Studiostand>,
+    /// Camera's met bewegend beeld, waarvan de Renderer de stand uit het beeld bepaalt.
+    #[serde(default)]
+    pub cameras: Vec<Studiocamera>,
+    /// Of het pakket een ledwand heeft waarop de Renderer de Eerste Kamer kan zetten.
+    #[serde(default)]
+    pub ledwand: Option<Ledwand>,
+    /// De ledwand toont de zetels van de Eerste Kamer.
+    #[serde(default)]
+    pub ledwand_aan: bool,
     /// De camera draait en zoomt langzaam, om te zien of het paneel op zijn plek blijft.
     #[serde(default)]
     pub beweegt: bool,
 }
+
+/// Hoe groot het beeld op de ledwand is, in pixels.
+pub const LEDWAND_PX: (u32, u32) = (1470, 997);
 
 /// Hoeveel Partijen naast een Provincie op het paneel staan.
 pub const PARTIJEN_OP_PANEEL: usize = 6;
@@ -72,7 +125,7 @@ impl Studio {
     }
 
     fn standpunten(&self) -> impl Iterator<Item = Standpunt> + '_ {
-        self.standen.iter().map(|s| Standpunt {
+        let vast = self.standen.iter().map(|s| Standpunt {
             letter: studiosleutel(s.nummer),
             naam: s.naam.clone(),
             vast: true,
@@ -83,13 +136,35 @@ impl Studio {
             na_aankomst: NaAankomst::Statief { overscan: s.overscan, zweeft: self.beweegt },
             wereld: Wereld::Studio,
             provincie: None,
-        })
+        });
+        let live = self.cameras.iter().map(|c| Standpunt {
+            letter: camerasleutel(c.nummer),
+            naam: c.naam.clone(),
+            vast: true,
+            toets: None,
+            stand: c.stand,
+            overgang: CameraOvergang { soort: OvergangSoort::Knippen, ..CameraOvergang::default() },
+            na_aankomst: NaAankomst::Stil,
+            wereld: Wereld::Studio,
+            provincie: None,
+        });
+        vast.chain(live)
     }
 }
 
 /// De sleutel van het Standpunt van een camerastand van de studio.
 pub fn studiosleutel(nummer: u16) -> String {
     format!("studio-{nummer}")
+}
+
+/// De sleutel van het Standpunt van een camera met bewegend beeld.
+pub fn camerasleutel(nummer: u16) -> String {
+    format!("camera-{nummer}")
+}
+
+/// Het nummer van de camera met bewegend beeld bij de sleutel van een Standpunt.
+pub fn camera_van_sleutel(letter: &str) -> Option<u16> {
+    letter.strip_prefix("camera-")?.parse().ok()
 }
 
 /// Waar een camera staat die `s` seconden zweeft ([`NaAankomst::Statief`]): hij draait en zoomt
@@ -142,11 +217,11 @@ pub struct Paneeltekst {
 impl Stand {
     /// Koppelt de studio uit het Studiopakket, of haalt hem weg.
     pub fn gebruik_studio(&mut self, studio: Option<Studio>) {
-        // een Regie die de beweging aanzette, houdt die na een herstart
-        let beweegt = self.studio.as_ref().is_some_and(|s| s.beweegt);
-        self.studio = studio.map(|s| Studio { beweegt, ..s });
+        // wat de Regie aanzette, blijft na een herstart aan
+        let (beweegt, ledwand_aan) = self.studio.as_ref().map_or((false, false), |s| (s.beweegt, s.ledwand_aan));
+        self.studio = studio.map(|s| Studio { beweegt, ledwand_aan: ledwand_aan && s.ledwand.is_some(), ..s });
         self.ververs_studiostandpunten();
-        let weg = |s: &Stand, l: &str| l.starts_with("studio-") && s.standpunt(l).is_none();
+        let weg = |s: &Stand, l: &str| (l.starts_with("studio-") || camera_van_sleutel(l).is_some()) && s.standpunt(l).is_none();
         if self.camera.klaar_standpunt.as_deref().is_some_and(|l| weg(self, l)) {
             self.camera.klaar_standpunt = None;
         }
@@ -197,6 +272,32 @@ impl Stand {
             self.camera.sinds = h.volgnummer;
         }
         Ok(())
+    }
+
+    /// Zet de zetels van de Eerste Kamer op de ledwand van de studio, of haalt ze weg.
+    pub(crate) fn zet_ledwand(&mut self, aan: bool) -> Result<(), Weigering> {
+        let studio = self.studio.as_mut().ok_or(Weigering::GeenStudio)?;
+        if studio.ledwand.is_none() {
+            return Err(Weigering::GeenLedwand);
+        }
+        studio.ledwand_aan = aan;
+        Ok(())
+    }
+
+    /// De Blokken op de ledwand, in een vlak van [`LEDWAND_PX`]: de Eerste Kamer in staven, met de
+    /// Doorrekening als die er is en anders de hoogste directe uitslag.
+    pub fn ledwandblokken(&self) -> Vec<crate::sjabloon::IngevuldBlok> {
+        if !self.studio.as_ref().is_some_and(|s| s.ledwand_aan) {
+            return Vec::new();
+        }
+        let set = self.cijfers.set(crate::doorrekening::DOORREKENING).or_else(|| self.cijfers.hoogste_set(Onderdeel::EersteKamer));
+        let Some(set) = set else { return Vec::new() };
+        let invulling = crate::sjabloon::Invulling {
+            set: Some(set.id.clone()),
+            vorige_set: self.cijfers.vergelijkingsset(Onderdeel::EersteKamer).map(|v| v.id.clone()),
+            ..Default::default()
+        };
+        crate::sjabloon::staven_op_ledwand().vul_in_voor(&invulling, &self.cijfers, &self.stijl, &self.zaalprofiel)
     }
 
     /// Het AR-beeld dat de Ether toont, of met `voorbeeld` wat er na Take te zien is.

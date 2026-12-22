@@ -426,6 +426,13 @@ impl Aanwezig {
         g.meld_renderers();
         Aanwezig { g, verbinding, rol }
     }
+
+    fn meld_tracking(&self, melding: Option<gedeeld::ar::Trackingmelding>) {
+        if let Some(r) = self.g.verbonden.lock().expect("verbonden").get_mut(&self.verbinding) {
+            r.tracking = melding;
+        }
+        self.g.meld_renderers();
+    }
 }
 
 impl Drop for Aanwezig {
@@ -1002,6 +1009,7 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
             rol: *rol,
             machine: if machine.trim().is_empty() { "onbekende machine".into() } else { machine.clone() },
             versie: versie.clone(),
+            tracking: None,
         }),
         _ => None,
     };
@@ -1016,7 +1024,7 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
     }
     tracing::info!("verbonden: {afzender:?}");
     let rol = renderer.as_ref().map(|r| r.rol);
-    let _aanwezig = renderer.map(|r| Aanwezig::nieuw(g.clone(), r));
+    let aanwezig = renderer.map(|r| Aanwezig::nieuw(g.clone(), r));
     // Alleen een Werkplek van de Regie kijkt naar de multiviewer en de status van de Renderers;
     // de tablet krijgt alleen de Stand.
     let werkplek = matches!(afzender, Afzender::Werkplek { .. });
@@ -1103,6 +1111,11 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
                         stuur(&mut ws, &BerichtVanServer::Geweigerd { reden }).await?;
                     }
                     Some(Inkomend::Bericht(BerichtAanServer::Hallo { .. })) => {}
+                    Some(Inkomend::Bericht(BerichtAanServer::Tracking { melding })) => {
+                        if let Some(a) = &aanwezig {
+                            a.meld_tracking(melding);
+                        }
+                    }
                     Some(Inkomend::Bericht(BerichtAanServer::Bewerk { set })) => {
                         if let Some(b) = &bewerker {
                             b.bewerk(set);

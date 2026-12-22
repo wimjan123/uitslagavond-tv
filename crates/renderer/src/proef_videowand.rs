@@ -90,7 +90,7 @@ impl Wand {
     /// Stuurt een camerastand van de wand, zoals de server dat 100 keer per seconde doet.
     fn wandcamera(&mut self, stand: Camerastand, provincie: Option<Onderdeel>) {
         self.tik += 10;
-        let punt = Camerapunt { stand, snede: 0, wereld: gedeeld::kaart::Wereld::Kaart, provincie };
+        let punt = Camerapunt { stand, snede: 0, wereld: gedeeld::kaart::Wereld::Kaart, provincie, feed: None };
         let beeld = Camerabeeld { tik: self.tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: Some(punt) };
         self.app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
     }

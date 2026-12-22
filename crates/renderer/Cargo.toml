@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 gedeeld = { workspace = true, features = ["volger"] }
+tracking.workspace = true
 clap.workspace = true
 # JPEG voor de kleine beelden van het Voorbeeld en de vrijstaande portretfoto's (JPEG of PNG);
 # dezelfde versie als in Bevy.

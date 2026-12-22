@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Stand } from "../typen/Stand";
-import { arNaam, gelijkAr, liveAr, studiocamera } from "./ar.ts";
+import type { RendererOpMachine } from "../typen/RendererOpMachine";
+import { arNaam, feedVan, gelijkAr, liveAr, studiocamera, trackingLive } from "./ar.ts";
 
 const stand = (standpunt: string, extra: object = {}, klaar?: string): Stand =>
   ({
@@ -31,4 +32,21 @@ test("de klaargezette studiocamera gaat voor die van Live", () => {
   assert.equal(studiocamera(stand("studio-6")), "studio-6");
   assert.equal(studiocamera(stand("studio-6", {}, "studio-3")), "studio-3");
   assert.equal(studiocamera(stand("A")), undefined);
+});
+
+test("alleen een camera met bewegend beeld heeft tracking", () => {
+  assert.equal(feedVan("camera-2"), 2);
+  assert.equal(feedVan("studio-6"), null);
+  assert.equal(trackingLive(stand("studio-6"), []), null);
+  assert.equal(trackingLive(stand("camera-1"), [])?.soort, "let-op");
+});
+
+test("de tracking van de Live-renderer telt, niet die van een andere camera", () => {
+  const r = (rol: string, camera: number, stand: string) =>
+    ({ rol, machine: "pc", versie: "1", tracking: { camera, stand, punten: 120 } }) as unknown as RendererOpMachine;
+  assert.deepEqual(trackingLive(stand("camera-1"), [r("Voorbeeld", 1, "Vast"), r("Ether", 1, "Kwijt")]), {
+    tekst: "Camera kwijt, het paneel is weg",
+    soort: "fout",
+  });
+  assert.equal(trackingLive(stand("camera-1"), [r("Ether", 2, "Vast"), r("Voorbeeld", 1, "Vast")])?.tekst, "Tracking vast, 120 punten");
 });

@@ -3713,8 +3713,33 @@ input[type="checkbox"] {
 .uz-ar-kop {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 24px;
+  min-height: 44px;
+}
+
+.uz-ar-meteen {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.uz-tracking {
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid currentColor;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.uz-tracking.goed {
+  color: var(--preview-bright);
+}
+
+.uz-tracking.let-op {
+  color: #f0b84a;
+}
+
+.uz-tracking.fout {
+  color: var(--live-bright);
 }
 
 .uz-ar h3 {

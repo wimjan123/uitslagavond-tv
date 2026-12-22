@@ -1099,16 +1099,15 @@ fn groei(
     mut teksten: Query<&mut Text>,
 ) {
     for (e, g, mut node) in &mut kolommen {
-        let Some(kaart) = ouders.iter_ancestors(e).find_map(|a| kaarten.get(a).ok()) else {
-            continue;
-        };
-        let t = match kaart.fase {
+        // buiten een Graphic, zoals op de ledwand, staan de kolommen er meteen
+        let kaart = ouders.iter_ancestors(e).find_map(|a| kaarten.get(a).ok());
+        let t = kaart.map_or(f32::MAX, |kaart| match kaart.fase {
             Fase::Wacht(_) => 0.0,
             // in Staat loopt de tijd van Erin door: de kolommen groeien langer dan de Blokken
             Fase::Erin => kaart.tijd / kaart.tijden.rek,
             Fase::Staat if kaart.kwam_erin => kaart.tijd / kaart.tijden.rek,
             Fase::Staat | Fase::Eruit => f32::MAX,
-        };
+        });
         let f = zacht_uit(((t - g.start) / g.duur).clamp(0.0, 1.0));
         let h = Val::Px((g.doel * f).round());
         if node.height != h {

@@ -3304,6 +3304,29 @@ fn provincie_in_staven() -> Sjabloon {
     }
 }
 
+/// De Eerste Kamer in staven op de ledwand van de studio, in een eigen vlak
+/// ([`crate::ar::LEDWAND_PX`]). Geen Sjabloon dat de Regie kiest.
+pub fn staven_op_ledwand() -> Sjabloon {
+    let (b, h) = crate::ar::LEDWAND_PX;
+    let mut s = provincie_in_staven();
+    let vlak = plek(0, 0, b, h);
+    // de achtergrond is van de wand zelf: dicht en zonder rand
+    if let Some(Blok { plek, soort: Bloksoort::Vlak { dekking, verloop, rand, .. }, .. }) = s.blokken.first_mut() {
+        *plek = vlak;
+        *dekking = 100;
+        *rand = None;
+        if let Some(v) = verloop {
+            v.naar_dekking = 100;
+        }
+    }
+    // de tafel en de presentator staan voor het onderste deel van de wand
+    let plekken = [plek(60, 50, b - 120, 90), plek(40, 150, b - 80, h - 400), plek(60, h as i32 - 240, b - 120, 50)];
+    for (blok, p) in s.blokken.iter_mut().skip(1).zip(plekken) {
+        blok.plek = p;
+    }
+    s
+}
+
 /// Winst en verlies: over de donkere Zaal de titel "Winst en verlies" met de naam van de set,
 /// rechts "zetels tegenover" en de vergelijkingsset, en de Winst-en-verliesgrafiek. De Stoelen
 /// kleuren zoals bij de Zetelverdeling.

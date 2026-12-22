@@ -55,7 +55,7 @@ fn wat_voor_het_paneel_staat_dekt_het_af() {
     let map = tempfile::tempdir().unwrap();
     pakket(map.path());
     let mut stand = Stand::default();
-    let mut doe = |stand: &mut Stand, o: Opdracht, volgnummer| {
+    let doe = |stand: &mut Stand, o: Opdracht, volgnummer| {
         stand.voer_uit(&o, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
     };
     doe(&mut stand, Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }, 1);
@@ -76,12 +76,12 @@ fn wat_voor_het_paneel_staat_dekt_het_af() {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
     app.finish();
     app.cleanup();
-    let mut zet = |app: &mut App, volgnummer, stand: &Stand| {
+    let zet = |app: &mut App, volgnummer, stand: &Stand| {
         let mut standen = app.world_mut().resource_mut::<Standen>();
         let vorige = standen.huidig.replace(GenummerdeStand { volgnummer, stand: stand.clone() });
         standen.vorige = vorige;
     };
-    let punt = Camerapunt { stand: camera, snede: 0, wereld: Wereld::Studio, provincie: None };
+    let punt = Camerapunt { stand: camera, snede: 0, wereld: Wereld::Studio, provincie: None, feed: None };
     let beeld = Camerabeeld { tik: 0, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
     app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
     let mut tik = 0;

@@ -4915,6 +4915,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tracking",
 ]
 
 [[package]]
@@ -5978,6 +5979,15 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "tracking"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "image",
+ "serde_json",
 ]
 
 [[package]]

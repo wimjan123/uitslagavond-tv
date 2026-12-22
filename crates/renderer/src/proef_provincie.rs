@@ -119,12 +119,12 @@ impl Proef {
         let punt = match kaart::standpunten().iter().find(|s| s.letter == letter) {
             Some(s) => {
                 let s = self.stand.vrij_kaartstandpunt(s.clone(), false);
-                Camerapunt { stand: s.stand, snede: self.tik as u32, wereld: Wereld::Kaart, provincie: s.provincie }
+                Camerapunt { stand: s.stand, snede: self.tik as u32, wereld: Wereld::Kaart, provincie: s.provincie, feed: None }
             }
             None => {
                 let profiel = &self.app.world().resource::<crate::zaal::Profiel>().0;
                 let stand = profiel.standpunt(&letter).expect("Standpunt in de Zaal").stand;
-                Camerapunt { stand, snede: self.tik as u32, wereld: Wereld::Zaal, provincie: None }
+                Camerapunt { stand, snede: self.tik as u32, wereld: Wereld::Zaal, provincie: None, feed: None }
             }
         };
         self.tik += 10;

@@ -1783,6 +1783,11 @@ pub struct Camerapunt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub provincie: Option<Onderdeel>,
+    /// In de studio: de camera met bewegend beeld ([`crate::ar::Studiocamera`]). Dan bepaalt de
+    /// Renderer de stand uit het beeld en is `stand` alleen het begin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub feed: Option<u16>,
 }
 
 /// Wat de server 100 keer per seconde naar de Renderers stuurt.

@@ -168,12 +168,12 @@ impl Proef {
 
 fn kaartpunt(letter: &str, snede: u32) -> Camerapunt {
     let s = kaart::standpunten().iter().find(|s| s.letter == letter).unwrap();
-    Camerapunt { stand: s.stand, snede, wereld: Wereld::Kaart, provincie: s.provincie }
+    Camerapunt { stand: s.stand, snede, wereld: Wereld::Kaart, provincie: s.provincie, feed: None }
 }
 
 fn zaalpunt(snede: u32) -> Camerapunt {
     let a = gedeeld::camera::Standpunt::vaste()[0].stand;
-    Camerapunt { stand: a, snede, wereld: Wereld::Zaal, provincie: None }
+    Camerapunt { stand: a, snede, wereld: Wereld::Zaal, provincie: None, feed: None }
 }
 
 /// Het labelpunt van een Provincie uit het kaartbestand, als `[x, z]` op de Kaart.
@@ -347,7 +347,7 @@ fn overvloeien_van_de_echte_eerste_kamerzaal_naar_de_kaart() {
     let stand = ps_stand();
     p.stand(1, stand.clone());
     let a = p.app.world().resource::<crate::zaal::Profiel>().0.standpunt("A").unwrap().stand;
-    p.camera(Camerapunt { stand: a, snede: 0, wereld: Wereld::Zaal, provincie: None });
+    p.camera(Camerapunt { stand: a, snede: 0, wereld: Wereld::Zaal, provincie: None, feed: None });
     let mut na_laden = 0;
     for _ in 0..3000 {
         stap(&mut p.app);
@@ -379,7 +379,7 @@ fn overvloeien_van_de_echte_eerste_kamerzaal_naar_de_kaart() {
     assert!(verschil(kleur_bij(&eind, (1000, 1060)), hex("#0f2740")) < 4.0);
 
     // terugknippen: de Zaal staat er meteen weer, zoals hij was
-    p.camera(Camerapunt { stand: a, snede: 2, wereld: Wereld::Zaal, provincie: None });
+    p.camera(Camerapunt { stand: a, snede: 2, wereld: Wereld::Zaal, provincie: None, feed: None });
     p.stappen(1);
     let terug = p.beeld();
     bewaar(&terug, "ek-knippen-terug.png");

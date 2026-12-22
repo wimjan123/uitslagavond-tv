@@ -10,7 +10,7 @@ import { presetTitel, statusVan } from "../presets/presets";
 import { ietsLive, liveTekst, volgendeTekst } from "../regie/beeldtekst";
 import type { Beeldtekst } from "../regie/beeldtekst";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
-import { arNaam, gelijkAr, liveAr, studiocamera, studiocameras } from "../regie/ar";
+import { arNaam, feedVan, gelijkAr, liveAr, studiocamera, studiocameras, trackingLive } from "../regie/ar";
 import { PROVINCIEBALK, provincieStatus } from "../regie/provinciebalk";
 import { useBeelden, useRegie } from "../regie/regie";
 import { useSvgkaart } from "../regie/svgkaart";
@@ -187,6 +187,9 @@ function ArInStudio({ stand }: { stand: Stand }) {
   const regie = useRegie();
   const verbonden = regie.staat === "verbonden";
   const camera = studiocamera(stand);
+  const cameras = studiocameras(stand);
+  const bewegend = cameras.filter((s) => feedVan(s.letter) !== null);
+  const tracking = trackingLive(stand, regie.rendererstatus.verbonden);
   const live = liveAr(stand);
   const cameraLive = live && stand.camera.standpunt;
   // een andere camera houdt het paneel dat klaarstaat of live is
@@ -212,6 +215,10 @@ function ArInStudio({ stand }: { stand: Stand }) {
       {(st.live || st.klaar) && <span className="uz-vlag">{st.live ? "Live" : "Volgende"}</span>}
     </button>
   );
+  const cameravak = (letter: string, naam: string) =>
+    vak(letter, naam, null, { klaar: stand.camera.klaar_standpunt === letter, live: cameraLive === letter }, () =>
+      void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar: inhoud, standpunt: letter }),
+    );
   return (
     <div className="uz-ar">
       <div className="uz-ar-rij">
@@ -222,7 +229,7 @@ function ArInStudio({ stand }: { stand: Stand }) {
         )}
       </div>
       <div className="uz-ar-kop">
-        <h3>Studiocamera</h3>
+        <h3>Vaste studiocamera</h3>
         <label className="uz-ar-beweging" onMouseDown={geenFocus} title="Laat zien of het paneel op tafel blijft staan. Werkt meteen, ook live.">
           <input
             type="checkbox"
@@ -230,16 +237,33 @@ function ArInStudio({ stand }: { stand: Stand }) {
             disabled={!verbonden}
             onChange={(e) => void regie.stuur({ soort: "ZetStudiobeweging", aan: e.target.checked }, "studio")}
           />
-          Laat de camera langzaam bewegen (werkt meteen, ook live)
+          Langzaam bewegen
         </label>
+        {stand.studio?.ledwand && (
+          <label className="uz-ar-beweging" onMouseDown={geenFocus} title="Zet de zetels van de Eerste Kamer op de ledwand. Werkt meteen, ook live.">
+            <input
+              type="checkbox"
+              checked={!!stand.studio.ledwand_aan}
+              disabled={!verbonden}
+              onChange={(e) => void regie.stuur({ soort: "ZetLedwand", aan: e.target.checked }, "studio")}
+            />
+            Eerste Kamer op de ledwand
+          </label>
+        )}
+        <span className="uz-ar-meteen">Deze twee werken meteen, ook live</span>
       </div>
       <div className="uz-ar-rij">
-        {studiocameras(stand).map((s) =>
-          vak(s.letter, s.naam, null, { klaar: stand.camera.klaar_standpunt === s.letter, live: cameraLive === s.letter }, () =>
-            void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar: inhoud, standpunt: s.letter }),
-          ),
-        )}
+        {cameras.filter((s) => feedVan(s.letter) === null).map((s) => cameravak(s.letter, s.naam))}
       </div>
+      {bewegend.length > 0 && (
+        <>
+          <div className="uz-ar-kop">
+            <h3>Bewegende camera, gevolgd op beeld</h3>
+            {tracking && <span className={`uz-tracking ${tracking.soort}`} role="status">{tracking.tekst}</span>}
+          </div>
+          <div className="uz-ar-rij">{bewegend.map((s) => cameravak(s.letter, s.naam))}</div>
+        </>
+      )}
     </div>
   );
 }
