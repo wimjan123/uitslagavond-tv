@@ -109,6 +109,10 @@ _Avoid_: omrekening, projectie
 De bedieners in de regiekamer die het beeld sturen en de cijfers invoeren.
 _Avoid_: operator, control room
 
+**Uitzending**, **Redactie**, **Voorbereiden**:
+De drie schermen van het dashboard: live werken, cijfers invullen, en al het andere gereedschap. Redactie is ook de groep mensen die de cijfers invult.
+_Avoid_: regiescherm, tab, rol
+
 **Presentator**:
 De persoon in beeld die tijdens de uitzending eenvoudige acties start.
 _Avoid_: host, anchor
@@ -135,7 +139,7 @@ _Avoid_: crossfade, dissolve (buiten de UI)
 
 **Opdracht**:
 Eén handeling van de Regie, de Presentator, een knop of de Videowand die de Stand verandert, zoals een Graphic klaarzetten of tonen.
-In de UI van het dashboard en de tablet heten de handelingen Toon, Bijwerken en Uit beeld met de vaktermen Take, Update en Take out; in de code en deze woordenlijst blijven Toon, Bijwerken en Uit beeld.
+In de UI heet Toon Take (de vakterm); Bijwerken en Uit beeld heten daar ook zo. Klaarzetten heet overal Zet klaar.
 _Avoid_: commando, actie, event
 
 **Ether**:
@@ -158,7 +162,7 @@ _Avoid_: touchscreen, touchwall
 
 **Voorbeeld**:
 Het gedeelde beeld in het regie-dashboard dat laat zien wat er klaarstaat (Graphic, Stoelbeeld en/of Standpunt of Camerarit), voordat het live gaat.
-In de UI van het dashboard en de tablet heet dit Preview (de vakterm), en de Renderer ervan Preview-renderer; in de code en deze woordenlijst blijft het Voorbeeld.
+In het scherm Uitzending heet dit Volgende, in Voorbereiden en op de tablet Preview (de vakterm), en de Renderer ervan Preview-renderer; in de code en deze woordenlijst blijft het Voorbeeld.
 _Avoid_: preview, PVW (buiten de UI)
 
 **Conceptbeeld**:

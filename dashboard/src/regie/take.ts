@@ -1,16 +1,18 @@
 // Toon, Bijwerken, Uit beeld, Kleur uit, Alles uit en Camera/Stoelbeeld-lagen: dezelfde handelingen
 // voor knoppen en sneltoetsen (ADR 0005).
-import { meerderheidSlaatOm } from "../coalitie/coalitie";
-import { graphicTekst, nieuwereCijfers, sjabloonId, sjabloonNaam } from "../graphic";
-import { biedHerstel, herstel } from "./herstel";
-import { geldendSjabloon, gewijzigdSjabloon } from "../vormgeving/sjablonen";
+import { meerderheidSlaatOm } from "../coalitie/coalitie.ts";
+import { graphicTekst, nieuwereCijfers, sjabloonId, sjabloonNaam } from "../graphic.ts";
+import { biedHerstel, herstel } from "./herstel.ts";
+import { geldendSjabloon, gewijzigdSjabloon } from "../vormgeving/sjablonen.ts";
 import type { OvergangSoort } from "../typen/OvergangSoort";
 import type { Kaartbeeld } from "../typen/Kaartbeeld";
 import type { Stand } from "../typen/Stand";
 import type { Stoelbeeld } from "../typen/Stoelbeeld";
+import type { Antwoord } from "../verbinding";
+import type { Opdracht } from "../typen/Opdracht";
 import type { Regie } from "./regie";
-import { standpuntVoorToets } from "./toetsen";
-import type { Actie, TakeActie } from "./toetsen";
+import { standpuntVoorToets } from "./toetsen.ts";
+import type { Actie, TakeActie } from "./toetsen.ts";
 
 export const TAKE = "take";
 export const CAMERA = "camera";
@@ -62,11 +64,42 @@ export function kan(actie: TakeActie, s: Stand | undefined): boolean {
   }
 }
 
+type Klaarzetten = Extract<Opdracht, { soort: "ZetPresetKlaar" | "ZetProvincieKlaar" }>;
+
+/** De keuze die nog onderweg is naar de server. */
+let onderweg: Promise<Antwoord> | null = null;
+
+/**
+ * Zet een Preset of Provincie klaar. Weigert de server haar, dan gaat Volgende leeg: anders zet
+ * Take daarna de vorige keuze live.
+ */
+export async function zetKeuzeKlaar(regie: Regie, keuze: Klaarzetten): Promise<void> {
+  const bezig = regie.stuur(keuze, PRESETS).then(async (a) => {
+    if (!a.uitgevoerd && heeftIetsKlaar(regie.stand?.stand)) await regie.stuur({ soort: "WisKlaar" }, "leegmaken");
+    return a;
+  });
+  onderweg = bezig;
+  await bezig;
+  if (onderweg === bezig) onderweg = null;
+}
+
+/** Take. Is de eigen keuze nog onderweg, dan wacht Take daarop, en hij vervalt als die geweigerd wordt. */
+async function toon(regie: Regie): Promise<void> {
+  let versie = regie.stand?.stand.voorbeeldversie;
+  if (onderweg) {
+    const a = await onderweg;
+    if (!a.uitgevoerd) return;
+    // de Opdracht maakte precies deze versie; veranderde iemand anders daarna iets, dan weigert de server
+    versie = a.volgnummer;
+  } else if (!heeftIetsKlaar(regie.stand?.stand)) return;
+  if (versie !== undefined) await regie.stuur({ soort: "Toon", versie }, TAKE);
+}
+
 export function voerUit(regie: Regie, actie: Actie): void {
   const s = regie.stand?.stand;
   if (typeof actie === "object") {
     if (actie.soort === "Preset") {
-      void regie.stuur({ soort: "ZetPresetKlaar", nummer: actie.nummer }, PRESETS);
+      void zetKeuzeKlaar(regie, { soort: "ZetPresetKlaar", nummer: actie.nummer });
       return;
     }
     const p = standpuntVoorToets([...(s?.standpunten ?? []), ...(s?.cameraritten ?? [])], actie.toets);
@@ -87,8 +120,7 @@ export function voerUit(regie: Regie, actie: Actie): void {
       if (s) void regie.stuur({ soort: "ZetOpnemen", aan: !s.camera.opname }, CAMERA);
       return;
     case "Toon":
-      if (!s || !heeftIetsKlaar(s)) return;
-      void regie.stuur({ soort: "Toon", versie: s.voorbeeldversie }, TAKE);
+      void toon(regie);
       return;
     case "Bijwerken":
       void regie.stuur({ soort: "Bijwerken" }, TAKE);
@@ -162,7 +194,7 @@ async function uitBeeld(regie: Regie): Promise<void> {
   const a = await regie.stuur({ soort: "UitBeeld" }, TAKE);
   if (!a.uitgevoerd || !ether || !s) return;
   biedHerstel({
-    tekst: "Take out",
+    tekst: "Uit beeld",
     wat: `${sjabloonNaam(ether.graphic, s.sjablonen)} · ${graphicTekst(ether.graphic)}`,
     knop: "Terug in beeld",
     geldig: (nu) => !nu.ether,

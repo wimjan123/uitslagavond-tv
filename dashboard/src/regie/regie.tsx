@@ -62,7 +62,6 @@ export interface Regie {
   renderers: Rol[];
   rendererstatus: Renderermelding;
   bewerkingen: Bewerking[];
-  beelden: Record<Monitor, string | null>;
   melding: Melding | null;
   stuur(opdracht: RegieOpdracht, bij: string): Promise<Antwoord>;
   bewerk(set: string | null): void;
@@ -79,6 +78,13 @@ export interface Regie {
 
 const RegieContext = createContext<Regie | null>(null);
 const CameraContext = createContext<Camerabeeld | null>(null);
+// Los van de Regie: er komen tot 100 beelden per seconde binnen, en alleen de monitoren tonen ze.
+const GEEN_BEELDEN: Record<Monitor, string | null> = { Voorbeeld: null, Ether: null, Videowand: null };
+const BeeldenContext = createContext(GEEN_BEELDEN);
+
+export function useBeelden(): Record<Monitor, string | null> {
+  return useContext(BeeldenContext);
+}
 
 export function useCamera(): Camerabeeld | null {
   return useContext(CameraContext);
@@ -97,7 +103,7 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
   const [stand, setStand] = useState<GenummerdeStand | null>(null);
   const [rendererstatus, setRendererstatus] = useState<Renderermelding>(GEEN_RENDERERS);
   const [bewerkingen, setBewerkingen] = useState<Bewerking[]>([]);
-  const [beelden, setBeelden] = useState<Record<Monitor, string | null>>({ Voorbeeld: null, Ether: null, Videowand: null });
+  const [beelden, setBeelden] = useState(GEEN_BEELDEN);
   const [melding, setMelding] = useState<Melding | null>(null);
   const [camera, setCamera] = useState<Camerabeeld | null>(null);
   const [breakModus, setBreakModus] = useState<BreakUiModus | null>(() => leesBreakUiModus());
@@ -150,7 +156,6 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
       renderers,
       rendererstatus,
       bewerkingen,
-      beelden,
       melding: effectief.melding,
       afmelden,
       bewerk: (set) => verbinding.current?.bewerk(set),
@@ -211,22 +216,23 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
       async stuur(opdracht, bij) {
         const v = verbinding.current;
         const a = v ? await v.stuur(opdracht) : { uitgevoerd: false as const, reden: "Geen verbinding met de server" };
-        window.clearTimeout(meldingTijd.current);
         if (a.uitgevoerd) {
-          setMelding(null);
+          // alleen de melding van deze plek is achterhaald
+          setMelding((m) => (m?.bij === bij ? null : m));
         } else {
+          window.clearTimeout(meldingTijd.current);
           setMelding({ bij, tekst: hoofdletter(a.reden) });
           meldingTijd.current = window.setTimeout(() => setMelding(null), MELDING_DUUR);
         }
         return a;
       },
     }),
-    [toegang, staat, effectief, renderers, rendererstatus, bewerkingen, beelden, afmelden],
+    [toegang, staat, effectief, renderers, rendererstatus, bewerkingen, afmelden],
   );
   return (
     <RegieContext.Provider value={regie}>
       <CameraContext.Provider value={camera}>
-        {children}
+        <BeeldenContext.Provider value={beelden}>{children}</BeeldenContext.Provider>
         {breakModus !== null && (
           <div
             role="group"
@@ -246,7 +252,7 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
               border: "1px solid rgba(255,255,255,0.22)",
               boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
               fontFamily: "system-ui, -apple-system, sans-serif",
-              fontSize: 11.5,
+              fontSize: 12,
             }}
           >
             {BREAK_UI_MODI.map((m) => (
@@ -262,7 +268,7 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
                   border: 0,
                   borderRadius: 999,
                   padding: "4px 10px",
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: breakModus === m.id ? 600 : 400,
                   background: breakModus === m.id ? "#ffffff" : "transparent",
                   color: breakModus === m.id ? "#111111" : "#d4d4d4",

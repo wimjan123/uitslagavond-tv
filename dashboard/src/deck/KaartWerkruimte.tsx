@@ -296,6 +296,24 @@ export function KaartWerkruimte() {
               </span>
             ))}
           </div>
+          {/* Bewust niet naast Zet klaar: dit slaat Volgende en Take over */}
+          <details className="deck-fold">
+            <summary>Direct live, zonder Take</summary>
+            <div className="deck-fold-body">
+              <p className="fold-uitleg">De kaart op tv kleurt meteen als je klikt.</p>
+              <button
+                type="button"
+                className="btn danger-outline"
+                disabled={!compleet}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => zetKaartbeeldDirect(regie, kaartbeeld)}
+                title="Kleurt de Kaart direct op Live zonder Take"
+              >
+                <Radio size={12} />
+                Kleur nu direct live
+              </button>
+            </div>
+          </details>
         </div>
 
         <div className="inspector-footer">
@@ -320,17 +338,6 @@ export function KaartWerkruimte() {
             Bewaar Preset
           </button>
           <div style={{ display: "flex", gap: 6 }}>
-            <button
-              type="button"
-              className="btn sm danger-outline"
-              disabled={!compleet}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => zetKaartbeeldDirect(regie, kaartbeeld)}
-              title="Kleurt de Kaart direct op Live zonder Take"
-            >
-              <Radio size={12} />
-              Direct live
-            </button>
             <button
               type="button"
               className="btn sm preview"

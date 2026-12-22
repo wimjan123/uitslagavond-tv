@@ -5,9 +5,9 @@ import { lijst } from "../vormgeving/sjablonen.ts";
 
 test("Provinciale Staten toont vijf werkruimtes, Tweede Kamer behoudt Stemmingen", () => {
   deepEqual(zichtbareWerkruimtes("ProvincialeStaten").map((w) => w.naam),
-    ["Regie", "Zaal & Kaart", "Meerderheid", "Cijfers", "Studio"]);
+    ["Presets", "Zaal & Kaart", "Meerderheid", "Cijfers", "Studio"]);
   deepEqual(zichtbareWerkruimtes("TweedeKamer").map((w) => w.naam),
-    ["Regie", "Zaal & Camera", "Stemmingen", "Coalitie", "Cijfers", "Studio"]);
+    ["Presets", "Zaal & Camera", "Stemmingen", "Coalitie", "Cijfers", "Studio"]);
 });
 
 test("een los Stoelbeeld in de Ether blokkeert de moduskeuze", () => {

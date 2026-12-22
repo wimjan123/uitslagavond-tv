@@ -19,13 +19,19 @@ const KIJKEN: Duration = Duration::from_millis(200);
 
 /// De cijfers uit een bestand of uit de JSON-bestanden direct in een map.
 pub(crate) fn volg(g: Arc<Gedeeld>, pad: PathBuf) {
-    volg_bestanden(g, pad, true, |naam, inhoud| {
+    let gedeeld = g.clone();
+    volg_bestanden(g, pad, true, move |naam, inhoud| {
+        let invoer = Invoer::uit_json(inhoud);
+        // Na een herstart staat dit bestand al in de Stand, met wat de Regie daarna veranderde.
+        if gedeeld.uitzending.borrow().stand.cijfers.al_gelezen(naam, &invoer) {
+            return Ok(None);
+        }
         let afzender = Afzender::Invoerbestand { pad: naam.into() };
-        Ok((afzender, Opdracht::LeesInvoer {
+        Ok(Some((afzender, Opdracht::LeesInvoer {
             bestand: naam.into(),
             ontvangen: jiff::ZonedDateTime::now().strftime("%H.%M.%S").to_string(),
-            invoer: Invoer::uit_json(inhoud),
-        }))
+            invoer,
+        })))
     });
 }
 
@@ -33,10 +39,10 @@ pub(crate) fn volg(g: Arc<Gedeeld>, pad: PathBuf) {
 pub(crate) fn volg_stoelenplan(g: Arc<Gedeeld>, pad: PathBuf) {
     volg_bestanden(g, pad, false, |naam, inhoud| {
         let afzender = Afzender::Stoelenplan { pad: naam.into() };
-        Ok((afzender, Opdracht::LeesStoelenplan {
+        Ok(Some((afzender, Opdracht::LeesStoelenplan {
             bestand: naam.into(),
             stoelenplan: Stoelenplan::uit_json(inhoud)?,
-        }))
+        })))
     });
 }
 
@@ -90,7 +96,7 @@ fn volg_bestanden(
     g: Arc<Gedeeld>,
     pad: PathBuf,
     kan_map_zijn: bool,
-    lees: impl Fn(&str, &str) -> Result<(Afzender, Opdracht), String> + Send + 'static,
+    lees: impl Fn(&str, &str) -> Result<Option<(Afzender, Opdracht)>, String> + Send + 'static,
 ) {
     tokio::spawn(async move {
         let mut gestopt = g.gestopt.clone();
@@ -111,7 +117,8 @@ fn volg_bestanden(
                         let Some(inhoud) = gevolgd.lees_wijziging(&bestand).await else { continue };
                         let naam = bestand.to_string_lossy();
                         let uitkomst = match lees(&naam, &String::from_utf8_lossy(inhoud)) {
-                            Ok((afzender, opdracht)) => g.voer_uit(&afzender, &opdracht).await.map(|_| ()),
+                            Ok(None) => Ok(()),
+                            Ok(Some((afzender, opdracht))) => g.voer_uit(&afzender, &opdracht).await.map(|_| ()),
                             Err(e) => Err(e),
                         };
                         if let Err(e) = uitkomst {

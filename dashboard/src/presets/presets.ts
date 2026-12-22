@@ -65,12 +65,18 @@ function ongewijzigd(g: { id: number; versie: number } | null | undefined, als: 
 
 export function statusVan(p: Preset, s: Stand): PresetStatus {
   if (p.zonder_graphic) {
-    const zelfdeStoel = !!p.stoelbeeld && JSON.stringify(s.klaar_stoelbeeld) === JSON.stringify(p.stoelbeeld);
-    const zelfdeCam = !!p.standpunt && s.camera.klaar_standpunt === p.standpunt;
-    const liveStoel = !!p.stoelbeeld && JSON.stringify(s.ether_stoelbeeld) === JSON.stringify(p.stoelbeeld);
+    // elke laag van de Preset moet kloppen: twee Kaart-presets delen vaak hetzelfde Standpunt
+    const stoelIn = (nu: Stand["klaar_stoelbeeld"]) => !p.stoelbeeld || JSON.stringify(nu) === JSON.stringify(p.stoelbeeld);
+    const kaartIn = (nu: Stand["klaar_kaartbeeld"]) => !p.kaartbeeld || JSON.stringify(nu) === JSON.stringify(p.kaartbeeld);
+    const kleurt = !!p.stoelbeeld || !!p.kaartbeeld;
     return {
-      klaar: !s.klaar && (zelfdeStoel || zelfdeCam),
-      live: liveStoel,
+      klaar:
+        !s.klaar &&
+        (kleurt || !!p.standpunt) &&
+        stoelIn(s.klaar_stoelbeeld) &&
+        kaartIn(s.klaar_kaartbeeld) &&
+        (!p.standpunt || p.standpunt === "blijf" || s.camera.klaar_standpunt === p.standpunt),
+      live: kleurt && stoelIn(s.ether_stoelbeeld) && kaartIn(s.ether_kaartbeeld),
       wasLiveOm: p.laatst_live_ms ?? null,
     };
   }

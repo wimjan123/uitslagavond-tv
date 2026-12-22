@@ -21,10 +21,16 @@ export interface Luisteraar {
   beeld(m: Monitor, url: string | null): void;
 }
 
+/** De server stuurt een Werkplek doorlopend de camera. Is het zo lang stil, dan is de verbinding
+ * weg, ook als de browser dat niet meldt (een losse kabel, een laptop die sliep). */
+export const STILTE_MS = 4000;
+
 export class Verbinding {
   private ws: WebSocket | null = null;
   private gestopt = false;
   private poging: number | undefined;
+  private waker: number | undefined;
+  private laatsteBericht = 0;
   // De server beantwoordt Opdrachten één voor één, in volgorde.
   private wachtend: ((a: Antwoord) => void)[] = [];
   // De set die deze Werkplek open heeft in Cijfers; na een nieuwe verbinding meldt hij die opnieuw.
@@ -58,6 +64,7 @@ export class Verbinding {
   stop(): void {
     this.gestopt = true;
     window.clearTimeout(this.poging);
+    window.clearInterval(this.waker);
     this.ws?.close();
   }
 
@@ -92,20 +99,40 @@ export class Verbinding {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     let geopend = false;
+    let weg = false;
+    const verloren = () => {
+      if (weg) return;
+      weg = true;
+      window.clearInterval(this.waker);
+      for (const w of this.wachtend.splice(0)) w({ uitgevoerd: false, reden: "De verbinding viel weg" });
+      for (const m of MONITOR_BYTE) this.luisteraar.beeld(m, null);
+      if (this.gestopt) return;
+      // Een verbinding die nooit openging: een verkeerde sleutel (401), of de server staat uit.
+      this.luisteraar.staat(geopend ? "geen verbinding" : "geweigerd");
+      this.poging = window.setTimeout(() => this.verbind(), 1000);
+    };
+    this.laatsteBericht = Date.now();
+    this.waker = window.setInterval(() => {
+      if (Date.now() - this.laatsteBericht < STILTE_MS) return;
+      // de tablet krijgt geen camera: daar zegt stilte alleen iets zolang de verbinding niet open is
+      if (geopend && this.afzender.soort !== "Werkplek") return;
+      // sluiten wacht op antwoord van de andere kant, dus daar wachten we niet op
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.close();
+      verloren();
+    }, 1000);
     ws.onopen = () => {
       geopend = true;
+      this.laatsteBericht = Date.now();
       this.zend({ soort: "Hallo", afzender: this.afzender });
       if (this.bewerkt) this.zend({ soort: "Bewerk", set: this.bewerkt });
       this.luisteraar.staat("verbonden");
     };
-    ws.onmessage = (e) => this.ontvang(e.data);
-    ws.onclose = () => {
-      for (const w of this.wachtend.splice(0)) w({ uitgevoerd: false, reden: "De verbinding viel weg" });
-      for (const m of MONITOR_BYTE) this.luisteraar.beeld(m, null);
-      if (this.gestopt) return;
-      // Een verbinding die nooit openging, is meestal een verkeerde sleutel (401).
-      this.luisteraar.staat(geopend ? "geen verbinding" : "geweigerd");
-      this.poging = window.setTimeout(() => this.verbind(), 1000);
+    ws.onmessage = (e) => {
+      this.laatsteBericht = Date.now();
+      this.ontvang(e.data);
     };
+    ws.onclose = verloren;
   }
 }

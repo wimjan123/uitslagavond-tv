@@ -117,7 +117,7 @@ export function MeerderheidWerkruimte() {
 
       <div className="meerderheid-werkbalk">
         <label className="meerderheid-bron">
-          <span>EK-set</span>
+          <span>Cijfers Eerste Kamer</span>
           <select className="select sm" value={set?.id ?? ""} disabled={!sets.length} onChange={(e) => zetSetKeuze(e.target.value)}>
             {!sets.length && <option value="">Geen Eerste Kamer-sets</option>}
             {sets.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
@@ -138,17 +138,17 @@ export function MeerderheidWerkruimte() {
               zetTkVoorNieuweGraphic(aan);
             }
           }} />
-          TK-context
+          Toon ook de Tweede Kamer
         </label>
         {beideDoelen && (
-          <select className="select sm" aria-label="Graphic voor TK-context" value={tkDoel}
+          <select className="select sm" aria-label="Voor welke Graphic geldt Toon ook de Tweede Kamer" value={tkDoel}
             onChange={(e) => zetTkDoel(e.target.value === "live" ? "live" : "preview")}>
             <option value="preview">Preview</option>
             <option value="live">Live</option>
           </select>
         )}
-        <button type="button" className="btn sm amber meerderheid-klaar" disabled={!set} onClick={zetKlaar}>
-          <Send size={13} /> Zet klaar in Preview
+        <button type="button" className="btn sm preview meerderheid-klaar" disabled={!set} onClick={zetKlaar}>
+          <Send size={13} /> Zet klaar
         </button>
       </div>
 

@@ -38,9 +38,12 @@ target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --vol
 ```
 
 - Zonder `--zaal` (of `UITSLAGAVOND_ZAAL`) tekent de Renderer alleen de graphics op een effen achtergrond.
-- Open `http://<server>:7400/` en kies bij de eerste keer een naam voor de Werkplek (zonder inlog) en de sleutel. Onder Maken zet je een Titelkaart klaar; spatie of TOON zet hem in de Ether, B werkt bij, X haalt uit beeld, Enter toont nooit iets.
+- Open `http://<server>:7400/` en vul de eerste keer een naam voor de Werkplek (zonder inlog) en de sleutel in. Het dashboard heeft drie schermen, elk met een eigen adres dat je op een laptop kunt vastzetten:
+  - `/uitzending` voor de regie: klik een Preset of Provincie aan (of toets 1 tot en met 9) om hem klaar te zetten, en zet hem live met Take of spatie. X haalt uit beeld, B zet nieuwe cijfers live, Enter toont nooit iets.
+  - `/redactie` voor de cijfers: per Provincie of Kamer de Zetels invullen en controleren. Hier kan niets live gaan.
+  - `/voorbereiden` met al het andere gereedschap: Presets maken, camera, Stemmingen, Coalitie, alle cijferinstellingen en de vormgeving.
 - De Renderer met rol Voorbeeld draait zonder venster en stuurt kleine beelden van het Voorbeeld en de Ether naar het dashboard (de multiviewer): 640 bij 360, tot 50 per seconde, en alleen als het beeld verandert. Een bewegend beeld kost ongeveer 3 MB per seconde per beeld en per Werkplek.
-- De Renderer met rol Videowand tekent in Provinciale Staten het eigen beeld van de Videowand (Kaart of Meerderheid, los van de Ether) en stuurt elke tik als Opdracht naar de server. De Regie stuurt en vergrendelt de wand via de Videowand-pil rechts in de transportbalk; het live voorbeeld in die lade komt van de Renderer Voorbeeld.
+- De Renderer met rol Videowand tekent in Provinciale Staten het eigen beeld van de Videowand (Kaart of Meerderheid, los van de Ether) en stuurt elke tik als Opdracht naar de server. De Regie stuurt en vergrendelt de wand via de knop Videowand rechtsboven; het live voorbeeld in die lade komt van de Renderer Voorbeeld.
 - Zonder sleutel start de server niet, en zonder de juiste sleutel weigert hij elke verbinding (401).
 - De server bewaart de Stand in `data/stand.json`, elke Opdracht met tijd en afzender in `data/logboek.jsonl` en de portretfoto's in `data/fotos/`.
 - Een knop of Stream Deck stuurt dezelfde Opdrachten over HTTP:
@@ -79,7 +82,7 @@ target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --vol
 
 ## Cijfers: het invoerbestand
 
-Geef een JSON-bestand of een map mee met `--invoer <pad>`. Bij het opstarten leest de server de JSON-bestanden direct in de map op alfabetische volgorde. Daarna leest hij alleen gewijzigde en nieuwe bestanden. Het dashboard meldt wat binnenkwam en welke sets zijn overgeslagen.
+Geef een JSON-bestand of een map mee met `--invoer <pad>`. De server leest de JSON-bestanden direct in de map op alfabetische volgorde, en daarna alleen gewijzigde en nieuwe bestanden. Ook na een herstart slaat hij een ongewijzigd bestand over, zodat Zetels en het Kabinet die iemand met de hand aanpaste blijven staan. Wil je een bestand toch opnieuw inlezen, wijzig dan iets in het bestand. Het dashboard meldt wat binnenkwam en welke sets zijn overgeslagen.
 
 ```json
 {
@@ -161,7 +164,7 @@ Start de server met `--stoelenplan stoelenplan/tk2025.json`. Dat bestand zegt pe
 - `tk2025.json` is overgezet uit de PDF [Zetelverdeling plenaire zaal, november 2025](https://www.tweedekamer.nl/sites/default/files/2025-11/202511%20Zetelverdeling%20plenaire%20zaal.pdf) met `stoelenplan/overzetten.py`, met de Kamerleden van 22 november 2026. De PDF toont alleen blokken per Fractie, geen namen: binnen een blok staat de fractievoorzitter voorop en de rest op volgorde van de FractieZetel. Een afgesplitste Fractie (Groep Markuszower, Lid Keijzer) zit achterin het blok waar ze uit kwam.
 - Stoelen verschuiven: pas het bestand aan. De server leest het binnen een halve seconde in. De controle (ontbrekende of dubbele Stoelen, een Kamerlid op twee Stoelen) staat in het dashboard bij Systeem, onder de Kamer.
 - Bij een wissel stelt het dashboard voor dat het nieuwe Kamerlid de Stoel van de vertrokken persoon krijgt (eerst op dezelfde FractieZetel, anders in dezelfde Fractie). **Geef Stoel** bevestigt dat, en de server schrijft het terug in het bestand. Tot dan heeft het nieuwe Kamerlid geen Stoel.
-- Kies bij de Zetelverdeling in de Zaal in **Regie** voor **Uitslagindeling** (een set, per Partij één blok) of **Stoelenplan** (de Kamer die zit, elk Kamerlid op zijn eigen Stoel).
+- Kies bij de Zetelverdeling in de Zaal (Voorbereiden, Presets) voor **Uitslagindeling** (een set, per Partij één blok) of **Stoelenplan** (de Kamer die zit, elk Kamerlid op zijn eigen Stoel).
 
 ## Camera: Vrije camera, eigen Standpunten en Cameraritten
 

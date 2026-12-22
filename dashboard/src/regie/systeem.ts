@@ -67,3 +67,15 @@ export function statusVan(staat: Staat, r: Renderermelding): Statusregel[] {
 function serveradres(): string {
   return typeof location === "undefined" ? "server" : location.host;
 }
+
+/** De hele status in één zin, voor de knop bovenin: groen, let op of fout. */
+export function statuszin(staat: Staat, r: Renderermelding, waarschuwingen: number): { toon: "goed" | "let-op" | "fout"; tekst: string } {
+  if (staat !== "verbonden") return { toon: "fout", tekst: "Geen verbinding" };
+  const geweigerd = r.geweigerd.find((m) => m.rol === "Ether") ?? r.geweigerd[0];
+  if (geweigerd) return { toon: "fout", tekst: `Verkeerde versie op ${geweigerd.machine}` };
+  const mist = (["Ether", "Voorbeeld"] as const).filter((rol) => !r.verbonden.some((m) => m.rol === rol));
+  if (mist.includes("Ether")) return { toon: "fout", tekst: "Live-beeld staat uit" };
+  if (mist.length > 0) return { toon: "let-op", tekst: "Voorbeeld staat uit" };
+  if (waarschuwingen > 0) return { toon: "let-op", tekst: waarschuwingen === 1 ? "1 melding" : `${waarschuwingen} meldingen` };
+  return { toon: "goed", tekst: "Alles werkt" };
+}

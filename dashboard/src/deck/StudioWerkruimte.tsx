@@ -29,7 +29,7 @@ import {
 import { graphicTekst, sjabloonNaam } from "../graphic";
 import { cameraProfielVanSjabloon, coalitieGroepNaam, passendeCameraKeuzes } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
-import { useRegie } from "../regie/regie";
+import { useBeelden, useRegie } from "../regie/regie";
 import { CAMERA, kan, voerUit } from "../regie/take";
 import {
   ACHTERGRONDEN,
@@ -85,7 +85,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
       <header className="studio-live-strip">
         <div className="studio-live-left">
           <button type="button" className="btn sm ghost" onClick={opTerug}>
-            <ArrowLeft size={13} /> Terug naar Regie
+            <ArrowLeft size={13} /> Terug naar Presets
           </button>
           <span className="studio-live-tag">
             <span className="dot" style={{ background: "#fff" }} /> LIVE
@@ -101,7 +101,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
             disabled={!kan("UitBeeld", stand)}
             onClick={() => voerUit(regie, "UitBeeld")}
           >
-            <Square size={11} /> Take out <kbd className="key">X</kbd>
+            <Square size={11} /> Uit beeld <kbd className="key">X</kbd>
           </button>
         </div>
       </header>
@@ -135,6 +135,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
 
 function SjabloonEditor() {
   const regie = useRegie();
+  const beelden = useBeelden();
   const stand = regie.stand!.stand;
   const rijen = useMemo(() => sjablonenLijst(stand.sjablonen, stand.uitzendmodus), [stand.sjablonen, stand.uitzendmodus]);
 
@@ -177,7 +178,7 @@ function SjabloonEditor() {
       actief = false;
       if (gemaakt) URL.revokeObjectURL(gemaakt);
     };
-  }, [regie.beelden.Ether !== null]);
+  }, [beelden.Ether !== null]);
 
   // Ctrl+Z / Ctrl+Shift+Z binnen de Sjabloon-editor
   useEffect(() => {
@@ -364,7 +365,7 @@ function SjabloonEditor() {
   const isNieuwEigen = !rijen.some((r) => r.sjabloon.id === concept.id);
   const gewijzigd = isNieuwEigen || gewijzigdSjabloon(concept, opgeslagen.sjabloon);
   const actiefBlok = concept.blokken[gekozenBlok];
-  const bg = zaalUrl ?? regie.beelden.Ether ?? regie.beelden.Voorbeeld;
+  const bg = zaalUrl ?? beelden.Ether ?? beelden.Voorbeeld;
 
   return (
     <div className="studio-editor-grid">
@@ -440,7 +441,7 @@ function SjabloonEditor() {
             >
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 12, fontWeight: 600 }}>{BLOKNAMEN[b.soort.blok]}</div>
-                <div style={{ fontSize: 11, color: "var(--text-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div style={{ fontSize: 12, color: "var(--text-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {blokTekst(b) || `${b.plek.breedte}×${b.plek.hoogte}`}
                 </div>
               </div>
@@ -513,7 +514,7 @@ function SjabloonEditor() {
 
           {/* Snelle anker-presets voor geselecteerd blok */}
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ fontSize: 11, color: "var(--text-3)", marginRight: 2 }}>Plaats:</span>
+            <span style={{ fontSize: 12, color: "var(--text-3)", marginRight: 2 }}>Plaats:</span>
             <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => pasAnkerToe("linksonder")}>Linksonder</button>
             <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => pasAnkerToe("onderin")}>Onderin breed</button>
             <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => pasAnkerToe("rechts")}>Zijpaneel</button>
@@ -1050,7 +1051,7 @@ function SjabloonEditor() {
         </div>
 
         <div className="inspector-footer">
-          <span style={{ fontSize: 11.5, color: "var(--text-3)" }}>
+          <span style={{ fontSize: 12, color: "var(--text-3)" }}>
             {gewijzigd ? "Niet opgeslagen" : "Opgeslagen"}
           </span>
           <button
@@ -1106,7 +1107,7 @@ function StijlEditor() {
                     onChange={(e) => setStijl((s) => ({ ...s, kleuren: { ...s.kleuren, [k]: e.target.value } }))}
                     style={{ width: 32, height: 28, border: 0, background: "transparent", cursor: "pointer" }}
                   />
-                  <span className="mono" style={{ fontSize: 11.5, color: "var(--text-2)" }}>{stijl.kleuren[k]}</span>
+                  <span className="mono" style={{ fontSize: 12, color: "var(--text-2)" }}>{stijl.kleuren[k]}</span>
                 </div>
               </div>
             ))}

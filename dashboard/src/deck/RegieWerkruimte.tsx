@@ -28,7 +28,7 @@ import { kabinetsregel, kabinetstelling, kanKabinetsteller } from "../kabinet/ka
 import { stoelVan } from "../persoonskaart/persoonskaart";
 import { filterPresets, GROEPEN, presetInhoud, presetTitel, statusVan } from "../presets/presets";
 import type { Groep } from "../presets/presets";
-import { Schets } from "../presets/Schets";
+import { PresetBeeld } from "../presets/PresetBeeld";
 import {
   BOVEN_HET_PANEEL,
   BOVEN_HET_PANEEL_NAAM,
@@ -41,7 +41,8 @@ import type { Camerakeus } from "../regie/camerarit";
 import { biedHerstel } from "../regie/herstel";
 import { TK_MEERDERHEID } from "../coalitie/meerderheid";
 import { useRegie } from "../regie/regie";
-import { PRESETS } from "../regie/take";
+import { useSvgkaart } from "../regie/svgkaart";
+import { PRESETS, zetKeuzeKlaar } from "../regie/take";
 import {
   PROVINCIEBALK,
   filterOpOnderdeel,
@@ -61,6 +62,7 @@ import type { OvergangSoort } from "../typen/OvergangSoort";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
 import type { Stoelbeeld } from "../typen/Stoelbeeld";
+import type { Svgkaart } from "../typen/Svgkaart";
 
 const BLIJF = "blijf";
 const KLAAR_BIJ = "inspector";
@@ -82,7 +84,7 @@ function cameraLabelKort(stand: Stand, letter: string | undefined): string {
   const gericht = gerichteBewegingNaam(letter, stand.zaalplattegrond);
   if (gericht) return gericht;
   const sp = stand.standpunten.find((p) => p.letter === letter);
-  if (sp) return sp.toets ?? sp.letter;
+  if (sp) return sp.toets ?? (sp.letter.length === 1 ? sp.letter : sp.naam);
   const rit = stand.cameraritten.find((r) => r.letter === letter);
   if (rit) return rit.toets ?? rit.letter;
   return letter;
@@ -121,6 +123,7 @@ interface MenuPositie {
 
 export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) {
   const regie = useRegie();
+  const svgkaart = useSvgkaart(regie.sleutel);
   const stand = regie.stand?.stand;
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
   const kamer = ps ? "EersteKamer" : "TweedeKamer";
@@ -458,13 +461,13 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     } else {
       setZonderGraphic(true);
     }
-    await regie.stuur({ soort: "ZetProvincieKlaar", provincie: o ?? undefined }, KLAAR_BIJ);
+    await zetKeuzeKlaar(regie, { soort: "ZetProvincieKlaar", provincie: o ?? undefined });
   }
 
   async function klikPreset(p: Preset) {
     if (hernoemNr === p.nummer) return;
     laadPresetInInspector(p);
-    await regie.stuur({ soort: "ZetPresetKlaar", nummer: p.nummer }, PRESETS);
+    await zetKeuzeKlaar(regie, { soort: "ZetPresetKlaar", nummer: p.nummer });
   }
 
   async function zetKlaarUitInspector() {
@@ -604,7 +607,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         <div className="pane-head">
           <div className="pane-title">
             <span>Presets</span>
-            <span className="mono" style={{ fontSize: 11.5, color: "var(--text-3)" }}>
+            <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>
               {zichtbarePresets.length}/{stand.presets.length}
             </span>
           </div>
@@ -762,6 +765,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                     preset={p}
                     titel={titel}
                     stand={stand}
+                    kaart={svgkaart}
                     live={st.live}
                     klaar={st.klaar}
                     geselecteerd={bewerkPresetNr === p.nummer}
@@ -815,7 +819,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   >
                     <kbd className="key">{p.nummer}</kbd>
                     <div className="preset-row-thumb">
-                      {!p.zonder_graphic && <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />}
+                      <PresetBeeld preset={p} stand={stand} kaart={svgkaart} />
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div className="preset-title" title={titel}>{titel}</div>
@@ -826,7 +830,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                     </div>
                     <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                       {st.live && <span className="preset-tally-pill live">LIVE</span>}
-                      {st.klaar && <span className="preset-tally-pill preview">PREVIEW</span>}
+                      {st.klaar && <span className="preset-tally-pill preview">VOLGENDE</span>}
                     </div>
                     <button
                       type="button"
@@ -943,7 +947,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   ))}
                 </select>
                 {passendeOpties.find((o) => o.letter === geldigeStandpuntKeuze)?.toelichting && (
-                  <span style={{ fontSize: 11.5, color: "var(--text-3)", marginTop: 2 }}>
+                  <span style={{ fontSize: 12, color: "var(--text-3)", marginTop: 2 }}>
                     {passendeOpties.find((o) => o.letter === geldigeStandpuntKeuze)?.toelichting}
                   </span>
                 )}
@@ -993,7 +997,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               <div className="field">
                 <label htmlFor="insp-kop">
                   <span>Kop</span>
-                  <span className="mono" style={{ fontSize: 10.5, color: "var(--text-3)" }}>{kop.length}/80</span>
+                  <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{kop.length}/80</span>
                 </label>
                 <input
                   id="insp-kop"
@@ -1007,7 +1011,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               <div className="field">
                 <label htmlFor="insp-regel">
                   <span>Tweede regel</span>
-                  <span className="mono" style={{ fontSize: 10.5, color: "var(--text-3)" }}>{regel.length}/120</span>
+                  <span className="mono" style={{ fontSize: 12, color: "var(--text-3)" }}>{regel.length}/120</span>
                 </label>
                 <input
                   id="insp-regel"
@@ -1337,7 +1341,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             onClick={() => void zetKlaarUitInspector()}
           >
             <Send size={13} />
-            Zet in Preview
+            Zet klaar
           </button>
         </div>
       </aside>
@@ -1360,7 +1364,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               }}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                <Edit3 size={13} /> Bewerken in Inspector
+                <Edit3 size={13} /> Bewerken
               </span>
             </button>
             <button
@@ -1427,6 +1431,7 @@ interface PresetKaartProps {
   preset: Preset;
   titel: string;
   stand: Stand;
+  kaart: Svgkaart | null;
   live: boolean;
   klaar: boolean;
   geselecteerd: boolean;
@@ -1450,6 +1455,7 @@ const PresetKaart = memo(function PresetKaart({
   preset: p,
   titel,
   stand,
+  kaart,
   live,
   klaar,
   geselecteerd,
@@ -1484,22 +1490,15 @@ const PresetKaart = memo(function PresetKaart({
       onDragEnd={opSleepEind}
       onClick={opKlik}
       className={`preset-card${geselecteerd ? " selected" : ""}${live ? " is-live" : klaar ? " is-preview" : ""}${sleept ? " dragging" : ""}${doel ? " drag-over" : ""}`}
-      title="Klik om in Preview te zetten en in de Inspector te openen · Sleep om 1–9 te herordenen"
+      title="Klik om klaar te zetten en rechts te bewerken · Sleep om 1–9 te herordenen"
     >
       <div className="preset-thumb">
-        {p.zonder_graphic ? (
-          <div className="monitor-placeholder" style={{ background: "#121826", color: "var(--text-2)" }}>
-            <Sparkles size={18} color="var(--amber)" />
-            <span style={{ fontSize: 11 }}>{p.stoelbeeld ? "Stoelbeeld" : `Camera ${p.standpunt ?? ""}`}</span>
-          </div>
-        ) : (
-          <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} />
-        )}
+        <PresetBeeld preset={p} stand={stand} kaart={kaart} />
         <div className="preset-thumb-badges">
           <span className="preset-num">{p.nummer <= 9 ? p.nummer : `#${p.nummer}`}</span>
           <div style={{ display: "flex", gap: 4 }}>
             {live && <span className="preset-tally-pill live">LIVE</span>}
-            {klaar && <span className="preset-tally-pill preview">PREVIEW</span>}
+            {klaar && <span className="preset-tally-pill preview">VOLGENDE</span>}
           </div>
         </div>
       </div>

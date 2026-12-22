@@ -197,10 +197,10 @@ export function StemmingenWerkruimte() {
                       </span>
                       {s.vergrendeld && <Lock size={11} color="var(--text-3)" />}
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-3)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-3)" }}>
                       <span className="mono">{u.voor} voor · {u.tegen} tegen</span>
                       {u.besluit && (
-                        <span className={`chip ${u.besluit === "Aangenomen" ? "preview" : "live"}`} style={{ height: 18, fontSize: 10 }}>
+                        <span className={`chip ${u.besluit === "Aangenomen" ? "preview" : "live"}`} style={{ height: 18, fontSize: 12 }}>
                           {u.besluit}
                         </span>
                       )}
@@ -230,7 +230,7 @@ export function StemmingenWerkruimte() {
                         {actief.punt.titel}
                       </div>
                       {actief.punt.indieners && (
-                        <div style={{ fontSize: 11.5, color: "var(--text-3)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={actief.punt.indieners}>
+                        <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={actief.punt.indieners}>
                           {actief.punt.indieners}
                         </div>
                       )}
@@ -327,13 +327,13 @@ export function StemmingenWerkruimte() {
                             <span className="partij-swatch" style={{ background: kleurVanFractie(f.id) }} />
                             {f.afkorting}
                           </span>
-                          <span className="mono" style={{ fontSize: 11.5, color: "var(--text-2)" }}>{f.zetels}</span>
+                          <span className="mono" style={{ fontSize: 12, color: "var(--text-2)" }}>{f.zetels}</span>
                         </div>
                         <div style={{ display: "flex", gap: 4 }}>
                           <button
                             type="button"
                             className={`btn sm${direct === "Voor" ? " preview" : ""}`}
-                            style={{ flex: 1, height: 24, fontSize: 11 }}
+                            style={{ flex: 1, height: 24, fontSize: 12 }}
                             disabled={actief.vergrendeld}
                             onClick={() => zetFractieStem(actief, f.id, direct === "Voor" ? null : "Voor")}
                           >
@@ -342,7 +342,7 @@ export function StemmingenWerkruimte() {
                           <button
                             type="button"
                             className={`btn sm${direct === "Tegen" ? " live" : ""}`}
-                            style={{ flex: 1, height: 24, fontSize: 11 }}
+                            style={{ flex: 1, height: 24, fontSize: 12 }}
                             disabled={actief.vergrendeld}
                             onClick={() => zetFractieStem(actief, f.id, direct === "Tegen" ? null : "Tegen")}
                           >

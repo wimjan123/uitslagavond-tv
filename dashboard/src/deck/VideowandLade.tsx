@@ -2,7 +2,7 @@
 // voorbeeld van het eigen beeld van de wand, standkeuze, Vergrendel aanraking en Stuur Preview
 // naar Videowand. De wand zelf heeft geen grote menu's; hier stuurt de Regie haar.
 import { ImageOff, Lock, LockOpen, Send, Tv, X } from "lucide-react";
-import { useRegie } from "../regie/regie";
+import { useBeelden, useRegie } from "../regie/regie";
 import {
   STUUR_PREVIEW,
   WANDSTANDEN,
@@ -16,12 +16,13 @@ const VIDEOWAND = "videowand";
 
 export function VideowandLade({ opSluit }: { opSluit: () => void }) {
   const regie = useRegie();
+  const beelden = useBeelden();
   const stand = regie.stand?.stand;
   const status = videowandStatus(stand, regie.rendererstatus);
   const verbonden = regie.staat === "verbonden" && !!stand;
   const kanSturen = verbonden && kanStuurPreview(stand);
   const stuur = (o: Parameters<typeof regie.stuur>[0]) => void regie.stuur(o, VIDEOWAND);
-  const beeld = regie.beelden.Videowand;
+  const beeld = beelden.Videowand;
 
   return (
     <div className="drawer-backdrop" onClick={opSluit}>

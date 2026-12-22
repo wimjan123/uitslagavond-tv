@@ -1,0 +1,199 @@
+// Uitzending: het scherm van de regie tijdens de uitzending. Volgende en Live groot naast elkaar,
+// drie vaste knoppen (Take, Uit beeld, Alles uit) en daaronder de Presets of de Provincies. Eén
+// klik zet klaar, Take zet live. Al het andere staat in Voorbereiden.
+import { useState } from "react";
+import { Play, RefreshCw, RotateCcw, Square, Trash2 } from "lucide-react";
+import { sjabloonNaam } from "../graphic";
+import { PresetBeeld } from "../presets/PresetBeeld";
+import { Schets } from "../presets/Schets";
+import { presetTitel, statusVan } from "../presets/presets";
+import { ietsLive, liveTekst, volgendeTekst } from "../regie/beeldtekst";
+import type { Beeldtekst } from "../regie/beeldtekst";
+import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
+import { PROVINCIEBALK, provincieStatus } from "../regie/provinciebalk";
+import { useBeelden, useRegie } from "../regie/regie";
+import { useSvgkaart } from "../regie/svgkaart";
+import { allesUit, kan, voerUit, zetKeuzeKlaar } from "../regie/take";
+import type { Stand } from "../typen/Stand";
+
+const geenFocus = (e: React.MouseEvent) => e.preventDefault();
+
+export function UitzendingScherm({ opVoorbereiden }: { opVoorbereiden: () => void }) {
+  const regie = useRegie();
+  const stand = regie.stand?.stand;
+  const ongedaan = geldigHerstel(useHerstel(), stand);
+  const verbonden = regie.staat === "verbonden";
+  const [lijst, setLijst] = useState<"presets" | "provincies">("presets");
+  const ps = stand?.uitzendmodus === "ProvincialeStaten";
+
+  if (!stand) return <p className="wachten">Wachten op de server…</p>;
+
+  const volgende = volgendeTekst(stand);
+  const live = liveTekst(stand);
+
+  return (
+    <div className="uitzending">
+      <div className="uz-beelden">
+        <Beeldvak kant="volgende" tekst={volgende} leeg="Kies hieronder wat je wilt laten zien" stand={stand} />
+        <Beeldvak kant="live" tekst={live} leeg="Alleen de achtergrond, zonder tekst of kleuren" stand={stand} />
+      </div>
+
+      <div className="uz-balk" role="toolbar" aria-label="Uitzendbesturing">
+        <div className="uz-hulp">
+          {regie.melding ? (
+            <p className="uz-melding" role="alert">{regie.melding.tekst}</p>
+          ) : kan("Bijwerken", stand) ? (
+            <button type="button" className="knop amber" disabled={!verbonden} onMouseDown={geenFocus} onClick={() => voerUit(regie, "Bijwerken")}>
+              <RefreshCw size={18} /> Zet nieuwe cijfers live <kbd className="key">B</kbd>
+            </button>
+          ) : null}
+        </div>
+        <div className="uz-knoppen">
+          <button
+            type="button"
+            className="knop take"
+            disabled={!verbonden || !kan("Toon", stand)}
+            onMouseDown={geenFocus}
+            onClick={() => voerUit(regie, "Toon")}
+          >
+            <Play size={22} fill="currentColor" /> Take <kbd className="key">Spatie</kbd>
+          </button>
+          <button
+            type="button"
+            className="knop groot"
+            disabled={!verbonden || !kan("UitBeeld", stand)}
+            onMouseDown={geenFocus}
+            onClick={() => voerUit(regie, "UitBeeld")}
+            title="Haalt de tekst en cijfers van tv. De camera en de kleuren blijven."
+          >
+            <Square size={18} /> Uit beeld <kbd className="key">X</kbd>
+          </button>
+          <button
+            type="button"
+            className="knop groot"
+            disabled={!verbonden || !ietsLive(stand)}
+            onMouseDown={geenFocus}
+            onClick={() => void allesUit(regie)}
+            title="Haalt ook de kleuren van de stoelen en de kaart weg."
+          >
+            <Trash2 size={18} /> Alles uit
+          </button>
+        </div>
+        <div className="uz-hulp rechts">
+          {ongedaan && (
+            <button type="button" className="knop amber" disabled={!verbonden} onMouseDown={geenFocus} onClick={() => herstel(regie)} title={ongedaan.wat}>
+              <RotateCcw size={18} /> {ongedaan.knop}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <section className="uz-lijst" aria-label={lijst === "presets" ? "Presets" : "Provincies"}>
+        {ps && (
+          <div className="keuzebalk" role="group" aria-label="Wat wil je klaarzetten">
+            <button type="button" aria-pressed={lijst === "presets"} onMouseDown={geenFocus} onClick={() => setLijst("presets")}>Presets</button>
+            <button type="button" aria-pressed={lijst === "provincies"} onMouseDown={geenFocus} onClick={() => setLijst("provincies")}>Provincies</button>
+          </div>
+        )}
+        {ps && lijst === "provincies" ? <Provincies stand={stand} /> : <Presets stand={stand} opVoorbereiden={opVoorbereiden} />}
+      </section>
+    </div>
+  );
+}
+
+function Beeldvak({ kant, tekst, leeg, stand }: { kant: "volgende" | "live"; tekst: Beeldtekst | null; leeg: string; stand: Stand }) {
+  const regie = useRegie();
+  const beelden = useBeelden();
+  const kaart = useSvgkaart(regie.sleutel);
+  const beeld = kant === "live" ? beelden.Ether : beelden.Voorbeeld;
+  const graphic = (kant === "live" ? stand.ether : stand.klaar)?.graphic;
+  return (
+    <section className={`uz-beeld ${kant}${tekst ? " vol" : ""}`} aria-label={kant === "live" ? "Live" : "Volgende"}>
+      <header>
+        <strong>{kant === "live" ? "Live" : "Volgende"}</strong>
+        <span className="uz-beeld-titel">{tekst?.titel ?? leeg}</span>
+        {tekst?.onder && <span className="uz-beeld-onder" title={tekst.onder}>{tekst.onder}</span>}
+      </header>
+      <div className="uz-beeld-vlak">
+        {beeld ? (
+          <img src={beeld} alt="" draggable={false} />
+        ) : graphic ? (
+          <>
+            <Schets graphic={graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={kaart} />
+            <span className="uz-schets">Schets: het echte beeld is niet verbonden</span>
+          </>
+        ) : (
+          <span className="uz-geenbeeld">Geen beeld verbonden</span>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Presets({ stand, opVoorbereiden }: { stand: Stand; opVoorbereiden: () => void }) {
+  const regie = useRegie();
+  const kaart = useSvgkaart(regie.sleutel);
+  if (stand.presets.length === 0) {
+    return (
+      <div className="uz-leeg">
+        <p>Er zijn nog geen presets.</p>
+        <button type="button" className="knop" onClick={opVoorbereiden}>Maak ze in Voorbereiden</button>
+      </div>
+    );
+  }
+  return (
+    <div className="uz-presets">
+      {stand.presets.map((p) => {
+        const st = statusVan(p, stand);
+        return (
+          <button
+            key={p.nummer}
+            type="button"
+            className={`uz-preset${st.live ? " is-live" : ""}${st.klaar && !st.live ? " is-klaar" : ""}`}
+            disabled={regie.staat !== "verbonden"}
+            onMouseDown={geenFocus}
+            onClick={() => void zetKeuzeKlaar(regie, { soort: "ZetPresetKlaar", nummer: p.nummer })}
+          >
+            <span className="uz-preset-beeld">
+              <PresetBeeld preset={p} stand={stand} kaart={kaart} />
+              {(st.live || st.klaar) && <span className="uz-vlag">{st.live ? "Live" : "Volgende"}</span>}
+            </span>
+            <span className="uz-preset-naam">
+              <span className="uz-preset-nummer mono">{p.nummer}</span>
+              <span>
+                {presetTitel(p, stand)}
+                {/* zonder eigen naam heten Presets met dezelfde cijfers hetzelfde: dan helpt de vorm */}
+                {!p.naam?.trim() && !p.zonder_graphic && <small>{sjabloonNaam(p.graphic, stand.sjablonen)}</small>}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Provincies({ stand }: { stand: Stand }) {
+  const regie = useRegie();
+  return (
+    <div className="uz-provincies">
+      {PROVINCIEBALK.map(({ onderdeel, code, naam }) => {
+        const st = provincieStatus(stand, onderdeel);
+        return (
+          <button
+            key={code}
+            type="button"
+            className={`uz-provincie${st.live ? " is-live" : ""}${st.klaar && !st.live ? " is-klaar" : ""}`}
+            disabled={regie.staat !== "verbonden"}
+            onMouseDown={geenFocus}
+            onClick={() => void zetKeuzeKlaar(regie, { soort: "ZetProvincieKlaar", provincie: onderdeel ?? undefined })}
+          >
+            <span className="uz-provincie-naam">{naam}</span>
+            <span className="uz-provincie-stand">{onderdeel ? st.soort ?? "Nog geen cijfers" : "Hele kaart"}</span>
+            {(st.live || st.klaar) && <span className="uz-vlag">{st.live ? "Live" : "Volgende"}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

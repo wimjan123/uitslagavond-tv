@@ -154,7 +154,7 @@ export function ZaalCameraWerkruimte() {
               onClick={() => setDoelModus("preview")}
               title="Klaarzetten in Preview; beweegt pas bij Take"
             >
-              Preview (veilig)
+              Klaarzetten
             </button>
             <button
               type="button"
@@ -223,7 +223,7 @@ export function ZaalCameraWerkruimte() {
           {/* Standpunten */}
           <div className="field">
             <label>
-              <span>Standpunten ({doelModus === "preview" ? "klik zet klaar in Preview" : "klik stuurt direct Live"})</span>
+              <span>Standpunten ({doelModus === "preview" ? "klik zet klaar" : "klik stuurt direct Live"})</span>
               {stand.camera.klaar_standpunt && (
                 <button
                   type="button"
@@ -335,7 +335,7 @@ export function ZaalCameraWerkruimte() {
         <div className="pane-head">
           <div className="pane-title">
             <Sparkles size={14} color="var(--amber)" />
-            <span>Stoelbeeld (alleen stoelen)</span>
+            <span>Stoelen kleuren</span>
           </div>
           <button
             type="button"
@@ -570,6 +570,23 @@ export function ZaalCameraWerkruimte() {
               placeholder="Bijv. VVD + CDA uitgelicht"
             />
           </div>
+          {/* Bewust niet naast Zet klaar: dit slaat Volgende en Take over */}
+          <details className="deck-fold">
+            <summary>Direct live, zonder Take</summary>
+            <div className="deck-fold-body">
+              <p className="fold-uitleg">De stoelen op tv kleuren meteen als je klikt.</p>
+              <button
+                type="button"
+                className="btn danger-outline"
+                disabled={!stoelbeeld}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => stoelbeeld && zetStoelbeeldDirect(regie, stoelbeeld)}
+                title="Kleurt de stoelen direct op Live zonder Take"
+              >
+                Kleur nu direct live
+              </button>
+            </div>
+          </details>
         </div>
 
         <div className="inspector-footer">
@@ -595,16 +612,6 @@ export function ZaalCameraWerkruimte() {
             Bewaar Preset
           </button>
           <div style={{ display: "flex", gap: 6 }}>
-            <button
-              type="button"
-              className="btn sm danger-outline"
-              disabled={!stoelbeeld}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => stoelbeeld && zetStoelbeeldDirect(regie, stoelbeeld)}
-              title="Kleurt de stoelen direct op Live zonder Take"
-            >
-              Direct live
-            </button>
             <button
               type="button"
               className="btn sm preview"

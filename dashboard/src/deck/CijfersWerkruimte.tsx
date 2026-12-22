@@ -62,7 +62,7 @@ function OnderdelenBalk({ cijfers, actief, kies }: {
                   {doorrekeningMelding(cijfers)}
                 </span>
                 <small>Caribische kiescolleges tellen niet mee.</small>
-                <small>{cijfers.kcni_uitslag ? "KCNI telt mee." : "KCNI wacht op uitslag."}</small>
+                <small>{cijfers.kcni_uitslag ? "Kiezers in het buitenland tellen mee." : "Kiezers in het buitenland: nog geen uitslag."}</small>
               </div>
             )}
           </div>
@@ -144,9 +144,9 @@ function KcniInvoer({ cijfers }: { cijfers: Cijfers }) {
         uitslag: { stemwaarde, zetels: Object.fromEntries(Object.entries(zetels).filter(([, z]) => z > 0)) },
       }, BIJ);
     }}>
-      <strong>KCNI-uitslag</strong>
+      <strong>Kiezers in het buitenland (KCNI)</strong>
       <label className="cijfers-stemwaarderegel">
-        Stemwaarde KCNI
+        Stemwaarde
         <input className="input sm mono" type="number" required min={1} max={65535}
           value={stemwaarde || ""} onChange={(e) => setStemwaarde(e.target.valueAsNumber || 0)} />
       </label>
@@ -530,7 +530,7 @@ function ZetelRij({
           }
         }}
       />
-      <span className="mono" style={{ fontSize: 11, color: "var(--text-3)", textAlign: "right" }}>zet.</span>
+      <span className="mono" style={{ fontSize: 12, color: "var(--text-3)", textAlign: "right" }}>zet.</span>
     </div>
   );
 }
