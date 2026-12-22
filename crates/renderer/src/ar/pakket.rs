@@ -57,8 +57,8 @@ pub struct Pakketcamera {
     pub nummer: u16,
     pub video: String,
     pub fps: f64,
-    /// Het beeld waar de tracking hem mee vergelijkt.
-    pub referentie: String,
+    /// De beelden waar de tracking hem mee vergelijkt.
+    pub referenties: Vec<String>,
     /// Of hij van zijn plek kan.
     #[serde(default)]
     pub rijdt: bool,

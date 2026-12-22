@@ -1,6 +1,6 @@
 //! Meet de tracker op een proefcamera waarvan de echte stand bekend is:
 //!
-//!     cargo run --release -p tracking --example meet -- <map met beelden en echt.json> <pakket> <referentie> [rijdt] [los]
+//!     cargo run --release -p tracking --example meet -- <map met beelden en echt.json> <pakket> <referenties> [rijdt] [los]
 //!
 //! Met `los` zoekt hij elk beeld zonder de vorige te kennen. De fout is hoeveel pixels de hoeken van een paneel op de tafel verschuiven, bij 1080p.
 
@@ -15,9 +15,9 @@ include!("hulp/lees.rs");
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (map, pakket) = (Path::new(&a[0]), Path::new(&a[1]));
-    let (referentie, grijs) = lees(pakket, &a[2]);
+    let (referenties, grijs) = lees(pakket, &a[2]);
     let g = |v: &serde_json::Value| v.as_f64().unwrap();
-    let mut t = Tracker::nieuw(referentie, if a.iter().any(|a| a == "rijdt") { Opstelling::Rijdt } else { Opstelling::Statief });
+    let mut t = Tracker::nieuw(referenties, if a.iter().any(|a| a == "rijdt") { Opstelling::Rijdt } else { Opstelling::Statief });
     println!("{} punten in de referentie", t.aantal_punten());
     let echt: serde_json::Value = serde_json::from_slice(&std::fs::read(map.join("echt.json")).expect("echt.json")).expect("json");
     let (mut fouten, mut tijden, mut sprongen, mut kwijt) = (vec![], vec![], vec![], 0);
