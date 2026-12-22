@@ -540,7 +540,7 @@ async fn werkplek_ziet_welke_renderers_verbonden_zijn_met_machine_en_versie() {
     let (verbonden, _) = renderers(&mut regie, |v, _| !v.is_empty()).await;
     assert_eq!(
         verbonden,
-        vec![RendererOpMachine { rol: Rol::Ether, machine: "studio-ether".into(), versie: gedeeld::VERSIE.into() }]
+        vec![RendererOpMachine { rol: Rol::Ether, machine: "studio-ether".into(), versie: gedeeld::VERSIE.into(), tracking: None }]
     );
     drop(ether);
     renderers(&mut regie, |v, _| v.is_empty()).await;
@@ -567,7 +567,7 @@ async fn werkplek_ziet_welke_machine_met_een_andere_versie_geweigerd_is() {
     assert!(verbonden.is_empty(), "een geweigerde Renderer telt niet als verbonden");
     assert_eq!(
         geweigerd,
-        vec![RendererOpMachine { rol: Rol::Reserve, machine: "studio-reserve".into(), versie: "0.0.9+oud".into() }]
+        vec![RendererOpMachine { rol: Rol::Reserve, machine: "studio-reserve".into(), versie: "0.0.9+oud".into(), tracking: None }]
     );
     // de Renderer blijft het proberen; zolang hij dat doet blijft hij in de lijst, ook na de
     // bewaartijd van een weigering
@@ -854,7 +854,7 @@ async fn de_videowand_meldt_zich_als_eigen_rol_en_stuurt_elke_tik_als_opdracht()
     let (verbonden, _) = renderers(&mut regie, |v, _| v.iter().any(|r| r.rol == Rol::Videowand)).await;
     assert_eq!(
         verbonden,
-        vec![RendererOpMachine { rol: Rol::Videowand, machine: "wand-pc".into(), versie: gedeeld::VERSIE.into() }]
+        vec![RendererOpMachine { rol: Rol::Videowand, machine: "wand-pc".into(), versie: gedeeld::VERSIE.into(), tracking: None }]
     );
     wacht_op(&wand, |g| matches!(g, Gebeurtenis::Verbonden).then_some(())).await;
 

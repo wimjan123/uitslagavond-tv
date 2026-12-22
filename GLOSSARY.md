@@ -16,6 +16,18 @@ _Avoid_: landkaart, map, Nederlandkaart
 De virtuele studio in Provinciale Staten, als derde wereld naast de Zaal en de Kaart: vaste camerastanden uit een Studiopakket, elk met een beeld en zijn diepte. Een oefenplek voor AR zonder echte studio.
 _Avoid_: decor, set (dat zijn cijfers), virtuele zaal
 
+**Bewegende camera**:
+Een camera in de Studio met bewegend beeld: nu een opname uit het Studiopakket, later een echte camera. De Tracking bepaalt uit het beeld waar hij staat.
+_Avoid_: feed (buiten de code), livecamera
+
+**Tracking**:
+Uit het beeld van een Bewegende camera uitrekenen waar hij staat, hoe hij kijkt en hoe ver hij inzoomt, door herkenbare punten van de Studio terug te zoeken. Ligt de Tracking niet vast, dan is het AR-paneel weg.
+_Avoid_: volgen (dat is de Stand volgen), matchmoving
+
+**Ledwand**:
+De wand achter de Presentator in de Studio. De Renderer kan er de zetels van de Eerste Kamer op zetten. Iets anders dan de Videowand, die een eigen Renderer en aanraking heeft.
+_Avoid_: scherm, videowand
+
 **AR-paneel**:
 De glazen plaat op de tafel in de Studio met de Kaart of één Provincie, die met Take uit de tafel komt en met Uit beeld weer wegzakt. Wat ervoor staat, dekt het af. Volgt steeds de laatste cijfers.
 _Avoid_: hologram, AR-graphic (het is geen Graphic)

@@ -20,6 +20,7 @@ use tungstenite::client::IntoClientRequest;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
+use crate::ar::Trackingmelding;
 use crate::camera::Camerabeeld;
 use crate::{Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Monitor, Opdracht, Rol, VERSIE};
 
@@ -78,7 +79,18 @@ pub struct Volger {
     pub gebeurtenissen: Receiver<Gebeurtenis>,
     stop: Arc<AtomicBool>,
     beelden: Sender<(Monitor, Vec<u8>)>,
+    tracking: Sender<Option<Trackingmelding>>,
     opdrachten: Sender<(Instant, Opdracht)>,
+}
+
+/// Meldt de server hoe goed de Renderer de camera volgt.
+#[derive(Clone)]
+pub struct Trackingzender(Sender<Option<Trackingmelding>>);
+
+impl Trackingzender {
+    pub fn stuur(&self, melding: Option<Trackingmelding>) {
+        let _ = self.0.send(melding);
+    }
 }
 
 /// Stuurt Opdrachten naar de server, zoals de tikken van de Videowand. Zonder verbinding
@@ -109,6 +121,10 @@ impl Volger {
         Beeldzender(self.beelden.clone())
     }
 
+    pub fn trackingzender(&self) -> Trackingzender {
+        Trackingzender(self.tracking.clone())
+    }
+
     pub fn opdrachtzender(&self) -> Opdrachtzender {
         Opdrachtzender(self.opdrachten.clone())
     }
@@ -131,6 +147,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
     let (zender, gebeurtenissen) = channel();
     let (beelden, te_sturen) = channel();
     let (opdrachten, opdrachten_uit) = channel();
+    let (tracking, tracking_uit) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let url = format!("ws://{server}/ws");
     let sleutel = sleutel.to_owned();
@@ -138,7 +155,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
     thread::Builder::new()
         .name("stand-volger".into())
         .spawn(move || {
-            let mut uit = Uitgaand { te_sturen, laatste: BTreeMap::new(), opdrachten: opdrachten_uit };
+            let mut uit = Uitgaand { te_sturen, laatste: BTreeMap::new(), opdrachten: opdrachten_uit, tracking: tracking_uit, laatste_tracking: None };
             while !stop_thread.load(Ordering::Relaxed) {
                 match verbind_en_volg(&url, &sleutel, &afzender, &zender, &mut uit, &stop_thread) {
                     Einde::Klaar => return,
@@ -158,6 +175,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
         stop,
         beelden,
         opdrachten,
+        tracking,
     }
 }
 
@@ -167,6 +185,9 @@ struct Uitgaand {
     te_sturen: Receiver<(Monitor, Vec<u8>)>,
     laatste: BTreeMap<u8, Vec<u8>>,
     opdrachten: Receiver<(Instant, Opdracht)>,
+    tracking: Receiver<Option<Trackingmelding>>,
+    /// Gaat na een nieuwe verbinding opnieuw mee.
+    laatste_tracking: Option<Trackingmelding>,
 }
 
 impl Uitgaand {
@@ -241,6 +262,10 @@ fn verbinding(
             for bericht in uit.nieuw() {
                 ws.send(Message::binary(bericht)).map_err(|e| e.to_string())?;
             }
+            if let Some(melding) = uit.tracking.try_iter().last() {
+                uit.laatste_tracking = melding;
+                stuur(&mut ws, &BerichtAanServer::Tracking { melding })?;
+            }
             for opdracht in uit.opdrachten() {
                 stuur(&mut ws, &BerichtAanServer::Opdracht { opdracht })?;
             }
@@ -265,6 +290,9 @@ fn verbinding(
                     }
                     // het laatste kleine beeld per Monitor opnieuw, want de server vergat ze
                     uit.nieuw();
+                    if let Some(m) = uit.laatste_tracking {
+                        stuur(&mut ws, &BerichtAanServer::Tracking { melding: Some(m) })?;
+                    }
                     for bericht in uit.laatste.values() {
                         ws.send(Message::binary(bericht.clone())).map_err(|e| e.to_string())?;
                     }

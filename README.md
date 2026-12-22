@@ -13,6 +13,7 @@ Live tv-graphics van de Tweede Kamer. Woorden en keuzes: [GLOSSARY.md](GLOSSARY.
 | `crates/renderer` | De Renderer (`uitslagavond-renderer`, Bevy 0.20.1): tekent één beeld met een rol (Ether, Reserve of Voorbeeld). |
 | `uitrol/` | Installeren op de studiomachines: pakket, opstartbestanden voor Ubuntu 26.04 en de gamepad. Zie [uitrol/INSTALLEREN.md](uitrol/INSTALLEREN.md). |
 | `zaal/` | De exportstap van de Zaal: model van de Tweede Kamerzaal (niet openbaar), licht gebakken in Blender. Zie [zaal/README.md](zaal/README.md). |
+| `crates/tracking` | Tracking op beeld voor AR: rekent uit videobeeld uit waar de camera staat, hoe hij kijkt en hoe ver hij inzoomt. |
 | `dashboard` | Het dashboard van de Regie (TypeScript en React), uitgeleverd door de server. `src/typen` is gegenereerd. |
 
 ## Bouwen
@@ -37,7 +38,7 @@ target/debug/uitslagavond-renderer --rol voorbeeld --server 127.0.0.1:7400 --zaa
 target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --volledig-scherm      # aan het aanraakscherm
 ```
 
-- **AR in de studio** (Provinciale Staten): geef de server en de Renderers met `--studio <map>` (of `UITSLAGAVOND_STUDIO`) hetzelfde [Studiopakket](docs/studiopakket.md). In `/uitzending` staat dan de keuze **AR in de studio**: kies wat er op het paneel komt en vanaf welke camera, en zet het live met Take.
+- **AR in de studio** (Provinciale Staten): geef de server en de Renderers met `--studio <map>` (of `UITSLAGAVOND_STUDIO`) hetzelfde [Studiopakket](docs/studiopakket.md). In `/uitzending` staat dan de keuze **AR in de studio**: kies wat er op het paneel komt en vanaf welke camera, en zet het live met Take. Een camera met bewegend beeld wordt op beeld gevolgd ([ADR 0008](docs/adr/0008-tracking-op-beeld-in-de-renderer.md)); het dashboard toont of de tracking vastligt. Zo'n opname leest de Renderer met `ffmpeg`, dat dus op die machine moet staan.
 - Zonder `--zaal` (of `UITSLAGAVOND_ZAAL`) tekent de Renderer alleen de graphics op een effen achtergrond.
 - Open `http://<server>:7400/` en vul de eerste keer een naam voor de Werkplek (zonder inlog) en de sleutel in. Het dashboard heeft drie schermen, elk met een eigen adres dat je op een laptop kunt vastzetten:
   - `/uitzending` voor de regie: klik een Preset of Provincie aan (of toets 1 tot en met 9) om hem klaar te zetten, en zet hem live met Take of spatie. X haalt uit beeld, B zet nieuwe cijfers live, Enter toont nooit iets.

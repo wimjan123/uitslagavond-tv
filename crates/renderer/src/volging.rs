@@ -20,6 +20,7 @@ impl Plugin for VolgingPlugin {
         if self.rol == Rol::Videowand {
             app.insert_resource(crate::videowand::Wanduitgang::naar(volger.opdrachtzender()));
         }
+        app.insert_resource(crate::ar::Trackinguitgang(Some(volger.trackingzender())));
         app.insert_resource(Zender(volger.beeldzender()))
             .insert_resource(Volging(Mutex::new(volger)))
             .add_systems(PreUpdate, ontvang);

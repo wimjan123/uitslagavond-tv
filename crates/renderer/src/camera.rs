@@ -202,7 +202,7 @@ pub fn projectie(stand: &Camerastand) -> Projection {
 /// begin van de gekozen Camerarit) uit de Stand, of anders Totaal vanaf voorzitter.
 fn zonder_server(standen: &Standen, rol: Rol, profiel: &gedeeld::zaalprofiel::Zaalprofiel) -> Camerapunt {
     let totaal = || profiel.standpunt("A").expect("vast Standpunt A").stand;
-    let punt = |stand| Camerapunt { stand, snede: 0, wereld: Default::default(), provincie: None };
+    let punt = |stand| Camerapunt { stand, snede: 0, wereld: Default::default(), provincie: None, feed: None };
     let Some(s) = standen.huidig.as_ref().map(|s| &s.stand) else {
         return punt(totaal());
     };
@@ -211,7 +211,8 @@ fn zonder_server(standen: &Standen, rol: Rol, profiel: &gedeeld::zaalprofiel::Za
         _ => std::borrow::Cow::Borrowed(s.camera.standpunt.as_str()),
     };
     let (wereld, provincie) = s.wereld_en_provincie_van(&letter);
-    Camerapunt { wereld, provincie, ..punt(s.camerastand_van(&letter).unwrap_or_else(totaal)) }
+    let feed = gedeeld::ar::camera_van_sleutel(&letter);
+    Camerapunt { wereld, provincie, feed, ..punt(s.camerastand_van(&letter).unwrap_or_else(totaal)) }
 }
 
 /// Waar de camera van de Videowand staat zolang er nog geen stand van de server is: op zijn
@@ -224,7 +225,7 @@ fn wand_zonder_server(standen: &Standen) -> Option<Camerapunt> {
     let w = &s.videowand;
     let letter = if w.stand == gedeeld::videowand::Wandstand::Meerderheid { gedeeld::kaart::NEDERLAND } else { w.standpunt.as_str() };
     let p = s.standpunt(letter).filter(|p| p.wereld == Wereld::Kaart).or_else(|| s.standpunt(gedeeld::kaart::NEDERLAND))?;
-    Some(Camerapunt { stand: p.stand, snede: 0, wereld: Wereld::Kaart, provincie: p.provincie })
+    Some(Camerapunt { stand: p.stand, snede: 0, wereld: Wereld::Kaart, provincie: p.provincie, feed: None })
 }
 
 fn zet(stand: &Camerastand, t: &mut Transform, p: &mut Projection) {
@@ -288,6 +289,7 @@ mod tests {
             snede,
             wereld: Wereld::Zaal,
             provincie: None,
+            feed: None,
         }
     }
 

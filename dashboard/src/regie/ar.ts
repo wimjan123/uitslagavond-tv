@@ -1,6 +1,7 @@
 // AR in de virtuele studio (Uitzendmodus Provinciale Staten): wat er op het paneel op de studiotafel
 // staat, en vanaf welke studiocamera je het ziet.
 import type { Arbeeld } from "../typen/Arbeeld";
+import type { RendererOpMachine } from "../typen/RendererOpMachine";
 import type { Stand } from "../typen/Stand";
 import type { Standpunt } from "../typen/Standpunt";
 import { onderdelen } from "../cijfers/onderdelen.ts";
@@ -20,6 +21,31 @@ export function liveAr(stand: Pick<Stand, "ether_ar" | "camera" | "standpunten" 
 
 export const studiocameras = (stand: Pick<Stand, "standpunten">): Standpunt[] =>
   stand.standpunten.filter((s) => s.wereld === "Studio");
+
+/** Het nummer van een camera met bewegend beeld, die de Renderer op beeld volgt. */
+export function feedVan(letter: string | null | undefined): number | null {
+  const m = letter?.match(/^camera-(\d+)$/);
+  return m ? Number(m[1]) : null;
+}
+
+export interface Trackingtekst {
+  tekst: string;
+  soort: "goed" | "let-op" | "fout";
+}
+
+/** Hoe goed de Renderers de camera van Live volgen; `null` zonder camera met bewegend beeld. De
+ * Live-renderer telt, en anders die van het voorbeeld in het dashboard. */
+export function trackingLive(stand: Pick<Stand, "camera">, verbonden: readonly RendererOpMachine[]): Trackingtekst | null {
+  const camera = feedVan(stand.camera.standpunt);
+  if (camera === null) return null;
+  const melding = (["Ether", "Reserve", "Voorbeeld"] as const)
+    .map((rol) => verbonden.find((r) => r.rol === rol && r.tracking?.camera === camera)?.tracking)
+    .find((t) => t);
+  if (!melding) return { tekst: "Tracking start", soort: "let-op" };
+  if (melding.stand === "Vast") return { tekst: `Tracking vast, ${melding.punten} punten`, soort: "goed" };
+  if (melding.stand === "Onzeker") return { tekst: "Tracking onzeker", soort: "let-op" };
+  return { tekst: "Camera kwijt, het paneel is weg", soort: "fout" };
+}
 
 /** De studiocamera die Take kiest: de klaargezette, anders die van Live. */
 export function studiocamera(stand: Pick<Stand, "camera" | "standpunten" | "cameraritten">): string | undefined {

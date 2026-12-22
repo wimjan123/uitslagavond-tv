@@ -17,6 +17,13 @@ use serde::Deserialize;
 pub struct Plek {
     pub positie: [f32; 3],
     pub breedte: f32,
+    /// Hoe ver de tafel vóór het paneel doorloopt: zo ver is het paneel erin te zien.
+    #[serde(default = "voor")]
+    pub voor: f32,
+}
+
+fn voor() -> f32 {
+    0.6
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -38,6 +45,33 @@ pub struct Pakket {
     pub diepte_stap_m: f32,
     pub plek: Plek,
     pub standen: Vec<Pakketstand>,
+    #[serde(default)]
+    pub cameras: Vec<Pakketcamera>,
+    #[serde(default)]
+    referenties: Vec<Pakketreferentie>,
+}
+
+/// Een camera met bewegend beeld.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Pakketcamera {
+    pub nummer: u16,
+    pub video: String,
+    pub fps: f64,
+    /// Het beeld waar de tracking hem mee vergelijkt.
+    pub referentie: String,
+    /// Of hij van zijn plek kan.
+    #[serde(default)]
+    pub rijdt: bool,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+struct Pakketreferentie {
+    naam: String,
+    beeld: String,
+    diepte: String,
+    stand: Camerastand,
+    #[serde(default)]
+    kanteling: f32,
 }
 
 /// Een ingelezen camerastand: zijn nummer in [`Pakket::standen`], het beeld en de dieptekaart.
@@ -79,6 +113,29 @@ pub fn laad(map: PathBuf, pakket: &Pakket) -> Lader {
         }
     });
     Lader(Mutex::new(ontvang))
+}
+
+/// Het beeld waar de tracking mee vergelijkt, met de camera en de afstanden erbij.
+pub fn lees_referentie(map: &Path, pakket: &Pakket, naam: &str) -> Result<tracking::Referentie, String> {
+    use tracking::glam::{DMat3, DVec3};
+    let r = pakket.referenties.iter().find(|r| r.naam == naam).ok_or_else(|| format!("geen referentie {naam}"))?;
+    let open = |naam: &str| image::open(map.join(naam)).map_err(|e| format!("{naam}: {e}"));
+    let (beeld, diepte) = (open(&r.beeld)?.to_luma8(), open(&r.diepte)?.to_luma16());
+    if beeld.dimensions() != diepte.dimensions() {
+        return Err(format!("{} en {} zijn niet even groot", r.beeld, r.diepte));
+    }
+    let s = &r.stand;
+    let [x, y, z] = s.positie.map(f64::from);
+    let (breedte, hoogte) = (beeld.width() as usize, beeld.height() as usize);
+    Ok(tracking::Referentie {
+        beeld: tracking::Beeld::nieuw(breedte, hoogte, beeld.into_raw()),
+        diepte: diepte.into_raw().into_iter().map(|d| f32::from(d) * pakket.diepte_stap_m).collect(),
+        kijk: tracking::Kijk {
+            positie: DVec3::new(x, y, z),
+            draaiing: DMat3::from_rotation_y(s.draai.into()) * DMat3::from_rotation_x(s.helling.into()) * DMat3::from_rotation_z(r.kanteling.into()),
+            half: (f64::from(s.beeldhoek) / 2.0).tan(),
+        },
+    })
 }
 
 fn lees_stand(map: &Path, s: &Pakketstand) -> Result<(Image, Image), String> {
