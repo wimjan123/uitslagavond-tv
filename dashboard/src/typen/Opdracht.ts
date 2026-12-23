@@ -27,6 +27,7 @@ import type { Stijl } from "./Stijl";
 import type { Stoel } from "./Stoel";
 import type { Stoelbeeld } from "./Stoelbeeld";
 import type { Stoelenplan } from "./Stoelenplan";
+import type { Studiobeweging } from "./Studiobeweging";
 import type { Uitslagsortering } from "./Uitslagsortering";
 import type { Uitslagvolgorde } from "./Uitslagvolgorde";
 import type { Uitzendmodus } from "./Uitzendmodus";
@@ -43,4 +44,4 @@ kaartbeeld?: Kaartbeeld, overgang?: OvergangSoort, overvloei_ms?: number, } | { 
 /**
  * Een los Kaartbeeld dat deze Preset klaarzet.
  */
-kaartbeeld?: Kaartbeeld, overgang?: OvergangSoort, overvloei_ms?: number, } | { "soort": "VerplaatsPreset", nummer: number, naar: number, } | { "soort": "ZetArKlaar", ar: Arbeeld, standpunt?: string, } | { "soort": "ZetLedwand", aan: boolean, } | { "soort": "ZetStudiobeweging", aan: boolean, } | { "soort": "ZetProvincieKlaar", provincie?: Onderdeel, } | { "soort": "TikVideowandProvincie", provincie?: Onderdeel, } | { "soort": "TikVideowandKaartmodus", modus: Kaartmodus, } | { "soort": "TikVideowandPartij", partij: string, } | { "soort": "TikVideowandHerstelKabinet" } | { "soort": "ZetVideowandStand", stand: Wandstand, } | { "soort": "VergrendelVideowand", aan: boolean, } | { "soort": "StuurPreviewNaarVideowand" };
+kaartbeeld?: Kaartbeeld, overgang?: OvergangSoort, overvloei_ms?: number, } | { "soort": "VerplaatsPreset", nummer: number, naar: number, } | { "soort": "ZetArKlaar", ar: Arbeeld, standpunt?: string, } | { "soort": "ZetLedwand", aan: boolean, } | { "soort": "ZetStudiobeweging", beweging: Studiobeweging, } | { "soort": "ZetProvincieKlaar", provincie?: Onderdeel, } | { "soort": "TikVideowandProvincie", provincie?: Onderdeel, } | { "soort": "TikVideowandKaartmodus", modus: Kaartmodus, } | { "soort": "TikVideowandPartij", partij: string, } | { "soort": "TikVideowandHerstelKabinet" } | { "soort": "ZetVideowandStand", stand: Wandstand, } | { "soort": "VergrendelVideowand", aan: boolean, } | { "soort": "StuurPreviewNaarVideowand" };

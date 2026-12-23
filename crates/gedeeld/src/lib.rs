@@ -718,8 +718,9 @@ pub enum Opdracht {
     },
     /// Zet de Eerste Kamer op de ledwand van de studio, of haalt die weg. Werkt meteen.
     ZetLedwand { aan: bool },
-    /// Laat de camera's van de studio langzaam draaien en zoomen, of zet ze stil.
-    ZetStudiobeweging { aan: bool },
+    /// Laat de vaste camera's van de studio langzaam in- of uitzoomen, of zet ze stil waar ze zijn.
+    /// Werkt meteen.
+    ZetStudiobeweging { beweging: ar::Studiobeweging },
 
     /// De provinciebalk zet de zoom en de uitslag in staven in één keer klaar.
     ZetProvincieKlaar {
@@ -1477,7 +1478,7 @@ impl Stand {
             }
             Opdracht::ZetArKlaar { ar, standpunt } => self.zet_ar_klaar(*ar, standpunt.as_deref())?,
             Opdracht::ZetLedwand { aan } => self.zet_ledwand(*aan)?,
-            Opdracht::ZetStudiobeweging { aan } => self.zet_studiobeweging(*aan, h)?,
+            Opdracht::ZetStudiobeweging { beweging } => self.zet_studiobeweging(*beweging, h)?,
             Opdracht::ZetKaartbeeldDirect { kaartbeeld } => {
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
                 self.ether_kaartbeeld = kaartbeeld.clone();

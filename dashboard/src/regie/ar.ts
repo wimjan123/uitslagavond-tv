@@ -4,6 +4,7 @@ import type { Arbeeld } from "../typen/Arbeeld";
 import type { RendererOpMachine } from "../typen/RendererOpMachine";
 import type { Stand } from "../typen/Stand";
 import type { Standpunt } from "../typen/Standpunt";
+import type { Studiobeweging } from "../typen/Studiobeweging";
 import { onderdelen } from "../cijfers/onderdelen.ts";
 import { wereldVan } from "./kaart.ts";
 
@@ -21,6 +22,13 @@ export function liveAr(stand: Pick<Stand, "ether_ar" | "camera" | "standpunten" 
 
 export const studiocameras = (stand: Pick<Stand, "standpunten">): Standpunt[] =>
   stand.standpunten.filter((s) => s.wereld === "Studio");
+
+/** Wat een vaste studiocamera doet zolang hij in beeld is. */
+export const STUDIOBEWEGINGEN: readonly { beweging: Studiobeweging; naam: string; uitleg: string }[] = [
+  { beweging: "Stil", naam: "Stil", uitleg: "De camera blijft staan in het kader dat hij nu heeft" },
+  { beweging: "In", naam: "Langzaam in", uitleg: "Zoomt heel langzaam in en blijft daarna staan" },
+  { beweging: "Uit", naam: "Langzaam uit", uitleg: "Zoomt heel langzaam uit en blijft daarna staan" },
+];
 
 /** Het nummer van een camera met bewegend beeld, die de Renderer op beeld volgt. */
 export function feedVan(letter: string | null | undefined): number | null {

@@ -86,6 +86,19 @@ pub struct Trackingmelding {
     pub punten: u16,
 }
 
+/// Wat een vaste studiocamera doet zolang hij in beeld is. Zoals een cameraman het doet: één
+/// beweging, één kant op, en daarna blijft het kader staan.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[ts(export)]
+pub enum Studiobeweging {
+    #[default]
+    Stil,
+    /// Heel langzaam inzoomen.
+    In,
+    /// Heel langzaam uitzoomen.
+    Uit,
+}
+
 /// De virtuele studio die de server uit het Studiopakket las.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
 #[ts(export)]
@@ -101,9 +114,9 @@ pub struct Studio {
     /// De ledwand toont de zetels van de Eerste Kamer.
     #[serde(default)]
     pub ledwand_aan: bool,
-    /// De camera draait en zoomt langzaam, om te zien of het paneel op zijn plek blijft.
+    /// Wat de vaste camera's doen zolang ze in beeld zijn.
     #[serde(default)]
-    pub beweegt: bool,
+    pub beweging: Studiobeweging,
 }
 
 /// Hoe groot het beeld op de ledwand is, in pixels.
@@ -133,7 +146,7 @@ impl Studio {
             stand: s.stand,
             // de studio bestaat alleen vanaf zijn camera's: ertussen is niets om doorheen te bewegen
             overgang: CameraOvergang { soort: OvergangSoort::Knippen, ..CameraOvergang::default() },
-            na_aankomst: NaAankomst::Statief { overscan: s.overscan, zweeft: self.beweegt },
+            na_aankomst: NaAankomst::Statief { overscan: s.overscan, beweging: self.beweging },
             wereld: Wereld::Studio,
             provincie: None,
         });
@@ -167,28 +180,65 @@ pub fn camera_van_sleutel(letter: &str) -> Option<u16> {
     letter.strip_prefix("camera-")?.parse().ok()
 }
 
-/// Waar een camera staat die `s` seconden zweeft ([`NaAankomst::Statief`]): hij draait en zoomt
-/// rustig om zijn eigen plek, vanuit stilstand, en blijft binnen de rand van het studiobeeld.
-pub fn zweef(stand: Camerastand, overscan: f32, s: f32) -> Camerastand {
-    use std::f32::consts::TAU;
-    let begin = (s / 4.0).clamp(0.0, 1.0);
-    let kracht = begin * begin * (3.0 - 2.0 * begin);
-    let half = (stand.beeldhoek / 2.0).tan();
-    // de vrije rand opzij en boven, als hoek
-    let rand = |h: f32| ((h * overscan).atan() - h.atan()) * 0.8;
-    Camerastand {
-        draai: stand.draai + kracht * rand(half * 16.0 / 9.0) * (TAU * s / 15.0).sin(),
-        helling: stand.helling + kracht * rand(half) * (TAU * s / 11.0).sin(),
-        beeldhoek: stand.beeldhoek * (1.0 - kracht * 0.12 * (0.5 - 0.5 * (TAU * s / 19.0).cos())),
-        ..stand
+/// Hoeveel het beeld per seconde groter of kleiner wordt als de studiocamera zoomt. Zo langzaam
+/// dat je de beweging voelt en niet ziet beginnen.
+const ZOOM_PER_S: f32 = 0.006;
+/// Zo lang doet de zoom over op gang komen, en over uitlopen, in seconden.
+const ZOOM_ZACHT_S: f32 = 3.0;
+/// Hoeveel krapper dan zijn vaste kader de camera hooguit inzoomt.
+const ZOOM_IN: f32 = 1.12;
+/// Hoeveel ruimer hij hooguit uitzoomt, met wat speling tot de rand van het studiobeeld.
+fn zoom_uit(overscan: f32) -> f32 {
+    (overscan * 0.95).max(1.0)
+}
+
+/// Hoe ver een beweging is na `s` seconden, in seconden op volle snelheid. De snelheid loopt in
+/// [`ZOOM_ZACHT_S`] vloeiend op en voor het eind weer af, zonder knik.
+fn gezoomd(s: f32, duur: f32) -> f32 {
+    let op_gang = |s: f32| {
+        let u = (s / ZOOM_ZACHT_S).clamp(0.0, 1.0);
+        ZOOM_ZACHT_S * (u * u * u - u * u * u * u / 2.0) + (s - ZOOM_ZACHT_S).max(0.0)
+    };
+    let s = s.clamp(0.0, duur);
+    if s < duur / 2.0 { op_gang(s) } else { duur - ZOOM_ZACHT_S - op_gang(duur - s) }
+}
+
+/// De zoom van een studiocamera vanaf `van`: hoe ver hij gaat (als logaritme van de beeldmaat, zodat
+/// het tempo gelijk blijft), en hoe lang dat duurt in seconden.
+fn studiozoom(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging) -> (f32, f32) {
+    let half = |s: Camerastand| (s.beeldhoek / 2.0).tan();
+    let nu = (half(van) / half(vast)).ln();
+    let weg = match beweging {
+        Studiobeweging::Stil => 0.0,
+        Studiobeweging::In => (-ZOOM_IN.ln() - nu).min(0.0),
+        Studiobeweging::Uit => (zoom_uit(overscan).ln() - nu).max(0.0),
+    };
+    let duur = if weg == 0.0 { 0.0 } else { (weg.abs() / ZOOM_PER_S + ZOOM_ZACHT_S).max(2.0 * ZOOM_ZACHT_S) };
+    (weg, duur)
+}
+
+/// Hoeveel seconden een studiocamera vanaf `van` beweegt. Daarna staat hij stil.
+pub fn studiobeweging_duur(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging) -> f32 {
+    studiozoom(vast, overscan, van, beweging).1
+}
+
+/// Waar een studiocamera staat die `s` seconden geleden vanaf `van` aan zijn beweging begon
+/// ([`NaAankomst::Statief`]). `vast` is zijn kader uit het Studiopakket.
+pub fn studiobeweging(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging, s: f32) -> Camerastand {
+    let (weg, duur) = studiozoom(vast, overscan, van, beweging);
+    if duur == 0.0 {
+        return van;
     }
+    let deel = gezoomd(s, duur) / (duur - ZOOM_ZACHT_S);
+    Camerastand { beeldhoek: 2.0 * ((van.beeldhoek / 2.0).tan() * (weg * deel).exp()).atan(), ..van }
 }
 
 /// Houdt een camera met de gamepad op zijn statief: hij draait en zoomt, maar blijft op zijn plek
 /// en binnen de rand van het studiobeeld.
 pub fn op_statief(statief: Camerastand, overscan: f32, wens: Camerastand) -> Camerastand {
     let vol = (statief.beeldhoek / 2.0).tan() * overscan;
-    let beeldhoek = wens.beeldhoek.clamp(statief.beeldhoek * 0.35, statief.beeldhoek);
+    let wijdst = 2.0 * ((statief.beeldhoek / 2.0).tan() * zoom_uit(overscan)).atan();
+    let beeldhoek = wens.beeldhoek.clamp(statief.beeldhoek * 0.35, wijdst);
     let half = (beeldhoek / 2.0).tan();
     let marge = |h: f32, vol: f32| (vol.atan() - h.atan()).max(0.0) * 0.98;
     let (opzij, op) = (marge(half * 16.0 / 9.0, vol * 16.0 / 9.0), marge(half, vol));
@@ -218,8 +268,8 @@ impl Stand {
     /// Koppelt de studio uit het Studiopakket, of haalt hem weg.
     pub fn gebruik_studio(&mut self, studio: Option<Studio>) {
         // wat de Regie aanzette, blijft na een herstart aan
-        let (beweegt, ledwand_aan) = self.studio.as_ref().map_or((false, false), |s| (s.beweegt, s.ledwand_aan));
-        self.studio = studio.map(|s| Studio { beweegt, ledwand_aan: ledwand_aan && s.ledwand.is_some(), ..s });
+        let (beweging, ledwand_aan) = self.studio.as_ref().map_or_else(Default::default, |s| (s.beweging, s.ledwand_aan));
+        self.studio = studio.map(|s| Studio { beweging, ledwand_aan: ledwand_aan && s.ledwand.is_some(), ..s });
         self.ververs_studiostandpunten();
         let weg = |s: &Stand, l: &str| (l.starts_with("studio-") || camera_van_sleutel(l).is_some()) && s.standpunt(l).is_none();
         if self.camera.klaar_standpunt.as_deref().is_some_and(|l| weg(self, l)) {
@@ -263,12 +313,11 @@ impl Stand {
         Ok(())
     }
 
-    pub(crate) fn zet_studiobeweging(&mut self, aan: bool, h: &Herkomst) -> Result<(), Weigering> {
-        self.studio.as_mut().ok_or(Weigering::GeenStudio)?.beweegt = aan;
+    pub(crate) fn zet_studiobeweging(&mut self, beweging: Studiobeweging, h: &Herkomst) -> Result<(), Weigering> {
+        self.studio.as_mut().ok_or(Weigering::GeenStudio)?.beweging = beweging;
         self.ververs_studiostandpunten();
-        // de camera in de Ether begint meteen met bewegen, of gaat terug naar zijn vaste stand
+        // de camera in de Ether begint meteen, vanaf het kader waar hij nu staat
         if self.wereld_van(&self.camera.standpunt) == Wereld::Studio {
-            self.camera.knip = true;
             self.camera.sinds = h.volgnummer;
         }
         Ok(())

@@ -10,7 +10,7 @@ import { presetTitel, statusVan } from "../presets/presets";
 import { ietsLive, liveTekst, volgendeTekst } from "../regie/beeldtekst";
 import type { Beeldtekst } from "../regie/beeldtekst";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
-import { arNaam, feedVan, gelijkAr, liveAr, studiocamera, studiocameras, trackingLive } from "../regie/ar";
+import { arNaam, feedVan, gelijkAr, liveAr, STUDIOBEWEGINGEN, studiocamera, studiocameras, trackingLive } from "../regie/ar";
 import { PROVINCIEBALK, provincieStatus } from "../regie/provinciebalk";
 import { useBeelden, useRegie } from "../regie/regie";
 import { useSvgkaart } from "../regie/svgkaart";
@@ -230,15 +230,21 @@ function ArInStudio({ stand }: { stand: Stand }) {
       </div>
       <div className="uz-ar-kop">
         <h3>Vaste studiocamera</h3>
-        <label className="uz-ar-beweging" onMouseDown={geenFocus} title="Laat zien of het paneel op tafel blijft staan. Werkt meteen, ook live.">
-          <input
-            type="checkbox"
-            checked={!!stand.studio?.beweegt}
-            disabled={!verbonden}
-            onChange={(e) => void regie.stuur({ soort: "ZetStudiobeweging", aan: e.target.checked }, "studio")}
-          />
-          Langzaam bewegen
-        </label>
+        <div className="keuzebalk uz-ar-zoom" role="group" aria-label="Beweging van de studiocamera">
+          {STUDIOBEWEGINGEN.map(({ beweging, naam, uitleg }) => (
+            <button
+              key={beweging}
+              type="button"
+              aria-pressed={(stand.studio?.beweging ?? "Stil") === beweging}
+              disabled={!verbonden}
+              title={uitleg}
+              onMouseDown={geenFocus}
+              onClick={() => void regie.stuur({ soort: "ZetStudiobeweging", beweging }, "studio")}
+            >
+              {naam}
+            </button>
+          ))}
+        </div>
         {stand.studio?.ledwand && (
           <label className="uz-ar-beweging" onMouseDown={geenFocus} title="Zet de zetels van de Eerste Kamer op de ledwand. Werkt meteen, ook live.">
             <input
@@ -250,7 +256,7 @@ function ArInStudio({ stand }: { stand: Stand }) {
             Eerste Kamer op de ledwand
           </label>
         )}
-        <span className="uz-ar-meteen">Deze twee werken meteen, ook live</span>
+        <span className="uz-ar-meteen">Werkt meteen, ook live</span>
       </div>
       <div className="uz-ar-rij">
         {cameras.filter((s) => feedVan(s.letter) === null).map((s) => cameravak(s.letter, s.naam))}
