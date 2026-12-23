@@ -30,8 +30,28 @@ De map bevat `studio.json` en per camerastand twee bestanden:
 - Maten zijn in meter, hoeken in radialen. X wijst naar rechts, Y omhoog en Z naar de zaal. Bij `draai` 0 kijkt de camera langs -Z; positief draait naar links. `beeldhoek` is verticaal.
 - `plek` is het midden van de voet van het AR-paneel, en hoe breed het is. Een camerastand kan een eigen `plek` hebben, bijvoorbeeld omdat het paneel anders voor de presentator staat.
 - `plek_breedte` en `plek_voor` (mogen ontbreken) geven een camerastand een eigen breedte van het paneel en een eigen `voor`. Zo staat het paneel op de ene camera klein op tafel en op de andere groot op een podium. Zonder die velden gelden `plek.breedte` en `plek.voor`.
+- `podium` (mag ontbreken) toont op die camera niet het glazen paneel maar het Podiumbeeld. Zie hieronder.
 - `overscan` zegt hoeveel groter het beeld is dan wat de camera toont. Met 1,15 is het beeld 2208 bij 1242 pixels voor 1080p. Binnen die rand kan de camera draaien en zoomen; van zijn plek kan hij niet, want dan klopt het beeld niet meer.
 - De eerste camerastand is de camera waarmee AR begint.
+
+## Podiumbeeld
+
+Een paneel vóór de tafel dekt de presentator en de gasten af. Met `"podium": true` ligt het land in plaats daarvan schuin op het podium, komen de Partijen als staven uit de rand omhoog en staat de naam op de voorkant van de tafel. Alles blijft onder het tafelblad. Wat onder het podium zit, valt weg door de dieptekaart: zo komt het Podiumbeeld uit het hout omhoog.
+
+De maten staan in `podium.json` in dezelfde map. Alles mag ontbreken; dan geldt de standaard uit `crates/renderer/src/ar/podium.rs`:
+
+```json
+{
+  "land": { "plek": [-0.8, 0.56, 1.36], "kantel": 40, "draai": 20, "breedte": 1.3, "diepte": 1.32 },
+  "staven": { "straal": 1.97, "hoeken": [68, 47, 34, 23, 12, 1], "hoogste": 0.72, "breedte": 0.335 },
+  "kop": { "plek": [0.25, 1.075, 0.846], "breedte": 1.8 }
+}
+```
+
+- Hoeken zijn hier in graden. `kantel` 0 is plat, 90 rechtop.
+- `staven.hoeken` is de plek op de boog, de grootste Partij eerst. De hoogte is naar verhouding van de zetels, met `hoogste` voor de grootste.
+- De maten gelden voor een camera rechts van het midden. Van links gezien staat alles in spiegelbeeld.
+- De Renderer leest `podium.json` opnieuw zodra je het opslaat. Zo verschuif je het terwijl het in beeld staat, zonder bouwen of herstarten.
 
 ## Tafel en ledwand
 

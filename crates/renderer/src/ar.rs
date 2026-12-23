@@ -12,6 +12,7 @@
 
 mod feed;
 mod pakket;
+mod podium;
 
 use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
@@ -188,6 +189,7 @@ pub struct Trackinguitgang(pub Option<gedeeld::volger::Trackingzender>);
 struct Studiobron {
     map: Option<PathBuf>,
     pakket: Option<pakket::Pakket>,
+    podium: podium::Bestand,
     lader: Option<pakket::Lader>,
     /// Per camerastand van het pakket de plaat, zodra die binnen is.
     platen: Vec<Option<Handle<Studiobeeld>>>,
@@ -231,6 +233,7 @@ fn draaiing(stand: &Camerastand, kanteling: f32) -> Quat {
 
 /// Begint met laden zodra de Stand een studio heeft, en maakt van elk beeld een plaat.
 fn laad_studio(
+    tijd: Res<Time>,
     standen: Res<Standen>,
     mut bron: ResMut<Studiobron>,
     mut beelden: ResMut<Assets<Image>>,
@@ -241,6 +244,7 @@ fn laad_studio(
         let Some(map) = bron.map.clone().filter(|_| gevraagd) else { return };
         match pakket::lees(&map) {
             Ok(p) => {
+                bron.podium = podium::Bestand::open(&map);
                 bron.lader = Some(pakket::laad(map, &p));
                 bron.platen = vec![None; p.standen.len()];
                 bron.pakket = Some(p);
@@ -252,6 +256,7 @@ fn laad_studio(
         }
         return;
     }
+    bron.podium.ververs(tijd.delta_secs());
     let binnen = bron.lader.as_ref().map(pakket::Lader::binnen).unwrap_or_default();
     for b in binnen {
         let p = bron.pakket.as_ref().expect("net gecontroleerd");
@@ -460,7 +465,12 @@ struct Arset {
     /// of vandaan.
     kaartcamera: Option<(Camerastand, Option<Onderdeel>)>,
     paneel: Entity,
+    /// Het glas met zijn lijst, schaduw en tekst.
+    plaat_delen: Entity,
+    /// Het land zit in twee knopen, voor de rechte wanden van [`podium::schuin`].
     land: Entity,
+    land_binnen: Entity,
+    podium: Podium,
     /// De lijst van het paneel, met de dekking van elke lat.
     lijst: Vec<(Handle<StandardMaterial>, f32)>,
     glas: Handle<Studiobeeld>,
@@ -486,6 +496,35 @@ struct Arset {
     weg: f32,
     gebouwd: Option<(Paneeltekst, Stijl, usize)>,
 }
+
+/// Het Podiumbeeld, in plaats van het paneel.
+struct Podium {
+    /// Of de camera in beeld hem toont.
+    aan: bool,
+    wortel: Entity,
+    kop: Entity,
+    staven: Vec<Staaf>,
+    /// De schaduw van het land op het hout.
+    vlek: Entity,
+    /// De indeling waarmee dit gebouwd is, en 1 of -1 voor de kant van de camera.
+    versie: u32,
+    kant: f32,
+    /// Waar de camera staat.
+    camera: Vec3,
+}
+
+struct Staaf {
+    groep: Entity,
+    romp: Entity,
+    label: Entity,
+    vlek: Entity,
+    kleur: Handle<StandardMaterial>,
+    schaduw: Handle<StandardMaterial>,
+    hoogte: f32,
+}
+
+/// Zo ver loopt alles op het podium door onder het hout, zodat het daaruit omhoog kan komen.
+const ONDER_HOUT: f32 = 1.3;
 
 fn vloei(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -580,12 +619,13 @@ fn bouw_ar(
         // bij de sprong naar de Kaart hangt het paneel aan de camera, anders staat het in de studio
         let vlucht = commands.spawn((Transform::default(), Visibility::default())).id();
         let paneel = commands.spawn((ChildOf(vlucht), Transform::from_translation(plek.positie.into()), Visibility::Hidden, laag.clone())).id();
+        let plaat_delen = commands.spawn((ChildOf(paneel), Transform::default(), Visibility::default())).id();
         let licht = Color::srgb_u8(214, 226, 255);
         let mut lijst = Vec::new();
         let mut deel = |commands: &mut Commands, maat: Vec3, plek: Vec3, kleur: Color| {
             let mat = effen(&mut materialen, kleur, AlphaMode::Blend);
             lijst.push((mat.clone(), kleur.alpha()));
-            commands.spawn((ChildOf(paneel), Mesh3d(meshes.add(Cuboid::from_size(maat))), MeshMaterial3d(mat), Transform::from_translation(plek), laag.clone()));
+            commands.spawn((ChildOf(plaat_delen), Mesh3d(meshes.add(Cuboid::from_size(maat))), MeshMaterial3d(mat), Transform::from_translation(plek), laag.clone()));
         };
         let dik = 0.006;
         for (maat, plek, dekking) in [
@@ -610,7 +650,7 @@ fn bouw_ar(
         };
         let glas = platen.add(leeg(&mut beelden, Rol3d::Glas));
         commands.spawn((
-            ChildOf(paneel),
+            ChildOf(plaat_delen),
             Mesh3d(meshes.add(Rectangle::new(b, h))),
             MeshMaterial3d(glas.clone()),
             Transform::from_xyz(0.0, h / 2.0, -0.004),
@@ -648,16 +688,17 @@ fn bouw_ar(
             });
             maak_ledwand(&mut commands, &mut meshes, &mut materialen, textuur.clone(), w, &alleen_camera)
         });
+        let zacht_rond = beelden.add(vlek());
         let schaduw = materialen.add(StandardMaterial {
             unlit: true,
             base_color: Color::NONE,
-            base_color_texture: Some(beelden.add(vlek())),
+            base_color_texture: Some(zacht_rond.clone()),
             alpha_mode: AlphaMode::Blend,
             depth_bias: -10.0,
             ..default()
         });
         commands.spawn((
-            ChildOf(paneel),
+            ChildOf(plaat_delen),
             Mesh3d(meshes.add(Plane3d::default().mesh().size(b * 1.35, 0.42))),
             MeshMaterial3d(schaduw.clone()),
             Transform::from_xyz(0.0, 0.004, 0.02),
@@ -665,6 +706,7 @@ fn bouw_ar(
         ));
 
         let land = commands.spawn((ChildOf(paneel), Transform::default(), Visibility::default(), laag.clone())).id();
+        let land_binnen = commands.spawn((ChildOf(land), Transform::default(), Visibility::default(), laag.clone())).id();
         let mut provincies = Vec::new();
         for (p, m) in vormen.iter() {
             let zuid = indeling().provincies.iter().find(|k| k.code == *p).map_or(0.0, |k| k.labelpunt[1]);
@@ -672,7 +714,7 @@ fn bouw_ar(
             let rand = effen(&mut materialen, Color::BLACK, AlphaMode::Opaque);
             let zij = effen(&mut materialen, Color::BLACK, AlphaMode::Opaque);
             let groeven = effen(&mut materialen, Color::NONE, AlphaMode::Blend);
-            let groep = commands.spawn((ChildOf(land), Transform::default(), Visibility::Hidden, laag.clone())).id();
+            let groep = commands.spawn((ChildOf(land_binnen), Transform::default(), Visibility::Hidden, laag.clone())).id();
             for (mesh, mat, y) in [(&m[0], &boven, 0.001), (&m[1], &rand, 0.0), (&m[2], &zij, 0.0), (&m[3], &groeven, 0.1)] {
                 commands.spawn((ChildOf(groep), Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_xyz(0.0, y, 0.0), laag.clone()));
             }
@@ -705,13 +747,49 @@ fn bouw_ar(
         let tekst_materiaal = materialen.add(StandardMaterial {
             unlit: true,
             base_color: Color::NONE,
+            base_color_texture: Some(tekstbeeld.clone()),
+            alpha_mode: AlphaMode::Premultiplied,
+            depth_bias: 20.0,
+            ..default()
+        });
+        let wortel = commands.spawn((Transform::default(), Visibility::Hidden)).id();
+        let label = materialen.add(StandardMaterial {
+            unlit: true,
             base_color_texture: Some(tekstbeeld),
             alpha_mode: AlphaMode::Premultiplied,
             depth_bias: 20.0,
             ..default()
         });
+        let mut op_hout = |commands: &mut Commands, schaduw: Handle<StandardMaterial>| {
+            let vorm = meshes.add(Plane3d::default().mesh().size(1.0, 1.0));
+            commands.spawn((ChildOf(wortel), Mesh3d(vorm), MeshMaterial3d(schaduw), Transform::default(), alleen_camera.clone())).id()
+        };
+        let podium_vlek = op_hout(&mut commands, schaduw.clone());
+        let staven = (0..gedeeld::ar::PARTIJEN_OP_PANEEL)
+            .map(|_| {
+                let kleur = effen(&mut materialen, Color::BLACK, AlphaMode::Opaque);
+                let schaduw = materialen.add(StandardMaterial {
+                    unlit: true,
+                    base_color: Color::NONE,
+                    base_color_texture: Some(zacht_rond.clone()),
+                    alpha_mode: AlphaMode::Blend,
+                    depth_bias: -10.0,
+                    ..default()
+                });
+                let vlek = op_hout(&mut commands, schaduw.clone());
+                let groep = commands.spawn((ChildOf(wortel), Transform::default(), Visibility::Hidden)).id();
+                // de vormen komen bij de eerste indeling
+                let romp = commands.spawn((ChildOf(groep), MeshMaterial3d(kleur.clone()), Transform::default(), Visibility::default(), alleen_camera.clone())).id();
+                let label = commands.spawn((ChildOf(groep), MeshMaterial3d(label.clone()), Transform::default(), Visibility::default(), alleen_camera.clone())).id();
+                Staaf { groep, romp, label, vlek, kleur, schaduw, hoogte: 0.0 }
+            })
+            .collect();
+        let kop = commands
+            .spawn((ChildOf(wortel), MeshMaterial3d(tekst_materiaal.clone()), Transform::default(), Visibility::default(), alleen_camera.clone()))
+            .id();
+        let podium = Podium { aan: false, wortel, kop, staven, vlek: podium_vlek, versie: 0, kant: 1.0, camera: Vec3::Z };
         commands.spawn((
-            ChildOf(paneel),
+            ChildOf(plaat_delen),
             Mesh3d(meshes.add(Rectangle::new(b, h))),
             MeshMaterial3d(tekst_materiaal.clone()),
             Transform::from_xyz(0.0, h / 2.0, 0.004),
@@ -729,7 +807,10 @@ fn bouw_ar(
             paneelplek: Transform::default(),
             kaartcamera: None,
             paneel,
+            plaat_delen,
             land,
+            land_binnen,
+            podium,
             lijst,
             glas,
             achter_glas: None,
@@ -822,9 +903,13 @@ fn bouw_tekst(
     s: f32,
     inhoud: &Paneeltekst,
     provincie: bool,
+    op_podium: bool,
     stijl: &Stijl,
 ) {
     commands.entity(wortel).despawn_related::<Children>();
+    if op_podium {
+        return bouw_podiumtekst(commands, bestanden, beelden, wortel, s, inhoud, stijl);
+    }
     let blok = commands
         .spawn((
             ChildOf(wortel),
@@ -859,34 +944,91 @@ fn bouw_tekst(
         let rij = commands
             .spawn((ChildOf(regels), Node { align_items: AlignItems::Center, column_gap: Val::Px(24.0 * s), ..default() }))
             .id();
-        let vak = commands
+        maak_logo(commands, bestanden, beelden, rij, maat, &r.partij, s, stijl);
+        let getal = tekst(commands, bestanden, rij, &stijl.lettertypes.cijfers, 92.0 * s, srgb(stijl.kleuren.tekst));
+        commands.entity(getal).insert(Text::new(r.getal.to_string()));
+    }
+}
+
+/// Het logo van een Partij, of haar korte naam in een rondje.
+#[expect(clippy::too_many_arguments, reason = "de tekst heeft de lettertypes, de logo's en de Stijl nodig")]
+fn maak_logo(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    beelden: &Assets<Image>,
+    ouder: Entity,
+    maat: f32,
+    partij: &gedeeld::cijfers::Partij,
+    s: f32,
+    stijl: &Stijl,
+) {
+    let vak = commands
+        .spawn((
+            ChildOf(ouder),
+            Node {
+                width: Val::Px(maat),
+                height: Val::Px(maat),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::MAX,
+                ..default()
+            },
+        ))
+        .id();
+    let logo = partij.logo.as_deref().and_then(|l| {
+        bestanden.vraag(l);
+        bestanden.beeld(l)
+    });
+    if let Some(logo) = logo {
+        beeld_deel(commands, vak, logo, beelden, maat, maat, false, 1.0, 1.0);
+    } else {
+        let kleur: Kleur = partij.kleur.parse().unwrap_or(gedeeld::sjabloon::GRIJS);
+        commands.entity(vak).insert(BackgroundColor(srgb(kleur)));
+        let lang = partij.kort.chars().count() as f32;
+        let letter = (150.0 / lang.max(3.4)).min(40.0);
+        let t = tekst(commands, bestanden, vak, &stijl.lettertypes.cijfers, letter * s, crate::blokken::leesbaar_op(kleur));
+        commands.entity(t).insert(Text::new(partij.kort.clone()));
+    }
+}
+
+/// De kop bovenaan en per Partij een cel met logo en zetels, die elk op hun eigen plek op het podium komen.
+fn bouw_podiumtekst(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    beelden: &Assets<Image>,
+    wortel: Entity,
+    s: f32,
+    inhoud: &Paneeltekst,
+    stijl: &Stijl,
+) {
+    let (b, h) = (PANEEL_PX * s, PANEEL_PX * VERHOUDING * s);
+    let mut vak = |[links, boven, rechts, onder]: [f32; 4]| {
+        commands
             .spawn((
-                ChildOf(rij),
+                ChildOf(wortel),
                 Node {
-                    width: Val::Px(maat),
-                    height: Val::Px(maat),
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(links * b),
+                    top: Val::Px(boven * h),
+                    width: Val::Px((rechts - links) * b),
+                    height: Val::Px((onder - boven) * h),
                     align_items: AlignItems::Center,
                     justify_content: JustifyContent::Center,
-                    border_radius: BorderRadius::MAX,
+                    column_gap: Val::Px(20.0 * s),
                     ..default()
                 },
             ))
-            .id();
-        let logo = r.partij.logo.as_deref().and_then(|l| {
-            bestanden.vraag(l);
-            bestanden.beeld(l)
-        });
-        if let Some(logo) = logo {
-            beeld_deel(commands, vak, logo, beelden, maat, maat, false, 1.0, 1.0);
-        } else {
-            let kleur: Kleur = r.partij.kleur.parse().unwrap_or(gedeeld::sjabloon::GRIJS);
-            commands.entity(vak).insert(BackgroundColor(srgb(kleur)));
-            let lang = r.partij.kort.chars().count() as f32;
-            let letter = (150.0 / lang.max(3.4)).min(40.0);
-            let t = tekst(commands, bestanden, vak, &stijl.lettertypes.cijfers, letter * s, crate::blokken::leesbaar_op(kleur));
-            commands.entity(t).insert(Text::new(r.partij.kort.clone()));
-        }
-        let getal = tekst(commands, bestanden, rij, &stijl.lettertypes.cijfers, 92.0 * s, srgb(stijl.kleuren.tekst));
+            .id()
+    };
+    let kop = vak([0.0, 0.0, 1.0, podium::KOP_DEEL]);
+    let cellen: Vec<_> = (0..inhoud.regels.len()).map(|i| vak(podium::cel(i))).collect();
+    let letters = inhoud.kop.chars().count() as f32;
+    let t = tekst(commands, bestanden, kop, &stijl.lettertypes.cijfers, (1550.0 / letters.max(1.0)).min(130.0) * s, srgb(stijl.kleuren.tekst));
+    commands.entity(t).insert(Text::new(inhoud.kop.clone()));
+    for (r, cel) in inhoud.regels.iter().zip(cellen) {
+        maak_logo(commands, bestanden, beelden, cel, 190.0 * s, &r.partij, s * 1.7, stijl);
+        let kleur: Kleur = r.partij.kleur.parse().unwrap_or(gedeeld::sjabloon::GRIJS);
+        let getal = tekst(commands, bestanden, cel, &stijl.lettertypes.cijfers, 188.0 * s, crate::blokken::leesbaar_op(kleur));
         commands.entity(getal).insert(Text::new(r.getal.to_string()));
     }
 }
@@ -894,17 +1036,22 @@ fn bouw_tekst(
 /// Waar het land op het paneel staat: heel Nederland rechtsonder naast de tekst, een Provincie links.
 /// Geeft de verschuiving (in km, op de Kaart) en de schaal in meter per km.
 fn kadreer(ar: Arbeeld, b: f32, h: f32) -> (Vec3, f32, Vec2) {
-    let (bbox, vak) = match ar {
-        Arbeeld::Provincie { provincie } => (
-            indeling().provincies.iter().find(|p| p.code == provincie).map_or(indeling().bbox, |p| p.bbox),
-            // links, onder de kop: x, y van het midden, breedte en hoogte als deel van het paneel
-            [-0.15, 0.42, 0.56, 0.68],
-        ),
-        _ => (indeling().bbox, [0.07, 0.42, 0.74, 0.76]),
+    // x, y van het midden, breedte en hoogte als deel van het paneel; een Provincie links, onder de kop
+    let vak = if matches!(ar, Arbeeld::Provincie { .. }) { [-0.15, 0.42, 0.56, 0.68] } else { [0.07, 0.42, 0.74, 0.76] };
+    kadreer_in(ar, [vak[0] * b, vak[1] * h, vak[2] * b, vak[3] * h])
+}
+
+/// Zet het land zo groot mogelijk in een vak: x en y van het midden, breedte en hoogte, in meter.
+fn kadreer_in(ar: Arbeeld, vak: [f32; 4]) -> (Vec3, f32, Vec2) {
+    let bbox = match ar {
+        Arbeeld::Provincie { provincie } => {
+            indeling().provincies.iter().find(|p| p.code == provincie).map_or(indeling().bbox, |p| p.bbox)
+        }
+        _ => indeling().bbox,
     };
     let ([x0, z1], [x1, z0]) = (naar_kaart([bbox[0], bbox[1]]), naar_kaart([bbox[2], bbox[3]]));
-    let schaal = (vak[2] * b / (x1 - x0)).min(vak[3] * h / (z1 - z0));
-    (Vec3::new((x0 + x1) / 2.0, 0.0, (z0 + z1) / 2.0), schaal, Vec2::new(vak[0] * b, vak[1] * h))
+    let schaal = (vak[2] / (x1 - x0)).min(vak[3] / (z1 - z0));
+    (Vec3::new((x0 + x1) / 2.0, 0.0, (z0 + z1) / 2.0), schaal, Vec2::new(vak[0], vak[1]))
 }
 
 /// Van 0 tot 1, met een zachte start en stop zonder knik in de versnelling.
@@ -968,9 +1115,9 @@ fn werk_ar_bij(
     mut delen: Query<(&mut Transform, &mut Visibility), (Without<Camera>, Without<ImageNode>)>,
     schalen: Query<&Uischaal>,
     led: Option<Res<Ledbeeld>>,
-    mut materialen: ResMut<Assets<StandardMaterial>>,
-    mut platen: ResMut<Assets<Studiobeeld>>,
+    mut middelen: (ResMut<Assets<StandardMaterial>>, ResMut<Assets<Studiobeeld>>, ResMut<Assets<Mesh>>),
 ) {
+    let (materialen, platen, meshes) = &mut middelen;
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
     let ps = stand.uitzendmodus == Uitzendmodus::ProvincialeStaten;
     let dt = klok.stap * f32::from(stand.stijl.snelheid.max(1)) / 100.0;
@@ -998,7 +1145,7 @@ fn werk_ar_bij(
         for camera in [set.camera, set.tekst_camera, set.spiegelcamera] {
             // een nieuwe studio tekent een paar beelden mee als je haar nog niet ziet, zodat de eerste Take
             // niet hapert
-            let aan = dekking > 0.0 || (ps && set.warm < WARM);
+            let aan = (dekking > 0.0 && !(set.podium.aan && camera == set.spiegelcamera)) || (ps && set.warm < WARM);
             if let Ok((mut c, ..)) = cameras.get_mut(camera)
                 && c.is_active != aan
             {
@@ -1014,7 +1161,7 @@ fn werk_ar_bij(
         }
         if set.warm < WARM && ps {
             set.warm += 1;
-            for e in [set.achter, set.paneel, set.spiegeling, set.land] {
+            for e in [set.achter, set.paneel, set.spiegeling, set.land, set.podium.wortel] {
                 if let Ok((_, mut z)) = delen.get_mut(e) {
                     z.set_if_neq(Visibility::Inherited);
                 }
@@ -1033,7 +1180,7 @@ fn werk_ar_bij(
             (set.getoond, set.plaat) = (None, 0.0);
             if set.warm == WARM {
                 set.warm += 1;
-                for e in [set.paneel, set.spiegeling] {
+                for e in [set.paneel, set.spiegeling, set.podium.wortel] {
                     if let Ok((_, mut z)) = delen.get_mut(e) {
                         z.set_if_neq(Visibility::Hidden);
                     }
@@ -1047,6 +1194,7 @@ fn werk_ar_bij(
         let vast = meting.is_some_and(|m| m.status != tracking::Status::Kwijt);
         if zichtbaar {
             let (mut plaat, mut stand_nu, mut eigen) = (None, None, None);
+            let mut op_podium = false;
             if punt.feed.is_some() {
                 plaat = lopend.and_then(|l| l.video.clone());
                 stand_nu = meting.filter(|_| vast).map(gevonden);
@@ -1055,11 +1203,22 @@ fn werk_ar_bij(
                     let maat = s.plek_breedte.unwrap_or(plek.breedte) / plek.breedte;
                     (p, maat, s.plek_voor.map_or(maat, |v| v / plek.voor.max(0.05)))
                 }));
+                op_podium = s.podium;
                 let r = draaiing(&punt.stand, s.kanteling);
                 stand_nu = Some((Transform::from_translation(punt.stand.positie.into()).with_rotation(r), punt.stand.beeldhoek));
             }
             if set.snede != Some(punt.snede) || net_in_beeld {
                 (set.snede, set.gericht) = (Some(punt.snede), false);
+            }
+            if op_podium && set.podium.versie != bron.podium.versie {
+                set.podium.versie = bron.podium.versie;
+                set.gericht = false;
+                let i = &bron.podium.indeling;
+                for (n, s) in set.podium.staven.iter().enumerate() {
+                    commands.entity(s.romp).insert(Mesh3d(meshes.add(i.staven.romp(ONDER_HOUT))));
+                    commands.entity(s.label).insert(Mesh3d(meshes.add(i.staven.label(n, VERHOUDING))));
+                }
+                commands.entity(set.podium.kop).insert(Mesh3d(meshes.add(i.kop.mesh(VERHOUDING))));
             }
             // tot de tracking een bewegende camera terugvindt, vliegt het land naar waar hij ongeveer staat
             if stand_nu.is_none() && sprong.is_some() && !set.gericht {
@@ -1067,8 +1226,12 @@ fn werk_ar_bij(
             }
             if let Some((nieuw, beeldhoek)) = stand_nu {
                 // na een knip kijkt het paneel naar de nieuwe camera; daarna blijft het staan
-                if !set.gericht
-                {
+                if !set.gericht {
+                    if set.podium.aan != op_podium {
+                        (set.podium.aan, set.gebouwd) = (op_podium, None);
+                    }
+                    set.podium.kant = 1f32.copysign(nieuw.translation.x);
+                    set.podium.camera = nieuw.translation;
                     let t = &mut set.paneelplek;
                     let (waar, maat, voor) = eigen.unwrap_or((plek.positie, 1.0, 1.0));
                     t.translation = waar.into();
@@ -1076,6 +1239,17 @@ fn werk_ar_bij(
                     let naar = nieuw.translation - t.translation;
                     let hoek = naar.x.atan2(naar.z);
                     t.rotation = Quat::from_rotation_y(hoek - WEGDRAAIEN.copysign(hoek));
+                    if op_podium {
+                        let (i, kant) = (&bron.podium.indeling, set.podium.kant);
+                        *t = i.land.vlak(kant);
+                        if let Ok((mut q, _)) = delen.get_mut(set.podium.kop) {
+                            *q = i.kop.plek(kant);
+                        }
+                        if let Ok((mut q, _)) = delen.get_mut(set.podium.vlek) {
+                            *q = Transform::from_xyz(t.translation.x, i.vloer + 0.002, t.translation.z)
+                                .with_scale(Vec3::new(i.land.breedte * 1.25, 1.0, i.land.diepte * 1.15));
+                        }
+                    }
                     let voet = t.translation;
                     if let Ok((mut q, _)) = delen.get_mut(set.spiegeling) {
                         q.translation = voet + Vec3::new(0.0, 0.003, plek.voor.max(0.05) / 2.0 * voor);
@@ -1153,6 +1327,9 @@ fn werk_ar_bij(
                     (set.getoond, set.gebouwd) = (Some(ar), None);
                 }
                 (set.plaat, set.tijd, set.weg) = (1.0, 10.0, 0.0);
+            } else {
+                // wie meteen na Take doorgaat, ziet het land onderweg zijn kleur krijgen
+                set.tijd += dt;
             }
         } else {
             let richting = if doel.is_some() { 1.0 } else { -1.3 };
@@ -1173,7 +1350,7 @@ fn werk_ar_bij(
             }
         }
         let Some(ar) = set.getoond else {
-            for deel in [set.paneel, set.spiegeling] {
+            for deel in [set.paneel, set.spiegeling, set.podium.wortel] {
                 if let Ok((_, mut z)) = delen.get_mut(deel) {
                     z.set_if_neq(Visibility::Hidden);
                 }
@@ -1183,8 +1360,16 @@ fn werk_ar_bij(
         let (b, h) = (plek.breedte, plek.breedte * VERHOUDING);
         let omhoog = uitloop(set.plaat);
         let inhoud = 1.0 - vloei(set.weg);
-        let (midden, schaal, waar) = kadreer(ar, b, h);
-        let mut hier = set.paneelplek.with_scale(set.paneelplek.scale * Vec3::new(1.0, omhoog.max(0.001), 1.0));
+        let op_podium = set.podium.aan;
+        let (midden, schaal, waar) = if op_podium {
+            let l = &bron.podium.indeling.land;
+            kadreer_in(ar, [0.0, 0.0, l.breedte, l.diepte])
+        } else {
+            kadreer(ar, b, h)
+        };
+        // het glas komt omhoog vanaf de tafel; op het podium komt elk deel zelf uit het hout
+        let open = if op_podium { 1.0 } else { omhoog.max(0.001) };
+        let mut hier = set.paneelplek.with_scale(set.paneelplek.scale * Vec3::new(1.0, open, 1.0));
         let mut knoop = Transform::IDENTITY;
         // hoe ver het land onderweg is naar de Kaart
         let mut ver = 0.0;
@@ -1212,8 +1397,10 @@ fn werk_ar_bij(
             t.set_if_neq(knoop);
         }
         let voet = omhoog * blijft(0.0, 0.2);
-        if let Ok((_, mut z)) = delen.get_mut(set.spiegeling) {
-            z.set_if_neq(Visibility::Inherited);
+        for (deel, te_zien) in [(set.spiegeling, !op_podium), (set.plaat_delen, !op_podium), (set.podium.wortel, op_podium)] {
+            if let Ok((_, mut z)) = delen.get_mut(deel) {
+                z.set_if_neq(if te_zien { Visibility::Inherited } else { Visibility::Hidden });
+            }
         }
         // het glas kijkt door naar hetzelfde beeld als de achtergrond
         if let Some(achter) = set.achter_glas.as_ref().and_then(|a| platen.get(a)).cloned() {
@@ -1244,15 +1431,35 @@ fn werk_ar_bij(
         for (mat, vol) in &set.lijst {
             dek(mat, Color::srgb_u8(214, 226, 255).with_alpha(vol * zicht * blijft(0.15, 0.5)));
         }
-        dek(&set.schaduw, Color::BLACK.with_alpha(0.55 * voet));
+        dek(&set.schaduw, Color::BLACK.with_alpha(if op_podium { bron.podium.indeling.schaduw } else { 0.55 } * voet));
 
         // het land
-        if let Ok((mut t, _)) = delen.get_mut(set.land) {
+        let (buiten, binnen) = if op_podium {
+            // de wanden staan recht op het hout; onderweg naar de Kaart worden ze gewoon de dikte van het land
+            let op = (set.paneelplek.rotation.inverse() * Vec3::Y).lerp(Vec3::Z, ver).normalize();
+            // zodra het van het hout loskomt, krimpen ze: anders zie je hoe diep ze doorliepen
+            let krimp = vloei(ver * 3.0);
+            let los = LAND_DIKTE * (1.0 - ver) + ver;
+            let dik = ((ONDER_HOUT / DIKTE).ln() * (1.0 - krimp) + (schaal * los).ln() * krimp).exp();
+            let (mut buiten, binnen) = podium::schuin(op, schaal, dik);
+            buiten.translation = waar.extend(0.004)
+                - buiten.transform_point(binnen.transform_point(midden))
+                - op * dik * DIKTE * (1.0 - ver);
+            (buiten, binnen)
+        } else {
             // op de Kaart ligt het land plat met het zuiden naar je toe; hier staat het rechtop
             let r = Quat::from_rotation_x(FRAC_PI_2);
             let s = Vec3::new(schaal, schaal * (LAND_DIKTE + (1.0 - LAND_DIKTE) * ver), schaal);
-            t.set_if_neq(Transform { translation: waar.extend(0.004) - r * (midden * s), rotation: r, scale: s });
+            (Transform { translation: waar.extend(0.004) - r * (midden * s), rotation: r, scale: s }, Transform::IDENTITY)
+        };
+        for (deel, plek) in [(set.land, buiten), (set.land_binnen, binnen)] {
+            if let Ok((mut t, _)) = delen.get_mut(deel) {
+                t.set_if_neq(plek);
+            }
         }
+        // op het podium zakt alles terug in het hout als het uit beeld gaat
+        let boven = if op_podium { inhoud * vloei(set.plaat) } else { inhoud };
+        let zijlicht = if op_podium { bron.podium.indeling.land.zij * (1.0 - ver) + ver } else { 1.0 };
         let kleuren = Kaartbeeld::default().kleuren(&stand.cijfers, &stand.stijl.kaart).provincies;
         for p in &set.provincies {
             let te_zien = match ar {
@@ -1260,7 +1467,7 @@ fn werk_ar_bij(
                 _ => true,
             };
             let rang = if ar == Arbeeld::Nederland { p.rang } else { 0.0 };
-            let op = uitloop((set.tijd - LAND_START - rang * 0.035) / 0.45) * inhoud;
+            let op = uitloop((set.tijd - LAND_START - rang * 0.035) / if op_podium { 0.8 } else { 0.45 }) * boven;
             // op de Kaart staat de gekozen Provincie iets omhoog
             let omhoog = match (sprong, set.kaartcamera) {
                 (Some(t), Some((_, Some(q)))) if q == p.provincie => LIFT * vloei((t - 0.7) / (SPRONG_AAN - 0.7)),
@@ -1269,7 +1476,11 @@ fn werk_ar_bij(
             if let Ok((mut t, mut z)) = delen.get_mut(p.groep) {
                 z.set_if_neq(if te_zien && op > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
                 // elk blok groeit uit de plaat naar voren
-                t.set_if_neq(Transform::from_xyz(0.0, (op - 1.0) * DIKTE * 0.4 + omhoog, 0.0).with_scale(Vec3::new(1.0, op.max(0.01), 1.0)));
+                t.set_if_neq(if op_podium {
+                    Transform::from_xyz(0.0, (op - 1.0) * DIKTE + omhoog, 0.0)
+                } else {
+                    Transform::from_xyz(0.0, (op - 1.0) * DIKTE * 0.4 + omhoog, 0.0).with_scale(Vec3::new(1.0, op.max(0.01), 1.0))
+                });
             }
             if !te_zien {
                 continue;
@@ -1278,8 +1489,11 @@ fn werk_ar_bij(
             let vol = eindkleur(kleuren.get(&p.provincie).copied(), false, &stand.stijl.kaart);
             let kleur = leeg.mix(&vol, vloei((set.tijd - KLEUR_START - rang * 0.05) / 0.4));
             dek(&p.boven, kleur.into());
-            dek(&p.rand, randkleur(kleur, &stand.stijl.kaart).into());
-            dek(&p.zij, kleur.into());
+            // met hoge wanden is de schuine rand een brede band: iets lichter dan de wand eronder
+            let rand = randkleur(kleur, &stand.stijl.kaart);
+            let band = kleur * (zijlicht * 1.45).min(1.0);
+            dek(&p.rand, if op_podium { band.mix(&rand, ver) } else { rand }.with_alpha(1.0).into());
+            dek(&p.zij, (kleur * zijlicht).with_alpha(1.0).into());
             let groef = if ar == Arbeeld::Nederland { 0.0 } else { 0.5 * op };
             dek(&p.groeven, (kleur * 0.3).with_alpha(groef).into());
         }
@@ -1291,12 +1505,56 @@ fn werk_ar_bij(
             let nieuw = (inhoud, stand.stijl.clone(), logos);
             if set.gebouwd.as_ref() != Some(&nieuw) {
                 let s = schalen.get(set.tekst_wortel).map_or(SCHERPTE, |s| s.0);
-                bouw_tekst(&mut commands, &mut bestanden, &beelden, set.tekst_wortel, s, &nieuw.0, ar != Arbeeld::Nederland, &nieuw.1);
+                bouw_tekst(&mut commands, &mut bestanden, &beelden, set.tekst_wortel, s, &nieuw.0, ar != Arbeeld::Nederland, op_podium, &nieuw.1);
                 set.gebouwd = Some(nieuw);
             }
         }
         let f = vloei((set.tijd - TEKST_START) / 0.35) * inhoud * zicht * blijft(0.0, 0.25);
         dek(&set.tekst_materiaal, LinearRgba::new(f, f, f, f).into());
+
+        // de staven op het podium
+        let regels = set.gebouwd.as_ref().filter(|_| op_podium).map_or(&[][..], |g| &g.0.regels);
+        let meeste = regels.first().map_or(1, |r| r.getal);
+        let indeling = &bron.podium.indeling;
+        for (i, s) in set.podium.staven.iter_mut().enumerate() {
+            let Some(r) = regels.get(i) else {
+                s.hoogte = 0.0;
+                for deel in [s.groep, s.vlek] {
+                    if let Ok((_, mut z)) = delen.get_mut(deel) {
+                        z.set_if_neq(Visibility::Hidden);
+                    }
+                }
+                continue;
+            };
+            // andere cijfers terwijl hij staat: hij groeit of zakt ernaartoe
+            let doel = indeling.staven.hoogte(r.getal, meeste);
+            s.hoogte = if set.bron == Bron::Klaar || s.hoogte == 0.0 { doel } else { s.hoogte + (doel - s.hoogte) * (1.0 - (-5.0 * dt).exp()) };
+            let op = uitloop((set.tijd - KLEUR_START - i as f32 * 0.09) / 0.7) * boven * blijft(0.0, 0.2);
+            for deel in [s.groep, s.vlek] {
+                if let Ok((_, mut z)) = delen.get_mut(deel) {
+                    z.set_if_neq(if op > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+                }
+            }
+            // onder het hout zie je hem niet
+            let camera = set.podium.camera;
+            let voet = indeling.staven.voet(i, regels.len(), set.podium.kant, indeling.vloer, camera);
+            let mut plat = voet.with_scale(Vec3::new(indeling.staven.breedte * 1.9, 1.0, indeling.staven.diepte * 3.4));
+            plat.translation.y += 0.003;
+            for (deel, plek) in [(s.groep, voet), (s.vlek, plat)] {
+                if let Ok((mut t, _)) = delen.get_mut(deel) {
+                    t.set_if_neq(plek);
+                }
+            }
+            let diep = Transform::from_xyz(0.0, s.hoogte * op - (1.0 - op) * 0.2, 0.0);
+            for deel in [s.romp, s.label] {
+                if let Ok((mut t, _)) = delen.get_mut(deel) {
+                    t.set_if_neq(diep);
+                }
+            }
+            let kleur: Kleur = r.partij.kleur.parse().unwrap_or(gedeeld::sjabloon::GRIJS);
+            dek(&s.kleur, srgb(kleur));
+            dek(&s.schaduw, Color::BLACK.with_alpha(indeling.schaduw * op));
+        }
     }
 }
 

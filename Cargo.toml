@@ -30,8 +30,19 @@ reqwest = { version = "0.13", default-features = false, features = ["json"] }
 tempfile = "3"
 bevy = { version = "0.20.1", default-features = false }
 
+# zonder debuginfo van onze eigen code en in het programma: opnieuw bouwen gaat dan vier keer zo snel
 [profile.dev]
 opt-level = 1
+strip = "debuginfo"
+
+[profile.dev.package.gedeeld]
+debug = false
+
+[profile.dev.package.server]
+debug = false
+
+[profile.dev.package.renderer]
+debug = false
 
 [profile.dev.package."*"]
 opt-level = 3
