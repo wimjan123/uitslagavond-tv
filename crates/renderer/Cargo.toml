@@ -17,6 +17,8 @@ clap.workspace = true
 # JPEG voor de kleine beelden van het Voorbeeld en de vrijstaande portretfoto's (JPEG of PNG);
 # dezelfde versie als in Bevy.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# de kleine beelden van het Voorbeeld, 60 per seconde: een stuk sneller dan die van `image`
+jpeg-encoder = { version = "0.7", features = ["simd"] }
 serde.workspace = true
 serde_json.workspace = true
 # het getal 76 op de vloer van de Zaal; dezelfde versie als in Bevy

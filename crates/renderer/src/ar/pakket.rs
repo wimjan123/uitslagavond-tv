@@ -38,6 +38,12 @@ pub struct Pakketstand {
     /// Een eigen plek voor het paneel als deze camera het ziet, anders [`Pakket::plek`].
     #[serde(default)]
     pub plek: Option<[f32; 3]>,
+    /// En een eigen breedte, in meter.
+    #[serde(default)]
+    pub plek_breedte: Option<f32>,
+    /// En hoe ver het blad daar vóór het paneel doorloopt, in meter.
+    #[serde(default)]
+    pub plek_voor: Option<f32>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

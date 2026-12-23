@@ -13,6 +13,7 @@ import type { Kamer } from "./Kamer";
 import type { KlaargezetteGraphic } from "./KlaargezetteGraphic";
 import type { Kleurovergang } from "./Kleurovergang";
 import type { Preset } from "./Preset";
+import type { Ronde } from "./Ronde";
 import type { Standpunt } from "./Standpunt";
 import type { Stemmingen } from "./Stemmingen";
 import type { Stijl } from "./Stijl";
@@ -158,6 +159,10 @@ ether_kaartbeeld?: Kaartbeeld,
  * De virtuele studio voor AR, uit het Studiopakket van de server ([`ar`]).
  */
 studio?: Studio, 
+/**
+ * Het Provincierondje: de volgorde, en waar het is als het loopt.
+ */
+ronde: Ronde, 
 /**
  * Wat er na Toon op het AR-paneel staat, en wat er nu op staat.
  */

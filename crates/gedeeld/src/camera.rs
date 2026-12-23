@@ -185,6 +185,8 @@ pub enum NaAankomst {
         overscan: f32,
         #[serde(default)]
         beweging: crate::ar::Studiobeweging,
+        #[serde(default)]
+        tempo: crate::ar::Studiotempo,
     },
 }
 
@@ -766,7 +768,62 @@ impl Zaalprofiel {
                 begin = segment.tot;
             }
         }
-        self.standpunt(terugval).expect("verplicht Standpunt in zaalprofiel").stand
+        self.eigen_baan(sleutel, t.clamp(0.0, 1.0), terugval)
+    }
+
+    /// Een rustige baan voor een Zaal die er zelf geen heeft, afgeleid van haar vaste Standpunten:
+    /// de camera draait om het midden van de Stoelen of rijdt er langzaam heen, één kant op, en eindigt
+    /// zacht.
+    fn eigen_baan(&self, sleutel: &str, t: f32, eind: &str) -> Camerastand {
+        let eind = self.standpunt(eind).expect("verplicht Standpunt in zaalprofiel").stand;
+        let n = self.stoelen.len().max(1) as f32;
+        let midden = [0, 1, 2].map(|i| self.stoelen.iter().map(|s| s.positie[i]).sum::<f32>() / n);
+        // het eindkader, `graden` om de Stoelen heen gedraaid en `ver` keer zo ver weg
+        let om = |graden: f32, ver: f32| {
+            let hoek = graden.to_radians();
+            let d = [0, 1, 2].map(|i| (eind.positie[i] - midden[i]) * ver);
+            Camerastand {
+                positie: [
+                    midden[0] + d[0] * hoek.cos() + d[2] * hoek.sin(),
+                    midden[1] + d[1],
+                    midden[2] - d[0] * hoek.sin() + d[2] * hoek.cos(),
+                ],
+                draai: eind.draai + hoek,
+                ..eind
+            }
+        };
+        let s = zachte_voortgang(t, 1.0, 1.0);
+        let van = |a: f32, b: f32| a + (b - a) * s;
+        match sleutel {
+            // begint meteen, tegelijk met de eerste kleuren
+            ZAAL_OPBOUW => om(0.0, 1.16 - 0.16 * zachte_voortgang(t, 0.4, 1.0)),
+            ZAAL_VEEG => om(van(-16.0, 0.0), 1.0),
+            ZAAL_BOOG => om(van(-8.0, 8.0), 1.08),
+            ZAAL_ONTHULLING => om(0.0, van(0.62, 1.0)),
+            COALITIE_GRENS => om(van(-9.0, 0.0), van(0.82, 1.0)),
+            COALITIE_LANGS => om(van(-20.0, 0.0), van(0.9, 1.0)),
+            PANEEL_ZWEEF => om(van(-6.0, 6.0), 1.05),
+            // van hoger, niet van verder weg: achter dit eindkader houdt de studio vaak meteen op
+            PANEEL_INDALEN => {
+                let d = [0, 1, 2].map(|i| eind.positie[i] - midden[i]);
+                let (vlak, hoger) = (d[0].hypot(d[2]), van(10.0, 0.0).to_radians());
+                let (hoek, straal) = (d[1].atan2(vlak) + hoger, vlak.hypot(d[1]));
+                let k = straal * hoek.cos() / vlak.max(1e-3);
+                Camerastand {
+                    positie: [midden[0] + d[0] * k, midden[1] + straal * hoek.sin(), midden[2] + d[2] * k],
+                    helling: eind.helling - hoger,
+                    ..eind
+                }
+            }
+            ZAAL_BOVENAF | COALITIE_BOVENAF => match self.standpunt("G") {
+                // een Zaal zonder eigen bovenaanzicht heeft G vlak bij het eindpunt: dan zou hij stilstaan
+                Some(g) if (0..3).map(|i| (g.stand.positie[i] - eind.positie[i]).powi(2)).sum::<f32>() > 1.0 => {
+                    meng_stand(g.stand, eind, s)
+                }
+                _ => om(0.0, van(1.16, 1.0)),
+            },
+            _ => eind,
+        }
     }
 }
 

@@ -29,6 +29,7 @@ De map bevat `studio.json` en per camerastand twee bestanden:
 
 - Maten zijn in meter, hoeken in radialen. X wijst naar rechts, Y omhoog en Z naar de zaal. Bij `draai` 0 kijkt de camera langs -Z; positief draait naar links. `beeldhoek` is verticaal.
 - `plek` is het midden van de voet van het AR-paneel, en hoe breed het is. Een camerastand kan een eigen `plek` hebben, bijvoorbeeld omdat het paneel anders voor de presentator staat.
+- `plek_breedte` en `plek_voor` (mogen ontbreken) geven een camerastand een eigen breedte van het paneel en een eigen `voor`. Zo staat het paneel op de ene camera klein op tafel en op de andere groot op een podium. Zonder die velden gelden `plek.breedte` en `plek.voor`.
 - `overscan` zegt hoeveel groter het beeld is dan wat de camera toont. Met 1,15 is het beeld 2208 bij 1242 pixels voor 1080p. Binnen die rand kan de camera draaien en zoomen; van zijn plek kan hij niet, want dan klopt het beeld niet meer.
 - De eerste camerastand is de camera waarmee AR begint.
 

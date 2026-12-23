@@ -6,6 +6,7 @@
 //      en een rustige 4-secties Inspector (Positie & Maat standaard ingeklapt).
 //   2. Stijl: kleuren, snelheid, kleurovergang & Kleurkracht met live Conceptbeeld.
 //   3. Camera-werkbank: Standpunten en Cameraritten fijnafstellen, hernoemen, toetsen toewijzen.
+import { LiveBeeld } from "../regie/LiveBeeld";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -178,7 +179,7 @@ function SjabloonEditor() {
       actief = false;
       if (gemaakt) URL.revokeObjectURL(gemaakt);
     };
-  }, [beelden.Ether !== null]);
+  }, [beelden.Ether]);
 
   // Ctrl+Z / Ctrl+Shift+Z binnen de Sjabloon-editor
   useEffect(() => {
@@ -365,7 +366,7 @@ function SjabloonEditor() {
   const isNieuwEigen = !rijen.some((r) => r.sjabloon.id === concept.id);
   const gewijzigd = isNieuwEigen || gewijzigdSjabloon(concept, opgeslagen.sjabloon);
   const actiefBlok = concept.blokken[gekozenBlok];
-  const bg = zaalUrl ?? beelden.Ether ?? beelden.Voorbeeld;
+  const monitor = beelden.Ether ? "Ether" as const : beelden.Voorbeeld ? "Voorbeeld" as const : null;
 
   return (
     <div className="studio-editor-grid">
@@ -534,22 +535,18 @@ function SjabloonEditor() {
             }}
           >
             {/* Echt 3D-Zaalbeeld op achtergrond (geen nep-gradiënt!) */}
-            {(concept.achtergrond.soort === "Zaal" || concept.achtergrond.soort === "ZaalDonker") && bg && (
-              <img
-                src={bg}
-                alt=""
-                draggable={false}
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  filter: concept.achtergrond.soort === "ZaalDonker" ? "blur(6px) brightness(0.45) saturate(0.25)" : undefined,
-                  pointerEvents: "none",
-                }}
-              />
-            )}
+            {(concept.achtergrond.soort === "Zaal" || concept.achtergrond.soort === "ZaalDonker") && (zaalUrl || monitor) && (() => {
+              const style = {
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                filter: concept.achtergrond.soort === "ZaalDonker" ? "blur(6px) brightness(0.45) saturate(0.25)" : undefined,
+                pointerEvents: "none",
+              } as const;
+              return zaalUrl ? <img src={zaalUrl} alt="" draggable={false} style={style} /> : monitor && <LiveBeeld monitor={monitor} style={style} />;
+            })()}
 
             {toonSafe && <div className="studio-safe-box" />}
             {snapLijnen.x !== null && <div className="studio-snap-line-x" style={{ left: `${(snapLijnen.x / W) * 100}%` }} />}

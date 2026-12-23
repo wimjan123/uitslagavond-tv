@@ -484,6 +484,16 @@ impl Graphic {
         }
     }
 
+    /// De kopie van de cijfers van een Graphic die het Kabinet toont.
+    pub(crate) fn kabinetscijfers(&mut self) -> Option<&mut Zetelstand> {
+        match self {
+            Graphic::Kabinetsstand { cijfers, .. }
+            | Graphic::Zetelverdeling { kabinetsteller: true, cijfers, .. }
+            | Graphic::Zetelbalk { kabinetsteller: true, cijfers, .. } => cijfers.as_mut(),
+            _ => None,
+        }
+    }
+
     /// De set en de versie waarmee deze Graphic is ingevuld (bij Twee sets: de nieuwste).
     pub fn cijferset(&self) -> Option<(&str, u64)> {
         self.zetelstand().map(|c| (c.set.id.as_str(), c.set.versie))

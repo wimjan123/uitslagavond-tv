@@ -40,6 +40,12 @@ Elke knop is een **POST** naar `api/opdracht` met **Content Type** `application/
 | Uit beeld | `api/opdracht` | `{"soort":"UitBeeld"}` |
 | Volledig beeld (AR-paneel naar de Kaart) | `api/opdracht` | `{"soort":"ZetArVolledig","aan":true}` |
 | Terug naar tafel | `api/opdracht` | `{"soort":"ZetArVolledig","aan":false}` |
+| Provincierondje starten, volledig beeld | `api/opdracht` | `{"soort":"StartRonde","op_tafel":false}` |
+| Provincierondje starten, in de studio | `api/opdracht` | `{"soort":"StartRonde","op_tafel":true}` |
+| Rondje pauzeren (`false`: verder) | `api/opdracht` | `{"soort":"PauzeerRonde","aan":true}` |
+| Volgende Provincie (`false`: vorige) | `api/opdracht` | `{"soort":"StapRonde","vooruit":true}` |
+| Rondje stoppen | `api/opdracht` | `{"soort":"StopRonde"}` |
+| Partijen van het Kabinet kiezen | `api/opdracht` | `{"soort":"KiesPartijen","partijen":["d66","vvd","cda"]}` |
 | Kleur uit (zoals Z) | `api/opdracht` | `{"soort":"KleurUit"}` |
 | Opbouw overslaan (zoals C) | `api/opdracht` | `{"soort":"SlaOpbouwOver"}` |
 | Standpunt D (bewegen) | `api/opdracht` | `{"soort":"KiesStandpunt","letter":"D"}` |
@@ -49,6 +55,7 @@ Elke knop is een **POST** naar `api/opdracht` met **Content Type** `application/
 | Vrije camera uit | `api/opdracht` | `{"soort":"ZetVrijeCamera","aan":false}` |
 
 - **Preset**: het nummer is hetzelfde als de cijfertoets op het dashboard en staat vooraan in de rij in het onderdeel Presets. Via HTTP werken ook nummers boven de 9. Klaarzetten zet hem in het Voorbeeld; pas Toon zet hem in de Ether.
+- **Provincierondje**: de volgorde en de seconden per Provincie stel je in onder **Provincies** in `/uitzending`, of met `ZetRonde` (`volgorde` met de codes `PV20` tot en met `PV31`, `seconden` van 4 tot en met 60, `herhaal`). Toon, Uit beeld of een ander Standpunt stopt het rondje.
 - **Standpunt**: de letter is dezelfde als op het dashboard: A, S, D, F, G en H voor de vaste Standpunten, Q, W, E, T, Y en U voor de vaste Cameraritten, de letter van een eigen Standpunt of Camerarit (J, K en L als die toets is gekozen). Een Camerarit kies je ook met zijn letter.
 - **Toon** zonder meer toont wat klaarstaat. Zie hieronder hoe een knop alleen toont wat hij liet zien.
 - Het antwoord is `{"soort":"Uitgevoerd","volgnummer":12}`, of bij een weigering status 422 met de reden, zoals `{"soort":"Geweigerd","reden":"er staat geen Graphic klaar"}`. Companion zet de verbinding dan op een fout en zet de reden in zijn log. Wil je de status op de knop zien, zet hem dan met **Response Status Code Variable** in een variabele.

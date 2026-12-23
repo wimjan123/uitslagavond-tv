@@ -23,6 +23,7 @@ pub mod kamer;
 pub mod opbouw;
 pub mod persoonskaart;
 pub mod presets;
+pub mod ronde;
 pub mod sjabloon;
 pub mod stoelbeeld;
 mod tablet;
@@ -192,6 +193,9 @@ pub struct Stand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub studio: Option<ar::Studio>,
+    /// Het Provincierondje: de volgorde, en waar het is als het loopt.
+    #[serde(default)]
+    pub ronde: ronde::Ronde,
     /// Wat er na Toon op het AR-paneel staat, en wat er nu op staat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -249,6 +253,7 @@ impl Default for Stand {
             klaar_kaartbeeld: None,
             ether_kaartbeeld: None,
             studio: None,
+            ronde: ronde::Ronde::default(),
             klaar_ar: None,
             ether_ar: None,
             videowand: videowand::Videowand::default(),
@@ -361,6 +366,9 @@ pub enum Opdracht {
     WisselCoalitiePartij { partij: String },
     ZetKabinet { partijen: Vec<String> },
     HerstelKabinet,
+    /// Kiest de Partijen van het Kabinet voor de hele uitzending: de Graphics die klaarstaan en live
+    /// zijn, en de Presets met dezelfde Partijen als het vorige Kabinet. Werkt meteen, met de cijfers die er al in staan.
+    KiesPartijen { partijen: Vec<String> },
     ZetCoalitieTkContext {
         #[ts(type = "number")]
         id: u64,
@@ -719,11 +727,29 @@ pub enum Opdracht {
     /// Zet wat op het AR-paneel staat meteen in volledig beeld op de Kaart (`aan`), of terug op de
     /// tafel in de studio. Wat klaarstaat, blijft klaarstaan.
     ZetArVolledig { aan: bool },
+    /// Welke Provincies het rondje toont, in welke volgorde, hoeveel seconden per stuk, en of het
+    /// daarna opnieuw begint.
+    ZetRonde { volgorde: Vec<Onderdeel>, seconden: u8, herhaal: bool },
+    /// Begint het Provincierondje live, op het AR-paneel of in volledig beeld.
+    StartRonde { op_tafel: bool },
+    /// Houdt het rondje vast bij deze Provincie, of laat het verdergaan.
+    PauzeerRonde { aan: bool },
+    /// Meteen naar de volgende of vorige Provincie.
+    StapRonde { vooruit: bool },
+    /// Stopt het rondje. Wat live is, blijft staan.
+    StopRonde,
+    /// Van de server: de tijd van deze Provincie is om.
+    RondeVerder { index: u8 },
     /// Zet de Eerste Kamer op de ledwand van de studio, of haalt die weg. Werkt meteen.
     ZetLedwand { aan: bool },
     /// Laat de vaste camera's van de studio langzaam in- of uitzoomen, of zet ze stil waar ze zijn.
     /// Werkt meteen.
-    ZetStudiobeweging { beweging: ar::Studiobeweging },
+    ZetStudiobeweging {
+        beweging: ar::Studiobeweging,
+        #[serde(default)]
+        #[ts(optional)]
+        tempo: Option<ar::Studiotempo>,
+    },
 
     /// De provinciebalk zet de zoom en de uitslag in staven in één keer klaar.
     ZetProvincieKlaar {
@@ -884,6 +910,12 @@ pub enum Weigering {
     NietVanafVideowand,
     #[error("er is geen studio geladen: start de server met --studio")]
     GeenStudio,
+    #[error("het provincierondje loopt niet")]
+    GeenRonde,
+    #[error("kies minstens één provincie voor het rondje")]
+    LegeRonde,
+    #[error("het rondje gaat alleen langs provincies")]
+    GeenProvincieInRonde,
     #[error("er staat geen AR live")]
     GeenArLive,
     #[error("de Kaart staat niet live")]
@@ -1003,6 +1035,9 @@ impl Stand {
     pub fn voer_uit(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Result<(), Weigering> {
         let voor = self.voorbeeldlagen();
         self.pas_opdracht_toe(opdracht, h)?;
+        if Self::stopt_ronde(opdracht) {
+            self.ronde.loopt = None;
+        }
         if voor != self.voorbeeldlagen() {
             self.voorbeeldversie = h.volgnummer;
             self.voorbeeld_door = h.door.into();
@@ -1156,6 +1191,7 @@ impl Stand {
                 self.zet_coalitie(&self.kabinet.clone(), h)?;
                 self.coalitie_keuze = None;
             }
+            Opdracht::KiesPartijen { partijen } => self.kies_partijen(partijen, h)?,
             Opdracht::ZetCoalitieTkContext { id, aan } => self.zet_coalitie_tk_context(*id, *aan, h)?,
             Opdracht::VerversOpenData => return Err(Weigering::GeenOpenData),
             Opdracht::UitBeeld => {
@@ -1486,8 +1522,16 @@ impl Stand {
             }
             Opdracht::ZetArKlaar { ar, standpunt } => self.zet_ar_klaar(*ar, standpunt.as_deref())?,
             Opdracht::ZetArVolledig { aan } => self.zet_ar_volledig(*aan, h)?,
+            Opdracht::ZetRonde { volgorde, seconden, herhaal } => self.zet_ronde(volgorde, *seconden, *herhaal)?,
+            Opdracht::StartRonde { op_tafel } => self.start_ronde(*op_tafel, h)?,
+            Opdracht::PauzeerRonde { aan } => self.pauzeer_ronde(*aan, h)?,
+            Opdracht::StapRonde { vooruit } => self.stap_ronde(*vooruit, None, h)?,
+            Opdracht::RondeVerder { index } => self.stap_ronde(true, Some(*index), h)?,
+            Opdracht::StopRonde => {
+                self.ronde.loopt.take().ok_or(Weigering::GeenRonde)?;
+            }
             Opdracht::ZetLedwand { aan } => self.zet_ledwand(*aan)?,
-            Opdracht::ZetStudiobeweging { beweging } => self.zet_studiobeweging(*beweging, h)?,
+            Opdracht::ZetStudiobeweging { beweging, tempo } => self.zet_studiobeweging(*beweging, *tempo, h)?,
             Opdracht::ZetKaartbeeldDirect { kaartbeeld } => {
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
                 self.ether_kaartbeeld = kaartbeeld.clone();
@@ -2125,6 +2169,43 @@ impl Stand {
         Ok(())
     }
 
+    fn kies_partijen(&mut self, partijen: &[String], h: &Herkomst) -> Result<(), Weigering> {
+        let oud: std::collections::BTreeSet<String> = self.kabinet.iter().cloned().collect();
+        self.zet_kabinet(partijen)?;
+        let nieuw = self.kabinet.clone();
+        for p in &mut self.presets {
+            if let Graphic::Coalitie { partijen, .. } | Graphic::Coalitiebalk { partijen, .. } = &mut p.graphic
+                && partijen.iter().cloned().collect::<std::collections::BTreeSet<_>>() == oud
+            {
+                partijen.clone_from(&nieuw);
+            }
+        }
+        // zonder coalitie in beeld is er hier niets te doen
+        let _ = self.zet_coalitie(&nieuw, h);
+        // een Kabinet zonder Partijen kan niet in beeld: dan blijft staan wat er stond
+        if nieuw.is_empty() {
+            return Ok(());
+        }
+        if let Some(k) = self.klaar.as_mut()
+            && let Some(c) = k.graphic.kabinetscijfers()
+        {
+            c.kabinet = Some(nieuw.clone());
+            k.versie = h.volgnummer;
+            k.gewijzigd_door = h.door.into();
+        }
+        if let Some(e) = self.ether.as_mut()
+            && let Some(c) = e.graphic.kabinetscijfers()
+        {
+            c.kabinet = Some(nieuw);
+            e.versie = h.volgnummer;
+            if let Some(k) = e.stoelkleuren_in(&self.zaalprofiel) {
+                self.stoelkleuren = k;
+                self.kleurovergang = e.kleurovergang().bij_bijwerken();
+            }
+        }
+        Ok(())
+    }
+
     fn zet_coalitie_tk_context(&mut self, id: u64, aan: bool, h: &Herkomst) -> Result<(), Weigering> {
         if self.uitzendmodus != Uitzendmodus::ProvincialeStaten {
             return Err(Weigering::GeenTkContext);
@@ -2494,6 +2575,17 @@ impl Stand {
             self.camera.sprong = sprong;
             self.camera.overvloei_nu_ms = Some(if sprong { kaart::SPRONG_MS } else { kaart::WERELDWISSEL_OVERVLOEI_MS });
             self.camera.wereldwissel_sinds = h.volgnummer;
+        }
+        // een rustige beweging door de Zaal begint op haar eigen eerste beeld: erheen rijden gaf eerst
+        // een snelle zwaai. De Opbouw begint daar al vanzelf
+        let rustig = camera::Zaalbeweging::uit_sleutel(letter).is_some_and(|b| b != camera::Zaalbeweging::Opbouw)
+            || camera::Coalitiebeweging::uit_sleutel(letter).is_some()
+            || camera::Paneelbeweging::uit_sleutel(letter).is_some();
+        if !knip && van == naar && rustig {
+            knip = true;
+            self.camera.overvloei_sinds = h.volgnummer;
+            self.camera.sprong = false;
+            self.camera.overvloei_nu_ms = Some(kaart::WERELDWISSEL_OVERVLOEI_MS);
         }
         if van == kaart::Wereld::Studio && naar != van
             && let Some(studio) = &mut self.studio

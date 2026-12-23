@@ -80,6 +80,7 @@ export const GEWONE_BLOKKEN: { soort: Bloksoort["blok"]; naam: string }[] = [
   { soort: "Partijlogo", naam: "Partijlogo" },
   { soort: "FotoKamerlid", naam: "Foto Kamerlid" },
   { soort: "Lijn", naam: "Lijn" },
+  { soort: "Glasplaten", naam: "Glasplaten" },
   { soort: "Programmalogo", naam: "Programmalogo" },
   { soort: "Verloopgrafiek", naam: "Verloopgrafiek" },
   { soort: "Kabinetsteller", naam: "Kabinetsteller" },
@@ -95,6 +96,7 @@ export const BLOKNAMEN: Record<Bloksoort["blok"], string> = {
   FotoKamerlid: "Foto Kamerlid",
   Partijregel: "Partijregel",
   Lijn: "Lijn",
+  Glasplaten: "Glasplaten",
   Programmalogo: "Programmalogo",
   Afbeelding: "Afbeelding",
   Partijlabels: "Partijlabels",
@@ -137,6 +139,8 @@ export function nieuwBlok(soort: Bloksoort["blok"]): Blok {
       return { plek: { x: 1500, y: 300, breedte: 300, hoogte: 360 }, soort: { blok: "FotoKamerlid", hoek: 0, letter: kop }, kleur: { Stijl: "Tekst" }, animatie: vervagen(200) };
     case "Lijn":
       return { plek: { x: 140, y: 880, breedte: 1000, hoogte: 3 }, soort: { blok: "Lijn", dekking: 100 }, kleur: { Stijl: "Tekst" }, animatie: { erin: "Opbouwen", eruit: "Vervagen", start_na_ms: 200 } };
+    case "Glasplaten":
+      return { plek: { x: 0, y: 0, breedte: 1300, hoogte: 1080 }, soort: { blok: "Glasplaten", dekking: 85, vervaag_rechts: 45 }, kleur: { Stijl: "Hoofd" }, animatie: vervagen(80) };
     case "Programmalogo":
       return { plek: { x: 1424, y: 46, breedte: 400, hoogte: 131 }, soort: { blok: "Programmalogo", letter: kop, dekking: 90 }, kleur: { Stijl: "Tekst" }, animatie: vervagen() };
     case "Verloopgrafiek":

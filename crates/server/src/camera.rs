@@ -498,9 +498,9 @@ impl Beweging {
             let afstand = cm_per_s / 100.0 * geschoven(sec);
             stand.positie = self.klem(add(stand.positie, scale(norm(richting), afstand)), ruimte);
         }
-        if let NaAankomst::Statief { overscan, beweging } = self.na_aankomst {
+        if let NaAankomst::Statief { overscan, beweging, tempo } = self.na_aankomst {
             let sec = (verstreken - self.tikken) as f32 / TIKKEN_PER_SECONDE as f32;
-            stand = gedeeld::ar::studiobeweging(self.naar, overscan, self.van, beweging, sec);
+            stand = gedeeld::ar::studiobeweging(self.naar, overscan, self.van, beweging, tempo, sec);
         }
         stand
     }
@@ -530,8 +530,8 @@ impl Beweging {
             (Some(r), _) if r.herhalen => return u64::MAX,
             (Some(r), _) => r.standen.len() as u64 - 1,
             (None, NaAankomst::Stil) => 0,
-            (None, NaAankomst::Statief { overscan, beweging }) => {
-                let duur = gedeeld::ar::studiobeweging_duur(self.naar, overscan, self.van, beweging);
+            (None, NaAankomst::Statief { overscan, beweging, tempo }) => {
+                let duur = gedeeld::ar::studiobeweging_duur(self.naar, overscan, self.van, beweging, tempo);
                 (duur * TIKKEN_PER_SECONDE as f32).ceil() as u64
             }
             (None, NaAankomst::Schuiven { .. }) => (SCHUIVEN_S * TIKKEN_PER_SECONDE as f32) as u64,
@@ -2348,6 +2348,47 @@ mod tests {
         }
     }
 
+    /// De Eerste Kamer heeft geen eigen banen in haar profiel: dan bleef de camera gewoon stilstaan.
+    #[test]
+    fn ook_zonder_banen_in_het_zaalprofiel_beweegt_elke_camerabeweging_rustig() {
+        let proef = gedeeld::zaalprofiel::eerste_kamer_proef();
+        // de maten van de echte 3D-Zaal: achter het eindkader boven het paneel is maar 0,9 m over
+        let mut echt = (*proef).clone();
+        echt.vliegruimte = gedeeld::zaalprofiel::Vliegruimte {
+            plafond: 5.6, straal: 4.1, vloer_voor: 1.45, voor_diepte: 5.2, voor_halve_breedte: 6.1,
+            studio: gedeeld::zaalprofiel::Studio { helling_van: 0.0, hoogte: 16.0, diepte: 16.0, vloer: 4.0 },
+            ..echt.vliegruimte
+        };
+        for s in &mut echt.standpunten {
+            match s.letter.as_str() {
+                "A" => s.stand.positie = [0.0, 7.5, 10.1],
+                "G" => s.stand.positie = [0.0, 15.25, 5.6],
+                "boven-het-paneel" => s.stand.positie = [0.0, 6.25, 15.1],
+                _ => {}
+            }
+        }
+        for (profiel, hele_zaal) in [(&*proef, true), (&echt, false)] {
+            assert!(profiel.camerabewegingen.is_empty(), "anders toetst dit niets");
+            let r = Ruimte::van_profiel(profiel);
+            let banen = Zaalbeweging::ALLE.iter().map(|b| (format!("{b:?}"), b.baan_in(profiel)))
+                .chain(Paneelbeweging::ALLE.iter().map(|b| (format!("{b:?}"), b.baan_in(profiel))))
+                .chain(Coalitiebeweging::ALLE.iter().map(|b| (format!("{b:?}"), b.baan_in(38, profiel))));
+            for (naam, baan) in banen {
+                let weg = |a: &Camerastand, b: &Camerastand| len(sub(a.positie, b.positie));
+                let lengte: f32 = baan.standen.windows(2).map(|w| weg(&w[0], &w[1])).sum();
+                assert!(lengte > 0.8, "{naam} staat stil: {lengte} m");
+                for (i, w) in baan.standen.windows(2).enumerate() {
+                    assert!(weg(&w[0], &w[1]) < 0.025, "{naam} tik {i}: sneller dan 2,5 m per seconde");
+                    // buiten de ruimte duwt de server de camera naar een andere plek, en springt hij
+                    assert!(r.bevat(w[0].positie, 0.02), "{naam} tik {i}: {:?} buiten de ruimte", w[0].positie);
+                }
+                let eind = *baan.standen.last().unwrap();
+                let zicht = profiel.stoelen.iter().filter(|s| eind.in_beeld(s.positie).is_some_and(|[x, y]| x.abs() < 1.0 && y.abs() < 1.0)).count();
+                assert!(!hele_zaal || zicht == profiel.stoelaantal, "{naam} eindigt niet met alle Stoelen in beeld");
+            }
+        }
+    }
+
     #[test]
     fn zaal_opbouw_is_een_push_in_die_meteen_begint_en_stil_op_totaal_eindigt() {
         let mut stand = Stand::default();
@@ -2724,7 +2765,7 @@ mod tests {
                 {"nummer": 6, "naam": "Tafel", "overscan": 1.15, "stand": {"positie": [2.0, 1.7, 6.5], "draai": 0.3, "helling": 0.0, "beeldhoek": 0.26}}
             ]
         })).unwrap()));
-        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::In });
+        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::In, tempo: None });
         zet_ar(&mut stand, &mut v, Onderdeel::PV27, "studio-6");
         doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
         regie.volg(&stand, 0);
@@ -2772,10 +2813,10 @@ mod tests {
         let (mut stand, mut v, mut regie) = ar_live();
         let (vast, snede) = (standpunt(&stand, "studio-6"), regie.beeld(0).ether.snede);
         let hier = regie.beeld(10 * T).ether.stand;
-        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::Stil });
+        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::Stil, tempo: None });
         regie.volg(&stand, 10 * T);
         assert_eq!(regie.beeld(40 * T).ether.stand, hier, "Stil laat het kader staan");
-        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::Uit });
+        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::Uit, tempo: None });
         regie.volg(&stand, 40 * T);
         assert!((regie.beeld(40 * T).ether.stand.beeldhoek - hier.beeldhoek).abs() < 1e-6);
         assert!(regie.beeld(120 * T).ether.stand.beeldhoek > vast.beeldhoek);

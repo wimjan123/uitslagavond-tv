@@ -30,6 +30,19 @@ impl Plugin for BeeldPlugin {
     }
 }
 
+/// Of de Videowand dit beeld getekend wordt. Op de wand zelf altijd; het Voorbeeld slaat er veel over
+/// zolang er niets verandert, want dat beeld staat meestal dicht.
+#[derive(Resource, Default)]
+pub(crate) struct Wandtempo {
+    pub overslaan: bool,
+}
+
+impl Wandtempo {
+    pub fn aan(&self) -> bool {
+        !self.overslaan
+    }
+}
+
 /// De wereldwissel, het glas en de opbouw delen één tijdstip per beeld.
 /// Zodra de camerabuffer leegloopt blijft de laatst getoonde uitslag staan.
 #[derive(Resource, Default)]
@@ -123,6 +136,14 @@ impl OvervloeiStand {
     /// Of een Graphic nog wacht tot het land op zijn plek is.
     pub fn graphic_wacht(&self) -> bool {
         self.naar == Some(Wereld::Kaart) && self.sprong().is_some_and(|t| t < SPRONG_CIJFERS)
+    }
+
+    /// Of de Ether iets van de Zaal kan tonen als haar camera in `wereld` staat.
+    pub fn zaal_te_zien(&self, wereld: Wereld) -> bool {
+        match self.wereldwissel() {
+            Some((naar, _)) => naar == Wereld::Zaal || self.van == Wereld::Zaal,
+            None => wereld == Wereld::Zaal,
+        }
     }
 
     /// Hoe dekkend een wereld in de Ether over de werelden eronder ligt; `zichtbaar` is of de camera

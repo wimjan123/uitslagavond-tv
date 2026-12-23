@@ -55,6 +55,8 @@ const LAAG_VIDEOWAND: usize = 12;
 /// Zoveel hoger ligt de laag met alleen de achtergrond: bij de sprong vanaf het AR-paneel tekent
 /// de camera het land nog niet.
 const ACHTERGROND: usize = 20;
+/// Zoveel beelden tekent een nieuwe Kaart ook als je haar niet ziet.
+const WARM: u8 = 30;
 /// Naast de gekozen Provincie zijn alle andere neutraal en bijna in de kleur van de zee: hun rand
 /// tekent het land, en alleen de gekozen Provincie heeft een partijkleur.
 const DIMMEN: f32 = 0.35;
@@ -104,6 +106,7 @@ impl Plugin for KaartPlugin {
             .init_resource::<crate::zaal::Profiel>()
             .init_resource::<Cameraplekken>()
             .init_resource::<OvervloeiStand>()
+            .init_resource::<crate::beeld::Wandtempo>()
             .add_systems(Update, bouw_kaart)
             .add_systems(
                 PostUpdate,
@@ -319,6 +322,8 @@ pub struct Kaartset {
     pub dekking: f32,
     /// Hoe zichtbaar de namen en de legenda zijn bij de sprong vanaf het AR-paneel.
     bijschrift: f32,
+    /// Hoeveel beelden de camera al tekende, tot [`WARM`].
+    warm: u8,
     /// Wat de camera tekent: alles, of alleen de achtergrond.
     lagen: [RenderLayers; 2],
     /// De rij bovenin met de balk van de legenda, en wat die nu toont.
@@ -579,6 +584,7 @@ fn bouw_kaart(
             zichtbaar: false,
             dekking: 0.0,
             bijschrift: 1.0,
+            warm: 0,
             lagen,
             legenda_rij,
             schaduw_tekst,
@@ -776,6 +782,7 @@ fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<gedeeld::Kaartbeeld> {
 #[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
 fn werk_kaart_bij(
     klok: Res<crate::beeld::Kaartklok>,
+    wand: Res<crate::beeld::Wandtempo>,
     standen: Res<Standen>,
     plekken: Res<Cameraplekken>,
     overvloei: Res<OvervloeiStand>,
@@ -821,8 +828,12 @@ fn werk_kaart_bij(
         }
         if let Ok((mut camera, mut t, mut p, mut lagen)) = cameras.get_mut(set.camera) {
             lagen.set_if_neq(set.lagen[usize::from(zonder_land)].clone());
-            if camera.is_active != ps {
-                camera.is_active = ps;
+            // in de eerste beelden tekent hij altijd mee, zodat alles klaarstaat; daarna alleen als
+            // je hem ziet
+            set.warm = (set.warm + 1).min(WARM);
+            let aan = ps && (dekking > 0.0 || set.warm < WARM) && (set.bron != Bron::Videowand || wand.aan());
+            if camera.is_active != aan {
+                camera.is_active = aan;
             }
             let zee: Color = lineair(stijl.zee).into();
             if !matches!(camera.clear_color, ClearColorConfig::Custom(c) if c == zee) {

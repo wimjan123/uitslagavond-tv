@@ -1,5 +1,6 @@
 // De toestand van één Werkplek: de verbinding, de Stand, de Renderers, de 720p beelden
 // en het privé-Conceptbeeld per Werkplek (ADR 0001 / ADR 0005).
+import { Beeldstroom } from "./beelden";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { BerichtVanServer } from "../typen/BerichtVanServer";
@@ -52,7 +53,7 @@ export interface ConceptAntwoord {
 
 // Het dashboard neemt altijd de versie over die de Regie zag.
 type Toon = Extract<Opdracht, { soort: "Toon" }>;
-type RegieOpdracht = Exclude<Opdracht, Toon> | Required<Toon>;
+export type RegieOpdracht = Exclude<Opdracht, Toon> | Required<Toon>;
 
 export interface Regie {
   sleutel: string;
@@ -78,12 +79,17 @@ export interface Regie {
 
 const RegieContext = createContext<Regie | null>(null);
 const CameraContext = createContext<Camerabeeld | null>(null);
-// Los van de Regie: er komen tot 100 beelden per seconde binnen, en alleen de monitoren tonen ze.
-const GEEN_BEELDEN: Record<Monitor, string | null> = { Voorbeeld: null, Ether: null, Videowand: null };
+const GEEN_BEELDEN: Record<Monitor, boolean> = { Voorbeeld: false, Ether: false, Videowand: false };
 const BeeldenContext = createContext(GEEN_BEELDEN);
+const StroomContext = createContext(new Beeldstroom());
 
-export function useBeelden(): Record<Monitor, string | null> {
+/** Van welke monitors er beeld is. Het beeld zelf toont {@link LiveBeeld}. */
+export function useBeelden(): Record<Monitor, boolean> {
   return useContext(BeeldenContext);
+}
+
+export function useBeeldstroom(): Beeldstroom {
+  return useContext(StroomContext);
 }
 
 export function useCamera(): Camerabeeld | null {
@@ -104,6 +110,7 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
   const [rendererstatus, setRendererstatus] = useState<Renderermelding>(GEEN_RENDERERS);
   const [bewerkingen, setBewerkingen] = useState<Bewerking[]>([]);
   const [beelden, setBeelden] = useState(GEEN_BEELDEN);
+  const [stroom] = useState(() => new Beeldstroom());
   const [melding, setMelding] = useState<Melding | null>(null);
   const [camera, setCamera] = useState<Camerabeeld | null>(null);
   const [breakModus, setBreakModus] = useState<BreakUiModus | null>(() => leesBreakUiModus());
@@ -129,15 +136,14 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
           setCamera(beeld);
         }
       },
-      beeld: (m, url) =>
-        setBeelden((oud) => {
-          if (oud[m]) URL.revokeObjectURL(oud[m]);
-          return { ...oud, [m]: url };
-        }),
+      beeld: (m, jpeg) => {
+        stroom.neem(m, jpeg);
+        setBeelden((oud) => (oud[m] === !!jpeg ? oud : { ...oud, [m]: !!jpeg }));
+      },
     });
     verbinding.current = v;
     return () => v.stop();
-  }, [toegang]);
+  }, [toegang, stroom]);
 
   const effectief = useMemo(() => {
     if (!stand || !breakModus || breakModus === "live") {
@@ -232,7 +238,7 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
   return (
     <RegieContext.Provider value={regie}>
       <CameraContext.Provider value={camera}>
-        <BeeldenContext.Provider value={beelden}>{children}</BeeldenContext.Provider>
+        <StroomContext.Provider value={stroom}><BeeldenContext.Provider value={beelden}>{children}</BeeldenContext.Provider></StroomContext.Provider>
         {breakModus !== null && (
           <div
             role="group"

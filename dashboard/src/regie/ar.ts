@@ -5,6 +5,7 @@ import type { RendererOpMachine } from "../typen/RendererOpMachine";
 import type { Stand } from "../typen/Stand";
 import type { Standpunt } from "../typen/Standpunt";
 import type { Studiobeweging } from "../typen/Studiobeweging";
+import type { Studiotempo } from "../typen/Studiotempo";
 import { onderdelen } from "../cijfers/onderdelen.ts";
 import { wereldVan } from "./kaart.ts";
 
@@ -28,6 +29,12 @@ export const STUDIOBEWEGINGEN: readonly { beweging: Studiobeweging; naam: string
   { beweging: "Stil", naam: "Stil", uitleg: "De camera blijft staan in het kader dat hij nu heeft" },
   { beweging: "In", naam: "Langzaam in", uitleg: "Zoomt heel langzaam in en blijft daarna staan" },
   { beweging: "Uit", naam: "Langzaam uit", uitleg: "Zoomt heel langzaam uit en blijft daarna staan" },
+];
+
+export const STUDIOTEMPOS: readonly { tempo: Studiotempo; naam: string }[] = [
+  { tempo: "Rustig", naam: "Rustig" },
+  { tempo: "Gewoon", naam: "Gewoon" },
+  { tempo: "Vlot", naam: "Vlot" },
 ];
 
 /** Waar de knop Volledig beeld heen gaat: `true` van de studio naar de Kaart, `false` terug, en

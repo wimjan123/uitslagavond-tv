@@ -3,6 +3,7 @@ import type { Ledwand } from "./Ledwand";
 import type { Studiobeweging } from "./Studiobeweging";
 import type { Studiocamera } from "./Studiocamera";
 import type { Studiostand } from "./Studiostand";
+import type { Studiotempo } from "./Studiotempo";
 
 /**
  * De virtuele studio die de server uit het Studiopakket las.
@@ -24,6 +25,10 @@ ledwand_aan: boolean,
  * Wat de vaste camera's doen zolang ze in beeld zijn.
  */
 beweging: Studiobeweging, 
+/**
+ * Hoe snel de vaste camera's zoomen.
+ */
+tempo: Studiotempo, 
 /**
  * De camera waar de Ether het laatst stond: daar gaat hij heen vanaf de Kaart.
  */

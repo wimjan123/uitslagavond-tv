@@ -57,6 +57,8 @@ Alles staat in `crates/gedeeld/src/sjabloon.rs`. Een Vlak heeft naast kleur en d
 - `rand`: een rand binnen het vlak, met kleur, dekking en dikte.
 - `om_tekst`: het vlak is zo breed als de langste tekst van de genoemde Blokken plus een marge, en nooit breder dan zijn Plek. Een Tekst in zo'n vlak blijft op één regel; past hij niet in zijn eigen Plek, dan wordt de letter kleiner.
 
+`Glasplaten` zijn een eigen Blok: vijftien glazen plaatjes die in 1,6 seconde tuimelend de diepte in komen en daarna langzaam doordraaien, op de cameraklok. Hun kleur is die van het Blok, `dekking` zegt hoe sterk ze zijn (onder 60 ook onscherper, voor achter cijfers) en `vervaag_rechts` laat ze naar rechts verdwijnen. Ze tellen niet mee als zichtbaar Blok, dus de Kaart wijkt er niet voor uit.
+
 Een Lijn en het Programmalogo hebben een dekking. Partijlabels tonen de Zetels in de cijferletter en Tekst, en de korte naam in een tweede letter (`naamletter`) en Hoofd; met `kaartjes` krijgt elke Partij een eigen kaartje. Het Opbouwlabel toont tijdens een Opbouw de Partij die in de Zaal oplicht. De vaste Sjablonen gebruiken die twee sinds Inkt niet meer: de Zetelstrook doet beide.
 
 Hulpfuncties voor Sjablonen in deze stijl, gebruik ze in plaats van losse getallen:

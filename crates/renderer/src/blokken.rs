@@ -367,6 +367,16 @@ fn labelplekken(delen: &[(f32, f32, Option<f32>)], b: f32) -> Vec<Labelplek> {
         .collect()
 }
 
+/// Waar een label in zijn deel begint, in pixels vanaf de linkerkant: naast de lijn van de
+/// meerderheid als die er anders doorheen loopt. `lijn` is waar die lijn staat, ook vanaf links.
+fn naast_lijn(lijn: Option<f32>, breed: f32, label: f32) -> f32 {
+    const NAAST: f32 = 14.0;
+    match lijn {
+        Some(l) if l + NAAST > BINNEN_MARGE && l - NAAST < BINNEN_MARGE + label && l + NAAST + label <= breed => l + NAAST,
+        _ => BINNEN_MARGE,
+    }
+}
+
 /// De geschatte breedte van een label onder een Zetelbalk bij letter `g`: de Zetels in de
 /// cijferletter, 8 pixels ruimte en de korte naam.
 fn geschat_label(d: &Zeteldeel, g: f32) -> f32 {
@@ -515,6 +525,10 @@ pub fn bouw_inhoud(
                 None => vlak(commands, k.with_alpha(f32::from(*d) / 100.0), *hoek, node),
             }
         }
+        Inhoud::Glasplaten { dekking: d, vervaag_rechts } => {
+            commands.entity(binnen).insert(vol);
+            commands.entity(binnen).insert(crate::glasplaten::Platenveld::nieuw(blok, *d, *vervaag_rechts, dekking));
+        }
         Inhoud::Lijn { dekking: d } => vlak(commands, k.with_alpha(f32::from(*d) / 100.0), 0, vol),
         Inhoud::Tekst {
             tekst,
@@ -661,12 +675,16 @@ pub fn bouw_inhoud(
                     Some(Labelplek::Binnen) => {
                         let op = leesbaar_op(d.kleur);
                         let binnen_letters = Labelletters { tekst: op, naam_kleur: op, ..letters };
+                        // loopt de lijn van de meerderheid door het label, dan begint het erachter
+                        let (x, breed, label) = plaatsen[n];
+                        let lijn = meerderheidslijn.map(|m| b * m as f32 / *totaal_zetels as f32);
+                        let links = naast_lijn(lijn.map(|l| l - x), breed, label.unwrap_or(0.0));
                         let label = commands
                             .spawn((
                                 ChildOf(seg),
                                 Node {
                                     position_type: PositionType::Absolute,
-                                    left: Val::Px(BINNEN_MARGE),
+                                    left: Val::Px(links),
                                     top: Val::Px(0.0),
                                     height: Val::Px(h),
                                     flex_direction: FlexDirection::Column,
@@ -2430,6 +2448,11 @@ mod tests {
             (350.0, 300.0, None),
             (650.0, 350.0, None),
         ];
+        // de lijn loopt door het label: dan begint het erachter, als het daar past
+        assert_eq!(naast_lijn(Some(20.0), 220.0, 110.0), 34.0);
+        assert_eq!(naast_lijn(Some(20.0), 130.0, 110.0), BINNEN_MARGE);
+        assert_eq!(naast_lijn(Some(400.0), 220.0, 110.0), BINNEN_MARGE);
+        assert_eq!(naast_lijn(None, 220.0, 110.0), BINNEN_MARGE);
         let r = labelrijen(&delen, 1000.0, false);
         assert_eq!(r[0], Some((0, 200.0)), "tot het volgende label");
         assert_eq!(r[2], Some((0, 700.0)), "de laatste in de coalitie loopt door tot het eind");
