@@ -24,5 +24,5 @@ export function schermVanPad(pad: string): Scherm | null {
 export function toetsWerktIn(scherm: Scherm, actie: Actie): boolean {
   if (scherm === "voorbereiden") return true;
   if (scherm === "redactie") return false;
-  return typeof actie === "object" ? actie.soort === "Preset" : ["Toon", "UitBeeld", "Bijwerken", "Herstel"].includes(actie);
+  return typeof actie === "object" ? actie.soort === "Preset" : ["Toon", "UitBeeld", "Bijwerken", "Herstel", "WisselVolledig"].includes(actie);
 }

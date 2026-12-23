@@ -52,6 +52,9 @@ use crate::volging::Standen;
 const LAAG_ETHER: usize = 10;
 const LAAG_KLAAR: usize = 11;
 const LAAG_VIDEOWAND: usize = 12;
+/// Zoveel hoger ligt de laag met alleen de achtergrond: bij de sprong vanaf het AR-paneel tekent
+/// de camera het land nog niet.
+const ACHTERGROND: usize = 20;
 /// Naast de gekozen Provincie zijn alle andere neutraal en bijna in de kleur van de zee: hun rand
 /// tekent het land, en alleen de gekozen Provincie heeft een partijkleur.
 const DIMMEN: f32 = 0.35;
@@ -314,6 +317,10 @@ pub struct Kaartset {
     /// Hoe dekkend het beeld van de Kaart over de Zaal ligt (0 tot 1): tussen 0 en 1 alleen
     /// tijdens een overvloeier tussen Zaal en Kaart.
     pub dekking: f32,
+    /// Hoe zichtbaar de namen en de legenda zijn bij de sprong vanaf het AR-paneel.
+    bijschrift: f32,
+    /// Wat de camera tekent: alles, of alleen de achtergrond.
+    lagen: [RenderLayers; 2],
     /// De rij bovenin met de balk van de legenda, en wat die nu toont.
     legenda_rij: Entity,
     schaduw_tekst: Entity,
@@ -429,17 +436,20 @@ fn bouw_kaart(
         if rolinfo.rol == Rol::Voorbeeld { crate::voorbeeld::KLEIN } else { (crate::BREEDTE, crate::HOOGTE) };
     for (bron_camera, &bron) in &cameras {
         commands.entity(bron_camera).insert(HeeftKaart);
-        let laag = RenderLayers::layer(match bron {
+        let nummer = match bron {
             Bron::Ether => LAAG_ETHER,
             Bron::Klaar => LAAG_KLAAR,
             Bron::Videowand => LAAG_VIDEOWAND,
-        });
+        };
+        let laag = RenderLayers::layer(nummer);
+        let achtergrond = RenderLayers::layer(nummer + ACHTERGROND);
+        let lagen = [laag.union(&achtergrond), achtergrond.clone()];
         let mut beeld = Image::new_target_texture(breedte, hoogte, TextureFormat::Rgba8UnormSrgb, None);
         beeld.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let beeld = beelden.add(beeld);
         let zee = lineair(stand.stijl.kaart.zee);
         let vloer = vloeren.add(studio::Achtergrond::default());
-        commands.spawn((Mesh3d(v.vloer.clone()), MeshMaterial3d(vloer.clone()), laag.clone(),
+        commands.spawn((Mesh3d(v.vloer.clone()), MeshMaterial3d(vloer.clone()), achtergrond,
             Transform::from_xyz(0.0, -0.05, 0.0)));
         v.schaduw_land.plaats(&mut commands, &laag, &mut materialen, true);
         let schaduwen = v.schaduwen.iter().map(|s| s.plaats(&mut commands, &laag, &mut materialen, false)).collect();
@@ -458,7 +468,7 @@ fn bouw_kaart(
                 RenderTarget::from(beeld.clone()),
                 Tonemapping::None,
                 Msaa::Sample4,
-                laag.clone(),
+                lagen[0].clone(),
                 Transform::default(),
                 projectie(kaart::BEELDHOEK_GRADEN.to_radians()),
             ))
@@ -568,6 +578,8 @@ fn bouw_kaart(
             grens: Some(stand.stijl.kaart.grens),
             zichtbaar: false,
             dekking: 0.0,
+            bijschrift: 1.0,
+            lagen,
             legenda_rij,
             schaduw_tekst,
             legenda_balk,
@@ -769,7 +781,7 @@ fn werk_kaart_bij(
     overvloei: Res<OvervloeiStand>,
     vormen: Res<Kaartvormen>,
     mut sets: Query<&mut Kaartset>,
-    mut cameras: Query<(&mut Camera, &mut Transform, &mut Projection), Without<Kaartset>>,
+    mut cameras: Query<(&mut Camera, &mut Transform, &mut Projection, &mut RenderLayers), Without<Kaartset>>,
     mut knopen: Query<(&mut Visibility, &mut ImageNode)>,
     mut groepen: Query<(&mut Transform, &mut Visibility), (Without<Camera>, Without<ImageNode>)>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
@@ -799,13 +811,16 @@ fn werk_kaart_bij(
             f32::from(u8::from(zichtbaar))
         };
         set.dekking = dekking;
+        let (zonder_land, bijschrift) = if set.bron == Bron::Ether { overvloei.kaart_bij_sprong() } else { (false, 1.0) };
+        set.bijschrift = bijschrift;
         if let Ok((mut z, mut beeld)) = knopen.get_mut(set.knoop) {
             z.set_if_neq(if dekking > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
             if beeld.color.alpha() != dekking {
                 beeld.color = Color::WHITE.with_alpha(dekking);
             }
         }
-        if let Ok((mut camera, mut t, mut p)) = cameras.get_mut(set.camera) {
+        if let Ok((mut camera, mut t, mut p, mut lagen)) = cameras.get_mut(set.camera) {
+            lagen.set_if_neq(set.lagen[usize::from(zonder_land)].clone());
             if camera.is_active != ps {
                 camera.is_active = ps;
             }
@@ -830,7 +845,8 @@ fn werk_kaart_bij(
         }
         // de focus volgt de camera; op de Zaal blijft de Kaart zoals hij was
         let focus = if punt.wereld == Wereld::Kaart { punt.provincie } else { set.focus };
-        let bij_overvloei = snap && set.bron == Bron::Ether && matches!(overvloei.wereldwissel(), Some((Wereld::Kaart, _)));
+        // bij de sprong komt het land al in kleur aan
+        let bij_overvloei = snap && overvloei.sprong().is_none() && set.bron == Bron::Ether && matches!(overvloei.wereldwissel(), Some((Wereld::Kaart, _)));
         if standen.is_changed() || focus != set.focus || snap {
             let kb = kaartbeeld_voor(stand, set.bron);
             let kb = kb.as_ref();
@@ -1000,7 +1016,7 @@ fn vervaag_legenda_en_labels(
 ) {
     for set in &sets {
         if let Ok(mut schaduw) = schaduwen.get_mut(set.schaduw_tekst) {
-            let dekking = set.label_dekking * set.dekking;
+            let dekking = set.label_dekking * set.dekking * set.bijschrift;
             if set.stoelen.totaal() > 0 && dekking > 0.0 {
                 let inkt = Color::srgb_u8(7, 21, 46);
                 let verloop = crate::blokken::Verloopdeel {
@@ -1020,7 +1036,7 @@ fn vervaag_legenda_en_labels(
         for (e, alpha) in kop.chain(labels) {
             let Ok((deel, achter, tekst, start)) = delen.get_mut(e) else { continue };
             let alpha = alpha * start.map_or(1.0, |s| vloei((set.stoel_tijd - s.0) / 0.32));
-            let kleur = deel.0.with_alpha(deel.0.alpha() * set.dekking * alpha);
+            let kleur = deel.0.with_alpha(deel.0.alpha() * set.dekking * set.bijschrift * alpha);
             // een tekst heeft als knoop ook een (lege) achtergrond: alleen de letters vervagen
             match (tekst, achter) {
                 (Some(mut t), _) => {

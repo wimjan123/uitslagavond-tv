@@ -3,7 +3,7 @@
 use gedeeld::ar::{Arbeeld, LEDWAND_PX, Studio, Studiobeweging, camera_van_sleutel, op_statief, studiobeweging, studiobeweging_duur};
 use gedeeld::camera::{Camerastand, NaAankomst};
 use gedeeld::cijfers::Invoer;
-use gedeeld::kaart::Wereld;
+use gedeeld::kaart::{NEDERLAND, SPRONG_MS, WERELDWISSEL_OVERVLOEI_MS, Wereld};
 use gedeeld::onderdeel::Onderdeel;
 use gedeeld::sjabloon::Inhoud;
 use gedeeld::{Graphic, Herkomst, Opdracht, Stand, Uitzendmodus, Weigering};
@@ -253,4 +253,54 @@ fn de_ledwand_toont_de_eerste_kamer_met_de_laatste_cijfers() {
     assert_eq!(kolommen.unwrap().iter().map(|k| k.zetels).sum::<u16>(), set.zetels.values().sum::<u16>());
     p.0.gebruik_studio(Some(Studio { ledwand: None, ..studio() }));
     assert_eq!(p.doe(Opdracht::ZetLedwand { aan: true }), Err(Weigering::GeenLedwand));
+}
+
+#[test]
+fn het_paneel_gaat_in_een_keer_naar_volledig_beeld_en_terug_op_dezelfde_camera() {
+    let mut p = Proef::nieuw();
+    p.take(NH, Some("studio-6"));
+    p.doe(Opdracht::ZetArVolledig { aan: true }).unwrap();
+    let nh = p.0.standpunt(&p.0.camera.standpunt).unwrap();
+    assert_eq!((nh.wereld, nh.provincie), (Wereld::Kaart, Some(Onderdeel::PV27)));
+    assert_eq!(p.0.ether.as_ref().unwrap().graphic.sjabloon_id(), gedeeld::sjabloon::PROVINCIE_IN_STAVEN);
+    assert_eq!((p.0.ether_ar, p.0.camera.sprong, p.0.camera.overvloei_nu_ms), (None, true, Some(SPRONG_MS)));
+    assert_eq!(p.doe(Opdracht::ZetArVolledig { aan: true }), Err(Weigering::GeenArLive));
+    p.doe(Opdracht::ZetArVolledig { aan: false }).unwrap();
+    assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (Some(NH), "studio-6"));
+    assert!(p.0.camera.sprong && p.0.camera.overvloei_sinds == p.1, "ook terug springt het land");
+    assert!(p.0.ether.is_none());
+    assert_eq!(p.doe(Opdracht::ZetArVolledig { aan: false }), Err(Weigering::GeenKaartLive));
+    p.take(Arbeeld::Nederland, None);
+    p.doe(Opdracht::ZetArVolledig { aan: true }).unwrap();
+    assert_eq!((p.0.camera.standpunt.as_str(), p.0.ether.is_none()), (NEDERLAND, true));
+    assert_eq!(p.0.ether_kaartbeeld.as_ref().map(|k| (k.labels, k.legenda)), Some((true, true)));
+}
+
+#[test]
+fn wat_klaarstaat_en_de_gekozen_overgang_blijven_bij_volledig_beeld() {
+    let mut p = Proef::nieuw();
+    p.take(NH, Some("studio-6"));
+    let gelderland = Arbeeld::Provincie { provincie: Onderdeel::PV25 };
+    p.doe(Opdracht::ZetOvergang { overgang: Some(gedeeld::camera::OvergangSoort::Knippen), overvloei_ms: None }).unwrap();
+    p.doe(Opdracht::ZetArKlaar { ar: gelderland, standpunt: Some("studio-3".into()) }).unwrap();
+    p.doe(Opdracht::ZetArVolledig { aan: true }).unwrap();
+    assert!(p.0.camera.sprong && p.0.ether.is_some());
+    assert_eq!((p.0.klaar_ar, p.0.camera.klaar_standpunt.as_deref()), (Some(gelderland), Some("studio-3")));
+    assert_eq!(p.0.camera.overgang, Some(gedeeld::camera::OvergangSoort::Knippen));
+}
+
+#[test]
+fn alleen_met_een_paneel_springt_het_land_tussen_studio_en_kaart() {
+    let mut p = Proef::nieuw();
+    p.take(Arbeeld::Leeg, Some("studio-6"));
+    p.doe(Opdracht::ZetProvincieKlaar { provincie: None }).unwrap();
+    p.doe(Opdracht::Toon { versie: None }).unwrap();
+    assert_eq!((p.0.camera.sprong, p.0.camera.overvloei_nu_ms), (false, Some(WERELDWISSEL_OVERVLOEI_MS)));
+    // een gewone Take van de Kaart naar het paneel springt ook, en met Fade juist niet
+    p.take(NH, None);
+    assert!(p.0.camera.sprong && p.0.camera.overvloei_sinds == p.1);
+    p.doe(Opdracht::ZetOvergang { overgang: Some(gedeeld::camera::OvergangSoort::Overvloeien), overvloei_ms: None }).unwrap();
+    p.doe(Opdracht::ZetProvincieKlaar { provincie: None }).unwrap();
+    p.doe(Opdracht::Toon { versie: None }).unwrap();
+    assert!(!p.0.camera.sprong);
 }

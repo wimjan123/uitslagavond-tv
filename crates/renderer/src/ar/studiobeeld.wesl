@@ -10,8 +10,11 @@ struct Studiobeeld {
     vooruit: vec4<f32>,
     // de kleur van het glas met zijn dekking
     glas: vec4<f32>,
-    // x: 1 bij video, die het beeld precies vult; y: hoe ver het paneel omhoog is
+    // x: 1 bij video, die het beeld precies vult; y: hoe ver het paneel omhoog is; z: op welke
+    // afstand de scherven staan, in meter
     soort: vec4<f32>,
+    // bij de sprong naar de Kaart: de kleur van haar achtergrond, en hoe ver de scherven dicht zijn
+    sprong: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> s: Studiobeeld;
@@ -67,6 +70,35 @@ struct Uit {
     @builtin(frag_depth) diepte: f32,
 }
 
+const KANTEN = array<f32, 8>(-900.0, 60.0, 330.0, 720.0, 960.0, 1330.0, 1690.0, 2900.0);
+const BEURT = array<f32, 7>(3.0, 1.0, 0.0, 2.0, 4.0, 5.0, 6.0);
+
+// Schuine scherven schuiven om en om van boven en van onder dicht. Geeft hoeveel van dit punt al
+// bij de Kaart hoort, en het licht op hun rand.
+fn scherven(p: vec2<f32>) -> vec2<f32> {
+    var kanten = KANTEN;
+    var beurt = BEURT;
+    let schuin = 0.418879;
+    let q = p * vec2<f32>(1920.0, 1080.0) - vec2<f32>(0.0, 540.0);
+    let u = q.x * cos(schuin) + q.y * sin(schuin);
+    let v = q.y * cos(schuin) - q.x * sin(schuin);
+    var dicht = 0.0;
+    var licht = 0.0;
+    for (var i = 0u; i < 7u; i++) {
+        let t = clamp((s.sprong.w - beurt[i] / 6.0 * 0.4) / 0.6, 0.0, 1.0);
+        if (t <= 0.0) {
+            continue;
+        }
+        let ver = 1.0 - pow(1.0 - t, 3.0);
+        let grens = -1500.0 + 3000.0 * ver;
+        let opzij = min(u - kanten[i], kanten[i + 1u] - u) + select(0.0, 3.0, t >= 0.999);
+        let d = min(opzij, select(v + grens, grens - v, (i & 1u) == 1u));
+        dicht = max(dicht, clamp(d / 1.6 + 0.5, 0.0, 1.0));
+        licht = max(licht, exp(-(d * d) / 4.84) * sqrt(1.0 - ver));
+    }
+    return vec2<f32>(dicht, licht);
+}
+
 // De achtergrond. Elk punt van de studio komt op zijn echte afstand te staan: wat vóór het paneel
 // staat, dekt het af. Hij rekent per sample van de MSAA, zodat die rand glad is.
 @fragment
@@ -85,6 +117,16 @@ fn achtergrond(@builtin(position) plek: vec4<f32>, @builtin(sample_index) sample
         let punt = view.world_position + straal * (f32(stap) * s.vooruit.w / dot(straal, s.vooruit.xyz));
         let clip = view.clip_from_world * vec4<f32>(punt, 1.0);
         uit.diepte = clip.z / clip.w;
+    }
+    if (s.sprong.w > 0.0) {
+        // waar een scherf ligt, is dit beeld doorzichtig en zie je de Kaart eronder
+        let scherf = scherven(p);
+        let rand = scherf.y * 0.55;
+        uit.kleur = vec4<f32>(mix(mix(uit.kleur.rgb, s.sprong.rgb, scherf.x), vec3<f32>(0.75, 0.88, 1.0), rand), max(1.0 - scherf.x, rand));
+        if (scherf.x > 0.5) {
+            let clip = view.clip_from_view * vec4<f32>(0.0, 0.0, -s.soort.z, 1.0);
+            uit.diepte = clip.z / clip.w;
+        }
     }
     return uit;
 }

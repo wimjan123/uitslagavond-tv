@@ -80,11 +80,12 @@ Provinciale Staten: `Presets` · `Zaal & Kaart` · `Meerderheid` · `Cijfers` ·
 
 ## 5. Sneltoetsen (buiten invoervelden)
 
-In Uitzending alleen `Spatie`, `X`, `B`, `1–9` en `Ctrl+Z`. In Voorbereiden allemaal.
+In Uitzending alleen `Spatie`, `M`, `X`, `B`, `1–9` en `Ctrl+Z`. In Voorbereiden allemaal.
 
 | Toets | Actie |
 | --- | --- |
 | `Spatie` | `TAKE` (zet klaargezette Graphic / Stoelbeeld / Camera live) |
+| `M` | `Volledig beeld` / `Terug naar tafel`: het AR-paneel springt meteen live naar de Kaart en terug (Provinciale Staten met een Studiopakket) |
 | `X` | `Uit beeld` (alleen 2D-Graphic uit Live; 20s Undo) |
 | `Z` | `Kleur uit` (alleen Stoelen terug naar blauw leer) |
 | `B` | `Bijwerken`, in Uitzending `Zet nieuwe cijfers live` (live Graphic vloeiend bijwerken) |

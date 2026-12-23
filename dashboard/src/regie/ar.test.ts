@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Stand } from "../typen/Stand";
 import type { RendererOpMachine } from "../typen/RendererOpMachine";
-import { arNaam, feedVan, gelijkAr, liveAr, studiocamera, trackingLive } from "./ar.ts";
+import { arNaam, feedVan, gelijkAr, kanVolledig, liveAr, studiocamera, trackingLive } from "./ar.ts";
 
 const stand = (standpunt: string, extra: object = {}, klaar?: string): Stand =>
   ({
@@ -49,4 +49,12 @@ test("de tracking van de Live-renderer telt, niet die van een andere camera", ()
     soort: "fout",
   });
   assert.equal(trackingLive(stand("camera-1"), [r("Ether", 2, "Vast"), r("Voorbeeld", 1, "Vast")])?.tekst, "Tracking vast, 120 punten");
+});
+
+test("volledig beeld wisselt alleen tussen de studio en de Kaart", () => {
+  const met = (letter: string) => ({ ...stand(letter, { studio: {} }), standpunten: [...stand(letter).standpunten, { letter: "kaart-NL", wereld: "Kaart" }] }) as unknown as Stand;
+  assert.equal(kanVolledig(met("studio-6")), true);
+  assert.equal(kanVolledig(met("kaart-NL")), false);
+  assert.equal(kanVolledig(met("A")), null);
+  assert.equal(kanVolledig({ ...met("kaart-NL"), studio: undefined }), null);
 });

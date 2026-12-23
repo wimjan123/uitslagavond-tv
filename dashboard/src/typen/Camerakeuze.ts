@@ -62,6 +62,11 @@ overvloei_sinds: number,
  */
 overvloei_nu_ms?: number, 
 /**
+ * De overvloeier die op `overvloei_sinds` begon, is de sprong tussen het AR-paneel en de
+ * Kaart ([`crate::kaart::SPRONG_MS`]).
+ */
+sprong: boolean, 
+/**
  * Het volgnummer waarop de camera voor het laatst tussen Zaal en Kaart wisselde met een
  * automatische Overvloeien (Fade) in plaats van Bewegen: het dashboard meldt dat kort.
  */

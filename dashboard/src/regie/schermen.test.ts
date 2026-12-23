@@ -17,7 +17,8 @@ test("in Uitzending werken alleen toetsen die er als knop staan", () => {
 });
 
 test("in Redactie kan geen toets iets live zetten", () => {
-  for (const actie of ["Toon", "UitBeeld", "Bijwerken", "Herstel"] as const) assert.equal(toetsWerktIn("redactie", actie), false);
+  for (const actie of ["Toon", "UitBeeld", "Bijwerken", "Herstel", "WisselVolledig"] as const) assert.equal(toetsWerktIn("redactie", actie), false);
+  assert.equal(toetsWerktIn("uitzending", "WisselVolledig"), true);
   assert.equal(toetsWerktIn("redactie", { soort: "Preset", nummer: 1 }), false);
   assert.equal(toetsWerktIn("voorbereiden", { soort: "Standpunt", toets: "A", knip: true }), true);
 });

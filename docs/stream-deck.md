@@ -38,6 +38,8 @@ Elke knop is een **POST** naar `api/opdracht` met **Content Type** `application/
 | Toon | `api/opdracht` | `{"soort":"Toon"}` |
 | Bijwerken | `api/opdracht` | `{"soort":"Bijwerken"}` |
 | Uit beeld | `api/opdracht` | `{"soort":"UitBeeld"}` |
+| Volledig beeld (AR-paneel naar de Kaart) | `api/opdracht` | `{"soort":"ZetArVolledig","aan":true}` |
+| Terug naar tafel | `api/opdracht` | `{"soort":"ZetArVolledig","aan":false}` |
 | Kleur uit (zoals Z) | `api/opdracht` | `{"soort":"KleurUit"}` |
 | Opbouw overslaan (zoals C) | `api/opdracht` | `{"soort":"SlaOpbouwOver"}` |
 | Standpunt D (bewegen) | `api/opdracht` | `{"soort":"KiesStandpunt","letter":"D"}` |

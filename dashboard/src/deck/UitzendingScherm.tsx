@@ -1,8 +1,8 @@
 // Uitzending: het scherm van de regie tijdens de uitzending. Volgende en Live groot naast elkaar,
 // drie vaste knoppen (Take, Uit beeld, Alles uit) en daaronder de Presets of de Provincies. Eén
 // klik zet klaar, Take zet live. Al het andere staat in Voorbereiden.
-import { useState } from "react";
-import { Play, RefreshCw, RotateCcw, Square, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Maximize2, Minimize2, Play, RefreshCw, RotateCcw, Square, Trash2 } from "lucide-react";
 import { sjabloonNaam } from "../graphic";
 import { PresetBeeld } from "../presets/PresetBeeld";
 import { Schets } from "../presets/Schets";
@@ -10,7 +10,7 @@ import { presetTitel, statusVan } from "../presets/presets";
 import { ietsLive, liveTekst, volgendeTekst } from "../regie/beeldtekst";
 import type { Beeldtekst } from "../regie/beeldtekst";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
-import { arNaam, feedVan, gelijkAr, liveAr, STUDIOBEWEGINGEN, studiocamera, studiocameras, trackingLive } from "../regie/ar";
+import { arNaam, feedVan, gelijkAr, kanVolledig, liveAr, STUDIOBEWEGINGEN, studiocamera, studiocameras, trackingLive } from "../regie/ar";
 import { PROVINCIEBALK, provincieStatus } from "../regie/provinciebalk";
 import { useBeelden, useRegie } from "../regie/regie";
 import { useSvgkaart } from "../regie/svgkaart";
@@ -25,8 +25,14 @@ export function UitzendingScherm({ opVoorbereiden }: { opVoorbereiden: () => voi
   const stand = regie.stand?.stand;
   const ongedaan = geldigHerstel(useHerstel(), stand);
   const verbonden = regie.staat === "verbonden";
-  const [lijst, setLijst] = useState<"presets" | "provincies" | "ar">("presets");
+  const [lijst, setLijst] = useState<"presets" | "provincies">("presets");
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
+  const naarVol = stand ? kanVolledig(stand) : null;
+  const [opTafel, setOpTafel] = useState(true);
+  // de keuze volgt Live: wie net naar volledig beeld ging, kiest daar meestal ook de volgende
+  useEffect(() => {
+    if (naarVol !== null) setOpTafel(naarVol);
+  }, [naarVol]);
 
   if (!stand) return <p className="wachten">Wachten op de server…</p>;
 
@@ -60,6 +66,19 @@ export function UitzendingScherm({ opVoorbereiden }: { opVoorbereiden: () => voi
           >
             <Play size={22} fill="currentColor" /> Take <kbd className="key">Spatie</kbd>
           </button>
+          {ps && stand.studio && (
+            <button
+              type="button"
+              className="knop groot uz-wissel"
+              disabled={!verbonden || naarVol === null}
+              onMouseDown={geenFocus}
+              onClick={() => voerUit(regie, "WisselVolledig")}
+              title={naarVol === false ? "Het land vliegt terug naar de tafel. Meteen live." : "Het land vliegt van de tafel naar volledig beeld. Meteen live."}
+            >
+              {naarVol === false ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
+              {naarVol === false ? "Terug naar tafel" : "Volledig beeld"} <kbd className="key">M</kbd>
+            </button>
+          )}
           <button
             type="button"
             className="knop groot"
@@ -90,20 +109,26 @@ export function UitzendingScherm({ opVoorbereiden }: { opVoorbereiden: () => voi
         </div>
       </div>
 
-      <section className="uz-lijst" aria-label={{ presets: "Presets", provincies: "Provincies", ar: "AR in de studio" }[lijst]}>
+      <section className="uz-lijst" aria-label={lijst === "presets" ? "Presets" : "Provincies"}>
         {ps && (
-          <div className="keuzebalk" role="group" aria-label="Wat wil je klaarzetten">
-            <button type="button" aria-pressed={lijst === "presets"} onMouseDown={geenFocus} onClick={() => setLijst("presets")}>Presets</button>
-            <button type="button" aria-pressed={lijst === "provincies"} onMouseDown={geenFocus} onClick={() => setLijst("provincies")}>Provincies</button>
-            {stand.studio && (
-              <button type="button" aria-pressed={lijst === "ar"} onMouseDown={geenFocus} onClick={() => setLijst("ar")}>AR in de studio</button>
+          <div className="uz-keuze">
+            <div className="keuzebalk" role="group" aria-label="Wat wil je klaarzetten">
+              <button type="button" aria-pressed={lijst === "presets"} onMouseDown={geenFocus} onClick={() => setLijst("presets")}>Presets</button>
+              <button type="button" aria-pressed={lijst === "provincies"} onMouseDown={geenFocus} onClick={() => setLijst("provincies")}>Provincies</button>
+            </div>
+            {stand.studio && lijst === "provincies" && (
+              <div className="keuzebalk" role="group" aria-label="Waar komt het">
+                <button type="button" aria-pressed={opTafel} onMouseDown={geenFocus} onClick={() => setOpTafel(true)}>Op tafel in de studio</button>
+                <button type="button" aria-pressed={!opTafel} onMouseDown={geenFocus} onClick={() => setOpTafel(false)}>Volledig beeld</button>
+              </div>
             )}
           </div>
         )}
         {ps && lijst === "provincies" ? (
-          <Provincies stand={stand} />
-        ) : ps && stand.studio && lijst === "ar" ? (
-          <ArInStudio stand={stand} />
+          <div className="uz-ar">
+            <Provincies stand={stand} opTafel={opTafel && !!stand.studio} />
+            {opTafel && stand.studio && <Studiocameras stand={stand} />}
+          </div>
         ) : <Presets stand={stand} opVoorbereiden={opVoorbereiden} />}
       </section>
     </div>
@@ -182,52 +207,27 @@ function Presets({ stand, opVoorbereiden }: { stand: Stand; opVoorbereiden: () =
   );
 }
 
-/** Wat er op het AR-paneel komt, en vanaf welke studiocamera. Allebei gaan pas live met Take. */
-function ArInStudio({ stand }: { stand: Stand }) {
+/** Vanaf welke studiocamera je het paneel ziet. Een andere camera houdt wat er klaarstaat of live is. */
+function Studiocameras({ stand }: { stand: Stand }) {
   const regie = useRegie();
   const verbonden = regie.staat === "verbonden";
-  const camera = studiocamera(stand);
   const cameras = studiocameras(stand);
   const bewegend = cameras.filter((s) => feedVan(s.letter) !== null);
   const tracking = trackingLive(stand, regie.rendererstatus.verbonden);
   const live = liveAr(stand);
   const cameraLive = live && stand.camera.standpunt;
-  // een andere camera houdt het paneel dat klaarstaat of live is
   const inhoud: Arbeeld = stand.klaar_ar ?? live ?? { soort: "Nederland" };
-  const beelden: { ar: Arbeeld; onder: string }[] = [
-    { ar: { soort: "Nederland" }, onder: "Hele kaart" },
-    ...PROVINCIEBALK.flatMap(({ onderdeel }) =>
-      onderdeel ? [{ ar: { soort: "Provincie" as const, provincie: onderdeel }, onder: provincieStatus(stand, onderdeel).soort ?? "Nog geen cijfers" }] : [],
-    ),
-    { ar: { soort: "Leeg" }, onder: "Paneel zakt weg" },
-  ];
-  const vak = (sleutel: string, naam: string, onder: string | null, st: { klaar: boolean; live: boolean }, klik: () => void) => (
-    <button
-      key={sleutel}
-      type="button"
-      className={`uz-provincie${st.live ? " is-live" : ""}${st.klaar && !st.live ? " is-klaar" : ""}`}
-      disabled={!verbonden}
-      onMouseDown={geenFocus}
-      onClick={klik}
-    >
-      <span className="uz-provincie-naam">{naam}</span>
-      {onder && <span className="uz-provincie-stand">{onder}</span>}
-      {(st.live || st.klaar) && <span className="uz-vlag">{st.live ? "Live" : "Volgende"}</span>}
-    </button>
+  const cameravak = (letter: string, naam: string) => (
+    <Vak
+      key={letter}
+      naam={naam}
+      klaar={stand.camera.klaar_standpunt === letter}
+      live={cameraLive === letter}
+      klik={() => void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar: inhoud, standpunt: letter })}
+    />
   );
-  const cameravak = (letter: string, naam: string) =>
-    vak(letter, naam, null, { klaar: stand.camera.klaar_standpunt === letter, live: cameraLive === letter }, () =>
-      void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar: inhoud, standpunt: letter }),
-    );
   return (
-    <div className="uz-ar">
-      <div className="uz-ar-rij">
-        {beelden.map(({ ar, onder }) =>
-          vak(arNaam(ar), arNaam(ar).replace("AR: ", ""), onder, { klaar: !!stand.klaar_ar && gelijkAr(stand.klaar_ar, ar), live: !!live && gelijkAr(live, ar) }, () =>
-            void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar, standpunt: camera }),
-          ),
-        )}
-      </div>
+    <>
       <div className="uz-ar-kop">
         <h3>Vaste studiocamera</h3>
         <div className="keuzebalk uz-ar-zoom" role="group" aria-label="Beweging van de studiocamera">
@@ -270,31 +270,58 @@ function ArInStudio({ stand }: { stand: Stand }) {
           <div className="uz-ar-rij">{bewegend.map((s) => cameravak(s.letter, s.naam))}</div>
         </>
       )}
+    </>
+  );
+}
+
+/** Heel Nederland en de Provincies, altijd op dezelfde plek: op het paneel in de studio of in
+ * volledig beeld. Gaat pas live met Take. */
+function Provincies({ stand, opTafel }: { stand: Stand; opTafel: boolean }) {
+  const regie = useRegie();
+  const camera = studiocamera(stand);
+  const live = liveAr(stand);
+  return (
+    <div className="uz-ar-rij">
+      {PROVINCIEBALK.map(({ onderdeel, code, naam }) => {
+        const st = provincieStatus(stand, onderdeel);
+        const ar: Arbeeld = onderdeel ? { soort: "Provincie", provincie: onderdeel } : { soort: "Nederland" };
+        return (
+          <Vak
+            key={code}
+            naam={naam}
+            onder={onderdeel ? st.soort ?? "Nog geen cijfers" : "Hele kaart"}
+            klaar={opTafel ? !!stand.klaar_ar && gelijkAr(stand.klaar_ar, ar) : st.klaar}
+            live={opTafel ? !!live && gelijkAr(live, ar) : st.live}
+            klik={() => void zetKeuzeKlaar(regie, opTafel ? { soort: "ZetArKlaar", ar, standpunt: camera } : { soort: "ZetProvincieKlaar", provincie: onderdeel ?? undefined })}
+          />
+        );
+      })}
+      {opTafel && (
+        <Vak
+          naam={arNaam({ soort: "Leeg" })}
+          onder="Paneel zakt weg"
+          klaar={stand.klaar_ar?.soort === "Leeg"}
+          live={live?.soort === "Leeg"}
+          klik={() => void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar: { soort: "Leeg" }, standpunt: camera })}
+        />
+      )}
     </div>
   );
 }
 
-function Provincies({ stand }: { stand: Stand }) {
+function Vak({ naam, onder, klaar, live, klik }: { naam: string; onder?: string; klaar: boolean; live: boolean; klik: () => void }) {
   const regie = useRegie();
   return (
-    <div className="uz-provincies">
-      {PROVINCIEBALK.map(({ onderdeel, code, naam }) => {
-        const st = provincieStatus(stand, onderdeel);
-        return (
-          <button
-            key={code}
-            type="button"
-            className={`uz-provincie${st.live ? " is-live" : ""}${st.klaar && !st.live ? " is-klaar" : ""}`}
-            disabled={regie.staat !== "verbonden"}
-            onMouseDown={geenFocus}
-            onClick={() => void zetKeuzeKlaar(regie, { soort: "ZetProvincieKlaar", provincie: onderdeel ?? undefined })}
-          >
-            <span className="uz-provincie-naam">{naam}</span>
-            <span className="uz-provincie-stand">{onderdeel ? st.soort ?? "Nog geen cijfers" : "Hele kaart"}</span>
-            {(st.live || st.klaar) && <span className="uz-vlag">{st.live ? "Live" : "Volgende"}</span>}
-          </button>
-        );
-      })}
-    </div>
+    <button
+      type="button"
+      className={`uz-provincie${live ? " is-live" : ""}${klaar && !live ? " is-klaar" : ""}`}
+      disabled={regie.staat !== "verbonden"}
+      onMouseDown={geenFocus}
+      onClick={klik}
+    >
+      <span className="uz-provincie-naam">{naam}</span>
+      {onder && <span className="uz-provincie-stand">{onder}</span>}
+      {(live || klaar) && <span className="uz-vlag">{live ? "Live" : "Volgende"}</span>}
+    </button>
   );
 }

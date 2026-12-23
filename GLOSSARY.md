@@ -32,6 +32,10 @@ _Avoid_: scherm, videowand
 De glazen plaat op de tafel in de Studio met de Kaart of één Provincie, die met Take uit de tafel komt en met Uit beeld weer wegzakt. Wat ervoor staat, dekt het af. Volgt steeds de laatste cijfers.
 _Avoid_: hologram, AR-graphic (het is geen Graphic)
 
+**Volledig beeld**:
+Dezelfde inhoud als op het AR-paneel, maar dan beeldvullend op de Kaart. De Regie wisselt met één knop; het land vliegt dan van de tafel naar zijn plek op de Kaart, of terug.
+_Avoid_: fullscreen, uitvergroten
+
 **Stoel**:
 Eén fysieke zitplek in een Zaal (een losse stoel in de Tweede Kamer, of een halve bank dan wel de voorzittersstoel in de Eerste Kamer) met een vaste positie.
 _Avoid_: zitplaats

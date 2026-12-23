@@ -716,6 +716,9 @@ pub enum Opdracht {
         #[ts(optional)]
         standpunt: Option<String>,
     },
+    /// Zet wat op het AR-paneel staat meteen in volledig beeld op de Kaart (`aan`), of terug op de
+    /// tafel in de studio. Wat klaarstaat, blijft klaarstaan.
+    ZetArVolledig { aan: bool },
     /// Zet de Eerste Kamer op de ledwand van de studio, of haalt die weg. Werkt meteen.
     ZetLedwand { aan: bool },
     /// Laat de vaste camera's van de studio langzaam in- of uitzoomen, of zet ze stil waar ze zijn.
@@ -881,6 +884,10 @@ pub enum Weigering {
     NietVanafVideowand,
     #[error("er is geen studio geladen: start de server met --studio")]
     GeenStudio,
+    #[error("er staat geen AR live")]
+    GeenArLive,
+    #[error("de Kaart staat niet live")]
+    GeenKaartLive,
     #[error("deze studio heeft geen ledwand")]
     GeenLedwand,
     #[error("er is geen studiocamera {0}")]
@@ -1060,6 +1067,7 @@ impl Stand {
                 if fade {
                     self.camera.overvloei_sinds = h.volgnummer;
                     self.camera.overvloei_nu_ms = None;
+                    self.camera.sprong = false;
                 }
                 if graphic_verandert {
                     let klaar = self.klaar.as_ref().expect("graphic_verandert");
@@ -1477,6 +1485,7 @@ impl Stand {
                 }
             }
             Opdracht::ZetArKlaar { ar, standpunt } => self.zet_ar_klaar(*ar, standpunt.as_deref())?,
+            Opdracht::ZetArVolledig { aan } => self.zet_ar_volledig(*aan, h)?,
             Opdracht::ZetLedwand { aan } => self.zet_ledwand(*aan)?,
             Opdracht::ZetStudiobeweging { beweging } => self.zet_studiobeweging(*beweging, h)?,
             Opdracht::ZetKaartbeeldDirect { kaartbeeld } => {
@@ -2474,11 +2483,22 @@ impl Stand {
         // (Fade). Knippen blijft knippen.
         let mut knip = knip;
         let knipt_zelf = self.standpunt(letter).is_some_and(|s| s.overgang.soort == OvergangSoort::Knippen);
-        if !knip && !knipt_zelf && self.wereld_van(letter) != self.wereld_van(&self.camera.standpunt.clone()) {
+        let (van, naar) = (self.wereld_van(&self.camera.standpunt), self.wereld_van(letter));
+        // staat het AR-paneel in beeld, dan springt het land naar de Kaart of terug, ook al knipt
+        // een studiocamera anders altijd
+        let sprong = !knip && van != naar && van != kaart::Wereld::Zaal && naar != kaart::Wereld::Zaal
+            && self.ether_ar.or(self.klaar_ar).is_some_and(|ar| ar != ar::Arbeeld::Leeg);
+        if !knip && van != naar && (sprong || !knipt_zelf) {
             knip = true;
             self.camera.overvloei_sinds = h.volgnummer;
-            self.camera.overvloei_nu_ms = Some(kaart::WERELDWISSEL_OVERVLOEI_MS);
+            self.camera.sprong = sprong;
+            self.camera.overvloei_nu_ms = Some(if sprong { kaart::SPRONG_MS } else { kaart::WERELDWISSEL_OVERVLOEI_MS });
             self.camera.wereldwissel_sinds = h.volgnummer;
+        }
+        if van == kaart::Wereld::Studio && naar != van
+            && let Some(studio) = &mut self.studio
+        {
+            studio.laatste_camera = Some(self.camera.standpunt.clone());
         }
         // een Standpunt kiezen zet de Vrije camera uit en stopt het afspelen in het Voorbeeld;
         // Oefenen en een opname lopen door
