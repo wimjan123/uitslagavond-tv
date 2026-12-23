@@ -498,8 +498,9 @@ impl Beweging {
             let afstand = cm_per_s / 100.0 * geschoven(sec);
             stand.positie = self.klem(add(stand.positie, scale(norm(richting), afstand)), ruimte);
         }
-        if let NaAankomst::Statief { overscan, zweeft: true } = self.na_aankomst {
-            stand = gedeeld::ar::zweef(stand, overscan, (verstreken - self.tikken) as f32 / TIKKEN_PER_SECONDE as f32);
+        if let NaAankomst::Statief { overscan, beweging } = self.na_aankomst {
+            let sec = (verstreken - self.tikken) as f32 / TIKKEN_PER_SECONDE as f32;
+            stand = gedeeld::ar::studiobeweging(self.naar, overscan, self.van, beweging, sec);
         }
         stand
     }
@@ -528,8 +529,11 @@ impl Beweging {
         let na = match (&self.rit, self.na_aankomst) {
             (Some(r), _) if r.herhalen => return u64::MAX,
             (Some(r), _) => r.standen.len() as u64 - 1,
-            (None, NaAankomst::Statief { zweeft: true, .. }) => return u64::MAX,
-            (None, NaAankomst::Stil | NaAankomst::Statief { .. }) => 0,
+            (None, NaAankomst::Stil) => 0,
+            (None, NaAankomst::Statief { overscan, beweging }) => {
+                let duur = gedeeld::ar::studiobeweging_duur(self.naar, overscan, self.van, beweging);
+                (duur * TIKKEN_PER_SECONDE as f32).ceil() as u64
+            }
             (None, NaAankomst::Schuiven { .. }) => (SCHUIVEN_S * TIKKEN_PER_SECONDE as f32) as u64,
         };
         self.begin + self.tikken + na
@@ -786,8 +790,6 @@ impl Doel {
 
     fn beginbeeld_in_de_zaal(&self, tik: u64) -> Beweging {
         match self {
-            // het Voorbeeld staat stil, behalve in de studio: daar zie je of het paneel blijft staan
-            Doel::Standpunt(s) if s.wereld == Wereld::Studio => Beweging::knip(tik, s.stand, s.na_aankomst),
             Doel::Standpunt(s) => Beweging::knip(tik, s.stand, NaAankomst::Stil),
             Doel::Rit(r) => {
                 let baan = r.baan();
@@ -844,6 +846,18 @@ impl Spoor {
         if knipt {
             self.snede = self.snede.wrapping_add(1);
         }
+    }
+
+    /// Dezelfde studiocamera opnieuw, bijvoorbeeld bij Take van een andere Provincie: het kader
+    /// springt niet terug. Een lopende zoom loopt door, en een andere beweging begint vanaf hier.
+    /// Geeft `false` als dat niet kan, zoals na de Vrije camera.
+    fn blijf_op_statief(&mut self, tik: u64, van: Camerastand, doel: &Doel) -> bool {
+        let Doel::Standpunt(s) = doel else { return false };
+        let kan = self.vrij.is_none() && s.wereld == Wereld::Studio && self.wereld == s.wereld && self.beweging.naar == s.stand;
+        if kan && self.beweging.na_aankomst != s.na_aankomst {
+            self.beweging = Beweging { van, kaart: self.beweging.kaart, ..Beweging::knip(tik, s.stand, s.na_aankomst) };
+        }
+        kan
     }
 
     /// Meteen op het beginbeeld van een Doel, zoals het Voorbeeld van een klaargezette Graphic.
@@ -987,11 +1001,14 @@ impl Cameraregie {
         let (oud, nieuw) = (&self.keuze, &stand.camera);
         let ander_standpunt =
             (&oud.standpunt, oud.knip, oud.sinds) != (&nieuw.standpunt, nieuw.knip, nieuw.sinds);
+        let zelfde_camera = oud.standpunt == nieuw.standpunt;
         let vrij_anders = oud.vrij != nieuw.vrij;
         self.keuze = nieuw.clone();
         if ander_standpunt && let Some(doel) = Doel::in_beeld(stand, &stand.camera.standpunt, false) {
             let van = self.ether.stand(tik, &self.ruimte);
-            self.ether.ga_naar(tik, van, &doel, stand.camera.knip, &self.ruimte);
+            if !(zelfde_camera && self.ether.blijf_op_statief(tik, van, &doel)) {
+                self.ether.ga_naar(tik, van, &doel, stand.camera.knip, &self.ruimte);
+            }
         }
         if vrij_anders || ander_standpunt {
             if stand.camera.vrij {
@@ -1062,8 +1079,10 @@ impl Cameraregie {
         } else {
             std::borrow::Cow::Borrowed(c.standpunt.as_str())
         };
-        // blijft de camera staan, dan toont het Voorbeeld de Ether
-        if letter == BLIJF {
+        // blijft de camera staan, dan toont het Voorbeeld de Ether; dezelfde studiocamera houdt bij
+        // Take ook haar kader ([`Spoor::blijf_op_statief`])
+        let zelfde_studiocamera = letter == c.standpunt && self.ether.wereld == Wereld::Studio && self.ether.vrij.is_none();
+        if letter == BLIJF || zelfde_studiocamera {
             if self.bron != Voorbeeldbron::Ether {
                 self.voorbeeld.snede = self.voorbeeld.snede.wrapping_add(1);
                 self.bron = Voorbeeldbron::Ether;
@@ -1183,6 +1202,7 @@ fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gedeeld::ar::{Arbeeld, Studiobeweging};
     use gedeeld::camera::{aanschuif_stand, shot_op_stoel};
     use gedeeld::zaalkaart::{HANGLAMPEN, STOELPLEKKEN};
     use gedeeld::{Graphic, Herkomst, Opdracht};
@@ -2693,5 +2713,72 @@ mod tests {
         let omlaag = Stuur { omlaag: 1.0, snel: true, ..Stuur::LOS };
         let standen = stuur(&mut regie, &mut tik, 60 * T, omlaag);
         assert!(standen.iter().all(|s| s.positie[1] >= 2.0), "nooit door de Kaart");
+    }
+
+    fn ar_live() -> (Stand, u64, Cameraregie) {
+        let (mut stand, mut v, mut regie) = ps();
+        stand.gebruik_studio(Some(serde_json::from_value(serde_json::json!({
+            "naam": "Proefstudio",
+            "standen": [
+                {"nummer": 3, "naam": "Totaal", "overscan": 1.15, "stand": {"positie": [0.0, 2.0, 8.0], "draai": 0.0, "helling": 0.0, "beeldhoek": 0.6}},
+                {"nummer": 6, "naam": "Tafel", "overscan": 1.15, "stand": {"positie": [2.0, 1.7, 6.5], "draai": 0.3, "helling": 0.0, "beeldhoek": 0.26}}
+            ]
+        })).unwrap()));
+        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::In });
+        zet_ar(&mut stand, &mut v, Onderdeel::PV27, "studio-6");
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 0);
+        (stand, v, regie)
+    }
+
+    fn zet_ar(stand: &mut Stand, v: &mut u64, provincie: Onderdeel, standpunt: &str) {
+        doe(stand, v, Opdracht::ZetArKlaar { ar: Arbeeld::Provincie { provincie }, standpunt: Some(standpunt.into()) });
+    }
+
+    #[test]
+    fn een_andere_provincie_op_dezelfde_studiocamera_laat_de_zoom_doorlopen() {
+        let (mut stand, mut v, mut regie) = ar_live();
+        let vast = standpunt(&stand, "studio-6");
+        let ongestoord = regie.clone();
+        assert!(regie.beeld(8 * T).ether.stand.beeldhoek < vast.beeldhoek * 0.99, "hij zoomt in");
+        zet_ar(&mut stand, &mut v, Onderdeel::PV26, "studio-6");
+        regie.volg(&stand, 8 * T);
+        let b = regie.beeld(8 * T);
+        assert_eq!(b.voorbeeld.stand, b.ether.stand, "het Voorbeeld toont het kader dat Take houdt");
+        // ook met Knippen als overgang springt het kader niet terug
+        doe(&mut stand, &mut v, Opdracht::ZetOvergang { overgang: Some(OvergangSoort::Knippen), overvloei_ms: None });
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 9 * T);
+        for tik in [9 * T, 12 * T, 90 * T] {
+            assert_eq!(regie.beeld(tik).ether, ongestoord.beeld(tik).ether);
+        }
+    }
+
+    #[test]
+    fn een_andere_studiocamera_wacht_in_het_voorbeeld_en_begint_bij_take() {
+        let (mut stand, mut v, mut regie) = ar_live();
+        zet_ar(&mut stand, &mut v, Onderdeel::PV27, "studio-3");
+        regie.volg(&stand, 8 * T);
+        let vast = standpunt(&stand, "studio-3");
+        assert_eq!(regie.beeld(30 * T).voorbeeld.stand, vast);
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 30 * T);
+        assert_eq!(regie.beeld(30 * T).ether.stand, vast);
+        assert!(regie.beeld(38 * T).ether.stand.beeldhoek < vast.beeldhoek * 0.99);
+    }
+
+    #[test]
+    fn stil_en_uitzoomen_beginnen_waar_de_studiocamera_is() {
+        let (mut stand, mut v, mut regie) = ar_live();
+        let (vast, snede) = (standpunt(&stand, "studio-6"), regie.beeld(0).ether.snede);
+        let hier = regie.beeld(10 * T).ether.stand;
+        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::Stil });
+        regie.volg(&stand, 10 * T);
+        assert_eq!(regie.beeld(40 * T).ether.stand, hier, "Stil laat het kader staan");
+        doe(&mut stand, &mut v, Opdracht::ZetStudiobeweging { beweging: Studiobeweging::Uit });
+        regie.volg(&stand, 40 * T);
+        assert!((regie.beeld(40 * T).ether.stand.beeldhoek - hier.beeldhoek).abs() < 1e-6);
+        assert!(regie.beeld(120 * T).ether.stand.beeldhoek > vast.beeldhoek);
+        assert_eq!(regie.beeld(120 * T).ether.snede, snede, "geen knip");
     }
 }

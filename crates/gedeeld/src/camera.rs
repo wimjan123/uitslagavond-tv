@@ -180,8 +180,12 @@ pub enum NaAankomst {
         cm_per_s: f32,
     },
     /// Op een statief in de virtuele studio: de camera draait en zoomt, maar gaat niet van zijn
-    /// plek. Met `zweeft` doet hij dat vanzelf ([`crate::ar::zweef`]).
-    Statief { overscan: f32, zweeft: bool },
+    /// plek. Met een `beweging` zoomt hij vanzelf langzaam ([`crate::ar::studiobeweging`]).
+    Statief {
+        overscan: f32,
+        #[serde(default)]
+        beweging: crate::ar::Studiobeweging,
+    },
 }
 
 /// De toetsen voor eigen Standpunten, in de volgorde waarin een nieuw Standpunt ze krijgt.
