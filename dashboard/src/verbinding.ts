@@ -17,8 +17,8 @@ export type Antwoord = { uitgevoerd: true; volgnummer: number } | { uitgevoerd: 
 export interface Luisteraar {
   staat(s: Staat): void;
   bericht(b: BerichtVanServer): void;
-  /** Een nieuw klein beeld (een object-URL), of `null` als er geen beeld is. */
-  beeld(m: Monitor, url: string | null): void;
+  /** Een nieuw klein beeld (JPEG), of `null` als er geen beeld is. */
+  beeld(m: Monitor, jpeg: Blob | null): void;
 }
 
 /** De server stuurt een Werkplek doorlopend de camera. Is het zo lang stil, dan is de verbinding
@@ -81,8 +81,7 @@ export class Verbinding {
       const bytes = new Uint8Array(data);
       const monitor = MONITOR_BYTE[bytes[0]];
       if (!monitor) return;
-      const url = bytes.length > 1 ? URL.createObjectURL(new Blob([bytes.subarray(1)], { type: "image/jpeg" })) : null;
-      this.luisteraar.beeld(monitor, url);
+      this.luisteraar.beeld(monitor, bytes.length > 1 ? new Blob([bytes.subarray(1)], { type: "image/jpeg" }) : null);
       return;
     }
     const b = JSON.parse(data as string) as BerichtVanServer;

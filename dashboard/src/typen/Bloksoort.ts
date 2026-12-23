@@ -55,7 +55,7 @@ pijlen: boolean,
  * Coalitiebalk: de Partijen van de Coalitiebouwer vooraan in hun partijkleur, de rest
  * erachter in Tekst op [`RESTDEKKING`] procent zonder label.
  */
-coalitie: boolean, } | { "blok": "Partijlogo", bron: Partijbron, hoek: number, } | { "blok": "FotoKamerlid", hoek: number, letter: Letterkeuze, } | { "blok": "Partijregel", bron: Partijbron, letter: Letterkeuze, grootte: number, tekst: Tekstbron, tekstletter: Letterkeuze, tekstgrootte: number, } | { "blok": "Lijn", dekking: number, } | { "blok": "Programmalogo", letter: Letterkeuze, dekking: number, } | { "blok": "Afbeelding", bestand: string, dekking: number, } | { "blok": "Partijlabels", letter: Letterkeuze, naamletter: Letterkeuze, grootte: number, 
+coalitie: boolean, } | { "blok": "Partijlogo", bron: Partijbron, hoek: number, } | { "blok": "FotoKamerlid", hoek: number, letter: Letterkeuze, } | { "blok": "Partijregel", bron: Partijbron, letter: Letterkeuze, grootte: number, tekst: Tekstbron, tekstletter: Letterkeuze, tekstgrootte: number, } | { "blok": "Lijn", dekking: number, } | { "blok": "Glasplaten", dekking: number, vervaag_rechts: number, } | { "blok": "Programmalogo", letter: Letterkeuze, dekking: number, } | { "blok": "Afbeelding", bestand: string, dekking: number, } | { "blok": "Partijlabels", letter: Letterkeuze, naamletter: Letterkeuze, grootte: number, 
 /**
  * Elke Partij een eigen kaartje, even breed, met de Zetels boven de naam en een streep in
  * de partijkleur eronder. Anders één balk met de labels erin.

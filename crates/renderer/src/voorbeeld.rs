@@ -3,32 +3,37 @@
 //! in de Ether zoals de Ether hem tekent, en het eigen beeld van de Videowand (voor de
 //! Videowand-lade, #74). Een beeld gaat alleen weg als het veranderd is.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
-use bevy::tasks::AsyncComputeTaskPool;
-use bevy::time::common_conditions::on_timer;
+use bevy::render::gpu_readback::{Readback, ReadbackComplete};
+use bevy::render::render_resource::TextureUsages;
 use gedeeld::Monitor;
 
-use crate::beeld::{Doel, zaalcamera};
+use crate::beeld::{Doel, Wandtempo, zaalcamera};
 use crate::camera::EtherCamera;
 use crate::graphic::Bron;
 use crate::opname::maak_doel;
-use crate::volging::Zender;
+use crate::volging::{Standen, Zender};
 
 /// Grootte van de beelden voor het dashboard: scherp 720p (ADR 0005).
 pub const KLEIN: (u32, u32) = (1280, 720);
-/// Hoe vaak het Voorbeeld een beeld vangt: 25 keer per seconde. Een stilstaand beeld gaat
-/// dankzij de vingerafdruk niet opnieuw weg.
-const ELKE: Duration = Duration::from_millis(40);
-/// Zoveel vangsten per Monitor mogen tegelijk onderweg zijn.
-const ONDERWEG: u8 = 4;
+/// Hoeveel beelden per seconde het Voorbeeld tekent en verstuurt: zoveel als een gewoon beeldscherm
+/// toont. Een stilstaand beeld gaat dankzij de vingerafdruk niet opnieuw weg.
+pub const PER_SECONDE: f64 = 60.0;
+/// De Videowand staat meestal dicht in het dashboard. Dan is één op de zoveel beelden genoeg; na een
+/// wijziging op de wand gaat hij [`WAND_VLOT`] lang op volle snelheid.
+const WAND_DEELT: u32 = 12;
+const WAND_VLOT: Duration = Duration::from_secs(4);
+/// Zoveel beelden per Monitor mogen op hun JPEG wachten: meer, en het beeld loopt achter. Een beeld dat
+/// er niet bij past, valt weg; het volgende komt een tel later.
+const WACHTRIJ: usize = 2;
+/// De videokaart levert rijen in veelvouden van 256 bytes. Deze breedte past precies.
+const _: () = assert!(KLEIN.0 * 4 % 256 == 0);
 /// Kwaliteit van de JPEG (1 tot 100).
-const KWALITEIT: u8 = 84;
+const KWALITEIT: u8 = 82;
 
 pub struct VoorbeeldPlugin {
     /// Of het Voorbeeld zijn kleine beelden naar de server stuurt. Niet met `--beeld` of
@@ -42,14 +47,18 @@ impl Plugin for VoorbeeldPlugin {
     fn build(&self, app: &mut App) {
         // De Graphics zijn ontworpen voor 1080p; zo passen ze precies in het kleine beeld.
         app.insert_resource(UiScale(KLEIN.0 as f32 / crate::BREEDTE as f32));
+        let handle = app.world().resource::<Doel>().0.clone();
+        maak_leesbaar(app, &handle);
         let ether = maak_doel(app, KLEIN);
         let wand = maak_doel(app, KLEIN);
+        maak_leesbaar(app, &ether.0);
+        maak_leesbaar(app, &wand.0);
         app.insert_resource(EtherDoel(ether))
             .insert_resource(WandDoel(wand))
-            .init_resource::<Vangsten>()
             .add_systems(Startup, (maak_ether_camera, maak_wand_camera));
         if self.stuur_beelden {
-            app.add_systems(Update, vang.run_if(on_timer(ELKE)));
+            let vangsten = Vangsten::nieuw(app.world().resource::<Zender>());
+            app.insert_resource(vangsten).add_systems(Startup, maak_vangsten).add_systems(Update, kies_wandtempo).add_systems(Last, vang);
         }
     }
 }
@@ -60,37 +69,67 @@ struct EtherDoel(Doel);
 #[derive(Resource)]
 struct WandDoel(Doel);
 
-/// Per Monitor: hoeveel vangsten onderweg zijn, het nummer van de laatste vangst, en wat er
-/// verstuurd is. JPEG maken gebeurt naast het tekenen, dus dat deel is gedeeld.
-#[derive(Resource, Default)]
-struct Vangsten {
-    onderweg: [u8; 3],
-    nummer: [u64; 3],
-    verstuurd: [Arc<Mutex<Verstuurd>>; 3],
-}
+#[derive(Component)]
+struct Wandcamera;
 
-/// Het laatst verstuurde beeld van één Monitor.
-#[derive(Default)]
-struct Verstuurd {
-    nummer: u64,
-    vingerafdruk: Option<u64>,
-}
+/// Per Monitor de draad die er JPEG's van maakt. Eén draad per Monitor houdt de beelden op volgorde en
+/// even ver uit elkaar.
+#[derive(Resource)]
+struct Vangsten([SyncSender<Vec<u8>>; 3]);
 
-impl Verstuurd {
-    /// Of een vangst weg moet: niet als er al een nieuwere weg is (de vangsten maken hun JPEG
-    /// naast elkaar, dus een oudere kan later klaar zijn), en niet als het beeld gelijk bleef.
-    fn neem(&mut self, nummer: u64, vingerafdruk: u64) -> bool {
-        if nummer <= self.nummer {
-            return false;
-        }
-        self.nummer = nummer;
-        if self.vingerafdruk == Some(vingerafdruk) {
-            return false;
-        }
-        self.vingerafdruk = Some(vingerafdruk);
-        true
+impl Vangsten {
+    fn nieuw(zender: &Zender) -> Self {
+        Vangsten(std::array::from_fn(|i| {
+            let (werk, binnen) = std::sync::mpsc::sync_channel::<Vec<u8>>(WACHTRIJ);
+            let zender = zender.0.clone();
+            std::thread::Builder::new()
+                .name(format!("jpeg-{i}"))
+                .spawn(move || {
+                    let mut vorige = None;
+                    while let Ok(rgba) = binnen.recv() {
+                        if let Some(jpeg) = maak_jpeg(&rgba, KLEIN, &mut vorige) {
+                            zender.stuur(MONITORS[i], jpeg);
+                        }
+                    }
+                })
+                .expect("een draad voor de kleine beelden");
+            werk
+        }))
     }
 }
+
+/// Laat het beeld van dit doel teruglezen naar het geheugen.
+fn maak_leesbaar(app: &mut App, doel: &RenderTarget) {
+    let mut beelden = app.world_mut().resource_mut::<Assets<Image>>();
+    if let Some(mut beeld) = beelden.get_mut(&beeld_van(doel)) {
+        beeld.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    }
+}
+
+fn beeld_van(doel: &RenderTarget) -> Handle<Image> {
+    let RenderTarget::Image(beeld) = doel else {
+        unreachable!("het Voorbeeld tekent altijd in een beeld")
+    };
+    beeld.handle.clone()
+}
+
+/// Leest het beeld van deze Monitor terug zolang hij een [`Readback`] heeft. Bevy gebruikt daarvoor
+/// steeds dezelfde paar buffers. Een `Screenshot` maakt er elke keer nieuwe, en bij 120 per seconde
+/// liep het geheugen vol.
+#[derive(Component)]
+struct Vangst(usize);
+
+fn maak_vangsten(mut commands: Commands) {
+    for i in 0..MONITORS.len() {
+        commands.spawn(Vangst(i)).observe(
+            move |mut gelezen: On<ReadbackComplete>, vangsten: Res<Vangsten>| {
+                let _ = vangsten.0[i].try_send(std::mem::take(&mut gelezen.data));
+            },
+        );
+    }
+}
+
+const MONITORS: [Monitor; 3] = [Monitor::Voorbeeld, Monitor::Ether, Monitor::Videowand];
 
 fn maak_ether_camera(mut commands: Commands, doel: Res<EtherDoel>) {
     commands.spawn((
@@ -110,86 +149,96 @@ fn maak_wand_camera(mut commands: Commands, doel: Res<WandDoel>) {
         doel.0.0.clone(),
         bevy::camera::visibility::RenderLayers::layer(31),
         Bron::Videowand,
+        Wandcamera,
     ));
 }
 
-fn vang(
-    mut commands: Commands,
-    voorbeeld: Res<Doel>,
-    ether: Res<EtherDoel>,
-    wand: Res<WandDoel>,
-    mut vangsten: ResMut<Vangsten>,
+/// Bepaalt vóór het tekenen of de Videowand dit beeld meedoet.
+fn kies_wandtempo(
+    standen: Res<Standen>,
+    tijd: Res<Time>,
+    mut tempo: ResMut<Wandtempo>,
+    mut wand: Query<&mut Camera, With<Wandcamera>>,
+    mut klok: Local<(u64, Duration, u32)>,
 ) {
-    let doelen = [(Monitor::Voorbeeld, &voorbeeld.0), (Monitor::Ether, &ether.0.0), (Monitor::Videowand, &wand.0.0)];
-    for (i, (monitor, doel)) in doelen.into_iter().enumerate() {
-        if vangsten.onderweg[i] >= ONDERWEG {
-            continue;
+    let sinds = standen.huidig.as_ref().map_or(0, |s| s.stand.videowand.sinds);
+    if klok.0 != sinds {
+        (klok.0, klok.1) = (sinds, tijd.elapsed() + WAND_VLOT);
+    }
+    klok.2 = klok.2.wrapping_add(1);
+    tempo.overslaan = tijd.elapsed() >= klok.1 && klok.2 % WAND_DEELT != 0;
+    for mut camera in &mut wand {
+        if camera.is_active == tempo.overslaan {
+            camera.is_active = !tempo.overslaan;
         }
-        let RenderTarget::Image(beeld) = doel else {
-            unreachable!("het Voorbeeld tekent altijd in een beeld")
-        };
-        vangsten.onderweg[i] += 1;
-        vangsten.nummer[i] += 1;
-        let nummer = vangsten.nummer[i];
-        let verstuurd = vangsten.verstuurd[i].clone();
-        commands
-            .spawn(Screenshot::image(beeld.handle.clone()))
-            .observe(
-                move |vangst: On<ScreenshotCaptured>,
-                      zender: Res<Zender>,
-                      mut vangsten: ResMut<Vangsten>| {
-                    vangsten.onderweg[i] -= 1;
-                    let beeld = vangst.image.clone();
-                    let zender = zender.0.clone();
-                    let verstuurd = verstuurd.clone();
-                    AsyncComputeTaskPool::get()
-                        .spawn(async move {
-                            maak_jpeg(beeld, nummer, &verstuurd, |jpeg| {
-                                zender.stuur(monitor, jpeg)
-                            })
-                        })
-                        .detach();
-                },
-            );
     }
 }
 
-/// Maakt van een vangst een JPEG en stuurt hem, als hij weg moet ([`Verstuurd::neem`]).
-fn maak_jpeg(beeld: Image, nummer: u64, verstuurd: &Mutex<Verstuurd>, stuur: impl FnOnce(Vec<u8>)) {
-    let rgb = match beeld.try_into_dynamic() {
-        Ok(b) => b.to_rgb8(),
-        Err(e) => {
-            error!("klein beeld niet te lezen: {e}");
-            return;
+/// De Videowand alleen als hij dit beeld getekend is, de andere twee altijd.
+fn vang(
+    mut commands: Commands,
+    (voorbeeld, ether, wand): (Res<Doel>, Res<EtherDoel>, Res<WandDoel>),
+    tempo: Res<Wandtempo>,
+    vangsten: Query<(Entity, &Vangst, Has<Readback>)>,
+) {
+    for (entiteit, vangst, leest) in &vangsten {
+        let wil = MONITORS[vangst.0] != Monitor::Videowand || tempo.aan();
+        if wil && !leest {
+            let doel = [&voorbeeld.0, &ether.0.0, &wand.0.0][vangst.0];
+            commands.entity(entiteit).insert(Readback::texture(beeld_van(doel)));
+        } else if !wil && leest {
+            commands.entity(entiteit).remove::<Readback>();
         }
-    };
-    let mut h = DefaultHasher::new();
-    rgb.as_raw().hash(&mut h);
-    // Het slot blijft vast tot het beeld weg is, zodat de beelden op volgorde gaan.
-    let mut verstuurd = verstuurd.lock().expect("verstuurd");
-    if !verstuurd.neem(nummer, h.finish()) {
-        return;
     }
-    let mut jpeg = Vec::new();
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, KWALITEIT);
-    if let Err(e) = rgb.write_with_encoder(encoder) {
+}
+
+/// Een snelle vingerafdruk van de pixels: acht bytes tegelijk.
+fn vingerafdruk(bytes: &[u8]) -> u64 {
+    let (delen, rest) = bytes.as_chunks::<8>();
+    let meng = |h: u64, w: u64| (h.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+    let h = delen.iter().fold(0, |h, d| meng(h, u64::from_le_bytes(*d)));
+    rest.iter().fold(h, |h, b| meng(h, u64::from(*b)))
+}
+
+/// Maakt van een vangst een JPEG, als het beeld anders is dan het vorige.
+fn maak_jpeg(rgba: &[u8], (breedte, hoogte): (u32, u32), vorige: &mut Option<u64>) -> Option<Vec<u8>> {
+    let afdruk = vingerafdruk(rgba);
+    if vorige.replace(afdruk) == Some(afdruk) {
+        return None;
+    }
+    let mut jpeg = Vec::with_capacity(256 * 1024);
+    let mut encoder = jpeg_encoder::Encoder::new(&mut jpeg, KWALITEIT);
+    encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
+    if let Err(e) = encoder.encode(rgba, breedte as u16, hoogte as u16, jpeg_encoder::ColorType::Rgba) {
         error!("klein beeld niet te maken: {e}");
-        return;
+        return None;
     }
-    stuur(jpeg);
+    Some(jpeg)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Verstuurd;
+    use super::*;
 
     #[test]
-    fn alleen_een_nieuwer_en_ander_beeld_gaat_weg() {
-        let mut v = Verstuurd::default();
-        assert!(v.neem(1, 10), "het eerste beeld");
-        assert!(!v.neem(2, 10), "gelijk gebleven");
-        assert!(v.neem(4, 20), "veranderd");
-        assert!(!v.neem(3, 30), "ouder dan wat al weg is");
-        assert!(v.neem(5, 10), "weer veranderd");
+    fn alleen_een_ander_beeld_gaat_weg() {
+        let beeld = |kleur: u8| [kleur, 0, 0, 255].repeat(32 * 16);
+        let maat = (32, 16);
+        let mut vorige = None;
+        let jpeg = maak_jpeg(&beeld(10), maat, &mut vorige).expect("het eerste beeld");
+        assert_eq!(jpeg[..2], [0xff, 0xd8]);
+        assert!(maak_jpeg(&beeld(10), maat, &mut vorige).is_none(), "gelijk gebleven");
+        assert!(maak_jpeg(&beeld(20), maat, &mut vorige).is_some(), "veranderd");
+        assert!(maak_jpeg(&beeld(10), maat, &mut vorige).is_some(), "weer veranderd");
+    }
+
+    #[test]
+    fn de_vingerafdruk_ziet_een_andere_pixel_ook_aan_het_eind() {
+        let a = vec![7u8; 1003];
+        for plek in [0, 500, 1002] {
+            let mut b = a.clone();
+            b[plek] ^= 1;
+            assert_ne!(vingerafdruk(&a), vingerafdruk(&b), "{plek}");
+        }
     }
 }

@@ -1,7 +1,7 @@
 // Toon, Bijwerken, Uit beeld, Kleur uit, Alles uit en Camera/Stoelbeeld-lagen: dezelfde handelingen
 // voor knoppen en sneltoetsen (ADR 0005).
 import { meerderheidSlaatOm } from "../coalitie/coalitie.ts";
-import { graphicTekst, nieuwereCijfers, sjabloonId, sjabloonNaam } from "../graphic.ts";
+import { graphicTekst, nieuwereCijfers, sjabloonNaam } from "../graphic.ts";
 import { kanVolledig } from "./ar.ts";
 import { biedHerstel, herstel } from "./herstel.ts";
 import { geldendSjabloon, gewijzigdSjabloon } from "../vormgeving/sjablonen.ts";
@@ -32,8 +32,9 @@ export function klaarStaatInBeeld(s: Stand): boolean {
 
 function zelfdeSjabloon(s: Stand): boolean {
   const kopie = s.ether?.sjabloon;
-  const nu = s.klaar && geldendSjabloon(s.sjablonen, sjabloonId(s.klaar.graphic));
-  return !kopie || (!!nu && !gewijzigdSjabloon(kopie, nu));
+  // een Sjabloon dat de omroep niet kan bewerken, zoals Provincie in staven, verandert nooit
+  const nu = kopie && geldendSjabloon(s.sjablonen, kopie.id);
+  return !kopie || !nu || !gewijzigdSjabloon(kopie, nu);
 }
 
 export function kanBijwerken(s: Stand): boolean {

@@ -235,3 +235,18 @@ fn een_losse_laag_of_overgang_maakt_een_take_van_dezelfde_graphic_ongeldig() {
         assert_eq!(p.stand, voor);
     }
 }
+
+#[test]
+fn een_rustige_beweging_door_de_zaal_vloeit_over_naar_haar_eerste_beeld() {
+    for letter in ["zaal-veeg", "zaal-bovenaf", "coalitie-langs", "paneel-indalen"] {
+        let mut p = Proef::nieuw();
+        p.doe(Opdracht::KiesStandpunt { letter: letter.into(), knip: false }).unwrap();
+        assert!(p.stand.camera.knip, "{letter} zwaait niet eerst snel naar het beginpunt");
+        assert!(p.stand.camera.overvloei_sinds > 0, "{letter} vloeit zacht over");
+        let voor = p.stand.camera.overvloei_sinds;
+        p.doe(Opdracht::KiesStandpunt { letter: "A".into(), knip: false }).unwrap();
+        assert!(!p.stand.camera.knip, "terug naar een vaste camera rijdt hij");
+        p.doe(Opdracht::KiesStandpunt { letter: letter.into(), knip: true }).unwrap();
+        assert_eq!(p.stand.camera.overvloei_sinds, voor, "Knippen blijft knippen");
+    }
+}

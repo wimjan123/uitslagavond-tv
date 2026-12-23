@@ -1,6 +1,7 @@
 // Videowand-lade (#74): slide-over vanuit de Videowand-pil rechts in de transportbalk. Live
 // voorbeeld van het eigen beeld van de wand, standkeuze, Vergrendel aanraking en Stuur Preview
 // naar Videowand. De wand zelf heeft geen grote menu's; hier stuurt de Regie haar.
+import { LiveBeeld } from "../regie/LiveBeeld";
 import { ImageOff, Lock, LockOpen, Send, Tv, X } from "lucide-react";
 import { useBeelden, useRegie } from "../regie/regie";
 import {
@@ -41,7 +42,7 @@ export function VideowandLade({ opSluit }: { opSluit: () => void }) {
           <figure className="wand-voorbeeld">
             <div className={`wand-beeld${status.vergrendeld ? " is-vergrendeld" : ""}`}>
               {beeld ? (
-                <img src={beeld} alt={`Videowand: ${status.samenvatting}`} draggable={false} />
+                <LiveBeeld monitor="Videowand" alt={`Videowand: ${status.samenvatting}`} />
               ) : (
                 <div className="wand-leeg">
                   <ImageOff size={18} />

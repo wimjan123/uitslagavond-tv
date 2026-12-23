@@ -206,6 +206,7 @@ impl Server {
         });
         tokio::spawn(camera_lus(gedeeld.clone()));
         tokio::spawn(vergeet_weigeringen(gedeeld.clone()));
+        tokio::spawn(loop_ronde(gedeeld.clone()));
         gamepad::volg(gedeeld.clone());
 
 
@@ -399,6 +400,29 @@ struct Renderers {
 }
 
 /// Haalt elke seconde de geweigerde Renderers weg die het niet meer proberen.
+/// Zet bij een lopend Provincierondje de volgende Provincie live zodra haar tijd om is.
+async fn loop_ronde(g: Arc<Gedeeld>) {
+    let mut gestopt = g.gestopt.clone();
+    let mut klok = tokio::time::interval(Duration::from_millis(100));
+    klok.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let standen = g.uitzending.subscribe();
+    let afzender = Afzender::Knop { naam: "Provincierondje".into() };
+    loop {
+        tokio::select! {
+            _ = gestopt.changed() => return,
+            _ = klok.tick() => {}
+        }
+        let nu = u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(0);
+        let om = standen.borrow().stand.ronde.is_om(nu);
+        if let Some(index) = om
+            && let Err(e) = g.voer_uit(&afzender, &Opdracht::RondeVerder { index }).await
+        {
+            tracing::warn!("het provincierondje stopt: {e}");
+            let _ = g.voer_uit(&afzender, &Opdracht::StopRonde).await;
+        }
+    }
+}
+
 async fn vergeet_weigeringen(g: Arc<Gedeeld>) {
     let mut gestopt = g.gestopt.clone();
     let mut klok = tokio::time::interval(Duration::from_secs(1));
@@ -701,6 +725,7 @@ async fn conceptbeeld(
                 gedeeld::sjabloon::Inhoud::Tekst { tekst, .. } => ("Tekst", tekst.clone()),
                 gedeeld::sjabloon::Inhoud::Getal { waarde, .. } => ("Getal", waarde.tekst()),
                 gedeeld::sjabloon::Inhoud::Lijn { .. } => ("Lijn", String::new()),
+                gedeeld::sjabloon::Inhoud::Glasplaten { .. } => ("Glasplaten", String::new()),
                 gedeeld::sjabloon::Inhoud::Zetelbalk { .. } => ("Zetelbalk", String::new()),
                 gedeeld::sjabloon::Inhoud::Uitslaggrafiek { .. } => ("Uitslaggrafiek", String::new()),
                 gedeeld::sjabloon::Inhoud::Partijlogo { kort, .. } => ("Partijlogo", kort.clone()),

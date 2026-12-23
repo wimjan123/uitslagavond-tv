@@ -23,6 +23,8 @@ mod beeld;
 mod bestanden;
 mod blokken;
 mod camera;
+mod gelijke_tred;
+mod glasplaten;
 mod graphic;
 mod kabinetsteller;
 mod kaart;
@@ -127,6 +129,10 @@ struct Opties {
     /// Standaard `~/.cache/uitslagavond-tv/bestanden`.
     #[arg(long, env = "UITSLAGAVOND_KOPIE")]
     kopie: Option<PathBuf>,
+    /// Hoeveel beelden per seconde hij zonder venster tekent. Zet dit laag voor een Ether waar niemand
+    /// naar kijkt, zoals bij oefenen op één pc: dan houdt het Voorbeeld de videokaart voor zich.
+    #[arg(long)]
+    tempo: Option<f64>,
     /// Randloos volledig scherm, zonder muispijl, op de monitor van `--monitor` (beeldmachine).
     #[arg(long, conflicts_with = "zonder_venster")]
     volledig_scherm: bool,
@@ -208,6 +214,7 @@ pub fn maak_app(i: &Instelling) -> App {
         bestanden::BestandenPlugin { kopie: i.kopie.clone(), bron: i.bron.clone() },
         beeld::BeeldPlugin,
         graphic::GraphicPlugin,
+        glasplaten::GlasplatenPlugin,
         zaal::ZaalPlugin { map: zaal },
         kaart::KaartPlugin,
         videowand::VideowandPlugin { aanraking: i.rol == Rol::Videowand },
@@ -260,7 +267,12 @@ fn main() -> AppExit {
     if let Some(seconden) = o.meet {
         app.set_runner(meting::runner(Duration::from_secs(seconden), o.uitslag));
     } else if zonder_venster {
-        app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 50.0)));
+        // het Voorbeeld staat op gewone beeldschermen van 60 Hz, de Ether is 50 beelden per seconde
+        let tempo = o.tempo.unwrap_or(if rol == Rol::Voorbeeld { voorbeeld::PER_SECONDE } else { 50.0 }).max(0.2);
+        app.add_plugins((
+            ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / tempo)),
+            gelijke_tred::GelijkeTredPlugin,
+        ));
     }
     if rol == Rol::Voorbeeld {
         // met --beeld of --reeks vangt de opname het beeld, niet het Voorbeeld zelf

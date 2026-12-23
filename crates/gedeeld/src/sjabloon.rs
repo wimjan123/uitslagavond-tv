@@ -740,6 +740,15 @@ pub enum Bloksoort {
         #[serde(default = "honderd")]
         dekking: u8,
     },
+    /// Glasplaten die in de diepte langzaam ronddraaien, in de kleur van het Blok en met `dekking` in
+    /// procent. Bij Erin tuimelen ze op hun plek. `vervaag_rechts`: over zoveel procent van de
+    /// breedte lopen ze rechts weg, zoals een waas.
+    Glasplaten {
+        #[serde(default = "honderd")]
+        dekking: u8,
+        #[serde(default)]
+        vervaag_rechts: u8,
+    },
     /// Het programmalogo uit de Stijl, met `dekking` in procent. Zonder beeld: de tekst van het
     /// programmalogo in `letter`.
     Programmalogo {
@@ -1041,6 +1050,7 @@ impl Bloksoort {
             Bloksoort::Vlak { .. }
             | Bloksoort::Partijlogo { .. }
             | Bloksoort::Lijn { .. }
+            | Bloksoort::Glasplaten { .. }
             | Bloksoort::Afbeelding { .. } => None,
         }
     }
@@ -1322,6 +1332,8 @@ impl IngevuldBlok {
         match &self.inhoud {
             Inhoud::Tekst { tekst, .. } => !tekst.trim().is_empty(),
             Inhoud::Kabinetsteller { kamers, .. } => !kamers.is_empty(),
+            // versiering in de diepte: daar hoeft niets voor te wijken
+            Inhoud::Glasplaten { .. } => false,
             Inhoud::Vlak { dekking, verloop, rand, .. } => *dekking > 0 || verloop.is_some() || rand.is_some(),
             _ => true,
         }
@@ -1417,6 +1429,11 @@ pub enum Inhoud {
         tekst: String,
         tekstletter: String,
         tekstgrootte: u16,
+    },
+    /// Zie [`Bloksoort::Glasplaten`].
+    Glasplaten {
+        dekking: u8,
+        vervaag_rechts: u8,
     },
     Lijn {
         dekking: u8,
@@ -2439,6 +2456,9 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
             }
         }
         Bloksoort::Lijn { dekking } => Inhoud::Lijn { dekking: *dekking },
+        Bloksoort::Glasplaten { dekking, vervaag_rechts } => {
+            Inhoud::Glasplaten { dekking: (*dekking).min(100), vervaag_rechts: (*vervaag_rechts).min(100) }
+        }
         Bloksoort::Partijlabels { letter, naamletter, grootte, kaartjes } => Inhoud::Partijlabels {
             labels: partijlabels(i, set(), cijfers),
             letter: letter.in_stijl(stijl),

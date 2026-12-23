@@ -27,7 +27,15 @@ pub struct SchilPlugin;
 impl Plugin for SchilPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Kant>()
-            .add_systems(Update, (splits_af, kies_kant).chain());
+            .init_resource::<crate::camera::Cameraplekken>()
+            .init_resource::<crate::beeld::OvervloeiStand>()
+            .add_systems(Update, (splits_af, kies_kant).chain())
+            .add_systems(
+                PostUpdate,
+                verberg_zaal
+                    .after(crate::camera::ZetCamera)
+                    .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
+            );
     }
 }
 
@@ -159,18 +167,37 @@ fn splits_af(
     }
 }
 
+/// Ligt de Kaart of de studio helemaal over een beeld, dan hoeft de camera de Zaal niet te tekenen. Na
+/// [`crate::camera::ZetCamera`], zodat de Zaal er bij een knip in hetzelfde beeld weer is.
+fn verberg_zaal(
+    plekken: Res<crate::camera::Cameraplekken>,
+    overvloei: Res<crate::beeld::OvervloeiStand>,
+    mut cameras: Query<(&mut RenderLayers, &crate::graphic::Bron), With<ZietSchil>>,
+) {
+    use gedeeld::kaart::Wereld;
+    for (mut lagen, bron) in &mut cameras {
+        let wereld = plekken.voor(*bron).map_or(Wereld::Zaal, |p| p.wereld);
+        let te_zien = match bron {
+            crate::graphic::Bron::Ether => overvloei.zaal_te_zien(wereld),
+            _ => wereld == Wereld::Zaal,
+        };
+        if !te_zien {
+            lagen.set_if_neq(RenderLayers::none());
+        }
+    }
+}
+
 /// Kiest per beeld de kant van de camera's en zet daar de delen, de losse schil en de lagen van
 /// elke camera naar.
 fn kies_kant(
     profiel: Res<crate::zaal::Profiel>,
-    mut commands: Commands,
-    camera: Query<(Entity, &GlobalTransform, Option<&RenderLayers>, Option<&crate::graphic::Bron>), With<ZietSchil>>,
+    mut camera: Query<(&GlobalTransform, &mut RenderLayers, Option<&crate::graphic::Bron>), With<ZietSchil>>,
     mut delen: Query<(&Gesplitst, &mut Mesh3d, &mut Visibility)>,
     mut zicht: Query<&mut Visibility, Without<Gesplitst>>,
     mut kant_nu: ResMut<Kant>,
 ) {
     let mut plekken = Vec::new();
-    for (e, plek, lagen, bron) in &camera {
+    for (plek, mut lagen, bron) in &mut camera {
         let b = profiel.0.schil.bevat(plek.translation().to_array());
         plekken.push(b);
         let stoellaag = match bron {
@@ -182,9 +209,7 @@ fn kies_kant(
         } else {
             RenderLayers::from_layers(&[0, SCHIL_LAAG, stoellaag])
         };
-        if lagen != Some(&nodig) {
-            commands.entity(e).insert(nodig);
-        }
+        lagen.set_if_neq(nodig);
     }
     let k = kant(plekken);
     kant_nu.set_if_neq(k);

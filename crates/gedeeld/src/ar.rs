@@ -16,9 +16,8 @@ use ts_rs::TS;
 use crate::camera::{CameraOvergang, Camerastand, NaAankomst, OvergangSoort, Standpunt};
 use crate::cijfers::Partij;
 use crate::kaart::Wereld;
-use crate::kaartbeeld::Kaartbeeld;
 use crate::onderdeel::Onderdeel;
-use crate::{Herkomst, Opdracht, Stand, Uitzendmodus, Weigering};
+use crate::{Herkomst, Stand, Uitzendmodus, Weigering};
 
 /// Wat er op het AR-paneel staat. De kleuren en Zetels volgen steeds de laatste cijfers, zoals bij
 /// het Kaartbeeld.
@@ -100,6 +99,28 @@ pub enum Studiobeweging {
     Uit,
 }
 
+/// Hoe snel een vaste studiocamera zoomt.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[ts(export)]
+pub enum Studiotempo {
+    /// Bijna niet te zien.
+    Rustig,
+    #[default]
+    Gewoon,
+    Vlot,
+}
+
+impl Studiotempo {
+    /// Hoeveel het beeld per seconde groter of kleiner wordt.
+    fn per_s(self) -> f32 {
+        match self {
+            Studiotempo::Rustig => 0.0035,
+            Studiotempo::Gewoon => 0.006,
+            Studiotempo::Vlot => 0.012,
+        }
+    }
+}
+
 /// De virtuele studio die de server uit het Studiopakket las.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
 #[ts(export)]
@@ -118,6 +139,9 @@ pub struct Studio {
     /// Wat de vaste camera's doen zolang ze in beeld zijn.
     #[serde(default)]
     pub beweging: Studiobeweging,
+    /// Hoe snel de vaste camera's zoomen.
+    #[serde(default)]
+    pub tempo: Studiotempo,
     /// De camera waar de Ether het laatst stond: daar gaat hij heen vanaf de Kaart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -151,7 +175,7 @@ impl Studio {
             stand: s.stand,
             // de studio bestaat alleen vanaf zijn camera's: ertussen is niets om doorheen te bewegen
             overgang: CameraOvergang { soort: OvergangSoort::Knippen, ..CameraOvergang::default() },
-            na_aankomst: NaAankomst::Statief { overscan: s.overscan, beweging: self.beweging },
+            na_aankomst: NaAankomst::Statief { overscan: s.overscan, beweging: self.beweging, tempo: self.tempo },
             wereld: Wereld::Studio,
             provincie: None,
         });
@@ -185,9 +209,6 @@ pub fn camera_van_sleutel(letter: &str) -> Option<u16> {
     letter.strip_prefix("camera-")?.parse().ok()
 }
 
-/// Hoeveel het beeld per seconde groter of kleiner wordt als de studiocamera zoomt. Zo langzaam
-/// dat je de beweging voelt en niet ziet beginnen.
-const ZOOM_PER_S: f32 = 0.006;
 /// Zo lang doet de zoom over op gang komen, en over uitlopen, in seconden.
 const ZOOM_ZACHT_S: f32 = 3.0;
 /// Hoeveel krapper dan zijn vaste kader de camera hooguit inzoomt.
@@ -210,7 +231,7 @@ fn gezoomd(s: f32, duur: f32) -> f32 {
 
 /// De zoom van een studiocamera vanaf `van`: hoe ver hij gaat (als logaritme van de beeldmaat, zodat
 /// het tempo gelijk blijft), en hoe lang dat duurt in seconden.
-fn studiozoom(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging) -> (f32, f32) {
+fn studiozoom(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging, tempo: Studiotempo) -> (f32, f32) {
     let half = |s: Camerastand| (s.beeldhoek / 2.0).tan();
     let nu = (half(van) / half(vast)).ln();
     let weg = match beweging {
@@ -218,19 +239,19 @@ fn studiozoom(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Stud
         Studiobeweging::In => (-ZOOM_IN.ln() - nu).min(0.0),
         Studiobeweging::Uit => (zoom_uit(overscan).ln() - nu).max(0.0),
     };
-    let duur = if weg == 0.0 { 0.0 } else { (weg.abs() / ZOOM_PER_S + ZOOM_ZACHT_S).max(2.0 * ZOOM_ZACHT_S) };
+    let duur = if weg == 0.0 { 0.0 } else { (weg.abs() / tempo.per_s() + ZOOM_ZACHT_S).max(2.0 * ZOOM_ZACHT_S) };
     (weg, duur)
 }
 
 /// Hoeveel seconden een studiocamera vanaf `van` beweegt. Daarna staat hij stil.
-pub fn studiobeweging_duur(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging) -> f32 {
-    studiozoom(vast, overscan, van, beweging).1
+pub fn studiobeweging_duur(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging, tempo: Studiotempo) -> f32 {
+    studiozoom(vast, overscan, van, beweging, tempo).1
 }
 
 /// Waar een studiocamera staat die `s` seconden geleden vanaf `van` aan zijn beweging begon
 /// ([`NaAankomst::Statief`]). `vast` is zijn kader uit het Studiopakket.
-pub fn studiobeweging(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging, s: f32) -> Camerastand {
-    let (weg, duur) = studiozoom(vast, overscan, van, beweging);
+pub fn studiobeweging(vast: Camerastand, overscan: f32, van: Camerastand, beweging: Studiobeweging, tempo: Studiotempo, s: f32) -> Camerastand {
+    let (weg, duur) = studiozoom(vast, overscan, van, beweging, tempo);
     if duur == 0.0 {
         return van;
     }
@@ -273,9 +294,9 @@ impl Stand {
     /// Koppelt de studio uit het Studiopakket, of haalt hem weg.
     pub fn gebruik_studio(&mut self, studio: Option<Studio>) {
         // wat de Regie aanzette, blijft na een herstart aan
-        let (beweging, ledwand_aan, laatste_camera) =
-            self.studio.as_ref().map_or_else(Default::default, |s| (s.beweging, s.ledwand_aan, s.laatste_camera.clone()));
-        self.studio = studio.map(|s| Studio { beweging, ledwand_aan: ledwand_aan && s.ledwand.is_some(), laatste_camera, ..s });
+        let (beweging, tempo, ledwand_aan, laatste_camera) =
+            self.studio.as_ref().map_or_else(Default::default, |s| (s.beweging, s.tempo, s.ledwand_aan, s.laatste_camera.clone()));
+        self.studio = studio.map(|s| Studio { beweging, tempo, ledwand_aan: ledwand_aan && s.ledwand.is_some(), laatste_camera, ..s });
         self.ververs_studiostandpunten();
         let weg = |s: &Stand, l: &str| (l.starts_with("studio-") || camera_van_sleutel(l).is_some()) && s.standpunt(l).is_none();
         if self.camera.klaar_standpunt.as_deref().is_some_and(|l| weg(self, l)) {
@@ -319,51 +340,10 @@ impl Stand {
         Ok(())
     }
 
-    /// Wisselt tussen het AR-paneel en dezelfde inhoud in volledig beeld, in één keer live. Alles
-    /// gaat op een kopie, zodat een weigering halverwege niets verandert.
-    pub(crate) fn zet_ar_volledig(&mut self, aan: bool, h: &Herkomst) -> Result<(), Weigering> {
-        let wereld = self.wereld_van(&self.camera.standpunt);
-        let mut nu = self.clone();
-        // de sprong hoort bij Bewegen; een gekozen Fade of Knippen geldt voor Take
-        nu.camera.overgang = None;
-        if aan {
-            if wereld != Wereld::Studio {
-                return Err(Weigering::GeenArLive);
-            }
-            let provincie = match self.ether_ar {
-                Some(Arbeeld::Provincie { provincie }) => Some(provincie),
-                _ => None,
-            };
-            nu.pas_opdracht_toe(&Opdracht::ZetProvincieKlaar { provincie }, h)?;
-            // het paneel kleurt altijd de grootste Partij
-            nu.klaar_kaartbeeld = Some(Kaartbeeld { labels: provincie.is_none(), legenda: provincie.is_none(), ..Kaartbeeld::default() });
-        } else {
-            if wereld != Wereld::Kaart {
-                return Err(Weigering::GeenKaartLive);
-            }
-            let ar = match self.standpunt(&self.camera.standpunt).and_then(|s| s.provincie) {
-                Some(provincie) => Arbeeld::Provincie { provincie },
-                None => Arbeeld::Nederland,
-            };
-            nu.wis_klaar();
-            nu.zet_ar_klaar(ar, None)?;
-        }
-        nu.pas_opdracht_toe(&Opdracht::Toon { versie: None }, h)?;
-        nu.camera.overgang = self.camera.overgang;
-        if self.kan_tonen() {
-            nu.klaar.clone_from(&self.klaar);
-            nu.klaar_ar = self.klaar_ar;
-            nu.klaar_kaartbeeld.clone_from(&self.klaar_kaartbeeld);
-            nu.klaar_stoelbeeld.clone_from(&self.klaar_stoelbeeld);
-            nu.klaar_stoelkleuren.clone_from(&self.klaar_stoelkleuren);
-            nu.camera.klaar_standpunt.clone_from(&self.camera.klaar_standpunt);
-        }
-        *self = nu;
-        Ok(())
-    }
-
-    pub(crate) fn zet_studiobeweging(&mut self, beweging: Studiobeweging, h: &Herkomst) -> Result<(), Weigering> {
-        self.studio.as_mut().ok_or(Weigering::GeenStudio)?.beweging = beweging;
+    pub(crate) fn zet_studiobeweging(&mut self, beweging: Studiobeweging, tempo: Option<Studiotempo>, h: &Herkomst) -> Result<(), Weigering> {
+        let studio = self.studio.as_mut().ok_or(Weigering::GeenStudio)?;
+        studio.beweging = beweging;
+        studio.tempo = tempo.unwrap_or(studio.tempo);
         self.ververs_studiostandpunten();
         // de camera in de Ether begint meteen, vanaf het kader waar hij nu staat
         if self.wereld_van(&self.camera.standpunt) == Wereld::Studio {

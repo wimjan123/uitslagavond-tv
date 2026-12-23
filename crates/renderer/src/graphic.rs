@@ -748,6 +748,7 @@ fn animeer(
     mut tellers: Query<(&mut Teller, &mut Text)>,
     mut verlopen: Query<(&Verloopdeel, &mut BackgroundGradient)>,
     mut randen: Query<(&Randkleur, &mut BorderColor)>,
+    mut platenvelden: Query<&mut crate::glasplaten::Platenveld>,
 ) {
     let dt = tijd.delta_secs();
     let schaal = schaal.map_or(1.0, |s| s.0);
@@ -875,6 +876,10 @@ fn animeer(
                 for d in std::iter::once(*k).chain(kinderen.iter_descendants(*k)) {
                     if let Ok((v, mut g)) = verlopen.get_mut(d) {
                         g.set_if_neq(v.bij(dekking));
+                    }
+                    if let Ok(mut veld) = platenvelden.get_mut(d) {
+                        veld.zichtbaar = dekking;
+                        veld.weg = kaart.fase == Fase::Eruit;
                     }
                     if let Ok((r, mut rand)) = randen.get_mut(d) {
                         rand.set_if_neq(BorderColor::all(r.0.with_alpha(r.0.alpha() * dekking)));

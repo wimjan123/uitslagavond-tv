@@ -1,3 +1,4 @@
+import { LiveBeeld } from "../regie/LiveBeeld";
 import { projecteerStoelen } from "../regie/uitzendmodus";
 // Privé-Conceptbeeld (16:9) over het echte 3D-Zaalbeeld uit de server (/api/zaalbeeld) of de
 // live Preview-stream. Gebruikt de echte Rust-blokberekening (/api/conceptbeeld) zonder ooit de
@@ -42,7 +43,7 @@ export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "C
       actief = false;
       if (gemaakt) URL.revokeObjectURL(gemaakt);
     };
-  }, [beelden.Ether !== null]);
+  }, [beelden.Ether]);
 
   // Privé server-validatie + stoelkleuren voor Stoelbeeld
   useEffect(() => {
@@ -65,7 +66,8 @@ export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "C
     };
   }, [JSON.stringify(graphic), JSON.stringify(stoelbeeld), sjabloon?.id, JSON.stringify(stijl)]);
 
-  const bg = zaalUrl ?? beelden.Ether ?? beelden.Voorbeeld;
+  const monitor = beelden.Ether ? "Ether" as const : beelden.Voorbeeld ? "Voorbeeld" as const : null;
+  const bg = !!zaalUrl || !!monitor;
   const kleuren = stijl?.kleuren ?? stand?.stijl.kleuren;
   const plattegrond = stand?.zaalplattegrond;
   const getekendeStoelen = plattegrond
@@ -75,7 +77,7 @@ export function ConceptCanvas({ graphic, stoelbeeld, sjabloon, stijl, label = "C
   return (
     <div className="concept-box">
       <span className="concept-tag">{label}</span>
-      {bg && <img className="concept-bg-img" src={bg} alt="" draggable={false} />}
+      {zaalUrl ? <img className="concept-bg-img" src={zaalUrl} alt="" draggable={false} /> : monitor && <LiveBeeld monitor={monitor} className="concept-bg-img" />}
 
       {/* Als alleen een Stoelbeeld actief is, tonen we de stoelkleuren over de Zaal */}
       {!graphic && stoelkleuren.length > 0 && (

@@ -26,6 +26,9 @@ use crate::{Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Monit
 
 /// Hoe lang de volger hooguit op de server wacht voordat hij kijkt of er beelden weg moeten.
 const WACHTEN: Duration = Duration::from_millis(20);
+/// Het Voorbeeld verstuurt tientallen beelden per seconde. Wacht hij langer op de server, dan gaan die in
+/// schokken weg.
+const WACHTEN_VOORBEELD: Duration = Duration::from_millis(2);
 /// Hoe lang een Opdracht mag wachten op een verbinding. Een tik van een paar seconden geleden
 /// hoort niet alsnog in beeld te komen.
 const OPDRACHT_GELDIG: Duration = Duration::from_secs(2);
@@ -247,7 +250,9 @@ fn verbinding(
     );
     let (mut ws, _) = tungstenite::connect(verzoek).map_err(|e| e.to_string())?;
     if let MaybeTlsStream::Plain(s) = ws.get_mut() {
-        s.set_read_timeout(Some(WACHTEN))
+        let wachten = if matches!(afzender, Afzender::Renderer { rol: Rol::Voorbeeld, .. }) { WACHTEN_VOORBEELD } else { WACHTEN };
+        s.set_nodelay(true).map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(wachten))
             .map_err(|e| e.to_string())?;
     }
     stuur(&mut ws, &BerichtAanServer::Hallo { afzender: afzender.clone() })?;

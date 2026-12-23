@@ -1,6 +1,6 @@
 //! AR in de virtuele studio: klaarzetten, Take, een andere camera en weer weg.
 
-use gedeeld::ar::{Arbeeld, LEDWAND_PX, Studio, Studiobeweging, camera_van_sleutel, op_statief, studiobeweging, studiobeweging_duur};
+use gedeeld::ar::{Arbeeld, LEDWAND_PX, Studio, Studiobeweging, Studiotempo, camera_van_sleutel, op_statief, studiobeweging, studiobeweging_duur};
 use gedeeld::camera::{Camerastand, NaAankomst};
 use gedeeld::cijfers::Invoer;
 use gedeeld::kaart::{NEDERLAND, SPRONG_MS, WERELDWISSEL_OVERVLOEI_MS, Wereld};
@@ -159,8 +159,8 @@ fn de_studiocamera_blijft_op_zijn_plek_en_binnen_het_beeld() {
 fn de_studiocamera_zoomt_langzaam_een_kant_op_en_blijft_dan_staan() {
     for s in studio().standen {
         for (beweging, richting) in [(Studiobeweging::In, -1.0), (Studiobeweging::Uit, 1.0)] {
-            let duur = studiobeweging_duur(s.stand, s.overscan, s.stand, beweging);
-            let op = |t: f32| studiobeweging(s.stand, s.overscan, s.stand, beweging, t);
+            let duur = studiobeweging_duur(s.stand, s.overscan, s.stand, beweging, Studiotempo::Gewoon);
+            let op = |t: f32| studiobeweging(s.stand, s.overscan, s.stand, beweging, Studiotempo::Gewoon, t);
             assert!((8.0..40.0).contains(&duur), "{duur}");
             assert_eq!(op(0.0), s.stand, "begint in het vaste kader");
             assert_eq!(op(duur + 60.0), op(duur), "blijft staan");
@@ -177,20 +177,20 @@ fn de_studiocamera_zoomt_langzaam_een_kant_op_en_blijft_dan_staan() {
                 assert!(binnen(s.stand, s.overscan, z));
             }
         }
-        assert_eq!(studiobeweging(s.stand, s.overscan, s.stand, Studiobeweging::Stil, 9.0), s.stand);
+        assert_eq!(studiobeweging(s.stand, s.overscan, s.stand, Studiobeweging::Stil, Studiotempo::Gewoon, 9.0), s.stand);
     }
 }
 
 #[test]
 fn een_andere_beweging_begint_waar_de_studiocamera_is() {
     let s = &studio().standen[0];
-    let halverwege = studiobeweging(s.stand, s.overscan, s.stand, Studiobeweging::In, 10.0);
+    let halverwege = studiobeweging(s.stand, s.overscan, s.stand, Studiobeweging::In, Studiotempo::Gewoon, 10.0);
     for beweging in [Studiobeweging::Stil, Studiobeweging::In, Studiobeweging::Uit] {
-        let verder = studiobeweging(s.stand, s.overscan, halverwege, beweging, 0.0);
+        let verder = studiobeweging(s.stand, s.overscan, halverwege, beweging, Studiotempo::Gewoon, 0.0);
         assert!((verder.beeldhoek - halverwege.beeldhoek).abs() < 1e-6, "{beweging:?}");
     }
     // vanuit elk kader eindigt hij op dezelfde plek
-    let einde = |van| studiobeweging(s.stand, s.overscan, van, Studiobeweging::Uit, 999.0).beeldhoek;
+    let einde = |van| studiobeweging(s.stand, s.overscan, van, Studiobeweging::Uit, Studiotempo::Gewoon, 999.0).beeldhoek;
     assert!((einde(halverwege) - einde(s.stand)).abs() < 1e-5);
 }
 
@@ -199,7 +199,7 @@ fn een_beweging_kiezen_geldt_ook_voor_de_camera_van_live() {
     let mut p = Proef::nieuw();
     p.take(Arbeeld::Nederland, Some("studio-6"));
     let sinds = p.0.camera.sinds;
-    p.doe(Opdracht::ZetStudiobeweging { beweging: Studiobeweging::In }).unwrap();
+    p.doe(Opdracht::ZetStudiobeweging { beweging: Studiobeweging::In, tempo: None }).unwrap();
     assert!(p.0.camera.sinds > sinds && p.0.ether_ar.is_some());
     assert!(matches!(p.0.standpunt("studio-6").unwrap().na_aankomst, NaAankomst::Statief { beweging: Studiobeweging::In, .. }));
     // na een herstart van de server blijft de keuze staan
@@ -231,7 +231,7 @@ fn een_camera_met_bewegend_beeld_gaat_live_zoals_een_vaste() {
     assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (Some(NH), "camera-1"));
     assert_eq!((camera_van_sleutel("camera-1"), camera_van_sleutel("studio-6")), (Some(1), None));
     // de tracking bepaalt de stand: vanzelf bewegen is er alleen voor de vaste camera's
-    p.doe(Opdracht::ZetStudiobeweging { beweging: Studiobeweging::In }).unwrap();
+    p.doe(Opdracht::ZetStudiobeweging { beweging: Studiobeweging::In, tempo: None }).unwrap();
     assert_eq!(p.0.standpunt("camera-1").unwrap().na_aankomst, NaAankomst::Stil);
     // zonder dat pakket blijft Live niet op een camera staan die er niet meer is
     p.0.gebruik_studio(Some(Studio { cameras: Vec::new(), ..studio() }));

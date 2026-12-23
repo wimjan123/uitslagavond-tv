@@ -44,6 +44,8 @@ use crate::volging::Standen;
 
 const LAAG_ETHER: usize = 14;
 const LAAG_KLAAR: usize = 15;
+/// Zoveel beelden tekent een nieuwe studio mee zonder dat je haar ziet.
+const WARM: u8 = 20;
 
 /// Hoe hoog het paneel is ten opzichte van zijn breedte.
 const VERHOUDING: f32 = 1.12;
@@ -450,6 +452,8 @@ struct Arset {
     /// Het studiobeeld waar bij de sprong de scherven overheen schuiven, en wat `achter` nu toont.
     achter_sprong: Handle<Studiobeeld>,
     achter_nu: Option<Handle<Studiobeeld>>,
+    /// Hoeveel beelden er al getekend zijn, tot [`WARM`].
+    warm: u8,
     /// Waar het paneel in de studio staat.
     paneelplek: Transform,
     /// De laatste camera op de Kaart met de Provincie die dan omhoog staat: daar vliegt het land heen,
@@ -721,6 +725,7 @@ fn bouw_ar(
             vlucht,
             achter_sprong: platen.add(leeg(&mut beelden, Rol3d::Achtergrond)),
             achter_nu: None,
+            warm: 0,
             paneelplek: Transform::default(),
             kaartcamera: None,
             paneel,
@@ -893,9 +898,9 @@ fn kadreer(ar: Arbeeld, b: f32, h: f32) -> (Vec3, f32, Vec2) {
         Arbeeld::Provincie { provincie } => (
             indeling().provincies.iter().find(|p| p.code == provincie).map_or(indeling().bbox, |p| p.bbox),
             // links, onder de kop: x, y van het midden, breedte en hoogte als deel van het paneel
-            [-0.16, 0.41, 0.60, 0.74],
+            [-0.15, 0.42, 0.56, 0.68],
         ),
-        _ => (indeling().bbox, [0.10, 0.44, 0.78, 0.84]),
+        _ => (indeling().bbox, [0.07, 0.42, 0.74, 0.76]),
     };
     let ([x0, z1], [x1, z0]) = (naar_kaart([bbox[0], bbox[1]]), naar_kaart([bbox[2], bbox[3]]));
     let schaal = (vak[2] * b / (x1 - x0)).min(vak[3] * h / (z1 - z0));
@@ -933,7 +938,7 @@ fn vlucht(
     let zwaai = (std::f32::consts::PI * f).sin();
     let diepte = -a.z * (0.35f32.ln() * f).exp();
     let groei = 0.35 * a.z / k.z / schaal;
-    let maat = (groei.ln() * f).exp();
+    let maat = (paneel.scale.x.ln() * (1.0 - f) + groei.ln() * f).exp();
     let rek = 1.0 + (tan_van / tan_naar - 1.0) * f;
     let plek = begin.lerp(eind, f) + Vec2::Y * 0.05 * zwaai;
     let draai = (studio.rotation.inverse() * paneel.rotation)
@@ -991,10 +996,13 @@ fn werk_ar_bij(
             }
         }
         for camera in [set.camera, set.tekst_camera, set.spiegelcamera] {
+            // een nieuwe studio tekent een paar beelden mee als je haar nog niet ziet, zodat de eerste Take
+            // niet hapert
+            let aan = dekking > 0.0 || (ps && set.warm < WARM);
             if let Ok((mut c, ..)) = cameras.get_mut(camera)
-                && c.is_active != (dekking > 0.0)
+                && c.is_active != aan
             {
-                c.is_active = dekking > 0.0;
+                c.is_active = aan;
             }
         }
         // zonder studiobeeld is alles bij de sprong doorzichtig: daar ligt de Kaart onder
@@ -1004,8 +1012,33 @@ fn werk_ar_bij(
                 c.clear_color = ClearColorConfig::Custom(leeg);
             }
         }
+        if set.warm < WARM && ps {
+            set.warm += 1;
+            for e in [set.achter, set.paneel, set.spiegeling, set.land] {
+                if let Ok((_, mut z)) = delen.get_mut(e) {
+                    z.set_if_neq(Visibility::Inherited);
+                }
+            }
+            for p in &set.provincies {
+                if let Ok((_, mut z)) = delen.get_mut(p.groep) {
+                    z.set_if_neq(Visibility::Inherited);
+                }
+            }
+            if set.achter_nu.is_none() {
+                commands.entity(set.achter).insert(MeshMaterial3d(set.achter_sprong.clone()));
+                set.achter_nu = Some(set.achter_sprong.clone());
+            }
+        }
         if dekking == 0.0 {
             (set.getoond, set.plaat) = (None, 0.0);
+            if set.warm == WARM {
+                set.warm += 1;
+                for e in [set.paneel, set.spiegeling] {
+                    if let Ok((_, mut z)) = delen.get_mut(e) {
+                        z.set_if_neq(Visibility::Hidden);
+                    }
+                }
+            }
             continue;
         }
         let plek = bron.plek();
@@ -1018,7 +1051,10 @@ fn werk_ar_bij(
                 plaat = lopend.and_then(|l| l.video.clone());
                 stand_nu = meting.filter(|_| vast).map(gevonden);
             } else if let Some((i, s)) = bron.bij(&punt.stand) {
-                (plaat, eigen) = (bron.platen[i].clone(), s.plek);
+                (plaat, eigen) = (bron.platen[i].clone(), s.plek.map(|p| {
+                    let maat = s.plek_breedte.unwrap_or(plek.breedte) / plek.breedte;
+                    (p, maat, s.plek_voor.map_or(maat, |v| v / plek.voor.max(0.05)))
+                }));
                 let r = draaiing(&punt.stand, s.kanteling);
                 stand_nu = Some((Transform::from_translation(punt.stand.positie.into()).with_rotation(r), punt.stand.beeldhoek));
             }
@@ -1034,20 +1070,23 @@ fn werk_ar_bij(
                 if !set.gericht
                 {
                     let t = &mut set.paneelplek;
-                    t.translation = eigen.unwrap_or(plek.positie).into();
+                    let (waar, maat, voor) = eigen.unwrap_or((plek.positie, 1.0, 1.0));
+                    t.translation = waar.into();
+                    t.scale = Vec3::splat(maat);
                     let naar = nieuw.translation - t.translation;
                     let hoek = naar.x.atan2(naar.z);
                     t.rotation = Quat::from_rotation_y(hoek - WEGDRAAIEN.copysign(hoek));
                     let voet = t.translation;
                     if let Ok((mut q, _)) = delen.get_mut(set.spiegeling) {
-                        q.translation = voet + Vec3::new(0.0, 0.003, plek.voor.max(0.05) / 2.0);
+                        q.translation = voet + Vec3::new(0.0, 0.003, plek.voor.max(0.05) / 2.0 * voor);
+                        q.scale = Vec3::new(maat, 1.0, voor);
                     }
                     set.gericht = true;
                 }
                 // dezelfde camera, gespiegeld in het tafelblad
                 let m = Mat3::from_diagonal(Vec3::new(1.0, -1.0, 1.0)) * Mat3::from_quat(nieuw.rotation) * Mat3::from_diagonal(Vec3::new(-1.0, 1.0, 1.0));
                 let mut onder = nieuw.translation;
-                onder.y = 2.0 * plek.positie[1] - onder.y;
+                onder.y = 2.0 * set.paneelplek.translation.y - onder.y;
                 let gespiegeld = Transform { translation: onder, rotation: Quat::from_mat3(&m), scale: Vec3::new(-1.0, 1.0, 1.0) };
                 for (camera, waar) in [(set.camera, nieuw), (set.spiegelcamera, gespiegeld)] {
                     if let Ok((_, mut p, mut t)) = cameras.get_mut(camera) {
@@ -1145,7 +1184,7 @@ fn werk_ar_bij(
         let omhoog = uitloop(set.plaat);
         let inhoud = 1.0 - vloei(set.weg);
         let (midden, schaal, waar) = kadreer(ar, b, h);
-        let mut hier = set.paneelplek.with_scale(Vec3::new(1.0, omhoog.max(0.001), 1.0));
+        let mut hier = set.paneelplek.with_scale(set.paneelplek.scale * Vec3::new(1.0, omhoog.max(0.001), 1.0));
         let mut knoop = Transform::IDENTITY;
         // hoe ver het land onderweg is naar de Kaart
         let mut ver = 0.0;
@@ -1273,7 +1312,8 @@ mod tests {
     #[test]
     fn het_land_vliegt_van_het_paneel_precies_naar_zijn_plek_op_de_kaart() {
         let studio = (Transform::from_xyz(2.1, 1.7, 6.5).with_rotation(Quat::from_rotation_y(0.31)), 0.257);
-        let paneel = Transform::from_xyz(-0.44, 1.25, 0.1).with_rotation(Quat::from_rotation_y(0.05));
+        // ook een groter paneel, zoals op het podium
+        let paneel = Transform::from_xyz(-0.44, 1.25, 0.1).with_rotation(Quat::from_rotation_y(0.05)).with_scale(Vec3::splat(2.2));
         // een camera die nog op zijn beginwaarde staat, geeft geen onzin
         let (knoop, plek) = vlucht(0.5, (Transform::IDENTITY, 0.257), Transform::IDENTITY, studio, Vec3::ZERO, Vec3::ZERO, 0.01);
         assert!(knoop.is_finite() && plek.is_finite() && plek.translation.z < 0.0);

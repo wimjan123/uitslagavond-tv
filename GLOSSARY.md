@@ -218,6 +218,10 @@ _Avoid_: template, layout
 Een onderdeel van een Sjabloon met een eigen plek, grootte, bron en kant-en-klare animatie, zoals Tekst, Getal, Partijlogo of Zetelbalk.
 _Avoid_: element, laag, widget
 
+**Glasplaten**:
+Een Blok met glazen plaatjes die bij het begin tuimelend de diepte in komen en daarna langzaam doordraaien, achter de andere Blokken.
+_Avoid_: scherven, blokjes, confetti
+
 **Stijl**:
 De kleuren, lettertypes, het programmalogo en de snelheid van het tv-programma. Blokken nemen die over, tenzij een Blok een eigen kleur of lettertype krijgt.
 _Avoid_: thema, huisstijl, look
@@ -237,6 +241,10 @@ _Avoid_: Kamerlid-kaart, naamkaart
 **Preset**:
 Een opgeslagen combinatie van een Graphic, een Stoelbeeld of Kaartbeeld en/of een Standpunt of Camerarit die de Regie met één klik klaarzet, met de gegevens zoals ze waren bij het opslaan.
 _Avoid_: knop, favoriet (en nooit voor een camerapositie: dat is een Standpunt)
+
+**Provincierondje**:
+De Provincies met hun uitslag één voor één vanzelf in de Ether, in een volgorde en een tempo die de Regie kiest, in volledig beeld of op het AR-paneel. Neemt de Regie het over, zoals met Toon, dan stopt het.
+_Avoid_: carrousel, slideshow, autoplay
 
 **Standpunt**:
 Een vooraf vastgelegde camerapositie in de Zaal of boven de Kaart, waar de camera vloeiend naartoe beweegt.

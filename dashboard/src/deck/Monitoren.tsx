@@ -3,6 +3,7 @@
 // - Duidelijke statuspil in Preview: "KLAAR VOOR TAKE" (groen) vs. "Gelijk aan Live" (gedimd)
 // - Laagchips onder Preview markeren precies wat er verandert bij Take ("Camera loopt door" vs "→ Q")
 // - 1-klik vergroten, pop-out (/monitors), ▶ Test rit en versleepbare hoogte
+import { LiveBeeld } from "../regie/LiveBeeld";
 import { useEffect, useRef, useState } from "react";
 import { Camera, ExternalLink, Layers, Map as KaartIcoon, Maximize2, Minimize2, Play, Sparkles } from "lucide-react";
 import { graphicTekst, sjabloonNaam, takeStandpunt } from "../graphic";
@@ -171,7 +172,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
 
               <div className="monitor-frame">
                 {beelden.Voorbeeld ? (
-                  <img className="monitor-img" src={beelden.Voorbeeld} alt="Preview 720p" draggable={false} />
+                  <LiveBeeld monitor="Voorbeeld" className="monitor-img" alt="Preview 720p" />
                 ) : stand?.klaar ? (
                   <div className="monitor-schets-wrap">
                     <Schets graphic={stand.klaar.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={svgkaart} />
@@ -241,7 +242,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
 
               <div className="monitor-frame">
                 {beelden.Ether ? (
-                  <img className="monitor-img" src={beelden.Ether} alt="Live 720p" draggable={false} />
+                  <LiveBeeld monitor="Ether" className="monitor-img" alt="Live 720p" />
                 ) : stand?.ether ? (
                   <div className="monitor-schets-wrap">
                     <Schets graphic={stand.ether.graphic} kleuren={stand.ether.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={svgkaart} />
