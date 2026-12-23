@@ -1,7 +1,7 @@
 //! AR in de virtuele studio: klaarzetten, Take, een andere camera en weer weg.
 
 use gedeeld::ar::{Arbeeld, LEDWAND_PX, Studio, Studiobeweging, Studiotempo, camera_van_sleutel, op_statief, studiobeweging, studiobeweging_duur};
-use gedeeld::camera::{Camerastand, NaAankomst};
+use gedeeld::camera::{Camerastand, NaAankomst, OvergangSoort};
 use gedeeld::cijfers::Invoer;
 use gedeeld::kaart::{NEDERLAND, SPRONG_MS, WERELDWISSEL_OVERVLOEI_MS, Wereld};
 use gedeeld::onderdeel::Onderdeel;
@@ -303,4 +303,18 @@ fn alleen_met_een_paneel_springt_het_land_tussen_studio_en_kaart() {
     p.doe(Opdracht::ZetProvincieKlaar { provincie: None }).unwrap();
     p.doe(Opdracht::Toon { versie: None }).unwrap();
     assert!(!p.0.camera.sprong);
+}
+
+#[test]
+fn een_fade_op_dezelfde_studiocamera_gaat_niet_via_donker() {
+    let mut p = Proef::nieuw();
+    p.doe(Opdracht::ZetOvergang { overgang: Some(OvergangSoort::Overvloeien), overvloei_ms: None }).unwrap();
+    p.take(NH, Some("studio-3"));
+    let eerst = p.0.camera.overvloei_sinds;
+    assert!(eerst > 0);
+    p.take(Arbeeld::Nederland, Some("studio-3"));
+    p.take(NH, None);
+    assert_eq!((p.0.camera.overvloei_sinds, p.0.ar_in_beeld(false)), (eerst, Some(NH)), "alleen de Provincie wisselt");
+    p.take(NH, Some("studio-6"));
+    assert!(p.0.camera.overvloei_sinds > eerst, "een andere camera vloeit wel over");
 }

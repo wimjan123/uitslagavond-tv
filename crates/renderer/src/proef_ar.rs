@@ -37,6 +37,20 @@ fn pakket(map: &std::path::Path) {
     std::fs::write(map.join("studio.json"), studio.to_string()).unwrap();
 }
 
+/// Een camera schuin boven een podium, met alleen een achterwand op 10 meter.
+fn podiumpakket(map: &std::path::Path) {
+    let (b, h) = (184, 104);
+    image::RgbImage::from_pixel(b, h, image::Rgb(BLAUW)).save(map.join("1.png")).unwrap();
+    image::ImageBuffer::<image::Luma<u16>, _>::from_pixel(b, h, image::Luma([10000])).save(map.join("1-diepte.png")).unwrap();
+    let studio = serde_json::json!({
+        "naam": "Proefpodium", "diepte_stap_m": 0.001,
+        "plek": {"positie": [0.0, 1.0, 0.0], "breedte": 0.8},
+        "standen": [{"nummer": 1, "naam": "Podium", "beeld": "1.png", "diepte": "1-diepte.png", "overscan": 1.15, "podium": true,
+            "stand": {"positie": [1.36, 1.56, 5.45], "draai": 0.273, "helling": -0.16, "beeldhoek": 0.61}}]
+    });
+    std::fs::write(map.join("studio.json"), studio.to_string()).unwrap();
+}
+
 fn opname(app: &mut App) -> image::RgbImage {
     let vak = Arc::new(Mutex::new(None));
     neem(app, &vak);
@@ -125,12 +139,35 @@ fn wat_voor_het_paneel_staat_dekt_het_af() {
 fn het_land_van_het_paneel_landt_precies_op_dat_van_de_kaart() {
     let map = tempfile::tempdir().unwrap();
     pakket(map.path());
+    landt(map.path(), "sprong");
+}
+
+/// Ook vanaf het podium, waar het land schuin ligt met wanden tot in het hout. En zolang het daar staat,
+/// komt niets boven het tafelblad uit: iedereen aan tafel blijft in beeld.
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn het_podium_laat_iedereen_aan_tafel_vrij_en_het_land_landt_op_de_kaart() {
+    let map = tempfile::tempdir().unwrap();
+    podiumpakket(map.path());
+    let begin = landt(map.path(), "podium");
+    // de rand van een tafelblad van 1,25 meter hoog en 0,83 meter naar voren
+    let tafelrand = 378;
+    let anders = |y0: u32, y1: u32| {
+        (0..1920).step_by(4).flat_map(|x| (y0..y1).step_by(4).map(move |y| (x, y)))
+            .filter(|&(x, y)| begin.get_pixel(x, y).0.iter().zip(BLAUW).any(|(a, b)| a.abs_diff(b) > 3)).count()
+    };
+    assert_eq!(anders(0, tafelrand), 0, "niets boven het tafelblad");
+    assert!(anders(tafelrand, 1080) > 5000, "de graphic staat eronder: {}", anders(tafelrand, 1080));
+}
+
+/// Laat het land van de studio naar de Kaart springen, en geeft het beeld van vlak daarvoor.
+fn landt(map: &std::path::Path, naam: &str) -> image::RgbImage {
     let mut stand = Stand::default();
     let doe = |stand: &mut Stand, o: Opdracht, volgnummer| {
         stand.voer_uit(&o, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
     };
     doe(&mut stand, Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }, 1);
-    stand.gebruik_studio(Some(Studio::laad(map.path()).unwrap()));
+    stand.gebruik_studio(Some(Studio::laad(map).unwrap()));
     doe(&mut stand, Opdracht::ZetArKlaar { ar: Arbeeld::Nederland, standpunt: None }, 2);
     doe(&mut stand, Opdracht::Toon { versie: None }, 3);
     let mut app = maak_app(&Instelling {
@@ -138,10 +175,10 @@ fn het_land_van_het_paneel_landt_precies_op_dat_van_de_kaart() {
         zonder_venster: true,
         info: false,
         zaal: None,
-        kopie: std::env::temp_dir().join("uitslagavond-proef-sprong"),
+        kopie: std::env::temp_dir().join(format!("uitslagavond-proef-{naam}")),
         bron: None,
     });
-    app.add_plugins((CameraPlugin, ArPlugin { studio: Some(map.path().into()) }));
+    app.add_plugins((CameraPlugin, ArPlugin { studio: Some(map.into()) }));
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
     app.finish();
     app.cleanup();
@@ -176,7 +213,7 @@ fn het_land_van_het_paneel_landt_precies_op_dat_van_de_kaart() {
     let eind = opname(&mut app);
     if let Ok(bewijs) = std::env::var("UITSLAGAVOND_BEWIJS") {
         for (i, b) in reeks.iter().enumerate() {
-            b.save(std::path::Path::new(&bewijs).join(format!("sprong-{i:02}.png"))).unwrap();
+            b.save(std::path::Path::new(&bewijs).join(format!("{naam}-{i:02}.png"))).unwrap();
         }
     }
     // het land zelf: alles wat op de Kaart duidelijk afwijkt van haar achtergrond links
@@ -189,4 +226,5 @@ fn het_land_van_het_paneel_landt_precies_op_dat_van_de_kaart() {
     // na 1,2 van de 1,5 seconde neemt de Kaart het over
     let geland = &reeks[reeks.len() - 4];
     assert!(verschil(geland, &eind) < 250, "geen verspringing bij het overnemen: {}", verschil(geland, &eind));
+    reeks.swap_remove(0)
 }

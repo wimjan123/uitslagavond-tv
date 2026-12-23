@@ -44,6 +44,9 @@ pub struct Pakketstand {
     /// En hoe ver het blad daar vóór het paneel doorloopt, in meter.
     #[serde(default)]
     pub plek_voor: Option<f32>,
+    /// In plaats van het paneel de graphic op het podium ([`super::podium`]).
+    #[serde(default)]
+    pub podium: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]

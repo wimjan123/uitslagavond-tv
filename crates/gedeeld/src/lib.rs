@@ -1099,7 +1099,11 @@ impl Stand {
                 let overgang = self.camera.overgang;
                 let knip = matches!(overgang, Some(OvergangSoort::Knippen | OvergangSoort::Overvloeien));
                 let fade = matches!(overgang, Some(OvergangSoort::Overvloeien));
-                if fade {
+                // op dezelfde studiocamera wisselt alleen wat er staat: het beeld gaat dan niet via donker
+                let naar = self.camera.klaar_standpunt.clone().or(self.klaar.as_ref().map(|k| k.standpunt().into_owned()));
+                let blijft = self.wereld_van(&self.camera.standpunt) == kaart::Wereld::Studio
+                    && naar.is_none_or(|l| l == self.camera.standpunt || l == camera::BLIJF);
+                if fade && !blijft {
                     self.camera.overvloei_sinds = h.volgnummer;
                     self.camera.overvloei_nu_ms = None;
                     self.camera.sprong = false;
