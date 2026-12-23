@@ -117,3 +117,76 @@ fn wat_voor_het_paneel_staat_dekt_het_af() {
     assert_eq!(anders(0, 950), 0, "niets van het paneel over het voorste vlak");
     assert!(anders(970, 1920) > 5000, "het paneel staat voor de achterwand: {}", anders(970, 1920));
 }
+
+/// Bij de sprong neemt de Kaart het land over van het paneel. Vlak daarvoor en daarna staat het op
+/// dezelfde plek in dezelfde kleur, dus je ziet geen wissel.
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn het_land_van_het_paneel_landt_precies_op_dat_van_de_kaart() {
+    let map = tempfile::tempdir().unwrap();
+    pakket(map.path());
+    let mut stand = Stand::default();
+    let doe = |stand: &mut Stand, o: Opdracht, volgnummer| {
+        stand.voer_uit(&o, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+    };
+    doe(&mut stand, Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }, 1);
+    stand.gebruik_studio(Some(Studio::laad(map.path()).unwrap()));
+    doe(&mut stand, Opdracht::ZetArKlaar { ar: Arbeeld::Nederland, standpunt: None }, 2);
+    doe(&mut stand, Opdracht::Toon { versie: None }, 3);
+    let mut app = maak_app(&Instelling {
+        rol: Rol::Ether,
+        zonder_venster: true,
+        info: false,
+        zaal: None,
+        kopie: std::env::temp_dir().join("uitslagavond-proef-sprong"),
+        bron: None,
+    });
+    app.add_plugins((CameraPlugin, ArPlugin { studio: Some(map.path().into()) }));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
+    app.finish();
+    app.cleanup();
+    let mut tik = 0;
+    let verder = |app: &mut App, tik: &mut u64, stappen: usize| {
+        for _ in 0..stappen {
+            app.world_mut().resource_mut::<Camerabeelden>().proefstap(tik);
+            stap(app);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let zet = |app: &mut App, tik: &mut u64, volgnummer: u64, stand: &Stand, stappen: usize| {
+        let s = stand.standpunt(&stand.camera.standpunt).unwrap();
+        let punt = Camerapunt { stand: s.stand, snede: volgnummer as u32, wereld: s.wereld, provincie: s.provincie, feed: None };
+        // een camerastand met een tijdstip dat er al is, telt niet
+        *tik += 2;
+        let beeld = Camerabeeld { tik: *tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
+        app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
+        app.world_mut().resource_mut::<Standen>().huidig = Some(GenummerdeStand { volgnummer, stand: stand.clone() });
+        verder(app, tik, stappen);
+    };
+    zet(&mut app, &mut tik, 1, &stand, 200);
+    doe(&mut stand, Opdracht::ZetArVolledig { aan: true }, 4);
+    // elke vijf beelden van 20 ms een opname; tijdens de opname staat de uitzendklok stil
+    let mut reeks = vec![opname(&mut app)];
+    zet(&mut app, &mut tik, 2, &stand, 1);
+    while app.world().resource::<crate::beeld::OvervloeiStand>().sprong().is_some() {
+        reeks.push(opname(&mut app));
+        verder(&mut app, &mut tik, 5);
+    }
+    verder(&mut app, &mut tik, 50);
+    let eind = opname(&mut app);
+    if let Ok(bewijs) = std::env::var("UITSLAGAVOND_BEWIJS") {
+        for (i, b) in reeks.iter().enumerate() {
+            b.save(std::path::Path::new(&bewijs).join(format!("sprong-{i:02}.png"))).unwrap();
+        }
+    }
+    // het land zelf: alles wat op de Kaart duidelijk afwijkt van haar achtergrond links
+    let verschil = |a: &image::RgbImage, b: &image::RgbImage| {
+        let punten = (760..1240).step_by(6).flat_map(|x| (100..940).step_by(6).map(move |y| (x, y)));
+        punten.filter(|&(x, y)| a.get_pixel(x, y).0.iter().zip(b.get_pixel(x, y).0).any(|(a, b)| a.abs_diff(b) > 40)).count()
+    };
+    assert!(reeks.len() > 4, "de sprong is te kort om te zien: {}", reeks.len());
+    assert!(verschil(&reeks[0], &eind) > 1000, "hij begint op de tafel");
+    // na 1,2 van de 1,5 seconde neemt de Kaart het over
+    let geland = &reeks[reeks.len() - 4];
+    assert!(verschil(geland, &eind) < 250, "geen verspringing bij het overnemen: {}", verschil(geland, &eind));
+}

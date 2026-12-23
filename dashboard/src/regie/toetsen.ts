@@ -6,7 +6,7 @@ export { toetsVan };
 
 /** Kleur uit geeft de Stoelen in de Ether direct hun eigen leer terug, los van de Graphic. Opbouw
  * overslaan kleurt de Partijen die nog niet aan de beurt waren meteen mee. */
-export type TakeActie = "Toon" | "Bijwerken" | "UitBeeld" | "KleurUit" | "SlaOpbouwOver" | "Ververs";
+export type TakeActie = "Toon" | "Bijwerken" | "UitBeeld" | "KleurUit" | "SlaOpbouwOver" | "Ververs" | "WisselVolledig";
 
 /** Stuur de Live-camera naar het Standpunt met deze toets; met Shift knipt hij meteen. */
 export interface StandpuntActie {
@@ -50,6 +50,7 @@ const TOETSEN: Record<string, TakeActie | CameraActie> = {
   z: "KleurUit",
   c: "SlaOpbouwOver",
   n: "Ververs",
+  m: "WisselVolledig",
   v: "VrijeCamera",
   o: "Oefenen",
   r: "Opnemen",

@@ -84,7 +84,14 @@ pub struct OvervloeiStand {
     /// Bij een wereldwissel: de wereld waar de Ether vandaan komt en heen gaat.
     van: Wereld,
     naar: Option<Wereld>,
+    sprong: bool,
 }
+
+/// Vanaf hier, in seconden van de sprong, ligt het land van het AR-paneel precies op dat van de
+/// Kaart. In de rest van de tijd neemt de Kaart het over.
+pub const SPRONG_AAN: f32 = 1.2;
+/// Vanaf hier komen de cijfers in volledig beeld op.
+const SPRONG_CIJFERS: f32 = 0.85;
 
 impl OvervloeiStand {
     /// Tijdens een overvloeier tussen Zaal en Kaart: de wereld waar hij heen gaat en hoe ver hij
@@ -95,11 +102,41 @@ impl OvervloeiStand {
         Some((naar, f * f * (3.0 - 2.0 * f)))
     }
 
+    /// Tijdens de sprong tussen het AR-paneel en de Kaart: hoeveel seconden hij onderweg is naar de
+    /// Kaart. Terug naar de studio loopt dezelfde tijd achteruit.
+    pub fn sprong(&self) -> Option<f32> {
+        let naar = self.naar.filter(|_| self.sprong && self.resterend > 0.0)?;
+        Some(if naar == Wereld::Kaart { self.duur - self.resterend } else { self.resterend })
+    }
+
+    /// Of het land nog bij het AR-paneel hoort en de Kaart alleen haar achtergrond toont, en hoe
+    /// zichtbaar de namen en de legenda van de Kaart zijn.
+    pub fn kaart_bij_sprong(&self) -> (bool, f32) {
+        self.sprong().map_or((false, 1.0), |t| (t < SPRONG_AAN, self.na_sprong(t)))
+    }
+
+    fn na_sprong(&self, t: f32) -> f32 {
+        let f = ((t - SPRONG_AAN) / (self.duur - SPRONG_AAN).max(0.01)).clamp(0.0, 1.0);
+        f * f * (3.0 - 2.0 * f)
+    }
+
+    /// Of een Graphic nog wacht tot het land op zijn plek is.
+    pub fn graphic_wacht(&self) -> bool {
+        self.naar == Some(Wereld::Kaart) && self.sprong().is_some_and(|t| t < SPRONG_CIJFERS)
+    }
+
     /// Hoe dekkend een wereld in de Ether over de werelden eronder ligt; `zichtbaar` is of de camera
     /// er staat. De Zaal ligt onderop, dan de Kaart, dan de studio: bij een wissel vloeit de
     /// bovenste van de twee op of weg en blijft de onderste staan.
     pub fn dekking(&self, wereld: Wereld, zichtbaar: bool) -> f32 {
         let Some((naar, f)) = self.wereldwissel() else { return f32::from(u8::from(zichtbaar)) };
+        if let Some(t) = self.sprong() {
+            return match wereld {
+                Wereld::Zaal => 0.0,
+                Wereld::Kaart => 1.0,
+                Wereld::Studio => 1.0 - self.na_sprong(t),
+            };
+        }
         let hoogte = |w: Wereld| match w {
             Wereld::Zaal => 0,
             Wereld::Kaart => 1,
@@ -118,7 +155,7 @@ impl OvervloeiStand {
 }
 
 #[derive(Component)]
-struct OvervloeiDoek;
+pub(crate) struct OvervloeiDoek;
 
 fn maak_overvloei_laag(mut commands: Commands, cameras: Query<(Entity, &Bron), Added<Bron>>) {
     for (camera, bron) in &cameras {
@@ -140,7 +177,7 @@ fn maak_overvloei_laag(mut commands: Commands, cameras: Query<(Entity, &Bron), A
     }
 }
 
-fn animeer_overvloei(
+pub(crate) fn animeer_overvloei(
     standen: Res<Standen>,
     klok: Res<Kaartklok>,
     tijd: Res<Time>,
@@ -166,6 +203,7 @@ fn animeer_overvloei(
             let van = plekken.ether.map_or(Wereld::Zaal, |p| p.wereld);
             staat.van = van;
             staat.naar = (naar != van).then_some(naar);
+            staat.sprong = s.camera.sprong;
         }
     }
     if staat.resterend > 0.0 && staat.naar.is_some() {

@@ -35,6 +35,9 @@ pub const BEELDHOEK_GRADEN: f32 = 18.0;
 pub const ZOOM_S: f32 = 1.8;
 /// Hoe lang Toon overvloeit bij een wissel tussen Zaal en Kaart als de overgang op Bewegen staat.
 pub const WERELDWISSEL_OVERVLOEI_MS: u16 = 800;
+/// Staat het AR-paneel in beeld, dan vliegt het land van de tafel naar zijn plek op de Kaart, of
+/// terug. Zo lang duurt die sprong, in milliseconden.
+pub const SPRONG_MS: u16 = 1500;
 
 /// Sleutels van de vaste Kaart-Standpunten. Een Provincie heeft `kaart-PV20` tot `kaart-PV31`.
 pub const NEDERLAND: &str = "kaart-NL";

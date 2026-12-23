@@ -35,14 +35,16 @@ pub struct GraphicPlugin;
 
 impl Plugin for GraphicPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<crate::zaal::Profiel>();
+        app.init_resource::<crate::zaal::Profiel>().init_resource::<crate::beeld::OvervloeiStand>();
         app.insert_resource(Sjablonen(vaste_sjablonen()))
             .add_systems(
                 Update,
                 (
                     maak_laag,
                     vraag_vooraf.run_if(resource_changed::<Standen>),
-                    volg_stand.run_if(resource_changed::<Standen>),
+                    volg_stand
+                        .run_if(|standen: Res<Standen>, overvloei: Res<crate::beeld::OvervloeiStand>| standen.is_changed() || overvloei.is_changed())
+                        .after(crate::beeld::animeer_overvloei),
                     voer_overgang,
                     // vóór animeer: de naambalk heeft zijn breedte al in het eerste beeld van de lijn
                     pas_om_tekst,
@@ -215,12 +217,16 @@ fn vraag_vooraf(standen: Res<Standen>, mut bestanden: ResMut<Bestanden>) {
 #[derive(Component)]
 pub struct HandGestuurd;
 
-fn volg_stand(standen: Res<Standen>, mut lagen: Query<&mut Laag, Without<HandGestuurd>>) {
+fn volg_stand(standen: Res<Standen>, overvloei: Res<crate::beeld::OvervloeiStand>, mut lagen: Query<&mut Laag, Without<HandGestuurd>>) {
     let Some(huidig) = &standen.huidig else {
         return;
     };
     let stand = &huidig.stand;
     for mut laag in &mut lagen {
+        // bij de sprong vanaf het AR-paneel vliegt eerst het land, daarna komen de cijfers
+        if laag.bron == Bron::Ether && overvloei.graphic_wacht() {
+            continue;
+        }
         laag.gewenst = wens_van(stand, laag.bron);
     }
 }

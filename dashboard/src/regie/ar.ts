@@ -30,6 +30,14 @@ export const STUDIOBEWEGINGEN: readonly { beweging: Studiobeweging; naam: string
   { beweging: "Uit", naam: "Langzaam uit", uitleg: "Zoomt heel langzaam uit en blijft daarna staan" },
 ];
 
+/** Waar de knop Volledig beeld heen gaat: `true` van de studio naar de Kaart, `false` terug, en
+ * `null` als Live niet op een van beide staat. */
+export function kanVolledig(stand: Pick<Stand, "studio" | "camera" | "standpunten" | "cameraritten">): boolean | null {
+  if (!stand.studio) return null;
+  const wereld = wereldVan(stand, stand.camera.standpunt);
+  return wereld === "Studio" ? true : wereld === "Kaart" ? false : null;
+}
+
 /** Het nummer van een camera met bewegend beeld, die de Renderer op beeld volgt. */
 export function feedVan(letter: string | null | undefined): number | null {
   const m = letter?.match(/^camera-(\d+)$/);

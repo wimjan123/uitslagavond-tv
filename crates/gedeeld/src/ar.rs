@@ -16,8 +16,9 @@ use ts_rs::TS;
 use crate::camera::{CameraOvergang, Camerastand, NaAankomst, OvergangSoort, Standpunt};
 use crate::cijfers::Partij;
 use crate::kaart::Wereld;
+use crate::kaartbeeld::Kaartbeeld;
 use crate::onderdeel::Onderdeel;
-use crate::{Herkomst, Stand, Uitzendmodus, Weigering};
+use crate::{Herkomst, Opdracht, Stand, Uitzendmodus, Weigering};
 
 /// Wat er op het AR-paneel staat. De kleuren en Zetels volgen steeds de laatste cijfers, zoals bij
 /// het Kaartbeeld.
@@ -117,6 +118,10 @@ pub struct Studio {
     /// Wat de vaste camera's doen zolang ze in beeld zijn.
     #[serde(default)]
     pub beweging: Studiobeweging,
+    /// De camera waar de Ether het laatst stond: daar gaat hij heen vanaf de Kaart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub laatste_camera: Option<String>,
 }
 
 /// Hoe groot het beeld op de ledwand is, in pixels.
@@ -268,8 +273,9 @@ impl Stand {
     /// Koppelt de studio uit het Studiopakket, of haalt hem weg.
     pub fn gebruik_studio(&mut self, studio: Option<Studio>) {
         // wat de Regie aanzette, blijft na een herstart aan
-        let (beweging, ledwand_aan) = self.studio.as_ref().map_or_else(Default::default, |s| (s.beweging, s.ledwand_aan));
-        self.studio = studio.map(|s| Studio { beweging, ledwand_aan: ledwand_aan && s.ledwand.is_some(), ..s });
+        let (beweging, ledwand_aan, laatste_camera) =
+            self.studio.as_ref().map_or_else(Default::default, |s| (s.beweging, s.ledwand_aan, s.laatste_camera.clone()));
+        self.studio = studio.map(|s| Studio { beweging, ledwand_aan: ledwand_aan && s.ledwand.is_some(), laatste_camera, ..s });
         self.ververs_studiostandpunten();
         let weg = |s: &Stand, l: &str| (l.starts_with("studio-") || camera_van_sleutel(l).is_some()) && s.standpunt(l).is_none();
         if self.camera.klaar_standpunt.as_deref().is_some_and(|l| weg(self, l)) {
@@ -293,7 +299,7 @@ impl Stand {
     }
 
     /// Zet een AR-beeld klaar met de camera waarmee het in beeld komt: de gekozen camera, anders de
-    /// klaargezette of die van de Ether, en anders de eerste van het pakket.
+    /// klaargezette, die van de Ether of waar die het laatst stond, en anders de eerste van het pakket.
     pub(crate) fn zet_ar_klaar(&mut self, ar: Arbeeld, standpunt: Option<&str>) -> Result<(), Weigering> {
         self.alleen_provinciale_staten()?;
         let studio = self.studio.as_ref().ok_or(Weigering::GeenStudio)?;
@@ -301,7 +307,7 @@ impl Stand {
         let letter = match standpunt {
             Some(l) if in_studio(l) => l.to_owned(),
             Some(l) => return Err(Weigering::GeenStudiostandpunt(l.into())),
-            None => [self.camera.klaar_standpunt.as_deref(), Some(self.camera.standpunt.as_str())]
+            None => [self.camera.klaar_standpunt.as_deref(), Some(self.camera.standpunt.as_str()), studio.laatste_camera.as_deref()]
                 .into_iter()
                 .flatten()
                 .find(|l| in_studio(l))
@@ -310,6 +316,49 @@ impl Stand {
         self.wis_klaar();
         self.klaar_ar = Some(ar);
         self.camera.klaar_standpunt = Some(letter);
+        Ok(())
+    }
+
+    /// Wisselt tussen het AR-paneel en dezelfde inhoud in volledig beeld, in één keer live. Alles
+    /// gaat op een kopie, zodat een weigering halverwege niets verandert.
+    pub(crate) fn zet_ar_volledig(&mut self, aan: bool, h: &Herkomst) -> Result<(), Weigering> {
+        let wereld = self.wereld_van(&self.camera.standpunt);
+        let mut nu = self.clone();
+        // de sprong hoort bij Bewegen; een gekozen Fade of Knippen geldt voor Take
+        nu.camera.overgang = None;
+        if aan {
+            if wereld != Wereld::Studio {
+                return Err(Weigering::GeenArLive);
+            }
+            let provincie = match self.ether_ar {
+                Some(Arbeeld::Provincie { provincie }) => Some(provincie),
+                _ => None,
+            };
+            nu.pas_opdracht_toe(&Opdracht::ZetProvincieKlaar { provincie }, h)?;
+            // het paneel kleurt altijd de grootste Partij
+            nu.klaar_kaartbeeld = Some(Kaartbeeld { labels: provincie.is_none(), legenda: provincie.is_none(), ..Kaartbeeld::default() });
+        } else {
+            if wereld != Wereld::Kaart {
+                return Err(Weigering::GeenKaartLive);
+            }
+            let ar = match self.standpunt(&self.camera.standpunt).and_then(|s| s.provincie) {
+                Some(provincie) => Arbeeld::Provincie { provincie },
+                None => Arbeeld::Nederland,
+            };
+            nu.wis_klaar();
+            nu.zet_ar_klaar(ar, None)?;
+        }
+        nu.pas_opdracht_toe(&Opdracht::Toon { versie: None }, h)?;
+        nu.camera.overgang = self.camera.overgang;
+        if self.kan_tonen() {
+            nu.klaar.clone_from(&self.klaar);
+            nu.klaar_ar = self.klaar_ar;
+            nu.klaar_kaartbeeld.clone_from(&self.klaar_kaartbeeld);
+            nu.klaar_stoelbeeld.clone_from(&self.klaar_stoelbeeld);
+            nu.klaar_stoelkleuren.clone_from(&self.klaar_stoelkleuren);
+            nu.camera.klaar_standpunt.clone_from(&self.camera.klaar_standpunt);
+        }
+        *self = nu;
         Ok(())
     }
 

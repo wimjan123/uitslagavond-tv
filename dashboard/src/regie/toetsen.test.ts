@@ -20,6 +20,7 @@ test("spatie toont, B werkt bij, X haalt uit beeld, Z zet de kleur uit", () => {
   assert.equal(actieVoorToets(toets("x")), "UitBeeld");
   assert.equal(actieVoorToets(toets("z")), "KleurUit");
   assert.equal(actieVoorToets(toets("c")), "SlaOpbouwOver");
+  assert.equal(actieVoorToets(toets("m")), "WisselVolledig");
 });
 
 test("Enter toont nooit iets", () => {

@@ -23,4 +23,8 @@ ledwand_aan: boolean,
 /**
  * Wat de vaste camera's doen zolang ze in beeld zijn.
  */
-beweging: Studiobeweging, };
+beweging: Studiobeweging, 
+/**
+ * De camera waar de Ether het laatst stond: daar gaat hij heen vanaf de Kaart.
+ */
+laatste_camera?: string, };

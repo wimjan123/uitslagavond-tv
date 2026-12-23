@@ -1718,6 +1718,10 @@ pub struct Camerakeuze {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub overvloei_nu_ms: Option<u16>,
+    /// De overvloeier die op `overvloei_sinds` begon, is de sprong tussen het AR-paneel en de
+    /// Kaart ([`crate::kaart::SPRONG_MS`]).
+    #[serde(default)]
+    pub sprong: bool,
     /// Het volgnummer waarop de camera voor het laatst tussen Zaal en Kaart wisselde met een
     /// automatische Overvloeien (Fade) in plaats van Bewegen: het dashboard meldt dat kort.
     #[serde(default)]
@@ -1767,6 +1771,7 @@ impl Default for Camerakeuze {
             overvloei_ms: OVERVLOEI_STANDAARD_MS,
             overvloei_sinds: 0,
             overvloei_nu_ms: None,
+            sprong: false,
             wereldwissel_sinds: 0,
         }
     }

@@ -2,6 +2,7 @@
 // voor knoppen en sneltoetsen (ADR 0005).
 import { meerderheidSlaatOm } from "../coalitie/coalitie.ts";
 import { graphicTekst, nieuwereCijfers, sjabloonId, sjabloonNaam } from "../graphic.ts";
+import { kanVolledig } from "./ar.ts";
 import { biedHerstel, herstel } from "./herstel.ts";
 import { geldendSjabloon, gewijzigdSjabloon } from "../vormgeving/sjablonen.ts";
 import type { OvergangSoort } from "../typen/OvergangSoort";
@@ -61,6 +62,8 @@ export function kan(actie: TakeActie, s: Stand | undefined): boolean {
       return s.stoelkleuren.length > 0 && s.kleurovergang.vorm === "Opbouw";
     case "Ververs":
       return !!s.klaar && nieuwereCijfers(s, s.klaar.graphic);
+    case "WisselVolledig":
+      return kanVolledig(s) !== null;
   }
 }
 
@@ -128,6 +131,11 @@ export function voerUit(regie: Regie, actie: Actie): void {
     case "UitBeeld":
       void uitBeeld(regie);
       return;
+    case "WisselVolledig": {
+      const aan = s && kanVolledig(s);
+      if (typeof aan === "boolean") void regie.stuur({ soort: "ZetArVolledig", aan }, TAKE);
+      return;
+    }
     case "KleurUit":
       void regie.stuur({ soort: "KleurUit" }, TAKE);
       return;

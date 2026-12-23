@@ -27,14 +27,14 @@ use bevy::render::render_resource::{
 };
 use gedeeld::ar::{Arbeeld, LEDWAND_PX, Ledwand, Paneeltekst, Trackingmelding, Trackingstand};
 use gedeeld::camera::Camerastand;
-use gedeeld::kaart::{DIKTE, Wereld, indeling, naar_kaart};
+use gedeeld::kaart::{DIKTE, LIFT, Wereld, indeling, naar_kaart};
 use gedeeld::kaartbeeld::Kaartbeeld;
 use gedeeld::onderdeel::Onderdeel;
 use gedeeld::sjabloon::Stijl;
 use gedeeld::{Kleur, Rol, Uitzendmodus};
 
 use crate::Rolinfo;
-use crate::beeld::{Kaartklok, OvervloeiStand};
+use crate::beeld::{Kaartklok, OvervloeiStand, SPRONG_AAN};
 use crate::bestanden::Bestanden;
 use crate::blokken::beeld_deel;
 use crate::camera::Cameraplekken;
@@ -114,6 +114,8 @@ struct Studiobeeld {
     glas: Vec4,
     #[uniform(0)]
     soort: Vec4,
+    #[uniform(0)]
+    sprong: Vec4,
     #[texture(1)]
     #[sampler(2)]
     beeld: Handle<Image>,
@@ -265,6 +267,7 @@ fn laad_studio(
             kleur: geen_kleur,
             glas: Vec4::ZERO,
             soort: Vec4::ZERO,
+            sprong: Vec4::ZERO,
             rol: Rol3d::Achtergrond,
         });
         bron.platen[b.index] = Some(plaat);
@@ -338,6 +341,7 @@ fn speel_camera(
                 vooruit: Vec4::ZERO,
                 glas: Vec4::ZERO,
                 soort: Vec4::X,
+                sprong: Vec4::ZERO,
                 beeld: helder,
                 diepte: beelden.add(leeg_beeld(TextureFormat::R16Uint)),
                 kleur,
@@ -442,6 +446,15 @@ struct Arset {
     camera: Entity,
     knoop: Entity,
     achter: Entity,
+    vlucht: Entity,
+    /// Het studiobeeld waar bij de sprong de scherven overheen schuiven, en wat `achter` nu toont.
+    achter_sprong: Handle<Studiobeeld>,
+    achter_nu: Option<Handle<Studiobeeld>>,
+    /// Waar het paneel in de studio staat.
+    paneelplek: Transform,
+    /// De laatste camera op de Kaart met de Provincie die dan omhoog staat: daar vliegt het land heen,
+    /// of vandaan.
+    kaartcamera: Option<(Camerastand, Option<Onderdeel>)>,
     paneel: Entity,
     land: Entity,
     /// De lijst van het paneel, met de dekking van elke lat.
@@ -560,7 +573,9 @@ fn bouw_ar(
 
         let plek = bron.plek();
         let (b, h) = (plek.breedte, plek.breedte * VERHOUDING);
-        let paneel = commands.spawn((Transform::from_translation(plek.positie.into()), Visibility::Hidden, laag.clone())).id();
+        // bij de sprong naar de Kaart hangt het paneel aan de camera, anders staat het in de studio
+        let vlucht = commands.spawn((Transform::default(), Visibility::default())).id();
+        let paneel = commands.spawn((ChildOf(vlucht), Transform::from_translation(plek.positie.into()), Visibility::Hidden, laag.clone())).id();
         let licht = Color::srgb_u8(214, 226, 255);
         let mut lijst = Vec::new();
         let mut deel = |commands: &mut Commands, maat: Vec3, plek: Vec3, kleur: Color| {
@@ -583,6 +598,7 @@ fn bouw_ar(
             vooruit: Vec4::ZERO,
             glas: Vec4::ZERO,
             soort: Vec4::ZERO,
+            sprong: Vec4::ZERO,
             beeld: beelden.add(leeg_beeld(TextureFormat::Rgba8UnormSrgb)),
             diepte: beelden.add(leeg_beeld(TextureFormat::R16Uint)),
             kleur: beelden.add(leeg_beeld(TextureFormat::Rg8Unorm)),
@@ -702,6 +718,11 @@ fn bouw_ar(
             camera,
             knoop,
             achter,
+            vlucht,
+            achter_sprong: platen.add(leeg(&mut beelden, Rol3d::Achtergrond)),
+            achter_nu: None,
+            paneelplek: Transform::default(),
+            kaartcamera: None,
             paneel,
             land,
             lijst,
@@ -881,6 +902,51 @@ fn kadreer(ar: Arbeeld, b: f32, h: f32) -> (Vec3, f32, Vec2) {
     (Vec3::new((x0 + x1) / 2.0, 0.0, (z0 + z1) / 2.0), schaal, Vec2::new(vak[0] * b, vak[1] * h))
 }
 
+/// Van 0 tot 1, met een zachte start en stop zonder knik in de versnelling.
+fn zacht(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * t * (t * (6.0 * t - 15.0) + 10.0)
+}
+
+/// Waar het paneel staat als het `f` (0 tot 1) onderweg is van de tafel naar de Kaart, in de ruimte
+/// van de studiocamera `van`. Op 1 ligt het land precies over dat van de Kaart: hetzelfde model, op
+/// dezelfde plek in beeld. Geeft de knoop aan de camera (die het verschil in beeldhoek opvangt) en het
+/// paneel daarin. `anker` is het midden van het land op het paneel, `midden` op de Kaart.
+fn vlucht(
+    f: f32,
+    van: (Transform, f32),
+    paneel: Transform,
+    naar: (Transform, f32),
+    anker: Vec3,
+    midden: Vec3,
+    schaal: f32,
+) -> (Transform, Transform) {
+    let ((studio, hoek_van), (kaart, hoek_naar)) = (van, naar);
+    let (tan_van, tan_naar) = ((hoek_van / 2.0).tan(), (hoek_naar / 2.0).tan());
+    let a = studio.rotation.inverse() * (paneel.transform_point(anker) - studio.translation);
+    // terug naar een camera die nog niet gevonden is: begin gewoon recht vooruit
+    let a = if a.z < -0.5 { a } else { Vec3::new(0.0, 0.0, -5.0) };
+    let k = kaart.rotation.inverse() * (midden - kaart.translation);
+    let begin = Vec2::new(a.x, a.y) / -a.z / tan_van;
+    let eind = Vec2::new(k.x, k.y) / -k.z / tan_naar;
+    // hij komt dichterbij terwijl hij groeit, met een lichte boog en een zwaai
+    let zwaai = (std::f32::consts::PI * f).sin();
+    let diepte = -a.z * (0.35f32.ln() * f).exp();
+    let groei = 0.35 * a.z / k.z / schaal;
+    let maat = (groei.ln() * f).exp();
+    let rek = 1.0 + (tan_van / tan_naar - 1.0) * f;
+    let plek = begin.lerp(eind, f) + Vec2::Y * 0.05 * zwaai;
+    let draai = (studio.rotation.inverse() * paneel.rotation)
+        .slerp(kaart.rotation.inverse() * Quat::from_rotation_x(-FRAC_PI_2), f)
+        * Quat::from_rotation_y(-0.22 * zwaai);
+    let anker_nu = Vec3::new(plek.x * tan_van * diepte / rek, plek.y * tan_van * diepte / rek, -diepte);
+    // de beeldverhouding is voor beide camera's gelijk, dus opzij en omhoog rekken evenveel
+    (
+        studio.with_scale(Vec3::new(rek, rek, 1.0)),
+        Transform { translation: anker_nu - draai * (anker * maat), rotation: draai, scale: Vec3::splat(maat) },
+    )
+}
+
 #[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
 fn werk_ar_bij(
     mut commands: Commands,
@@ -907,6 +973,10 @@ fn werk_ar_bij(
         let set = &mut *set;
         let Some(punt) = plekken.voor(set.bron) else { continue };
         let zichtbaar = ps && punt.wereld == Wereld::Studio;
+        if punt.wereld == Wereld::Kaart {
+            set.kaartcamera = Some((punt.stand, punt.provincie));
+        }
+        let sprong = if ps && set.bron == Bron::Ether { overvloei.sprong() } else { None };
         let net_in_beeld = zichtbaar && !set.zichtbaar;
         set.zichtbaar = zichtbaar;
         let dekking = if ps && set.bron == Bron::Ether {
@@ -925,6 +995,13 @@ fn werk_ar_bij(
                 && c.is_active != (dekking > 0.0)
             {
                 c.is_active = dekking > 0.0;
+            }
+        }
+        // zonder studiobeeld is alles bij de sprong doorzichtig: daar ligt de Kaart onder
+        if let Ok((mut c, ..)) = cameras.get_mut(set.camera) {
+            let leeg = if sprong.is_some() { Color::NONE } else { Color::srgb_u8(6, 9, 20) };
+            if !matches!(c.clear_color, ClearColorConfig::Custom(k) if k == leeg) {
+                c.clear_color = ClearColorConfig::Custom(leeg);
             }
         }
         if dekking == 0.0 {
@@ -948,11 +1025,15 @@ fn werk_ar_bij(
             if set.snede != Some(punt.snede) || net_in_beeld {
                 (set.snede, set.gericht) = (Some(punt.snede), false);
             }
+            // tot de tracking een bewegende camera terugvindt, vliegt het land naar waar hij ongeveer staat
+            if stand_nu.is_none() && sprong.is_some() && !set.gericht {
+                stand_nu = Some((crate::camera::transform(&punt.stand), punt.stand.beeldhoek));
+            }
             if let Some((nieuw, beeldhoek)) = stand_nu {
                 // na een knip kijkt het paneel naar de nieuwe camera; daarna blijft het staan
                 if !set.gericht
-                    && let Ok((mut t, _)) = delen.get_mut(set.paneel)
                 {
+                    let t = &mut set.paneelplek;
                     t.translation = eigen.unwrap_or(plek.positie).into();
                     let naar = nieuw.translation - t.translation;
                     let hoek = naar.x.atan2(naar.z);
@@ -983,11 +1064,27 @@ fn werk_ar_bij(
                 z.set_if_neq(if plaat.is_some() { Visibility::Inherited } else { Visibility::Hidden });
             }
             if let Some(plaat) = plaat {
-                if set.achter_glas.as_ref() != Some(&plaat) {
-                    commands.entity(set.achter).insert(MeshMaterial3d(plaat.clone()));
-                }
                 set.achter_glas = Some(plaat);
             }
+        }
+        // bij de sprong schuiven de scherven over een eigen kopie van het studiobeeld
+        if let (Some(t), Some(achter)) = (sprong, set.achter_glas.as_ref().and_then(|a| platen.get(a)).cloned()) {
+            let zee: LinearRgba = srgb(stand.stijl.kaart.zee).into();
+            let afstand = cameras.get(set.camera).map_or(8.0, |(_, _, c)| c.translation.distance(set.paneelplek.translation) * 1.3);
+            let dicht = ((t - 0.08) / 0.5).clamp(0.0, 1.0);
+            let nieuw = Studiobeeld {
+                sprong: Vec4::new(zee.red, zee.green, zee.blue, dicht),
+                soort: Vec4::new(achter.soort.x, 0.0, afstand, 0.0),
+                ..achter
+            };
+            if let Some(mut p) = platen.get_mut(&set.achter_sprong) {
+                *p = nieuw;
+            }
+        }
+        let achter = if sprong.is_some() { set.achter_glas.as_ref().map(|_| &set.achter_sprong) } else { set.achter_glas.as_ref() };
+        if let Some(achter) = achter.filter(|a| set.achter_nu.as_ref() != Some(a)).cloned() {
+            commands.entity(set.achter).insert(MeshMaterial3d(achter.clone()));
+            set.achter_nu = Some(achter);
         }
         if let Some(w) = set.ledwand
             && let Ok((_, mut z)) = delen.get_mut(w)
@@ -998,7 +1095,7 @@ fn werk_ar_bij(
             z.set_if_neq(if aan { Visibility::Inherited } else { Visibility::Hidden });
         }
         // zonder houvast geen paneel, en ook niet laten zakken: het zou op de verkeerde plek zakken
-        if punt.feed.is_some() && !vast {
+        if punt.feed.is_some() && !vast && sprong.is_none() {
             (set.getoond, set.plaat, set.gebouwd) = (None, 0.0, None);
         }
 
@@ -1010,6 +1107,14 @@ fn werk_ar_bij(
                 set.gebouwd = None;
             }
             (set.plaat, set.tijd, set.weg) = (f32::from(u8::from(doel.is_some())), 10.0, 0.0);
+        } else if sprong.is_some() {
+            // het paneel vliegt met wat erop staat; terug naar de studio staat het er meteen al
+            if let Some(ar) = stand.ar_in_beeld(false) {
+                if set.getoond != Some(ar) {
+                    (set.getoond, set.gebouwd) = (Some(ar), None);
+                }
+                (set.plaat, set.tijd, set.weg) = (1.0, 10.0, 0.0);
+            }
         } else {
             let richting = if doel.is_some() { 1.0 } else { -1.3 };
             set.plaat = (set.plaat + richting * dt / PLAAT_DUUR).clamp(0.0, 1.0);
@@ -1039,10 +1144,35 @@ fn werk_ar_bij(
         let (b, h) = (plek.breedte, plek.breedte * VERHOUDING);
         let omhoog = uitloop(set.plaat);
         let inhoud = 1.0 - vloei(set.weg);
+        let (midden, schaal, waar) = kadreer(ar, b, h);
+        let mut hier = set.paneelplek.with_scale(Vec3::new(1.0, omhoog.max(0.001), 1.0));
+        let mut knoop = Transform::IDENTITY;
+        // hoe ver het land onderweg is naar de Kaart
+        let mut ver = 0.0;
+        if let (Some(t), Some((kaart, _))) = (sprong, set.kaartcamera)
+            && let Ok((_, Projection::Perspective(p), camera)) = cameras.get(set.camera)
+        {
+            ver = zacht(t / SPRONG_AAN);
+            (knoop, hier) = vlucht(
+                ver,
+                (*camera, p.fov),
+                set.paneelplek,
+                (crate::camera::transform(&kaart), kaart.beeldhoek),
+                waar.extend(0.004),
+                midden,
+                schaal,
+            );
+        }
+        // glas, lijst en tekst blijven niet hangen als het land vertrekt
+        let blijft = |begin: f32, duur: f32| sprong.map_or(1.0, |t| 1.0 - vloei((t - begin) / duur));
         if let Ok((mut t, mut z)) = delen.get_mut(set.paneel) {
             z.set_if_neq(Visibility::Inherited);
-            t.scale = Vec3::new(1.0, omhoog.max(0.001), 1.0);
+            t.set_if_neq(hier);
         }
+        if let Ok((mut t, _)) = delen.get_mut(set.vlucht) {
+            t.set_if_neq(knoop);
+        }
+        let voet = omhoog * blijft(0.0, 0.2);
         if let Ok((_, mut z)) = delen.get_mut(set.spiegeling) {
             z.set_if_neq(Visibility::Inherited);
         }
@@ -1051,7 +1181,7 @@ fn werk_ar_bij(
             let tint: LinearRgba = srgb(stand.stijl.kleuren.vlak).into();
             let nieuw = Studiobeeld {
                 glas: Vec4::new(tint.red, tint.green, tint.blue, GLASTINT),
-                soort: Vec4::new(achter.soort.x, set.plaat, 0.0, 0.0),
+                soort: Vec4::new(achter.soort.x, (set.plaat * 3.0).min(1.0) * blijft(0.15, 0.5) / 3.0, 0.0, 0.0),
                 rol: Rol3d::Glas,
                 ..achter
             };
@@ -1059,10 +1189,10 @@ fn werk_ar_bij(
                 *g = nieuw;
             }
         }
-        if platen.get(&set.spiegelbeeld).is_some_and(|m| m.soort.y != omhoog)
+        if platen.get(&set.spiegelbeeld).is_some_and(|m| m.soort.y != voet)
             && let Some(mut m) = platen.get_mut(&set.spiegelbeeld)
         {
-            m.soort.y = omhoog;
+            m.soort.y = voet;
         }
         let mut dek = |mat: &Handle<StandardMaterial>, kleur: Color| {
             if materialen.get(mat).is_some_and(|m| m.base_color != kleur)
@@ -1073,16 +1203,15 @@ fn werk_ar_bij(
         };
         let zicht = (set.plaat * 3.0).min(1.0);
         for (mat, vol) in &set.lijst {
-            dek(mat, Color::srgb_u8(214, 226, 255).with_alpha(vol * zicht));
+            dek(mat, Color::srgb_u8(214, 226, 255).with_alpha(vol * zicht * blijft(0.15, 0.5)));
         }
-        dek(&set.schaduw, Color::BLACK.with_alpha(0.55 * omhoog));
+        dek(&set.schaduw, Color::BLACK.with_alpha(0.55 * voet));
 
         // het land
-        let (midden, schaal, waar) = kadreer(ar, b, h);
         if let Ok((mut t, _)) = delen.get_mut(set.land) {
             // op de Kaart ligt het land plat met het zuiden naar je toe; hier staat het rechtop
             let r = Quat::from_rotation_x(FRAC_PI_2);
-            let s = Vec3::new(schaal, schaal * LAND_DIKTE, schaal);
+            let s = Vec3::new(schaal, schaal * (LAND_DIKTE + (1.0 - LAND_DIKTE) * ver), schaal);
             t.set_if_neq(Transform { translation: waar.extend(0.004) - r * (midden * s), rotation: r, scale: s });
         }
         let kleuren = Kaartbeeld::default().kleuren(&stand.cijfers, &stand.stijl.kaart).provincies;
@@ -1093,10 +1222,15 @@ fn werk_ar_bij(
             };
             let rang = if ar == Arbeeld::Nederland { p.rang } else { 0.0 };
             let op = uitloop((set.tijd - LAND_START - rang * 0.035) / 0.45) * inhoud;
+            // op de Kaart staat de gekozen Provincie iets omhoog
+            let omhoog = match (sprong, set.kaartcamera) {
+                (Some(t), Some((_, Some(q)))) if q == p.provincie => LIFT * vloei((t - 0.7) / (SPRONG_AAN - 0.7)),
+                _ => 0.0,
+            };
             if let Ok((mut t, mut z)) = delen.get_mut(p.groep) {
                 z.set_if_neq(if te_zien && op > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
                 // elk blok groeit uit de plaat naar voren
-                t.set_if_neq(Transform::from_xyz(0.0, (op - 1.0) * DIKTE * 0.4, 0.0).with_scale(Vec3::new(1.0, op.max(0.01), 1.0)));
+                t.set_if_neq(Transform::from_xyz(0.0, (op - 1.0) * DIKTE * 0.4 + omhoog, 0.0).with_scale(Vec3::new(1.0, op.max(0.01), 1.0)));
             }
             if !te_zien {
                 continue;
@@ -1122,7 +1256,45 @@ fn werk_ar_bij(
                 set.gebouwd = Some(nieuw);
             }
         }
-        let f = vloei((set.tijd - TEKST_START) / 0.35) * inhoud * zicht;
+        let f = vloei((set.tijd - TEKST_START) / 0.35) * inhoud * zicht * blijft(0.0, 0.25);
         dek(&set.tekst_materiaal, LinearRgba::new(f, f, f, f).into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Waar een punt in de ruimte van een camera in beeld komt: 1 is de bovenrand.
+    fn in_beeld(p: Vec3, hoek: f32) -> Vec2 {
+        Vec2::new(p.x, p.y) / -p.z / (hoek / 2.0).tan()
+    }
+
+    #[test]
+    fn het_land_vliegt_van_het_paneel_precies_naar_zijn_plek_op_de_kaart() {
+        let studio = (Transform::from_xyz(2.1, 1.7, 6.5).with_rotation(Quat::from_rotation_y(0.31)), 0.257);
+        let paneel = Transform::from_xyz(-0.44, 1.25, 0.1).with_rotation(Quat::from_rotation_y(0.05));
+        // een camera die nog op zijn beginwaarde staat, geeft geen onzin
+        let (knoop, plek) = vlucht(0.5, (Transform::IDENTITY, 0.257), Transform::IDENTITY, studio, Vec3::ZERO, Vec3::ZERO, 0.01);
+        assert!(knoop.is_finite() && plek.is_finite() && plek.translation.z < 0.0);
+        for s in gedeeld::kaart::standpunten() {
+            let ar = s.provincie.map_or(Arbeeld::Nederland, |provincie| Arbeeld::Provincie { provincie });
+            let (midden, schaal, waar) = kadreer(ar, 0.8, 0.8 * VERHOUDING);
+            let anker = waar.extend(0.004);
+            let kaart = (crate::camera::transform(&s.stand), s.stand.beeldhoek);
+            // een punt van de Kaart op het paneel, zonder de extra dikte
+            let op_paneel = |p: Vec3| anker + Quat::from_rotation_x(FRAC_PI_2) * ((p - midden) * schaal);
+            for p in [midden, midden + Vec3::new(30.0, 0.0, -40.0), midden + Vec3::new(-25.0, DIKTE, 35.0)] {
+                let (knoop, plek) = vlucht(0.0, studio, paneel, kaart, anker, midden, schaal);
+                let begin = knoop.transform_point(plek.transform_point(op_paneel(p)));
+                assert!(begin.distance(paneel.transform_point(op_paneel(p))) < 1e-3, "begint op de tafel");
+                let (knoop, plek) = vlucht(1.0, studio, paneel, kaart, anker, midden, schaal);
+                // rekken gaat langs de assen van de camera, dus eerst rekken en dan draaien
+                let eind = knoop.scale * plek.transform_point(op_paneel(p));
+                let hoort = kaart.0.rotation.inverse() * (p - kaart.0.translation);
+                let verschil = in_beeld(eind, studio.1).distance(in_beeld(hoort, kaart.1)) * 540.0;
+                assert!(verschil < 0.25, "{}: {verschil} pixels ernaast", s.letter);
+            }
+        }
     }
 }

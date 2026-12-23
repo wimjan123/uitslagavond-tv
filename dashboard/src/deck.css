@@ -3703,6 +3703,18 @@ input[type="checkbox"] {
   padding: 0 14px;
 }
 
+.uz-keuze {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+/* even breed in beide richtingen, zodat Uit beeld nooit onder je muis verschuift */
+.uz-wissel {
+  min-width: 226px;
+}
+
 .uz-ar {
   flex: 1;
   min-height: 0;
