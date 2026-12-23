@@ -497,7 +497,7 @@ struct Arset {
     gebouwd: Option<(Paneeltekst, Stijl, usize)>,
 }
 
-/// De graphic op het podium, in plaats van het paneel.
+/// Het Podiumbeeld, in plaats van het paneel.
 struct Podium {
     /// Of de camera in beeld hem toont.
     aan: bool,

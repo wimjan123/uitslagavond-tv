@@ -157,7 +157,7 @@ fn het_podium_laat_iedereen_aan_tafel_vrij_en_het_land_landt_op_de_kaart() {
             .filter(|&(x, y)| begin.get_pixel(x, y).0.iter().zip(BLAUW).any(|(a, b)| a.abs_diff(b) > 3)).count()
     };
     assert_eq!(anders(0, tafelrand), 0, "niets boven het tafelblad");
-    assert!(anders(tafelrand, 1080) > 5000, "de graphic staat eronder: {}", anders(tafelrand, 1080));
+    assert!(anders(tafelrand, 1080) > 5000, "het Podiumbeeld staat eronder: {}", anders(tafelrand, 1080));
 }
 
 /// Laat het land van de studio naar de Kaart springen, en geeft het beeld van vlak daarvoor.

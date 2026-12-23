@@ -32,7 +32,7 @@ _Avoid_: scherm, videowand
 De glazen plaat op de tafel in de Studio met de Kaart of één Provincie, die met Take uit de tafel komt en met Uit beeld weer wegzakt. Wat ervoor staat, dekt het af. Volgt steeds de laatste cijfers.
 _Avoid_: hologram, AR-graphic (het is geen Graphic)
 
-**Podiumgraphic**:
+**Podiumbeeld**:
 Dezelfde inhoud als op het AR-paneel, maar dan op het podium vóór de tafel: het land als schuin blok, de Partijen als staven in de rand. Hij blijft onder het tafelblad, zodat iedereen aan tafel in beeld blijft. Welke camera's hem tonen, staat in het Studiopakket.
 
 **Volledig beeld**:

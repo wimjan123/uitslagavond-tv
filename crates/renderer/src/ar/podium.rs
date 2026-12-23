@@ -1,8 +1,8 @@
-//! De graphic op het podium: de Provincie ligt schuin op het hout en de Partijen komen als staven uit de
+//! Het Podiumbeeld: de Provincie ligt schuin op het hout en de Partijen komen als staven uit de
 //! rand omhoog. Alles blijft onder het tafelblad, zodat je iedereen aan tafel ziet.
 //!
 //! De maten staan in `podium.json` in het Studiopakket. De Renderer leest dat bestand opnieuw zodra het
-//! verandert, dus je kunt de graphic verschuiven terwijl hij in beeld staat.
+//! verandert, dus je kunt het verschuiven terwijl het in beeld staat.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -134,7 +134,7 @@ impl Bestand {
     }
 
     /// Kijkt een paar keer per seconde of het bestand veranderd is. Een half opgeslagen bestand of een
-    /// tikfout laat de graphic staan zoals hij stond.
+    /// tikfout laat het beeld staan zoals het stond.
     pub fn ververs(&mut self, dt: f32) {
         self.wacht += dt;
         if self.wacht < 0.2 {
