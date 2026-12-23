@@ -924,6 +924,8 @@ fn vlucht(
     let ((studio, hoek_van), (kaart, hoek_naar)) = (van, naar);
     let (tan_van, tan_naar) = ((hoek_van / 2.0).tan(), (hoek_naar / 2.0).tan());
     let a = studio.rotation.inverse() * (paneel.transform_point(anker) - studio.translation);
+    // terug naar een camera die nog niet gevonden is: begin gewoon recht vooruit
+    let a = if a.z < -0.5 { a } else { Vec3::new(0.0, 0.0, -5.0) };
     let k = kaart.rotation.inverse() * (midden - kaart.translation);
     let begin = Vec2::new(a.x, a.y) / -a.z / tan_van;
     let eind = Vec2::new(k.x, k.y) / -k.z / tan_naar;
@@ -1022,6 +1024,10 @@ fn werk_ar_bij(
             }
             if set.snede != Some(punt.snede) || net_in_beeld {
                 (set.snede, set.gericht) = (Some(punt.snede), false);
+            }
+            // tot de tracking een bewegende camera terugvindt, vliegt het land naar waar hij ongeveer staat
+            if stand_nu.is_none() && sprong.is_some() && !set.gericht {
+                stand_nu = Some((crate::camera::transform(&punt.stand), punt.stand.beeldhoek));
             }
             if let Some((nieuw, beeldhoek)) = stand_nu {
                 // na een knip kijkt het paneel naar de nieuwe camera; daarna blijft het staan
@@ -1268,6 +1274,9 @@ mod tests {
     fn het_land_vliegt_van_het_paneel_precies_naar_zijn_plek_op_de_kaart() {
         let studio = (Transform::from_xyz(2.1, 1.7, 6.5).with_rotation(Quat::from_rotation_y(0.31)), 0.257);
         let paneel = Transform::from_xyz(-0.44, 1.25, 0.1).with_rotation(Quat::from_rotation_y(0.05));
+        // een camera die nog op zijn beginwaarde staat, geeft geen onzin
+        let (knoop, plek) = vlucht(0.5, (Transform::IDENTITY, 0.257), Transform::IDENTITY, studio, Vec3::ZERO, Vec3::ZERO, 0.01);
+        assert!(knoop.is_finite() && plek.is_finite() && plek.translation.z < 0.0);
         for s in gedeeld::kaart::standpunten() {
             let ar = s.provincie.map_or(Arbeeld::Nederland, |provincie| Arbeeld::Provincie { provincie });
             let (midden, schaal, waar) = kadreer(ar, 0.8, 0.8 * VERHOUDING);
