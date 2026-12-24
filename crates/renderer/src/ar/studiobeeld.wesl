@@ -72,16 +72,74 @@ struct Uit {
 
 const KANTEN = array<f32, 8>(-900.0, 60.0, 330.0, 720.0, 960.0, 1330.0, 1690.0, 2900.0);
 const BEURT = array<f32, 7>(3.0, 1.0, 0.0, 2.0, 4.0, 5.0, 6.0);
+// cos(0.418879) en sin(0.418879)
+const COS_SCHUIN: f32 = 0.91354547;
+const SIN_SCHUIN: f32 = 0.40673662;
+
+// Vooraf berekende 28-taps spiraal voor het matglas: (weg.x, weg.y, genormaliseerd gewicht)
+const GLAS_TAPS = array<vec3<f32>, 28>(
+    vec3<f32>(0.00120268, 0.00000000, 0.06073099),
+    vec3<f32>(-0.00153601, 0.00250154, 0.05614316),
+    vec3<f32>(0.00023509, -0.00476261, 0.05298443),
+    vec3<f32>(0.00193607, 0.00448925, 0.05041691),
+    vec3<f32>(-0.00355288, -0.00111717, 0.04819680),
+    vec3<f32>(0.00336556, -0.00380617, 0.04621248),
+    vec3<f32>(-0.00112564, 0.00744473, 0.04440175),
+    vec3<f32>(-0.00214697, -0.00734868, 0.04272572),
+    vec3<f32>(0.00465791, 0.00302387, 0.04115818),
+    vec3<f32>(-0.00484568, 0.00355625, 0.03968044),
+    vec3<f32>(0.00233580, -0.00887448, 0.03827864),
+    vec3<f32>(0.00172641, 0.00978381, 0.03694214),
+    vec3<f32>(-0.00520296, -0.00535991, 0.03566260),
+    vec3<f32>(0.00610347, -0.00238595, 0.03443329),
+    vec3<f32>(-0.00372465, 0.00941944, 0.03324874),
+    vec3<f32>(-0.00086086, -0.01180560, 0.03210437),
+    vec3<f32>(0.00528307, 0.00791486, 0.03099635),
+    vec3<f32>(-0.00710903, 0.00052333, 0.02992144),
+    vec3<f32>(0.00518521, -0.00917435, 0.02887682),
+    vec3<f32>(-0.00034647, 0.01333815, 0.02786008),
+    vec3<f32>(-0.00493441, -0.01051074, 0.02686909),
+    vec3<f32>(0.00781611, 0.00186863, 0.02590198),
+    vec3<f32>(-0.00662219, 0.00819243, 0.02495712),
+    vec3<f32>(0.00180905, -0.01430083, 0.02403303),
+    vec3<f32>(0.00418620, 0.01298517, 0.02312841),
+    vec3<f32>(-0.00818272, -0.00463961, 0.02224206),
+    vec3<f32>(0.00794796, -0.00652972, 0.02137293),
+    vec3<f32>(-0.00344267, 0.01462773, 0.02052005),
+);
+
+// Vooraf berekende 20-taps spiraal voor de spiegeling in de tafel
+const SPIEGEL_TAPS = array<vec2<f32>, 20>(
+    vec2<f32>(0.04891648, 0.00000000),
+    vec2<f32>(-0.06247401, 0.18499129),
+    vec2<f32>(0.00956197, -0.35219985),
+    vec2<f32>(0.07874567, 0.33198455),
+    vec2<f32>(-0.14450649, -0.08261572),
+    vec2<f32>(0.13688744, -0.28146971),
+    vec2<f32>(-0.04578334, 0.55054517),
+    vec2<f32>(-0.08732389, -0.54344257),
+    vec2<f32>(0.18945146, 0.22361800),
+    vec2<f32>(-0.19708845, 0.26298812),
+    vec2<f32>(0.09500424, -0.65627675),
+    vec2<f32>(0.07021851, 0.72352270),
+    vec2<f32>(-0.21162020, -0.39637099),
+    vec2<f32>(0.24824671, -0.17644370),
+    vec2<f32>(-0.15149276, 0.69657720),
+    vec2<f32>(-0.03501367, -0.87303568),
+    vec2<f32>(0.21487863, 0.58531215),
+    vec2<f32>(-0.28914603, 0.03870060),
+    vec2<f32>(0.21089811, -0.67845234),
+    vec2<f32>(-0.01409199, 0.98636971),
+);
 
 // Schuine scherven schuiven om en om van boven en van onder dicht. Geeft hoeveel van dit punt al
 // bij de Kaart hoort, en het licht op hun rand.
 fn scherven(p: vec2<f32>) -> vec2<f32> {
     var kanten = KANTEN;
     var beurt = BEURT;
-    let schuin = 0.418879;
     let q = p * vec2<f32>(1920.0, 1080.0) - vec2<f32>(0.0, 540.0);
-    let u = q.x * cos(schuin) + q.y * sin(schuin);
-    let v = q.y * cos(schuin) - q.x * sin(schuin);
+    let u = q.x * COS_SCHUIN + q.y * SIN_SCHUIN;
+    let v = q.y * COS_SCHUIN - q.x * SIN_SCHUIN;
     var dicht = 0.0;
     var licht = 0.0;
     for (var i = 0u; i < 7u; i++) {
@@ -105,7 +163,18 @@ fn scherven(p: vec2<f32>) -> vec2<f32> {
 fn achtergrond(@builtin(position) plek: vec4<f32>, @builtin(sample_index) sample: u32) -> Uit {
     var samples = SAMPLES;
     let p = (plek.xy + samples[sample & 3u] - view.viewport.xy) / view.viewport.zw;
-    let uv = plek_in_beeld(p);
+    let is_video = s.soort.x > 0.5;
+    var straal = vec3<f32>(0.0);
+    var langs = 1.0;
+    var uv = p;
+    if (!is_video) {
+        straal = straal_bij(p);
+        langs = dot(straal, s.vooruit.xyz);
+        uv = vec2<f32>(
+            0.5 + 0.5 * dot(straal, s.rechts.xyz) / (langs * s.rechts.w),
+            0.5 - 0.5 * dot(straal, s.op.xyz) / (langs * s.op.w),
+        );
+    }
     var uit: Uit;
     uit.kleur = vec4<f32>(kleur_op(uv), 1.0);
     let maat = vec2<f32>(textureDimensions(diepte));
@@ -113,8 +182,11 @@ fn achtergrond(@builtin(position) plek: vec4<f32>, @builtin(sample_index) sample
     // zonder diepte is er alleen achtergrond: oneindig ver weg
     uit.diepte = 0.0;
     if (stap > 0u) {
-        let straal = straal_bij(p);
-        let punt = view.world_position + straal * (f32(stap) * s.vooruit.w / dot(straal, s.vooruit.xyz));
+        if (is_video) {
+            straal = straal_bij(p);
+            langs = dot(straal, s.vooruit.xyz);
+        }
+        let punt = view.world_position + straal * (f32(stap) * s.vooruit.w / langs);
         let clip = view.clip_from_world * vec4<f32>(punt, 1.0);
         uit.diepte = clip.z / clip.w;
     }
@@ -136,22 +208,39 @@ fn achtergrond(@builtin(position) plek: vec4<f32>, @builtin(sample_index) sample
 @fragment
 fn glas(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = (in.position.xy - view.viewport.xy) / view.viewport.zw;
+    let is_video = s.soort.x > 0.5;
+    // lineaire basis voor straal_bij(q), zodat de 28-taps lus geen 28 mat4-vermenigvuldigingen doet
+    let m0 = view.world_from_clip[0];
+    let m1 = view.world_from_clip[1];
+    let basis = view.world_from_clip[2] * 0.5 + view.world_from_clip[3] - m0 + m1;
+    let dx = m0 * 2.0;
+    let dy = m1 * -2.0;
+    let inv_rx = 0.5 / s.rechts.w;
+    let inv_ry = 0.5 / s.op.w;
+    var taps = GLAS_TAPS;
     var som = vec3<f32>(0.0);
-    var gewicht = 0.0;
     for (var i = 0u; i < 28u; i++) {
-        let r = sqrt((f32(i) + 0.5) / 28.0);
-        let hoek = f32(i) * 2.39996;
-        let w = 1.0 - 0.7 * r;
-        let weg = vec2<f32>(cos(hoek), sin(hoek)) * r * 0.016 * vec2<f32>(0.5625, 1.0);
-        som += kleur_op(plek_in_beeld(clamp(p + weg, vec2<f32>(0.001), vec2<f32>(0.999)))) * w;
-        gewicht += w;
+        let tap = taps[i];
+        let q = clamp(p + tap.xy, vec2<f32>(0.001), vec2<f32>(0.999));
+        var uv = q;
+        if (!is_video) {
+            let ver = basis + dx * q.x + dy * q.y;
+            let straal = ver.xyz / ver.w - view.world_position;
+            let inv_langs = 1.0 / dot(straal, s.vooruit.xyz);
+            uv = vec2<f32>(
+                0.5 + dot(straal, s.rechts.xyz) * inv_langs * inv_rx,
+                0.5 - dot(straal, s.op.xyz) * inv_langs * inv_ry,
+            );
+        }
+        som += kleur_op(uv) * tap.z;
     }
-    var c = mix(som / gewicht, s.glas.rgb, s.glas.a);
+    var c = mix(som, s.glas.rgb, s.glas.a);
     let naar = normalize(view.world_position - in.world_position.xyz);
     // twee schuine banen licht, zoals een lamp in de ruit
     let schuin = in.uv.x * 0.85 + in.uv.y + naar.x * 1.4;
-    let baan = smoothstep(0.0, 0.07, fract(schuin * 0.62) - 0.40) * smoothstep(0.0, 0.07, 0.56 - fract(schuin * 0.62))
-        + 0.6 * smoothstep(0.0, 0.03, fract(schuin * 0.62) - 0.60) * smoothstep(0.0, 0.03, 0.65 - fract(schuin * 0.62));
+    let f = fract(schuin * 0.62);
+    let baan = smoothstep(0.0, 0.07, f - 0.40) * smoothstep(0.0, 0.07, 0.56 - f)
+        + 0.6 * smoothstep(0.0, 0.03, f - 0.60) * smoothstep(0.0, 0.03, 0.65 - f);
     c += vec3<f32>(0.55, 0.68, 1.0) * baan * 0.028;
     // naar de rand vangt het glas meer licht
     let rand = min(min(in.uv.x, 1.0 - in.uv.x), min(in.uv.y, 1.0 - in.uv.y));
@@ -166,14 +255,13 @@ fn glas(in: VertexOutput) -> @location(0) vec4<f32> {
 fn spiegeling(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = (in.position.xy - view.viewport.xy) / view.viewport.zw;
     let ver = in.uv.y;
+    let straal = 0.003 + 0.030 * ver;
+    var taps = SPIEGEL_TAPS;
     var som = vec4<f32>(0.0);
     for (var i = 0u; i < 20u; i++) {
-        let r = sqrt((f32(i) + 0.5) / 20.0);
-        let hoek = f32(i) * 2.39996;
-        let weg = vec2<f32>(cos(hoek) * 0.5625 * 0.55, sin(hoek)) * r * (0.003 + 0.030 * ver);
-        som += textureSampleLevel(beeld, beeld_sampler, p + weg, 0.0);
+        som += textureSampleLevel(beeld, beeld_sampler, p + taps[i] * straal, 0.0);
     }
-    let c = som / 20.0;
+    let c = som * 0.05;
     let opzij = smoothstep(0.0, 0.10, in.uv.x) * smoothstep(0.0, 0.10, 1.0 - in.uv.x);
     let sterk = 0.30 * pow(1.0 - ver, 1.3) * opzij * s.soort.y;
     return vec4<f32>(c.rgb * sterk, c.a * sterk * 0.55);

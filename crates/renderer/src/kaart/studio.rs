@@ -108,14 +108,59 @@ pub(super) fn achtergrond(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Achtergrond>::default());
 }
 
-/// De achtergrond in sRGB: de zee met de fase van de beweging, en de gloed met hoe sterk de
-/// glasscherven zijn (0 tot 1).
-#[derive(Asset, TypePath, bevy::render::render_resource::AsBindGroup, Clone, Debug, Default)]
+/// De 13 glasscherven op de vloer: (midden_x, midden_y, draai_graden).
+const SCHERVEN_BASIS: [(f32, f32, f32); 13] = [
+    (1785.0, 505.0, 38.0),
+    (1388.0, 75.0, -8.0),
+    (1530.0, 270.0, 28.0),
+    (1685.0, 330.0, 28.0),
+    (1695.0, 710.0, 8.0),
+    (1190.0, 1009.0, -14.0),
+    (1315.0, 991.0, -14.0),
+    (1509.0, 955.0, 24.0),
+    (1865.0, 955.0, -24.0),
+    (1050.0, 1005.0, 20.0),
+    (70.0, 845.0, 24.0),
+    (420.0, 95.0, -28.0),
+    (635.0, 867.0, 32.0),
+];
+
+/// De achtergrond in sRGB: de zee met de fase van de beweging, de gloed met hoe sterk de
+/// glasscherven zijn (0 tot 1), en de per-beeld vooraf berekende posities en rotaties.
+#[derive(Asset, TypePath, bevy::render::render_resource::AsBindGroup, Clone, Debug, Default, PartialEq)]
 pub(super) struct Achtergrond {
     #[uniform(0)]
     pub zee_fase: Vec4,
     #[uniform(0)]
     pub gloed_scherven: Vec4,
+    #[uniform(0)]
+    pub licht_plek: Vec4,
+    #[uniform(0)]
+    pub scherven: [Vec4; 13],
+}
+
+impl Achtergrond {
+    pub(super) fn bouw(zee: Vec3, fase: f32, gloed: Vec3, scherven_sterk: f32) -> Self {
+        let licht_plek = Vec4::new(115.0 + 60.0 * fase.sin(), 454.0, 1978.0, 1123.0 - 50.0 * fase.cos());
+        let scherven = if scherven_sterk > 0.0 {
+            std::array::from_fn(|i| {
+                let (mx, my, draai) = SCHERVEN_BASIS[i];
+                let eigen = i as f32 * 2.4;
+                let (se, ce) = (fase + eigen).sin_cos();
+                let hoek = (draai + 2.5 * (fase + eigen * 1.7).sin()).to_radians();
+                let (sh, ch) = hoek.sin_cos();
+                Vec4::new(mx + 26.0 * se, my + 26.0 * 0.45 * ce, ch, sh)
+            })
+        } else {
+            [Vec4::ZERO; 13]
+        };
+        Self {
+            zee_fase: zee.extend(fase),
+            gloed_scherven: gloed.extend(scherven_sterk),
+            licht_plek,
+            scherven,
+        }
+    }
 }
 
 impl Material for Achtergrond {
