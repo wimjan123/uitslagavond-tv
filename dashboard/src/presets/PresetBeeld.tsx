@@ -24,11 +24,49 @@ function provinciekleur(cijfers: Cijfers, kb: Kaartbeeld | undefined, stijl: Kaa
   if (!set) return stijl.neutraal;
   const binnen = stijl.binnen ?? STANDAARD.binnen!;
   if (kb.modus !== "GrootstePartij") return binnen;
-  const [grootste] = Object.entries(set.zetels).sort((a, b) => b[1] - a[1])[0] ?? [];
+  let grootste: string | undefined;
+  let maxZetels = -1;
+  for (const sleutel in set.zetels) {
+    const z = set.zetels[sleutel];
+    if (z > maxZetels) {
+      maxZetels = z;
+      grootste = sleutel;
+    }
+  }
   return cijfers.partijen.find((p) => p.sleutel === grootste)?.kleur ?? binnen;
 }
 
-export const PresetBeeld = memo(function PresetBeeld({ preset: p, stand, kaart }: { preset: Preset; stand: Stand; kaart: Svgkaart | null }) {
+interface PresetBeeldProps {
+  preset: Preset;
+  stand: Stand;
+  kaart: Svgkaart | null;
+}
+
+function presetBeeldGelijk(oud: PresetBeeldProps, nieuw: PresetBeeldProps): boolean {
+  if (oud.preset !== nieuw.preset || oud.kaart !== nieuw.kaart) return false;
+  if (oud.stand === nieuw.stand) return true;
+  const p = nieuw.preset;
+  if (!p.zonder_graphic) {
+    return (
+      oud.stand.stijl.kleuren === nieuw.stand.stijl.kleuren &&
+      oud.stand.zaalplattegrond === nieuw.stand.zaalplattegrond
+    );
+  }
+  if (p.kaartbeeld || p.standpunt) {
+    if (
+      oud.stand.cijfers !== nieuw.stand.cijfers ||
+      oud.stand.stijl.kaart !== nieuw.stand.stijl.kaart ||
+      oud.stand.standpunten !== nieuw.stand.standpunten ||
+      oud.stand.cameraritten !== nieuw.stand.cameraritten ||
+      oud.stand.zaalplattegrond !== nieuw.stand.zaalplattegrond
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export const PresetBeeld = memo(function PresetBeeld({ preset: p, stand, kaart }: PresetBeeldProps) {
   if (!p.zonder_graphic) {
     return <Schets graphic={p.graphic} kleuren={stand.stijl.kleuren} plattegrond={stand.zaalplattegrond} kaart={kaart} />;
   }
@@ -59,4 +97,4 @@ export const PresetBeeld = memo(function PresetBeeld({ preset: p, stand, kaart }
       <span>{p.stoelbeeld ? "Stoelen kleuren" : p.standpunt ? plekNaam(stand, p.standpunt) : "Camera"}</span>
     </div>
   );
-});
+}, presetBeeldGelijk);

@@ -1,9 +1,10 @@
 // De smalle balk van één Kamer in de Meerderheidsbouwer: de gekozen Partijen in hun kleur naar
 // rato van de Zetels, met de streep bij de Meerderheid. Gedeeld door de werkruimte Meerderheid en
 // de tablet.
+import { memo } from "react";
 import type { KamerTegel } from "./meerderheid";
 
-export function Meerderheidsspoor({ tegels, gekozen, kamer, capaciteit, drempel, className }: {
+export const Meerderheidsspoor = memo(function Meerderheidsspoor({ tegels, gekozen, kamer, capaciteit, drempel, className }: {
   tegels: readonly KamerTegel[];
   gekozen: ReadonlySet<string>;
   kamer: "ek" | "tk";
@@ -19,4 +20,4 @@ export function Meerderheidsspoor({ tegels, gekozen, kamer, capaciteit, drempel,
       <i style={{ left: `${(drempel / capaciteit) * 100}%` }} />
     </div>
   );
-}
+});

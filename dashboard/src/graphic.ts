@@ -3,6 +3,7 @@ import type { BewerktSjabloon } from "./typen/BewerktSjabloon";
 import type { Graphic } from "./typen/Graphic";
 import type { Stand } from "./typen/Stand";
 import type { Stemmingsuitslag } from "./typen/Stemmingsuitslag";
+import { diepGelijk } from "./gelijk.ts";
 import { coalitieTekst } from "./coalitie/coalitie.ts";
 import { provincieVanGraphic } from "./regie/provinciebalk.ts";
 import { geldendSjabloon } from "./vormgeving/sjablonen.ts";
@@ -174,11 +175,11 @@ export function nieuwereCijfers(s: Stand, g: Graphic): boolean {
   if ((g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk") && c.coalitiecontext) {
     const oud = g.zonder_tk_context ? c.coalitiecontext.koppelingen : c.coalitiecontext;
     const nu = g.zonder_tk_context ? s.coalitiecontext?.koppelingen : s.coalitiecontext;
-    if (JSON.stringify(oud) !== JSON.stringify(nu)) return true;
+    if (!diepGelijk(oud, nu)) return true;
   }
   // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast
-  if (c.kabinet && (JSON.stringify(c.kabinet) !== JSON.stringify(s.kabinet ?? [])
-    || JSON.stringify(c.coalitiecontext ?? null) !== JSON.stringify(s.coalitiecontext ?? null))) return true;
+  if (c.kabinet && (!diepGelijk(c.kabinet, s.kabinet ?? [])
+    || !diepGelijk(c.coalitiecontext ?? null, s.coalitiecontext ?? null))) return true;
   const sets = c.vorige ? [c.vorige, c.set] : [c.set];
   return sets.some((set) => s.cijfers.sets.some((x) => x.id === set.id && x.versie > set.versie));
 }

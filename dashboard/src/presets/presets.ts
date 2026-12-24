@@ -1,4 +1,5 @@
 // Presets in het dashboard: groep, stempels, filters en titels (ook voor Stoelbeeld-/camera-presets).
+import { diepGelijk } from "../gelijk.ts";
 import { graphicTekst, sjabloonNaam } from "../graphic.ts";
 import type { Graphic } from "../typen/Graphic";
 import type { Preset } from "../typen/Preset";
@@ -66,8 +67,8 @@ function ongewijzigd(g: { id: number; versie: number } | null | undefined, als: 
 export function statusVan(p: Preset, s: Stand): PresetStatus {
   if (p.zonder_graphic) {
     // elke laag van de Preset moet kloppen: twee Kaart-presets delen vaak hetzelfde Standpunt
-    const stoelIn = (nu: Stand["klaar_stoelbeeld"]) => !p.stoelbeeld || JSON.stringify(nu) === JSON.stringify(p.stoelbeeld);
-    const kaartIn = (nu: Stand["klaar_kaartbeeld"]) => !p.kaartbeeld || JSON.stringify(nu) === JSON.stringify(p.kaartbeeld);
+    const stoelIn = (nu: Stand["klaar_stoelbeeld"]) => !p.stoelbeeld || diepGelijk(nu, p.stoelbeeld);
+    const kaartIn = (nu: Stand["klaar_kaartbeeld"]) => !p.kaartbeeld || diepGelijk(nu, p.kaartbeeld);
     const kleurt = !!p.stoelbeeld || !!p.kaartbeeld;
     return {
       klaar:
@@ -92,8 +93,7 @@ export function filterPresets(lijst: Preset[], groep: Groep | null, opTablet: bo
 }
 
 export function bewaardAls(lijst: Preset[], graphic: Graphic, standpunt: string | undefined): number | null {
-  const g = JSON.stringify(graphic);
-  return lijst.find((p) => !p.zonder_graphic && JSON.stringify(p.graphic) === g && (p.standpunt ?? null) === (standpunt ?? null))?.nummer ?? null;
+  return lijst.find((p) => !p.zonder_graphic && diepGelijk(p.graphic, graphic) && (p.standpunt ?? null) === (standpunt ?? null))?.nummer ?? null;
 }
 
 /** Wat een Preset klaarzet, voor een Opdracht die hem opnieuw bewaart (hernoemen, dupliceren,

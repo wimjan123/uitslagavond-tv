@@ -1,7 +1,7 @@
 // De schil van het dashboard: drie schermen (/uitzending, /redactie en /voorbereiden) onder één
 // balk. Voorbereiden bevat al het gereedschap: monitoren, transportbalk en de werkruimtes met de
 // paginabalk onderin. /monitors is een los venster met alleen de monitoren.
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { BarChart3, Camera, Layers, Palette, PieChart, Vote } from "lucide-react";
 import { RegieBron, useRegie } from "./regie/regie";
 import type { Toegang } from "./regie/regie";
@@ -9,22 +9,25 @@ import { voerUit } from "./regie/take";
 import { actieVoorToets, doelVan } from "./regie/toetsen";
 import { Monitoren } from "./deck/Monitoren";
 import { TransportBalk } from "./deck/TransportBalk";
-import { RegieWerkruimte } from "./deck/RegieWerkruimte";
-import { ZaalCameraWerkruimte } from "./deck/ZaalCameraWerkruimte";
-import { ZaalKaartWerkruimte } from "./deck/ZaalKaartWerkruimte";
-import { StemmingenWerkruimte } from "./deck/StemmingenWerkruimte";
-import { CoalitieWerkruimte } from "./deck/CoalitieWerkruimte";
-import { MeerderheidWerkruimte } from "./deck/MeerderheidWerkruimte";
-import { CijfersWerkruimte } from "./deck/CijfersWerkruimte";
-import { StudioWerkruimte } from "./deck/StudioWerkruimte";
-import { SysteemDrawer } from "./deck/SysteemDrawer";
-import { VideowandLade } from "./deck/VideowandLade";
 import { SchermBalk, Storingsbalk } from "./deck/SchermBalk";
-import { RedactieScherm } from "./deck/RedactieScherm";
 import { UitzendingScherm } from "./deck/UitzendingScherm";
 import { Vangnet } from "./deck/Vangnet";
 import { SCHERMEN, schermVanPad, toetsWerktIn, type Scherm } from "./regie/schermen";
 import { zichtbareWerkruimtes, type Pagina } from "./regie/uitzendmodus";
+
+const RegieWerkruimte = lazy(() => import("./deck/RegieWerkruimte").then((m) => ({ default: m.RegieWerkruimte })));
+const ZaalCameraWerkruimte = lazy(() => import("./deck/ZaalCameraWerkruimte").then((m) => ({ default: m.ZaalCameraWerkruimte })));
+const ZaalKaartWerkruimte = lazy(() => import("./deck/ZaalKaartWerkruimte").then((m) => ({ default: m.ZaalKaartWerkruimte })));
+const StemmingenWerkruimte = lazy(() => import("./deck/StemmingenWerkruimte").then((m) => ({ default: m.StemmingenWerkruimte })));
+const CoalitieWerkruimte = lazy(() => import("./deck/CoalitieWerkruimte").then((m) => ({ default: m.CoalitieWerkruimte })));
+const MeerderheidWerkruimte = lazy(() => import("./deck/MeerderheidWerkruimte").then((m) => ({ default: m.MeerderheidWerkruimte })));
+const CijfersWerkruimte = lazy(() => import("./deck/CijfersWerkruimte").then((m) => ({ default: m.CijfersWerkruimte })));
+const StudioWerkruimte = lazy(() => import("./deck/StudioWerkruimte").then((m) => ({ default: m.StudioWerkruimte })));
+const SysteemDrawer = lazy(() => import("./deck/SysteemDrawer").then((m) => ({ default: m.SysteemDrawer })));
+const VideowandLade = lazy(() => import("./deck/VideowandLade").then((m) => ({ default: m.VideowandLade })));
+const RedactieScherm = lazy(() => import("./deck/RedactieScherm").then((m) => ({ default: m.RedactieScherm })));
+
+const LAAD_VAK = <div className="work-scroll" />;
 
 const PAGINA_ICONEN = {
   regie: Layers,
@@ -59,17 +62,17 @@ function leesToegang(): Toegang | null {
 export function App({ popoutMonitors = false }: { popoutMonitors?: boolean }) {
   const [toegang, setToegang] = useState<Toegang | null>(leesToegang);
 
-  function meldAan(t: Toegang) {
+  const meldAan = useCallback((t: Toegang) => {
     localStorage.setItem(OPSLAG, JSON.stringify(t));
     setToegang(t);
-  }
+  }, []);
 
-  function afmelden() {
+  const afmelden = useCallback(() => {
     localStorage.removeItem(OPSLAG);
     sessionStorage.removeItem("uitslagavond.sleutel");
     localStorage.removeItem("uitslagavond.sleutel");
     setToegang(null);
-  }
+  }, []);
 
   if (!toegang) {
     return <AanmeldScherm standaardWerkplek="Regie links" opAanmelden={meldAan} />;
@@ -152,10 +155,10 @@ function DeckShell() {
       />
       <Storingsbalk />
       {scherm === "uitzending" && <Vangnet><UitzendingScherm opVoorbereiden={() => setScherm("voorbereiden")} /></Vangnet>}
-      {scherm === "redactie" && <Vangnet><RedactieScherm /></Vangnet>}
+      {scherm === "redactie" && <Vangnet><Suspense fallback={LAAD_VAK}><RedactieScherm /></Suspense></Vangnet>}
       {(voorbereidenOpen || scherm === "voorbereiden") && <Voorbereiden zichtbaar={scherm === "voorbereiden"} />}
-      {systeemOpen && <SysteemDrawer opSluit={() => setSysteemOpen(false)} />}
-      {videowandOpen && <VideowandLade opSluit={() => setVideowandOpen(false)} />}
+      {systeemOpen && <Suspense fallback={null}><SysteemDrawer opSluit={() => setSysteemOpen(false)} /></Suspense>}
+      {videowandOpen && <Suspense fallback={null}><VideowandLade opSluit={() => setVideowandOpen(false)} /></Suspense>}
     </div>
   );
 }
@@ -197,12 +200,14 @@ function Voorbereiden({ zichtbaar }: { zichtbaar: boolean }) {
 
       <main className="deck-main" key={stand?.uitzendmodus}>
         <Vangnet key={pagina}>
-          {pagina === "regie" && <RegieWerkruimte opGaNaarZaal={() => setPagina("zaal")} />}
-          {pagina === "zaal" && (ps ? <ZaalKaartWerkruimte /> : <ZaalCameraWerkruimte />)}
-          {pagina === "stemmingen" && <StemmingenWerkruimte />}
-          {pagina === "coalitie" && (ps ? <MeerderheidWerkruimte /> : <CoalitieWerkruimte />)}
-          {pagina === "cijfers" && <CijfersWerkruimte />}
-          {pagina === "studio" && <StudioWerkruimte opTerug={() => setPagina("regie")} />}
+          <Suspense fallback={LAAD_VAK}>
+            {pagina === "regie" && <RegieWerkruimte opGaNaarZaal={() => setPagina("zaal")} />}
+            {pagina === "zaal" && (ps ? <ZaalKaartWerkruimte /> : <ZaalCameraWerkruimte />)}
+            {pagina === "stemmingen" && <StemmingenWerkruimte />}
+            {pagina === "coalitie" && (ps ? <MeerderheidWerkruimte /> : <CoalitieWerkruimte />)}
+            {pagina === "cijfers" && <CijfersWerkruimte />}
+            {pagina === "studio" && <StudioWerkruimte opTerug={() => setPagina("regie")} />}
+          </Suspense>
         </Vangnet>
       </main>
 

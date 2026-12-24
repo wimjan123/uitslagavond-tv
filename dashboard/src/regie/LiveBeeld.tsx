@@ -1,10 +1,10 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import type { Monitor } from "../verbinding";
 import { useBeeldstroom } from "./regie";
 
 /** Het lopende beeld van een monitor. */
-export function LiveBeeld({ monitor, className, alt = "", style }: { monitor: Monitor; className?: string; alt?: string; style?: CSSProperties }) {
+export const LiveBeeld = memo(function LiveBeeld({ monitor, className, alt = "", style }: { monitor: Monitor; className?: string; alt?: string; style?: CSSProperties }) {
   const stroom = useBeeldstroom();
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -21,4 +21,4 @@ export function LiveBeeld({ monitor, className, alt = "", style }: { monitor: Mo
     });
   }, [stroom, monitor]);
   return <canvas ref={ref} width={1280} height={720} className={`live-beeld${className ? ` ${className}` : ""}`} style={style} role="img" aria-label={alt || undefined} aria-hidden={alt ? undefined : true} />;
-}
+});

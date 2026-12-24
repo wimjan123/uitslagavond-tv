@@ -3,7 +3,7 @@
 //        drag-and-drop 1-9, en een Portal-contextmenu (nooit afgesneden!).
 // Rechts: Directe Inspector — direct gekoppeld aan Preview (geen verwarrend 3e minischermpje):
 //        standaard "Camera blijft lopen" zodat je een Graphic direct over een lopend pannetje legt.
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DOORREKENING, doorrekeningMelding, hoogsteSet, onderdelen, setsIn } from "../cijfers/onderdelen";
 import { createPortal } from "react-dom";
 import {
@@ -344,6 +344,34 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     const left = Math.max(8, Math.min(window.innerWidth - menuBreedte - 8, rect.right - menuBreedte));
     setMenuPos({ preset: p, titel, top, left });
   }
+
+  const presetActies = useRef({
+    verplaats: (_van: number, _naar: number) => {},
+    klik: (_p: Preset) => {},
+    menu: (_e: React.MouseEvent<HTMLButtonElement>, _p: Preset, _titel: string) => {},
+    hernoemKlaar: (_p: Preset) => {},
+  });
+  presetActies.current = { verplaats, klik: (p) => void klikPreset(p), menu: openMenuVoor, hernoemKlaar: (p) => void rondHernoemenAf(p) };
+
+  const sleepNrRef = useRef<number | null>(null);
+  sleepNrRef.current = sleepNr;
+  const opSleepStart = useCallback((nr: number) => setSleepNr(nr), []);
+  const opSleepOver = useCallback((nr: number) => setDoelNr(nr), []);
+  const opSleepLeave = useCallback((nr: number) => setDoelNr((d) => (d === nr ? null : d)), []);
+  const opDrop = useCallback((nr: number) => {
+    const van = sleepNrRef.current;
+    if (van !== null) presetActies.current.verplaats(van, nr);
+    setSleepNr(null);
+    setDoelNr(null);
+  }, []);
+  const opSleepEind = useCallback(() => {
+    setSleepNr(null);
+    setDoelNr(null);
+  }, []);
+  const opKaartKlik = useCallback((p: Preset) => presetActies.current.klik(p), []);
+  const opKaartMenu = useCallback((e: React.MouseEvent<HTMLButtonElement>, p: Preset, titel: string) => presetActies.current.menu(e, p, titel), []);
+  const opHernoemKlaar = useCallback((p: Preset) => presetActies.current.hernoemKlaar(p), []);
+  const opHernoemAnnuleer = useCallback(() => setHernoemNr(null), []);
 
   function laadPresetInInspector(p: Preset) {
     setBewerkPresetNr(p.nummer);
@@ -759,37 +787,34 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               {zichtbarePresets.map((p) => {
                 const st = statusVan(p, stand);
                 const titel = presetTitel(p, stand);
+                const sjabloon = p.zonder_graphic ? "Zaal" : sjabloonNaam(p.graphic, stand.sjablonen);
+                const camLabel = p.standpunt ? cameraLabelKort(stand, p.standpunt) : undefined;
                 return (
                   <PresetKaart
                     key={p.nummer}
                     preset={p}
                     titel={titel}
+                    sjabloonLabel={sjabloon}
+                    cameraLabel={camLabel}
                     stand={stand}
                     kaart={svgkaart}
                     live={st.live}
                     klaar={st.klaar}
                     geselecteerd={bewerkPresetNr === p.nummer}
                     hernoemt={hernoemNr === p.nummer}
-                    hernoemTekst={hernoemTekst}
+                    hernoemTekst={hernoemNr === p.nummer ? hernoemTekst : ""}
                     sleept={sleepNr === p.nummer}
                     doel={doelNr === p.nummer && sleepNr !== p.nummer}
-                    opSleepStart={() => setSleepNr(p.nummer)}
-                    opSleepOver={() => setDoelNr(p.nummer)}
-                    opSleepLeave={() => setDoelNr((d) => (d === p.nummer ? null : d))}
-                    opDrop={() => {
-                      if (sleepNr !== null) verplaats(sleepNr, p.nummer);
-                      setSleepNr(null);
-                      setDoelNr(null);
-                    }}
-                    opSleepEind={() => {
-                      setSleepNr(null);
-                      setDoelNr(null);
-                    }}
-                    opKlik={() => void klikPreset(p)}
-                    opMenu={(e) => openMenuVoor(e, p, titel)}
+                    opSleepStart={opSleepStart}
+                    opSleepOver={opSleepOver}
+                    opSleepLeave={opSleepLeave}
+                    opDrop={opDrop}
+                    opSleepEind={opSleepEind}
+                    opKlik={opKaartKlik}
+                    opMenu={opKaartMenu}
                     opHernoemTekst={setHernoemTekst}
-                    opHernoemKlaar={() => void rondHernoemenAf(p)}
-                    opHernoemAnnuleer={() => setHernoemNr(null)}
+                    opHernoemKlaar={opHernoemKlaar}
+                    opHernoemAnnuleer={opHernoemAnnuleer}
                   />
                 );
               })}
@@ -799,49 +824,26 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               {zichtbarePresets.map((p) => {
                 const st = statusVan(p, stand);
                 const titel = presetTitel(p, stand);
+                const sjabloon = p.zonder_graphic ? "Stoelbeeld / Camera" : sjabloonNaam(p.graphic, stand.sjablonen);
+                const camLabel = p.standpunt ? cameraLabelKort(stand, p.standpunt) : undefined;
                 return (
-                  <div
+                  <PresetRij
                     key={p.nummer}
-                    draggable
-                    onDragStart={() => setSleepNr(p.nummer)}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDoelNr(p.nummer);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (sleepNr !== null) verplaats(sleepNr, p.nummer);
-                      setSleepNr(null);
-                      setDoelNr(null);
-                    }}
-                    onClick={() => void klikPreset(p)}
-                    className={`preset-row${bewerkPresetNr === p.nummer ? " selected" : ""}${st.live ? " is-live" : st.klaar ? " is-preview" : ""}`}
-                  >
-                    <kbd className="key">{p.nummer}</kbd>
-                    <div className="preset-row-thumb">
-                      <PresetBeeld preset={p} stand={stand} kaart={svgkaart} />
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div className="preset-title" title={titel}>{titel}</div>
-                      <div className="preset-meta" title={cameraLabelKort(stand, p.standpunt)}>
-                        {p.zonder_graphic ? "Stoelbeeld / Camera" : sjabloonNaam(p.graphic, stand.sjablonen)}
-                        {p.standpunt ? ` · ${p.standpunt === BLIJF ? "Camera loopt door" : cameraLabelKort(stand, p.standpunt)}` : ""}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                      {st.live && <span className="preset-tally-pill live">LIVE</span>}
-                      {st.klaar && <span className="preset-tally-pill preview">VOLGENDE</span>}
-                    </div>
-                    <button
-                      type="button"
-                      className="btn icon sm ghost preset-menu-btn"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={(e) => openMenuVoor(e, p, titel)}
-                      aria-label="Acties voor Preset"
-                    >
-                      <MoreHorizontal size={14} />
-                    </button>
-                  </div>
+                    preset={p}
+                    titel={titel}
+                    sjabloonLabel={sjabloon}
+                    cameraLabel={camLabel}
+                    stand={stand}
+                    kaart={svgkaart}
+                    live={st.live}
+                    klaar={st.klaar}
+                    geselecteerd={bewerkPresetNr === p.nummer}
+                    opSleepStart={opSleepStart}
+                    opSleepOver={opSleepOver}
+                    opDrop={opDrop}
+                    opKlik={opKaartKlik}
+                    opMenu={opKaartMenu}
+                  />
                 );
               })}
             </div>
@@ -1430,6 +1432,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 interface PresetKaartProps {
   preset: Preset;
   titel: string;
+  sjabloonLabel: string;
+  cameraLabel: string | undefined;
   stand: Stand;
   kaart: Svgkaart | null;
   live: boolean;
@@ -1439,21 +1443,68 @@ interface PresetKaartProps {
   hernoemTekst: string;
   sleept: boolean;
   doel: boolean;
-  opSleepStart: () => void;
-  opSleepOver: () => void;
-  opSleepLeave: () => void;
-  opDrop: () => void;
+  opSleepStart: (nr: number) => void;
+  opSleepOver: (nr: number) => void;
+  opSleepLeave: (nr: number) => void;
+  opDrop: (nr: number) => void;
   opSleepEind: () => void;
-  opKlik: () => void;
-  opMenu: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  opKlik: (p: Preset) => void;
+  opMenu: (e: React.MouseEvent<HTMLButtonElement>, p: Preset, titel: string) => void;
   opHernoemTekst: (t: string) => void;
-  opHernoemKlaar: () => void;
+  opHernoemKlaar: (p: Preset) => void;
   opHernoemAnnuleer: () => void;
+}
+
+function presetStandGelijk(p: Preset, oud: Stand, nieuw: Stand): boolean {
+  if (oud === nieuw) return true;
+  if (!p.zonder_graphic) {
+    return oud.stijl.kleuren === nieuw.stijl.kleuren && oud.zaalplattegrond === nieuw.zaalplattegrond;
+  }
+  if (p.kaartbeeld || p.standpunt) {
+    return (
+      oud.cijfers === nieuw.cijfers &&
+      oud.stijl.kaart === nieuw.stijl.kaart &&
+      oud.standpunten === nieuw.standpunten &&
+      oud.cameraritten === nieuw.cameraritten &&
+      oud.zaalplattegrond === nieuw.zaalplattegrond
+    );
+  }
+  return true;
+}
+
+function presetKaartGelijk(oud: PresetKaartProps, nieuw: PresetKaartProps): boolean {
+  return (
+    oud.preset === nieuw.preset &&
+    oud.titel === nieuw.titel &&
+    oud.sjabloonLabel === nieuw.sjabloonLabel &&
+    oud.cameraLabel === nieuw.cameraLabel &&
+    oud.kaart === nieuw.kaart &&
+    oud.live === nieuw.live &&
+    oud.klaar === nieuw.klaar &&
+    oud.geselecteerd === nieuw.geselecteerd &&
+    oud.hernoemt === nieuw.hernoemt &&
+    oud.hernoemTekst === nieuw.hernoemTekst &&
+    oud.sleept === nieuw.sleept &&
+    oud.doel === nieuw.doel &&
+    oud.opSleepStart === nieuw.opSleepStart &&
+    oud.opSleepOver === nieuw.opSleepOver &&
+    oud.opSleepLeave === nieuw.opSleepLeave &&
+    oud.opDrop === nieuw.opDrop &&
+    oud.opSleepEind === nieuw.opSleepEind &&
+    oud.opKlik === nieuw.opKlik &&
+    oud.opMenu === nieuw.opMenu &&
+    oud.opHernoemTekst === nieuw.opHernoemTekst &&
+    oud.opHernoemKlaar === nieuw.opHernoemKlaar &&
+    oud.opHernoemAnnuleer === nieuw.opHernoemAnnuleer &&
+    presetStandGelijk(nieuw.preset, oud.stand, nieuw.stand)
+  );
 }
 
 const PresetKaart = memo(function PresetKaart({
   preset: p,
   titel,
+  sjabloonLabel,
+  cameraLabel,
   stand,
   kaart,
   live,
@@ -1477,18 +1528,18 @@ const PresetKaart = memo(function PresetKaart({
   return (
     <div
       draggable={!hernoemt}
-      onDragStart={opSleepStart}
+      onDragStart={() => opSleepStart(p.nummer)}
       onDragOver={(e) => {
         e.preventDefault();
-        opSleepOver();
+        opSleepOver(p.nummer);
       }}
-      onDragLeave={opSleepLeave}
+      onDragLeave={() => opSleepLeave(p.nummer)}
       onDrop={(e) => {
         e.preventDefault();
-        opDrop();
+        opDrop(p.nummer);
       }}
       onDragEnd={opSleepEind}
-      onClick={opKlik}
+      onClick={() => opKlik(p)}
       className={`preset-card${geselecteerd ? " selected" : ""}${live ? " is-live" : klaar ? " is-preview" : ""}${sleept ? " dragging" : ""}${doel ? " drag-over" : ""}`}
       title="Klik om klaar te zetten en rechts te bewerken · Sleep om 1–9 te herordenen"
     >
@@ -1513,9 +1564,9 @@ const PresetKaart = memo(function PresetKaart({
               value={hernoemTekst}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => opHernoemTekst(e.target.value)}
-              onBlur={opHernoemKlaar}
+              onBlur={() => opHernoemKlaar(p)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") opHernoemKlaar();
+                if (e.key === "Enter") opHernoemKlaar(p);
                 if (e.key === "Escape") opHernoemAnnuleer();
               }}
             />
@@ -1527,19 +1578,19 @@ const PresetKaart = memo(function PresetKaart({
             type="button"
             className="btn icon sm ghost preset-menu-btn"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={opMenu}
+            onClick={(e) => opMenu(e, p, titel)}
             aria-label="Acties voor Preset"
           >
             <MoreHorizontal size={14} />
           </button>
         </div>
 
-        <div className="preset-meta" title={p.standpunt ? `Camera: ${cameraLabelKort(stand, p.standpunt)}` : undefined}>
-          <span>{p.zonder_graphic ? "Zaal" : sjabloonNaam(p.graphic, stand.sjablonen)}</span>
-          {p.standpunt && (
+        <div className="preset-meta" title={cameraLabel ? `Camera: ${cameraLabel}` : undefined}>
+          <span>{sjabloonLabel}</span>
+          {cameraLabel && (
             <>
               <span>·</span>
-              <span className="mono">{cameraLabelKort(stand, p.standpunt)}</span>
+              <span className="mono">{cameraLabel}</span>
             </>
           )}
           {p.overgang === "Overvloeien" && (
@@ -1553,4 +1604,95 @@ const PresetKaart = memo(function PresetKaart({
       </div>
     </div>
   );
-});
+}, presetKaartGelijk);
+
+interface PresetRijProps {
+  preset: Preset;
+  titel: string;
+  sjabloonLabel: string;
+  cameraLabel: string | undefined;
+  stand: Stand;
+  kaart: Svgkaart | null;
+  live: boolean;
+  klaar: boolean;
+  geselecteerd: boolean;
+  opSleepStart: (nr: number) => void;
+  opSleepOver: (nr: number) => void;
+  opDrop: (nr: number) => void;
+  opKlik: (p: Preset) => void;
+  opMenu: (e: React.MouseEvent<HTMLButtonElement>, p: Preset, titel: string) => void;
+}
+
+const PresetRij = memo(function PresetRij({
+  preset: p,
+  titel,
+  sjabloonLabel,
+  cameraLabel,
+  stand,
+  kaart,
+  live,
+  klaar,
+  geselecteerd,
+  opSleepStart,
+  opSleepOver,
+  opDrop,
+  opKlik,
+  opMenu,
+}: PresetRijProps) {
+  return (
+    <div
+      draggable
+      onDragStart={() => opSleepStart(p.nummer)}
+      onDragOver={(e) => {
+        e.preventDefault();
+        opSleepOver(p.nummer);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        opDrop(p.nummer);
+      }}
+      onClick={() => opKlik(p)}
+      className={`preset-row${geselecteerd ? " selected" : ""}${live ? " is-live" : klaar ? " is-preview" : ""}`}
+    >
+      <kbd className="key">{p.nummer}</kbd>
+      <div className="preset-row-thumb">
+        <PresetBeeld preset={p} stand={stand} kaart={kaart} />
+      </div>
+      <div style={{ minWidth: 0 }}>
+        <div className="preset-title" title={titel}>{titel}</div>
+        <div className="preset-meta" title={cameraLabel}>
+          {sjabloonLabel}
+          {p.standpunt ? ` · ${p.standpunt === BLIJF ? "Camera loopt door" : cameraLabel}` : ""}
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+        {live && <span className="preset-tally-pill live">LIVE</span>}
+        {klaar && <span className="preset-tally-pill preview">VOLGENDE</span>}
+      </div>
+      <button
+        type="button"
+        className="btn icon sm ghost preset-menu-btn"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => opMenu(e, p, titel)}
+        aria-label="Acties voor Preset"
+      >
+        <MoreHorizontal size={14} />
+      </button>
+    </div>
+  );
+}, (oud, nieuw) => (
+  oud.preset === nieuw.preset &&
+  oud.titel === nieuw.titel &&
+  oud.sjabloonLabel === nieuw.sjabloonLabel &&
+  oud.cameraLabel === nieuw.cameraLabel &&
+  oud.kaart === nieuw.kaart &&
+  oud.live === nieuw.live &&
+  oud.klaar === nieuw.klaar &&
+  oud.geselecteerd === nieuw.geselecteerd &&
+  oud.opSleepStart === nieuw.opSleepStart &&
+  oud.opSleepOver === nieuw.opSleepOver &&
+  oud.opDrop === nieuw.opDrop &&
+  oud.opKlik === nieuw.opKlik &&
+  oud.opMenu === nieuw.opMenu &&
+  presetStandGelijk(nieuw.preset, oud.stand, nieuw.stand)
+));

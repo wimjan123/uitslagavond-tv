@@ -1,12 +1,12 @@
-// DaVinci Deck entrypoint: self-hosted Archivo + JetBrains Mono, één ontwerpbestand (deck.css),
+// DaVinci Deck entrypoint: self-hosted Archivo + JetBrains Mono (latin + latin-ext), één ontwerpbestand (deck.css),
 // ondersteunt Regie (/), Presentator Tablet (/tablet) en losse monitoren (/monitors).
-import "@fontsource-variable/archivo";
-import "@fontsource-variable/jetbrains-mono";
+import "./fonts.css";
 import "./deck.css";
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import { TabletApp } from "./tablet/Tablet";
+
+const App = lazy(() => import("./App").then((m) => ({ default: m.App })));
+const TabletApp = lazy(() => import("./tablet/Tablet").then((m) => ({ default: m.TabletApp })));
 
 const pad = location.pathname;
 const opTablet = /^\/tablet\/?$/.test(pad);
@@ -16,6 +16,8 @@ if (opMonitors) document.title = "Monitoren · uitslagavond-tv";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {opTablet ? <TabletApp /> : <App popoutMonitors={opMonitors} />}
+    <Suspense fallback={<div className="login-screen" />}>
+      {opTablet ? <TabletApp /> : <App popoutMonitors={opMonitors} />}
+    </Suspense>
   </StrictMode>,
 );

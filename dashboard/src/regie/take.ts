@@ -1,6 +1,7 @@
 // Toon, Bijwerken, Uit beeld, Kleur uit, Alles uit en Camera/Stoelbeeld-lagen: dezelfde handelingen
 // voor knoppen en sneltoetsen (ADR 0005).
 import { meerderheidSlaatOm } from "../coalitie/coalitie.ts";
+import { diepGelijk } from "../gelijk.ts";
 import { graphicTekst, nieuwereCijfers, sjabloonNaam } from "../graphic.ts";
 import { kanVolledig } from "./ar.ts";
 import { biedHerstel, herstel } from "./herstel.ts";
@@ -25,7 +26,7 @@ export function klaarStaatInBeeld(s: Stand): boolean {
     !!s.ether &&
     s.klaar.id === s.ether.id &&
     s.klaar.versie === s.ether.versie &&
-    JSON.stringify(s.ether.stijl) === JSON.stringify(s.stijl) &&
+    diepGelijk(s.ether.stijl, s.stijl) &&
     zelfdeSjabloon(s)
   );
 }

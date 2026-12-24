@@ -5,11 +5,24 @@ import type { Monitor } from "../verbinding";
 
 type Teken = (beeld: ImageBitmap) => void;
 
+function tabVerborgen(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
 export class Beeldstroom {
   private luisteraars = new Map<Monitor, Set<Teken>>();
   private laatste = new Map<Monitor, Blob>();
   private bezig = new Set<Monitor>();
   private wacht = new Map<Monitor, Blob>();
+  private aantalLuisteraars = 0;
+  private onZichtbaar = () => {
+    if (tabVerborgen()) return;
+    for (const [m, set] of this.luisteraars) {
+      if (!set.size) continue;
+      const nu = this.laatste.get(m);
+      if (nu) void this.teken(m, nu);
+    }
+  };
 
   private ontcijfer: (jpeg: Blob) => Promise<ImageBitmap>;
 
@@ -25,16 +38,29 @@ export class Beeldstroom {
       return;
     }
     this.laatste.set(m, jpeg);
-    if (this.luisteraars.get(m)?.size) void this.teken(m, jpeg);
+    if (!tabVerborgen() && this.luisteraars.get(m)?.size) void this.teken(m, jpeg);
   }
 
   /** Tekent vanaf nu elk nieuw beeld van deze monitor, te beginnen met het laatste. */
   volg(m: Monitor, teken: Teken): () => void {
     const set = this.luisteraars.get(m) ?? new Set();
-    this.luisteraars.set(m, set.add(teken));
+    if (!set.has(teken)) {
+      if (this.aantalLuisteraars === 0 && typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", this.onZichtbaar);
+      }
+      this.aantalLuisteraars++;
+      set.add(teken);
+    }
+    this.luisteraars.set(m, set);
     const nu = this.laatste.get(m);
-    if (nu) void this.teken(m, nu);
-    return () => void set.delete(teken);
+    if (nu && !tabVerborgen()) void this.teken(m, nu);
+    return () => {
+      if (!set.delete(teken)) return;
+      this.aantalLuisteraars--;
+      if (this.aantalLuisteraars === 0 && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", this.onZichtbaar);
+      }
+    };
   }
 
   /** Is het vorige beeld nog niet klaar, dan wacht alleen het nieuwste: zo loopt het nooit achter. */
