@@ -1466,7 +1466,8 @@ function presetStandGelijk(p: Preset, oud: Stand, nieuw: Stand): boolean {
       oud.stijl.kaart === nieuw.stijl.kaart &&
       oud.standpunten === nieuw.standpunten &&
       oud.cameraritten === nieuw.cameraritten &&
-      oud.zaalplattegrond === nieuw.zaalplattegrond
+      oud.zaalplattegrond === nieuw.zaalplattegrond &&
+      oud.camera.standpunt === nieuw.camera.standpunt
     );
   }
   return true;

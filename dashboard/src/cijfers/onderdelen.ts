@@ -46,7 +46,7 @@ export function setsIn(cijfers: Pick<Cijfers, "sets">, onderdeel: Onderdeel): Ci
 function heeftZetels(set: Cijferset): boolean {
   const z = set.zetels;
   for (const k in z) {
-    if (z[k] !== 0) return true;
+    if (z[k] > 0) return true;
   }
   return false;
 }

@@ -58,7 +58,8 @@ function presetBeeldGelijk(oud: PresetBeeldProps, nieuw: PresetBeeldProps): bool
       oud.stand.stijl.kaart !== nieuw.stand.stijl.kaart ||
       oud.stand.standpunten !== nieuw.stand.standpunten ||
       oud.stand.cameraritten !== nieuw.stand.cameraritten ||
-      oud.stand.zaalplattegrond !== nieuw.stand.zaalplattegrond
+      oud.stand.zaalplattegrond !== nieuw.stand.zaalplattegrond ||
+      oud.stand.camera.standpunt !== nieuw.stand.camera.standpunt
     ) {
       return false;
     }
