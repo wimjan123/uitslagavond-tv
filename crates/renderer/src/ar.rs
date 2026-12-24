@@ -19,7 +19,7 @@ use std::path::PathBuf;
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::camera::{ClearColorConfig, RenderTarget};
-use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
@@ -104,7 +104,7 @@ enum Rol3d {
 }
 
 /// Het beeld van de studio vanaf een camerastand, of een videobeeld.
-#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug, PartialEq)]
 #[bind_group_data(Rol3d)]
 struct Studiobeeld {
     #[uniform(0)]
@@ -397,6 +397,8 @@ struct Ledbeeld {
     wortel: Entity,
     getoond: Vec<gedeeld::sjabloon::IngevuldBlok>,
     logos: usize,
+    /// Aantal resterende beelden dat `camera` moet tekenen om de UI-textuur te verversen.
+    tekenen: u8,
 }
 
 fn werk_ledwand_bij(
@@ -410,26 +412,45 @@ fn werk_ledwand_bij(
 ) {
     let (Some(mut led), Some(stand)) = (led, standen.huidig.as_ref().map(|s| &s.stand)) else { return };
     let aan = stand.studio.as_ref().is_some_and(|s| s.ledwand_aan) && stand.uitzendmodus == Uitzendmodus::ProvincialeStaten;
-    if let Ok(mut c) = cameras.get_mut(led.camera)
-        && c.is_active != aan
-    {
-        c.is_active = aan;
+    if !aan {
+        if let Ok(mut c) = cameras.get_mut(led.camera)
+            && c.is_active
+        {
+            c.is_active = false;
+        }
+        return;
+    }
+    if bestanden.is_changed() {
+        led.tekenen = led.tekenen.max(4);
     }
     // een logo dat later binnenkomt: opnieuw opbouwen
-    let binnen = wachtend.iter().filter(|w| bestanden.beeld(&w.0).is_some()).count();
-    if !aan || !(standen.is_changed() || led.is_added() || binnen > 0) {
-        return;
+    let binnen = if standen.is_changed() || led.is_added() || bestanden.is_changed() {
+        wachtend.iter().filter(|w| bestanden.beeld(&w.0).is_some()).count()
+    } else {
+        0
+    };
+    if standen.is_changed() || led.is_added() || binnen > 0 {
+        let blokken = stand.ledwandblokken();
+        if blokken != led.getoond || binnen > 0 {
+            commands.entity(led.wortel).despawn_related::<Children>();
+            for (i, blok) in blokken.iter().enumerate() {
+                crate::blokken::bouw_blok(&mut commands, &mut bestanden, &beelden, led.wortel, i, blok, 1.0);
+            }
+            led.logos = binnen;
+            led.getoond = blokken;
+            // geef Groei, Krimp en lettertype-upload voldoende beelden om op de textuur te landen
+            led.tekenen = 6;
+        }
     }
-    let blokken = stand.ledwandblokken();
-    if blokken == led.getoond && binnen == 0 {
-        return;
+    let actief = led.tekenen > 0;
+    if led.tekenen > 0 {
+        led.tekenen -= 1;
     }
-    commands.entity(led.wortel).despawn_related::<Children>();
-    for (i, blok) in blokken.iter().enumerate() {
-        crate::blokken::bouw_blok(&mut commands, &mut bestanden, &beelden, led.wortel, i, blok, 1.0);
+    if let Ok(mut c) = cameras.get_mut(led.camera)
+        && c.is_active != actief
+    {
+        c.is_active = actief;
     }
-    led.logos = binnen;
-    led.getoond = blokken;
 }
 
 #[derive(Component)]
@@ -487,6 +508,11 @@ struct Arset {
     tekst_camera: Entity,
     tekst_wortel: Entity,
     tekst_materiaal: Handle<StandardMaterial>,
+    /// Aantal resterende beelden dat `tekst_camera` moet tekenen om `tekstbeeld` bij te werken.
+    tekst_tekenen: u8,
+    /// Gecachete provinciekleuren uit `Kaartbeeld::default().kleuren`, alleen herberekend bij nieuwe Stand.
+    provincie_kleuren: std::collections::BTreeMap<Onderdeel, Kleur>,
+    provincie_kleuren_geldig: bool,
     zichtbaar: bool,
     snede: Option<u32>,
     /// Wat er op het paneel staat, hoe ver de plaat omhoog is en hoe lang de inhoud er al staat.
@@ -562,6 +588,8 @@ fn bouw_ar(
     led: Option<Res<Ledbeeld>>,
     mut ledtextuur: Local<Option<Handle<Image>>>,
     mut vormen: Local<Vec<(Onderdeel, [Handle<Mesh>; 4])>>,
+    mut gedeeld_vlek: Local<Option<Handle<Image>>>,
+    mut gedeeld_leeg: Local<Option<[Handle<Image>; 3]>>,
     cameras: Query<(Entity, &Bron), (With<Camera3d>, Without<HeeftStudio>)>,
 ) {
     let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
@@ -594,6 +622,7 @@ fn bouw_ar(
                 Camera { order: if van == Bron::Ether { -4 } else { -3 }, clear_color: ClearColorConfig::Custom(Color::srgb_u8(6, 9, 20)), is_active: false, ..default() },
                 RenderTarget::from(doel.clone()),
                 Tonemapping::None,
+                DebandDither::Disabled,
                 Msaa::Sample4,
                 laag.union(&alleen_camera),
                 Transform::default(),
@@ -636,19 +665,26 @@ fn bouw_ar(
         ] {
             deel(&mut commands, maat, plek, licht.with_alpha(dekking));
         }
-        let leeg = |beelden: &mut Assets<Image>, rol| Studiobeeld {
+        let [leeg_rgba, leeg_diepte, leeg_rg] = gedeeld_leeg.get_or_insert_with(|| {
+            [
+                beelden.add(leeg_beeld(TextureFormat::Rgba8UnormSrgb)),
+                beelden.add(leeg_beeld(TextureFormat::R16Uint)),
+                beelden.add(leeg_beeld(TextureFormat::Rg8Unorm)),
+            ]
+        }).clone();
+        let leeg = |rol| Studiobeeld {
             rechts: Vec4::ZERO,
             op: Vec4::ZERO,
             vooruit: Vec4::ZERO,
             glas: Vec4::ZERO,
             soort: Vec4::ZERO,
             sprong: Vec4::ZERO,
-            beeld: beelden.add(leeg_beeld(TextureFormat::Rgba8UnormSrgb)),
-            diepte: beelden.add(leeg_beeld(TextureFormat::R16Uint)),
-            kleur: beelden.add(leeg_beeld(TextureFormat::Rg8Unorm)),
+            beeld: leeg_rgba.clone(),
+            diepte: leeg_diepte.clone(),
+            kleur: leeg_rg.clone(),
             rol,
         };
-        let glas = platen.add(leeg(&mut beelden, Rol3d::Glas));
+        let glas = platen.add(leeg(Rol3d::Glas));
         commands.spawn((
             ChildOf(plaat_delen),
             Mesh3d(meshes.add(Rectangle::new(b, h))),
@@ -664,13 +700,14 @@ fn bouw_ar(
                 Camera { order: if van == Bron::Ether { -8 } else { -7 }, clear_color: ClearColorConfig::Custom(Color::NONE), is_active: false, ..default() },
                 RenderTarget::from(spiegeldoel.clone()),
                 Tonemapping::None,
+                DebandDither::Disabled,
                 Msaa::Off,
                 laag.clone(),
                 Transform::default(),
                 Projection::Perspective(PerspectiveProjection { near: 0.1, far: 100.0, ..default() }),
             ))
             .id();
-        let spiegelbeeld = platen.add(Studiobeeld { beeld: spiegeldoel, ..leeg(&mut beelden, Rol3d::Spiegeling) });
+        let spiegelbeeld = platen.add(Studiobeeld { beeld: spiegeldoel, ..leeg(Rol3d::Spiegeling) });
         let diep = plek.voor.max(0.05);
         // de voet van het paneel is de bovenkant van het vlak
         let spiegeling = commands
@@ -688,7 +725,7 @@ fn bouw_ar(
             });
             maak_ledwand(&mut commands, &mut meshes, &mut materialen, textuur.clone(), w, &alleen_camera)
         });
-        let zacht_rond = beelden.add(vlek());
+        let zacht_rond = gedeeld_vlek.get_or_insert_with(|| beelden.add(vlek())).clone();
         let schaduw = materialen.add(StandardMaterial {
             unlit: true,
             base_color: Color::NONE,
@@ -732,6 +769,7 @@ fn bouw_ar(
                 Camera { order: if van == Bron::Ether { -6 } else { -5 }, clear_color: ClearColorConfig::Custom(Color::NONE), is_active: false, ..default() },
                 RenderTarget::from(tekstbeeld.clone()),
                 Tonemapping::None,
+                DebandDither::Disabled,
                 Msaa::Off,
                 RenderLayers::none(),
             ))
@@ -801,7 +839,7 @@ fn bouw_ar(
             knoop,
             achter,
             vlucht,
-            achter_sprong: platen.add(leeg(&mut beelden, Rol3d::Achtergrond)),
+            achter_sprong: platen.add(leeg(Rol3d::Achtergrond)),
             achter_nu: None,
             warm: 0,
             paneelplek: Transform::default(),
@@ -824,6 +862,9 @@ fn bouw_ar(
             tekst_camera,
             tekst_wortel,
             tekst_materiaal,
+            tekst_tekenen: 0,
+            provincie_kleuren: std::collections::BTreeMap::new(),
+            provincie_kleuren_geldig: false,
             zichtbaar: false,
             snede: None,
             getoond: None,
@@ -840,6 +881,7 @@ fn bouw_ar(
                 Camera { order: -9, clear_color: ClearColorConfig::Custom(Color::BLACK), is_active: false, ..default() },
                 RenderTarget::from(textuur.clone()),
                 Tonemapping::None,
+                DebandDither::Disabled,
                 Msaa::Off,
                 RenderLayers::none(),
             ))
@@ -858,7 +900,7 @@ fn bouw_ar(
                 },
             ))
             .id();
-        commands.insert_resource(Ledbeeld { camera, wortel, getoond: Vec::new(), logos: 0 });
+        commands.insert_resource(Ledbeeld { camera, wortel, getoond: Vec::new(), logos: 0, tekenen: 0 });
     }
 }
 
@@ -1142,13 +1184,10 @@ fn werk_ar_bij(
                 beeld.color = Color::WHITE.with_alpha(dekking);
             }
         }
-        for camera in [set.camera, set.tekst_camera, set.spiegelcamera] {
-            // een nieuwe studio tekent een paar beelden mee als je haar nog niet ziet, zodat de eerste Take
-            // niet hapert
-            let aan = (dekking > 0.0 && !(set.podium.aan && camera == set.spiegelcamera)) || (ps && set.warm < WARM);
-            if let Ok((mut c, ..)) = cameras.get_mut(camera)
-                && c.is_active != aan
-            {
+        let opwarmen = ps && set.warm < WARM;
+        if let Ok((mut c, ..)) = cameras.get_mut(set.camera) {
+            let aan = dekking > 0.0 || opwarmen;
+            if c.is_active != aan {
                 c.is_active = aan;
             }
         }
@@ -1161,6 +1200,7 @@ fn werk_ar_bij(
         }
         if set.warm < WARM && ps {
             set.warm += 1;
+            set.tekst_tekenen = set.tekst_tekenen.max(2);
             for e in [set.achter, set.paneel, set.spiegeling, set.land, set.podium.wortel] {
                 if let Ok((_, mut z)) = delen.get_mut(e) {
                     z.set_if_neq(Visibility::Inherited);
@@ -1178,6 +1218,13 @@ fn werk_ar_bij(
         }
         if dekking == 0.0 {
             (set.getoond, set.plaat) = (None, 0.0);
+            for camera in [set.tekst_camera, set.spiegelcamera] {
+                if let Ok((mut c, ..)) = cameras.get_mut(camera)
+                    && c.is_active != opwarmen
+                {
+                    c.is_active = opwarmen;
+                }
+            }
             if set.warm == WARM {
                 set.warm += 1;
                 for e in [set.paneel, set.spiegeling, set.podium.wortel] {
@@ -1350,6 +1397,13 @@ fn werk_ar_bij(
             }
         }
         let Some(ar) = set.getoond else {
+            for camera in [set.tekst_camera, set.spiegelcamera] {
+                if let Ok((mut c, ..)) = cameras.get_mut(camera)
+                    && c.is_active != opwarmen
+                {
+                    c.is_active = opwarmen;
+                }
+            }
             for deel in [set.paneel, set.spiegeling, set.podium.wortel] {
                 if let Ok((_, mut z)) = delen.get_mut(deel) {
                     z.set_if_neq(Visibility::Hidden);
@@ -1357,6 +1411,12 @@ fn werk_ar_bij(
             }
             continue;
         };
+        if let Ok((mut c, ..)) = cameras.get_mut(set.spiegelcamera) {
+            let aan = (!set.podium.aan && dekking > 0.0) || opwarmen;
+            if c.is_active != aan {
+                c.is_active = aan;
+            }
+        }
         let (b, h) = (plek.breedte, plek.breedte * VERHOUDING);
         let omhoog = uitloop(set.plaat);
         let inhoud = 1.0 - vloei(set.weg);
@@ -1411,7 +1471,9 @@ fn werk_ar_bij(
                 rol: Rol3d::Glas,
                 ..achter
             };
-            if let Some(mut g) = platen.get_mut(&set.glas) {
+            if platen.get(&set.glas).is_some_and(|g| *g != nieuw)
+                && let Some(mut g) = platen.get_mut(&set.glas)
+            {
                 *g = nieuw;
             }
         }
@@ -1460,7 +1522,11 @@ fn werk_ar_bij(
         // op het podium zakt alles terug in het hout als het uit beeld gaat
         let boven = if op_podium { inhoud * vloei(set.plaat) } else { inhoud };
         let zijlicht = if op_podium { bron.podium.indeling.land.zij * (1.0 - ver) + ver } else { 1.0 };
-        let kleuren = Kaartbeeld::default().kleuren(&stand.cijfers, &stand.stijl.kaart).provincies;
+        if standen.is_changed() || !set.provincie_kleuren_geldig {
+            set.provincie_kleuren = Kaartbeeld::default().kleuren(&stand.cijfers, &stand.stijl.kaart).provincies;
+            set.provincie_kleuren_geldig = true;
+        }
+        let kleuren = &set.provincie_kleuren;
         for p in &set.provincies {
             let te_zien = match ar {
                 Arbeeld::Provincie { provincie } => provincie == p.provincie,
@@ -1499,6 +1565,9 @@ fn werk_ar_bij(
         }
 
         // de tekst, opnieuw als de cijfers, de Stijl of de binnengekomen logo's veranderen
+        if bestanden.is_changed() {
+            set.tekst_tekenen = set.tekst_tekenen.max(4);
+        }
         if set.gebouwd.is_none() || standen.is_changed() || bestanden.is_changed() {
             let inhoud = stand.paneeltekst(ar);
             let logos = inhoud.regels.iter().filter(|r| r.partij.logo.as_deref().is_some_and(|l| bestanden.beeld(l).is_some())).count();
@@ -1507,7 +1576,17 @@ fn werk_ar_bij(
                 let s = schalen.get(set.tekst_wortel).map_or(SCHERPTE, |s| s.0);
                 bouw_tekst(&mut commands, &mut bestanden, &beelden, set.tekst_wortel, s, &nieuw.0, ar != Arbeeld::Nederland, op_podium, &nieuw.1);
                 set.gebouwd = Some(nieuw);
+                set.tekst_tekenen = 4;
             }
+        }
+        if let Ok((mut c, ..)) = cameras.get_mut(set.tekst_camera) {
+            let actief = set.tekst_tekenen > 0 || opwarmen;
+            if c.is_active != actief {
+                c.is_active = actief;
+            }
+        }
+        if set.tekst_tekenen > 0 {
+            set.tekst_tekenen -= 1;
         }
         let f = vloei((set.tijd - TEKST_START) / 0.35) * inhoud * zicht * blijft(0.0, 0.25);
         dek(&set.tekst_materiaal, LinearRgba::new(f, f, f, f).into());

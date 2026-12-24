@@ -170,12 +170,13 @@ fn splits_af(
 /// Ligt de Kaart of de studio helemaal over een beeld, dan hoeft de camera de Zaal niet te tekenen. Na
 /// [`crate::camera::ZetCamera`], zodat de Zaal er bij een knip in hetzelfde beeld weer is.
 fn verberg_zaal(
+    mut commands: Commands,
     plekken: Res<crate::camera::Cameraplekken>,
     overvloei: Res<crate::beeld::OvervloeiStand>,
-    mut cameras: Query<(&mut RenderLayers, &crate::graphic::Bron), With<ZietSchil>>,
+    mut cameras: Query<(Entity, &mut RenderLayers, &crate::graphic::Bron, Has<crate::occlusie::OcclusieUit>), With<ZietSchil>>,
 ) {
     use gedeeld::kaart::Wereld;
-    for (mut lagen, bron) in &mut cameras {
+    for (e, mut lagen, bron, uit) in &mut cameras {
         let wereld = plekken.voor(*bron).map_or(Wereld::Zaal, |p| p.wereld);
         let te_zien = match bron {
             crate::graphic::Bron::Ether => overvloei.zaal_te_zien(wereld),
@@ -183,6 +184,11 @@ fn verberg_zaal(
         };
         if !te_zien {
             lagen.set_if_neq(RenderLayers::none());
+            if !uit {
+                commands.entity(e).insert(crate::occlusie::OcclusieUit);
+            }
+        } else if uit {
+            commands.entity(e).remove::<crate::occlusie::OcclusieUit>();
         }
     }
 }

@@ -101,7 +101,7 @@ pub(crate) fn volg(g: Arc<Gedeeld>, inst: OpenData) {
             let vandaag = inst.peildatum.unwrap_or_else(|| jiff::ZonedDateTime::now().date());
             let nu_nodig = {
                 let s = g.uitzending.borrow();
-                nodig(&s.stand.stemmingen, s.stand.kamer.fracties.is_empty(), vandaag)
+                nodig(&s.stand.stand.stemmingen, s.stand.stand.kamer.fracties.is_empty(), vandaag)
             };
             if let Some((dag, dd, od)) = nu_nodig {
                 let ronde = async {
@@ -139,14 +139,14 @@ async fn wacht_op_lijst(g: &Gedeeld, niets: bool) {
     }
     let mut standen = g.uitzending.subscribe();
     let (dag, lengte, kamer_leeg) = {
-        let s = &g.uitzending.borrow().stand;
+        let s = &g.uitzending.borrow().stand.stand;
         (s.stemmingen.dag.clone(), s.stemmingen.lijst.len(), s.kamer.fracties.is_empty())
     };
     loop {
         if standen.changed().await.is_err() {
             return std::future::pending().await;
         }
-        let s = &standen.borrow_and_update().stand;
+        let s = &standen.borrow_and_update().stand.stand;
         if s.stemmingen.dag != dag || s.stemmingen.lijst.len() != lengte || !s.kamer.fracties.is_empty() && kamer_leeg {
             return;
         }
@@ -186,7 +186,7 @@ async fn ronde_debat_direct(
         .context("partijen van Debat Direct onleesbaar")?;
     let uitslagen = {
         let s = g.uitzending.borrow();
-        debat_direct::uitslagen(&debatten, &actors, &s.stand.stemmingen.lijst, &s.stand.kamer)
+        debat_direct::uitslagen(&debatten, &actors, &s.stand.stand.stemmingen.lijst, &s.stand.stand.kamer)
     };
     stuur(g, afzender, uitslagen).await
 }
@@ -217,7 +217,7 @@ async fn ronde_open_data(
             None => {
                 let uitslagen = {
                     let s = g.uitzending.borrow();
-                    open_data::uitslagen(&activiteiten, &s.stand.stemmingen.lijst, &s.stand.kamer)
+                    open_data::uitslagen(&activiteiten, &s.stand.stand.stemmingen.lijst, &s.stand.stand.kamer)
                 };
                 return stuur(g, afzender, uitslagen).await;
             }
@@ -233,7 +233,7 @@ async fn stuur(g: &Gedeeld, afzender: &Afzender, uitslagen: Vec<OpgehaaldeUitsla
     let opgehaald = nu.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string();
     let (voor, na) = {
         let s = g.uitzending.borrow();
-        let voor = s.stand.stemmingen.clone();
+        let voor = s.stand.stand.stemmingen.clone();
         let mut na = voor.clone();
         na.lees_officieel(&opgehaald, &uitslagen);
         (voor, na)

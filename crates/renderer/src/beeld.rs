@@ -401,6 +401,23 @@ pub fn zaalcamera() -> impl Bundle {
     )
 }
 
+/// Zonder Zaal-model (`--zaal` ontbreekt) tekent de hoofdcamera alleen `ClearColor` en UI:
+/// er is geen 3D-geometrie op lagen 0..3 en de helderheid van `ClearColor` (~0,004) ligt ver onder
+/// de bloom-drempel (1,2), dus bloom en MSAA4 op de lege 3D-pas veranderen geen enkele pixel.
+pub fn lege_zaalcamera() -> impl Bundle {
+    let b = &BEELD;
+    (
+        Camera3d::default(),
+        Hdr,
+        b.tonemapping,
+        Exposure { ev100: b.ev100 },
+        b.kleurcorrectie(),
+        b.vignet(),
+        Msaa::Off,
+        bevy::camera::visibility::RenderLayers::none(),
+    )
+}
+
 /// Doel van de camera als er geen venster is.
 #[derive(Resource, Clone)]
 pub struct Doel(pub RenderTarget);
@@ -413,10 +430,8 @@ pub fn bouw(
     mut fonts: ResMut<Assets<Font>>,
     doel: Option<Res<Doel>>,
     rolinfo: Res<Rolinfo>,
+    vast: Option<Res<crate::volging::VastZaalpakket>>,
 ) {
-    let gewoon = fonts.add(Font::from_bytes(
-        include_bytes!("../assets/fonts/DejaVuSans.ttf").to_vec(),
-    ));
     // Het Voorbeeld toont de klaargezette Graphic, de Videowand haar eigen beeld, de andere rollen
     // de Ether.
     let bron = match rolinfo.rol {
@@ -424,15 +439,37 @@ pub fn bouw(
         gedeeld::Rol::Videowand => Bron::Videowand,
         gedeeld::Rol::Ether | gedeeld::Rol::Reserve => Bron::Ether,
     };
-    // tot de eerste stand van de server: Totaal vanaf voorzitter
-    let a = gedeeld::camera::Standpunt::vaste()[0].stand;
-    let mut camera = commands.spawn((
-        HoofdCamera,
-        zaalcamera(),
-        bron,
-        crate::camera::transform(&a),
-        crate::camera::projectie(&a),
-    ));
+    let met_zaal = vast.is_some_and(|v| v.0);
+    let mut camera = if rolinfo.rol == gedeeld::Rol::Videowand {
+        // De Videowand tekent nooit de Zaal, alleen de eigen Kaart en UI-laag: geen MSAA4, bloom
+        // of occlusie nodig, maar wel dezelfde HDR-opmaak voor bit-identieke UI-menging.
+        let mut c = commands.spawn((
+            HoofdCamera,
+            lege_zaalcamera(),
+            bron,
+        ));
+        c.insert(bevy::camera::visibility::RenderLayers::layer(31));
+        c
+    } else if met_zaal {
+        // tot de eerste stand van de server: Totaal vanaf voorzitter
+        let a = gedeeld::camera::Standpunt::vaste()[0].stand;
+        commands.spawn((
+            HoofdCamera,
+            zaalcamera(),
+            bron,
+            crate::camera::transform(&a),
+            crate::camera::projectie(&a),
+        ))
+    } else {
+        let a = gedeeld::camera::Standpunt::vaste()[0].stand;
+        commands.spawn((
+            HoofdCamera,
+            lege_zaalcamera(),
+            bron,
+            crate::camera::transform(&a),
+            crate::camera::projectie(&a),
+        ))
+    };
     if let Some(d) = doel {
         camera.insert(d.0.clone());
     }
@@ -449,6 +486,9 @@ pub fn bouw(
         ))
         .id();
     if rolinfo.info {
+        let gewoon = fonts.add(Font::from_bytes(
+            include_bytes!("../assets/fonts/DejaVuSans.ttf").to_vec(),
+        ));
         commands.spawn((
             ChildOf(wortel),
             Info,

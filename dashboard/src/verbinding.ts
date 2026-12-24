@@ -78,10 +78,10 @@ export class Verbinding {
 
   private ontvang(data: unknown): void {
     if (data instanceof ArrayBuffer) {
-      const bytes = new Uint8Array(data);
-      const monitor = MONITOR_BYTE[bytes[0]];
+      if (data.byteLength === 0) return;
+      const monitor = MONITOR_BYTE[new Uint8Array(data, 0, 1)[0]];
       if (!monitor) return;
-      this.luisteraar.beeld(monitor, bytes.length > 1 ? new Blob([bytes.subarray(1)], { type: "image/jpeg" }) : null);
+      this.luisteraar.beeld(monitor, data.byteLength > 1 ? new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" }) : null);
       return;
     }
     const b = JSON.parse(data as string) as BerichtVanServer;

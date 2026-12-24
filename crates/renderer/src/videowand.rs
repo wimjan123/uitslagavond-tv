@@ -328,14 +328,18 @@ fn werk_wandlaag_bij(
     mut bestanden: ResMut<Bestanden>,
     mut lagen: Query<(Entity, &mut Wandlaag)>,
 ) {
-    let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
-    let beeld = Wandbeeld::van(stand);
+    let standen_veranderd = standen.is_changed();
+    let mut beeld: Option<Option<Wandbeeld>> = None;
     for (laag, mut w) in &mut lagen {
-        if w.getoond == beeld {
+        if !standen_veranderd && !w.is_added() {
+            continue;
+        }
+        let beeld = beeld.get_or_insert_with(|| standen.huidig.as_ref().and_then(|s| Wandbeeld::van(&s.stand)));
+        if w.getoond == *beeld {
             continue;
         }
         commands.entity(laag).despawn_related::<Children>();
-        if let Some(b) = &beeld {
+        if let Some(b) = beeld {
             let mut t = Tekenaar { commands: &mut commands, bestanden: &mut bestanden, stijl: &b.stijl };
             match b.stand {
                 Wandstand::Kaart => t.kaartknoppen(laag, b),

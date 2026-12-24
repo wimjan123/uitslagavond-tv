@@ -1,12 +1,13 @@
 // De SVG-kaart van de 12 Provincies (uit `GET /api/kaart`, zie `useSvgkaart`) met hun codes, als
 // klikbare of aantikbare vlakken. Gedeeld door de Kaart in Zaal & Kaart en de tablet; de ouder
 // geeft de klassen per Provincie en beslist wat een klik doet.
+import { memo } from "react";
 import type { Onderdeel } from "../typen/Onderdeel";
 import type { Svgkaart } from "../typen/Svgkaart";
 import type { Svgprovincie } from "../typen/Svgprovincie";
 import { PROVINCIECODE } from "./provinciebalk";
 
-export function Provinciekaart({ svg, klas, opKies, naam, label, className, letter = 0.04, zonderFocus = false, ingedrukt }: {
+export const Provinciekaart = memo(function Provinciekaart({ svg, klas, opKies, naam, label, className, letter = 0.04, zonderFocus = false, ingedrukt }: {
   svg: Svgkaart;
   /** De klassen van het pad van een Provincie. */
   klas: (o: Onderdeel) => string;
@@ -52,4 +53,4 @@ export function Provinciekaart({ svg, klas, opKies, naam, label, className, lett
       ))}
     </svg>
   );
-}
+});

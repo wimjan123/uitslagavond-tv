@@ -20,9 +20,23 @@ import type { Stoelbron } from "../typen/Stoelbron";
 
 const GRIJS = "#4C4F55";
 
+function CameraStippen() {
+  const cameraBeeld = useCamera();
+  if (!cameraBeeld) return null;
+  return (
+    <>
+      <g transform={`translate(${cameraBeeld.voorbeeld.stand.positie[0]}, ${cameraBeeld.voorbeeld.stand.positie[2]})`}>
+        <circle r="0.52" fill="#2ea66d" stroke="#0d1016" strokeWidth="0.14" />
+      </g>
+      <g transform={`translate(${cameraBeeld.ether.stand.positie[0]}, ${cameraBeeld.ether.stand.positie[2]})`}>
+        <circle r="0.58" fill="#e5484d" stroke="#ffffff" strokeWidth="0.14" />
+      </g>
+    </>
+  );
+}
+
 export function ZaalCameraWerkruimte() {
   const regie = useRegie();
-  const cameraBeeld = useCamera();
   const stand = regie.stand?.stand;
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
   const stoelplekken = stand?.zaalplattegrond?.stoelen ?? STOELPLEKKEN;
@@ -132,10 +146,26 @@ export function ZaalCameraWerkruimte() {
         ? (stand.klaar_stoelkleuren ?? [])
         : stand.stoelkleuren;
 
-  const xs = stoelplekken.map((s) => s[0]);
-  const zs = stoelplekken.map((s) => s[1]);
-  const [minX, maxX, minZ, maxZ] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-  const boogWeergave = `${minX - 1} ${minZ - 1} ${maxX - minX + 2} ${maxZ - minZ + 2}`;
+  const { minX, maxX, minZ, maxZ, boogWeergave } = useMemo(() => {
+    let xMin = Infinity;
+    let xMax = -Infinity;
+    let zMin = Infinity;
+    let zMax = -Infinity;
+    for (let i = 0; i < stoelplekken.length; i++) {
+      const [x, z] = stoelplekken[i];
+      if (x < xMin) xMin = x;
+      if (x > xMax) xMax = x;
+      if (z < zMin) zMin = z;
+      if (z > zMax) zMax = z;
+    }
+    return {
+      minX: xMin,
+      maxX: xMax,
+      minZ: zMin,
+      maxZ: zMax,
+      boogWeergave: `${xMin - 1} ${zMin - 1} ${xMax - xMin + 2} ${zMax - zMin + 2}`,
+    };
+  }, [stoelplekken]);
 
   return (
     <div className="zaal-grid">
@@ -205,18 +235,7 @@ export function ZaalCameraWerkruimte() {
                 );
               })}
 
-              {/* Preview camera positie (groen) */}
-              {cameraBeeld && (
-                <g transform={`translate(${cameraBeeld.voorbeeld.stand.positie[0]}, ${cameraBeeld.voorbeeld.stand.positie[2]})`}>
-                  <circle r="0.52" fill="#2ea66d" stroke="#0d1016" strokeWidth="0.14" />
-                </g>
-              )}
-              {/* Live camera positie (rood) */}
-              {cameraBeeld && (
-                <g transform={`translate(${cameraBeeld.ether.stand.positie[0]}, ${cameraBeeld.ether.stand.positie[2]})`}>
-                  <circle r="0.58" fill="#e5484d" stroke="#ffffff" strokeWidth="0.14" />
-                </g>
-              )}
+              <CameraStippen />
             </svg>
           </div>
 

@@ -28,7 +28,7 @@ use std::sync::Arc;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, RenderTarget};
-use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
@@ -121,18 +121,30 @@ impl Plugin for KaartPlugin {
 
 // ======================= de omtrek =======================
 
-/// Uit het kaartbestand: de Provincie van elke gemeente, en de ringen van elke Provincie op hoogte
-/// 0, voor de schaduwen.
-fn lees_kaartbestand() -> (BTreeMap<String, Onderdeel>, Vec<(Onderdeel, Vec<Vec<Vec3>>)>) {
+/// Uit het kaartbestand: alleen de Provincie van elke gemeente (zonder de 7,5 MB polygonen te
+/// deserialiseren), eenmalig gecachet.
+fn gemeente_provincies() -> &'static BTreeMap<String, Onderdeel> {
+    static MAP: std::sync::OnceLock<BTreeMap<String, Onderdeel>> = std::sync::OnceLock::new();
+    MAP.get_or_init(|| {
+        #[derive(Deserialize)]
+        struct AlleenGemeenten {
+            gemeenten: Vec<Gemeente>,
+        }
+        #[derive(Deserialize)]
+        struct Gemeente {
+            code: String,
+            provincie: Onderdeel,
+        }
+        let b: AlleenGemeenten = serde_json::from_str(kaart::KAARTBESTAND).expect("ingebouwd kaartbestand");
+        b.gemeenten.into_iter().map(|g| (g.code, g.provincie)).collect()
+    })
+}
+
+/// Uit het kaartbestand: de ringen van elke Provincie op hoogte 0, voor de schaduwen.
+fn lees_omtrekken() -> Vec<(Onderdeel, Vec<Vec<Vec3>>)> {
     #[derive(Deserialize)]
     struct Bestand {
-        gemeenten: Vec<Gemeente>,
         provincies: Vec<Gebied>,
-    }
-    #[derive(Deserialize)]
-    struct Gemeente {
-        code: String,
-        provincie: Onderdeel,
     }
     #[derive(Deserialize)]
     struct Gebied {
@@ -148,21 +160,19 @@ fn lees_kaartbestand() -> (BTreeMap<String, Onderdeel>, Vec<(Onderdeel, Vec<Vec<
         let [x, z] = kaart::naar_kaart(rd);
         Vec3::new(x, 0.0, z)
     };
-    let omtrekken = b
-        .provincies
+    b.provincies
         .iter()
         .map(|p| {
             let ringen = p.polygonen.iter().flat_map(|v| &v.ringen);
             (p.code, ringen.map(|r| r.iter().chain(r.first()).map(punt).collect()).collect())
         })
-        .collect();
-    (b.gemeenten.into_iter().map(|g| (g.code, g.provincie)).collect(), omtrekken)
+        .collect()
 }
 
 /// De vormen van een Provincie voor het AR-paneel: het bovenvlak van al haar gemeenten samen, de
 /// rand, de zijwand en de groeven.
 pub(crate) fn provincievormen() -> Vec<(Onderdeel, [Mesh; 4])> {
-    let (provincie_van, _) = lees_kaartbestand();
+    let provincie_van = gemeente_provincies();
     let mut boven: BTreeMap<Onderdeel, vormen::Vorm> = BTreeMap::new();
     let mut delen = BTreeMap::new();
     for v in vormen::lees() {
@@ -258,14 +268,22 @@ struct Vormen {
     schaduwen: Vec<studio::Schaduw>,
     gemeenten: Vec<(String, Onderdeel)>,
     provincie_index: Vec<usize>,
+    /// Per Provincie (0..12) de indices in `gemeenten` / `boven` / `huidig` / `doel`.
+    provincie_gemeenten: [Vec<usize>; 12],
     boven: Vec<Handle<Mesh>>,
+    /// Per Provincie één samengevoegd bovenvlak voor als alle gemeenten dezelfde kleur hebben.
+    provincie_boven: [Handle<Mesh>; 12],
     /// Per Provincie de rand, de zijwand en de groeven.
     provincies: Vec<[Handle<Mesh>; 3]>,
     buren: [Handle<Mesh>; 2],
 }
 
-/// De materialen van een Provincie.
+/// De materialen en bovenvlak-status van een Provincie.
 struct Provinciemateriaal {
+    boven: Handle<StandardMaterial>,
+    boven_entiteit: Entity,
+    gemeenten_groep: Option<Entity>,
+    per_gemeente_actief: bool,
     rand: Handle<StandardMaterial>,
     zij: Handle<StandardMaterial>,
     groeven: Handle<StandardMaterial>,
@@ -282,8 +300,10 @@ pub struct Kaartset {
     pub bron: Bron,
     camera: Entity,
     knoop: Entity,
+    laag: RenderLayers,
     provincies: Vec<(Onderdeel, Entity, Provinciemateriaal)>,
-    vlakken: Vec<Handle<StandardMaterial>>,
+    /// Per gemeente het materiaal zodra de Provincie per gemeente gesplitst is.
+    vlakken: Vec<Option<Handle<StandardMaterial>>>,
     /// De materialen van de buurlanden, en hoe zichtbaar ze zijn (0 tot 1).
     buren: [Handle<StandardMaterial>; 2],
     buren_stand: f32,
@@ -341,6 +361,14 @@ pub struct Kaartset {
     /// De Stijl waarmee legenda en labels gebouwd zijn.
     stijl: Option<Stijl>,
     pub labels: Vec<Label>,
+    /// Gecachete zichtbare blokken van de Graphic-laag, alleen herberekend bij nieuwe Stand of profiel.
+    bezet: Vec<Plek>,
+    bezet_geldig: bool,
+    /// Laatst toegepaste vervaag-parameters; voorkomt onnodige descendant-wandelingen bij stilstaand beeld.
+    vervaag_stand: Option<(f32, f32, f32, u32, bool)>,
+    vervaag_vuil: bool,
+    /// Of de legenda en alle labels al verborgen zijn (snelle uitgang als Kaart niet zichtbaar is).
+    alles_verborgen: bool,
 }
 
 impl Kaartset {
@@ -409,17 +437,43 @@ fn bouw_kaart(
         let mut gemeenten = Vec::new();
         let mut boven = Vec::new();
         let mut delen = BTreeMap::new();
-        let (provincie_van, omtrekken) = lees_kaartbestand();
+        let mut samengevoegd: [Option<vormen::Vorm>; 12] = std::array::from_fn(|_| None);
+        let mut provincie_gemeenten: [Vec<usize>; 12] = std::array::from_fn(|_| Vec::new());
+        let provincie_van = gemeente_provincies();
+        let omtrekken = lees_omtrekken();
         for v in vormen::lees() {
             let (naam, soort) = (v.naam.clone(), v.soort);
-            let m = meshes.add(v.mesh());
-            if let Some(p) = provincie_van.get(&naam) {
-                gemeenten.push((naam, *p));
+            if let Some(&p) = provincie_van.get(&naam) {
+                let pi = Onderdeel::PROVINCIES.iter().position(|q| *q == p).unwrap();
+                let idx = gemeenten.len();
+                provincie_gemeenten[pi].push(idx);
+                // voeg samen voor het ene provincie-bovenvlak (als gemeenten niet apart kleuren),
+                // met exact dezelfde per-gemeente y-stap zodat de randnaad bit-identiek blijft
+                let y_stap = idx as f32 * 0.00002;
+                let mut punten = v.punten.clone();
+                for p in &mut punten {
+                    p[1] += y_stap;
+                }
+                let kopie = vormen::Vorm {
+                    naam: v.naam.clone(),
+                    soort: v.soort,
+                    punten,
+                    normalen: v.normalen.clone(),
+                    driehoeken: v.driehoeken.clone(),
+                };
+                match &mut samengevoegd[pi] {
+                    None => samengevoegd[pi] = Some(kopie),
+                    Some(vol) => vol.voeg_toe(kopie),
+                }
+                let m = meshes.add(v.mesh());
+                gemeenten.push((naam, p));
                 boven.push(m);
             } else {
+                let m = meshes.add(v.mesh());
                 delen.insert((naam, soort as u8), m);
             }
         }
+        let provincie_boven = samengevoegd.map(|v| meshes.add(v.expect("gemeenten in kaartvorm").mesh()));
         let deel = |naam: &str, soort: Soort| delen.get(&(naam.to_owned(), soort as u8)).expect("vorm in kaartvorm").clone();
         let provincies = Onderdeel::PROVINCIES
             .iter()
@@ -434,7 +488,7 @@ fn bouw_kaart(
         }).collect();
         info!("Kaart gebouwd in {} ms", begin.elapsed().as_millis());
         let provincie_index = gemeenten.iter().map(|(_, p)| Onderdeel::PROVINCIES.iter().position(|q| p == q).unwrap()).chain(0..12).collect();
-        Arc::new(Vormen { provincie_index, gemeenten, boven, provincies, buren, vloer, schaduw_land, schaduwen })
+        Arc::new(Vormen { provincie_index, provincie_gemeenten, gemeenten, boven, provincie_boven, provincies, buren, vloer, schaduw_land, schaduwen })
     });
     let v = v.clone();
     let (breedte, hoogte) =
@@ -472,6 +526,7 @@ fn bouw_kaart(
                 },
                 RenderTarget::from(beeld.clone()),
                 Tonemapping::None,
+                DebandDither::Disabled,
                 Msaa::Sample4,
                 lagen[0].clone(),
                 Transform::default(),
@@ -497,13 +552,27 @@ fn bouw_kaart(
             commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_xyz(0.0, -DIKTE * 0.6, 0.0), laag.clone()));
         }
         let mut provincies = Vec::new();
-        for (p, meshes) in Onderdeel::PROVINCIES.into_iter().zip(&v.provincies) {
+        for (pi, (p, meshes)) in Onderdeel::PROVINCIES.into_iter().zip(&v.provincies).enumerate() {
+            let boven_mat = materiaal(&mut materialen, false);
+            let groep = commands.spawn((Transform::default(), Visibility::default(), laag.clone())).id();
+            let boven_entiteit = commands
+                .spawn((
+                    ChildOf(groep),
+                    Mesh3d(v.provincie_boven[pi].clone()),
+                    MeshMaterial3d(boven_mat.clone()),
+                    Transform::from_xyz(0.0, 0.001, 0.0),
+                    laag.clone(),
+                ))
+                .id();
             let mat = Provinciemateriaal {
+                boven: boven_mat,
+                boven_entiteit,
+                gemeenten_groep: None,
+                per_gemeente_actief: false,
                 rand: materiaal(&mut materialen, false),
                 zij: materiaal(&mut materialen, false),
                 groeven: materiaal(&mut materialen, true),
             };
-            let groep = commands.spawn((Transform::default(), Visibility::default(), laag.clone())).id();
             // de groeven liggen net boven het bovenvlak
             for ((mesh, mat), y) in meshes.iter().zip([&mat.rand, &mat.zij, &mat.groeven]).zip([0.0, 0.0, 0.04]) {
                 commands.spawn((
@@ -532,25 +601,12 @@ fn bouw_kaart(
             .into_iter()
             .map(|p| maak_label(&mut commands, &mut bestanden, knoop, p, &stand.stijl))
             .collect();
-        let mut vlakken = Vec::new();
-        for (i, (mesh, &p)) in v.boven.iter().zip(&v.provincie_index).enumerate() {
-            let mat = materiaal(&mut materialen, false);
-            // Elk vlak ligt een paar centimeter anders: op gelijke hoogte beslist de tekenvolgorde
-            // welke kleur een naad krijgt, en die wisselt per beeld.
-            let y = 0.001 + i as f32 * 0.00002;
-            commands.spawn((
-                ChildOf(provincies[p].1),
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(mat.clone()),
-                Transform::from_xyz(0.0, y, 0.0),
-                laag.clone(),
-            ));
-            vlakken.push(mat);
-        }
+        let vlakken = vec![None; v.boven.len()];
         commands.spawn(Kaartset {
             bron,
             camera,
             knoop,
+            laag,
             provincies,
             vlakken,
             buren,
@@ -596,6 +652,11 @@ fn bouw_kaart(
             waarden: BTreeMap::new(),
             stijl: None,
             labels,
+            bezet: Vec::new(),
+            bezet_geldig: false,
+            vervaag_stand: None,
+            vervaag_vuil: true,
+            alles_verborgen: true,
         });
     }
 }
@@ -781,6 +842,7 @@ fn kaartbeeld_voor(stand: &Stand, bron: Bron) -> Option<gedeeld::Kaartbeeld> {
 
 #[expect(clippy::too_many_arguments, reason = "een Bevy-systeem krijgt elke Query en Resource als eigen parameter")]
 fn werk_kaart_bij(
+    mut commands: Commands,
     klok: Res<crate::beeld::Kaartklok>,
     wand: Res<crate::beeld::Wandtempo>,
     standen: Res<Standen>,
@@ -826,12 +888,14 @@ fn werk_kaart_bij(
                 beeld.color = Color::WHITE.with_alpha(dekking);
             }
         }
+        let mut camera_aan = false;
         if let Ok((mut camera, mut t, mut p, mut lagen)) = cameras.get_mut(set.camera) {
             lagen.set_if_neq(set.lagen[usize::from(zonder_land)].clone());
             // in de eerste beelden tekent hij altijd mee, zodat alles klaarstaat; daarna alleen als
             // je hem ziet
             set.warm = (set.warm + 1).min(WARM);
             let aan = ps && (dekking > 0.0 || set.warm < WARM) && (set.bron != Bron::Videowand || wand.aan());
+            camera_aan = aan;
             if camera.is_active != aan {
                 camera.is_active = aan;
             }
@@ -849,10 +913,19 @@ fn werk_kaart_bij(
         if !ps {
             continue;
         }
-        if let Some(mut vloer) = vloeren.get_mut(&set.vloer) {
-            let srgb = |k: Kleur, w: f32| Color::srgb_u8(k.r, k.g, k.b).to_srgba().to_vec3().extend(w);
-            vloer.zee_fase = srgb(stijl.zee, fase);
-            vloer.gloed_scherven = srgb(stijl.gloed, f32::from(stijl.scherven.min(100)) / 100.0);
+        if camera_aan {
+            let srgb_v = |k: Kleur| Color::srgb_u8(k.r, k.g, k.b).to_srgba().to_vec3();
+            let nieuw_vloer = studio::Achtergrond::bouw(
+                srgb_v(stijl.zee),
+                fase,
+                srgb_v(stijl.gloed),
+                f32::from(stijl.scherven.min(100)) / 100.0,
+            );
+            if vloeren.get(&set.vloer).is_some_and(|oud| *oud != nieuw_vloer)
+                && let Some(mut vloer) = vloeren.get_mut(&set.vloer)
+            {
+                *vloer = nieuw_vloer;
+            }
         }
         // de focus volgt de camera; op de Zaal blijft de Kaart zoals hij was
         let focus = if punt.wereld == Wereld::Kaart { punt.provincie } else { set.focus };
@@ -951,26 +1024,106 @@ fn werk_kaart_bij(
             }
         }
         let voortgang = set.start.map(|start| vloei((set.kleur_tijd - start) / KLEUR_DUUR));
-        for i in 0..set.huidig.len() {
-            let (h, d) = (set.huidig[i], set.doel[i]);
-            if h == d && !snap && !grens_anders {
-                continue;
+        let n_gem = v.boven.len();
+        fn zet_kleur(materialen: &mut Assets<StandardMaterial>, mat: &Handle<StandardMaterial>, c: LinearRgba) {
+            let Some(alpha) = materialen.get(mat).map(|m| m.base_color.alpha()) else { return };
+            let doel_c: Color = c.with_alpha(alpha).into();
+            if materialen.get(mat).is_some_and(|m| m.base_color != doel_c)
+                && let Some(mut m) = materialen.get_mut(mat)
+            {
+                m.base_color = doel_c;
             }
-            let k = voortgang[v.provincie_index[i]];
-            let n = if k == 1.0 { d } else { meng(set.kleur_van[i], d, k) };
-            set.huidig[i] = n;
-            let mut kleur = |mat: &Handle<StandardMaterial>, c: LinearRgba| {
-                if let Some(mut m) = materialen.get_mut(mat) {
-                    m.base_color = c.with_alpha(m.base_color.alpha()).into();
+        }
+        // Eerst de 12 provincies (rand, zij, groeven en het samengevoegde bovenvlak)
+        for pi in 0..12 {
+            let i = n_gem + pi;
+            let (h, d) = (set.huidig[i], set.doel[i]);
+            if h != d || snap || grens_anders {
+                let k = voortgang[pi];
+                let n = if k == 1.0 { d } else { meng(set.kleur_van[i], d, k) };
+                set.huidig[i] = n;
+                let mat = &set.provincies[pi].2;
+                zet_kleur(&mut materialen, &mat.boven, n);
+                zet_kleur(&mut materialen, &mat.rand, randkleur(n, stijl));
+                zet_kleur(&mut materialen, &mat.zij, n);
+                zet_kleur(&mut materialen, &mat.groeven, n * GROEF_DONKER);
+            }
+        }
+        // Per provincie: gebruik het ene samengevoegde bovenvlak zodra alle gemeenten dezelfde
+        // kleur hebben (en houden); splits pas lui naar losse gemeentematerialen bij gemeentecijfers.
+        for pi in 0..12 {
+            let prov_i = n_gem + pi;
+            let prov_huidig = set.huidig[prov_i];
+            let prov_doel = set.doel[prov_i];
+            let k = voortgang[pi];
+            let gem_indices = &v.provincie_gemeenten[pi];
+            let mut verschillend = false;
+            for &gi in gem_indices {
+                let (h, d) = (set.huidig[gi], set.doel[gi]);
+                if h != d || snap {
+                    let n = if k == 1.0 { d } else { meng(set.kleur_van[gi], d, k) };
+                    set.huidig[gi] = n;
                 }
-            };
-            if let Some(vlak) = set.vlakken.get(i) {
-                kleur(vlak, n);
-            } else {
-                let mat = &set.provincies[i - set.vlakken.len()].2;
-                kleur(&mat.rand, randkleur(n, stijl));
-                kleur(&mat.zij, n);
-                kleur(&mat.groeven, n * GROEF_DONKER);
+                if set.huidig[gi] != prov_huidig || set.doel[gi] != prov_doel {
+                    verschillend = true;
+                }
+            }
+            if verschillend {
+                if set.provincies[pi].2.gemeenten_groep.is_none() {
+                    let ouder_groep = set.provincies[pi].1;
+                    let subgroep = commands
+                        .spawn((ChildOf(ouder_groep), Transform::default(), Visibility::Inherited, set.laag.clone()))
+                        .id();
+                    for &gi in gem_indices {
+                        let mat = materiaal(&mut materialen, false);
+                        if let Some(mut m) = materialen.get_mut(&mat) {
+                            m.base_color = set.huidig[gi].with_alpha(1.0).into();
+                        }
+                        // Elk vlak ligt een paar centimeter anders: op gelijke hoogte beslist de
+                        // tekenvolgorde welke kleur een naad krijgt, en die wisselt per beeld.
+                        let y = 0.001 + gi as f32 * 0.00002;
+                        commands.spawn((
+                            ChildOf(subgroep),
+                            Mesh3d(v.boven[gi].clone()),
+                            MeshMaterial3d(mat.clone()),
+                            Transform::from_xyz(0.0, y, 0.0),
+                            set.laag.clone(),
+                        ));
+                        set.vlakken[gi] = Some(mat);
+                    }
+                    set.provincies[pi].2.gemeenten_groep = Some(subgroep);
+                    set.provincies[pi].2.per_gemeente_actief = true;
+                    if let Ok((_, mut z)) = groepen.get_mut(set.provincies[pi].2.boven_entiteit) {
+                        z.set_if_neq(Visibility::Hidden);
+                    }
+                } else {
+                    if !set.provincies[pi].2.per_gemeente_actief {
+                        set.provincies[pi].2.per_gemeente_actief = true;
+                        if let Ok((_, mut z)) = groepen.get_mut(set.provincies[pi].2.boven_entiteit) {
+                            z.set_if_neq(Visibility::Hidden);
+                        }
+                        if let Some(sub) = set.provincies[pi].2.gemeenten_groep
+                            && let Ok((_, mut z)) = groepen.get_mut(sub)
+                        {
+                            z.set_if_neq(Visibility::Inherited);
+                        }
+                    }
+                    for &gi in gem_indices {
+                        if let Some(mat) = &set.vlakken[gi] {
+                            zet_kleur(&mut materialen, mat, set.huidig[gi]);
+                        }
+                    }
+                }
+            } else if set.provincies[pi].2.per_gemeente_actief {
+                set.provincies[pi].2.per_gemeente_actief = false;
+                if let Ok((_, mut z)) = groepen.get_mut(set.provincies[pi].2.boven_entiteit) {
+                    z.set_if_neq(Visibility::Inherited);
+                }
+                if let Some(sub) = set.provincies[pi].2.gemeenten_groep
+                    && let Ok((_, mut z)) = groepen.get_mut(sub)
+                {
+                    z.set_if_neq(Visibility::Hidden);
+                }
             }
         }
         // de buurlanden komen op zodra een Provincie in beeld staat
@@ -1020,15 +1173,29 @@ pub(crate) struct Kaartdeel(pub Color);
 /// Legenda en labels vloeien mee met het beeld van hun Kaart: hun kleuren krijgen de dekking
 /// van de Kaartset ([`Kaartset::dekking`]).
 fn vervaag_legenda_en_labels(
-    sets: Query<&Kaartset>,
+    mut sets: Query<&mut Kaartset>,
     kinderen: Query<&Children>,
     mut delen: Query<(&Kaartdeel, Option<&mut BackgroundColor>, Option<&mut TextColor>, Option<&zetels::Start>)>,
     mut schaduwen: Query<&mut BackgroundGradient>,
 ) {
-    for set in &sets {
+    for mut set in &mut sets {
+        let set = &mut *set;
+        let totaal = set.stoelen.totaal();
+        let stoel_loopt = totaal > 0 && set.stoel_tijd < 5.0;
+        let opbouw_loopt = set.opbouw.is_some();
+        let nu = (set.dekking, set.bijschrift, set.label_dekking, totaal, stoel_loopt || opbouw_loopt);
+        if !set.vervaag_vuil && !stoel_loopt && !opbouw_loopt && set.vervaag_stand == Some(nu) {
+            continue;
+        }
+        set.vervaag_stand = Some(nu);
+        set.vervaag_vuil = false;
+        let label_dekking = set.label_dekking;
+        let set_dekking = set.dekking;
+        let bijschrift = set.bijschrift;
+        let stoel_tijd = set.stoel_tijd;
         if let Ok(mut schaduw) = schaduwen.get_mut(set.schaduw_tekst) {
-            let dekking = set.label_dekking * set.dekking * set.bijschrift;
-            if set.stoelen.totaal() > 0 && dekking > 0.0 {
+            let dekking = label_dekking * set_dekking * bijschrift;
+            if totaal > 0 && dekking > 0.0 {
                 let inkt = Color::srgb_u8(7, 21, 46);
                 let verloop = crate::blokken::Verloopdeel {
                     hoek: std::f32::consts::PI,
@@ -1039,15 +1206,15 @@ fn vervaag_legenda_en_labels(
                 schaduw.0.clear();
             }
         }
-        let kop = kinderen.iter_descendants(set.legenda_rij).map(|e| (e, set.label_dekking));
+        let kop = kinderen.iter_descendants(set.legenda_rij).map(|e| (e, label_dekking));
         let labels = set.labels.iter().flat_map(|l| kinderen.iter_descendants(l.knoop).map(move |e| {
             let resultaat = e == l.waarde || e == l.rij.partij || e == l.rij.kleur;
-            (e, set.label_dekking * if resultaat { l.rij.dekking } else { 1.0 })
+            (e, label_dekking * if resultaat { l.rij.dekking } else { 1.0 })
         }));
         for (e, alpha) in kop.chain(labels) {
             let Ok((deel, achter, tekst, start)) = delen.get_mut(e) else { continue };
-            let alpha = alpha * start.map_or(1.0, |s| vloei((set.stoel_tijd - s.0) / 0.32));
-            let kleur = deel.0.with_alpha(deel.0.alpha() * set.dekking * set.bijschrift * alpha);
+            let alpha = alpha * start.map_or(1.0, |s| vloei((stoel_tijd - s.0) / 0.32));
+            let kleur = deel.0.with_alpha(deel.0.alpha() * set_dekking * bijschrift * alpha);
             // een tekst heeft als knoop ook een (lege) achtergrond: alleen de letters vervagen
             match (tekst, achter) {
                 (Some(mut t), _) => {
@@ -1088,12 +1255,19 @@ fn werk_legenda_en_labels_bij(
         if punt.wereld == Wereld::Kaart {
             set.laatste_kaartstand = Some(punt.stand);
         }
+        if !vol && set.alles_verborgen && !standen.is_changed() && !profiel.is_changed() {
+            continue;
+        }
         let kaartstand = set.laatste_kaartstand.filter(|_| vol);
-        let bezet = if vol && (set.labels_aan || set.gewenste_legenda.is_some()) {
-            crate::graphic::zichtbare_plekken(stand, set.bron, &profiel.0)
-        } else {
-            Vec::new()
-        };
+        if standen.is_changed() || profiel.is_changed() || !set.bezet_geldig {
+            set.bezet = if vol && (set.labels_aan || set.gewenste_legenda.is_some()) {
+                crate::graphic::zichtbare_plekken(stand, set.bron, &profiel.0)
+            } else {
+                Vec::new()
+            };
+            set.bezet_geldig = vol && (set.labels_aan || set.gewenste_legenda.is_some());
+        }
+        let bezet = &set.bezet;
         // Tijdens een rit verdwijnen de oude namen eerst. De nieuwe verschijnen
         // pas als de camera afremt. Een knip zet de hele compositie direct goed.
         let vertrek = set.rit_tijd < VERTREK;
@@ -1184,6 +1358,7 @@ fn werk_legenda_en_labels_bij(
             set.stoelen.toon(&mut commands, &mut bestanden, ouder, &stand.stijl, partijen,
                 nieuwe_stijl || detail != set.stoel_provincie);
             set.stoel_provincie = detail;
+            set.vervaag_vuil = true;
         }
         let totaal = set.stoelen.totaal();
 
@@ -1207,8 +1382,8 @@ fn werk_legenda_en_labels_bij(
                         breedte, hoogte: kaartbeeld::LEGENDA_HOOGTE }));
                 }
                 let plek = match focus {
-                    Some(_) => kaartbeeld::legendaplek_bij_provincie(l.breedte(), &bezet),
-                    None => kaartbeeld::legendaplek(l.breedte(), &bezet),
+                    Some(_) => kaartbeeld::legendaplek_bij_provincie(l.breedte(), bezet),
+                    None => kaartbeeld::legendaplek(l.breedte(), bezet),
                 };
                 Some((l.clone(), plek?))
             }) };
@@ -1216,6 +1391,7 @@ fn werk_legenda_en_labels_bij(
         if let Some((legenda, _)) = &plek
             && (inhoud_anders || nieuwe_stijl)
         {
+            set.vervaag_vuil = true;
             let balk = set.legenda_balk;
             if let Ok((mut node, _)) = knopen.get_mut(balk) {
                 node.width = if kolommen { Val::Px(bijschrift::BREEDTE) } else { Val::Auto };
@@ -1300,7 +1476,11 @@ fn werk_legenda_en_labels_bij(
                 _ => 1.0,
             };
             if let Ok(mut kleur) = delen.get_mut(label.rij.kleur) {
-                kleur.0 = uitslag.and_then(|_| set.kleuren.get(&p)).copied().map_or(Color::NONE, srgb);
+                let c = uitslag.and_then(|_| set.kleuren.get(&p)).copied().map_or(Color::NONE, srgb);
+                if kleur.0 != c {
+                    kleur.0 = c;
+                    set.vervaag_vuil = true;
+                }
             }
             if let Ok((mut t, f, _)) = teksten.get_mut(label.rij.partij)
                 && (standen.is_changed() || wissel || f.is_changed() || (partij.is_empty() != t.0.is_empty()))
@@ -1322,6 +1502,7 @@ fn werk_legenda_en_labels_bij(
                 label.tekst = tekst;
             }
         }
+        set.alles_verborgen = !vol && set.legenda.is_none() && set.labels.iter().all(|l| !l.zichtbaar);
     }
 }
 

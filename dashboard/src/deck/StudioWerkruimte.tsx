@@ -7,6 +7,7 @@
 //   2. Stijl: kleuren, snelheid, kleurovergang & Kleurkracht met live Conceptbeeld.
 //   3. Camera-werkbank: Standpunten en Cameraritten fijnafstellen, hernoemen, toetsen toewijzen.
 import { LiveBeeld } from "../regie/LiveBeeld";
+import { diepGelijk } from "../gelijk";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -1073,12 +1074,16 @@ function StijlEditor() {
   const regie = useRegie();
   const stand = regie.stand!.stand;
   const [stijl, setStijl] = useState<Stijl>(() => structuredClone(stand.stijl));
+  const vorigeStijl = useRef<Stijl>(stand.stijl);
 
   useEffect(() => {
-    setStijl(structuredClone(stand.stijl));
-  }, [JSON.stringify(stand.stijl)]);
+    if (!diepGelijk(vorigeStijl.current, stand.stijl)) {
+      vorigeStijl.current = stand.stijl;
+      setStijl(structuredClone(stand.stijl));
+    }
+  }, [stand.stijl]);
 
-  const gewijzigd = JSON.stringify(stijl) !== JSON.stringify(stand.stijl);
+  const gewijzigd = !diepGelijk(stijl, stand.stijl);
 
   return (
     <div className="regie-split">

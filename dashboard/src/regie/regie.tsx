@@ -1,8 +1,9 @@
 // De toestand van één Werkplek: de verbinding, de Stand, de Renderers, de 720p beelden
 // en het privé-Conceptbeeld per Werkplek (ADR 0001 / ADR 0005).
 import { Beeldstroom } from "./beelden";
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
+import { diepGelijk } from "../gelijk";
 import type { BerichtVanServer } from "../typen/BerichtVanServer";
 import type { Bewerking } from "../typen/Bewerking";
 import type { Camerabeeld } from "../typen/Camerabeeld";
@@ -17,13 +18,28 @@ import { Verbinding } from "../verbinding";
 import { GEEN_RENDERERS } from "./systeem";
 import type { Renderermelding } from "./systeem";
 import type { Antwoord, Monitor, Staat } from "../verbinding";
-import {
-  bouwBreakUiStand,
-  BREAK_UI_MODI,
-  leesBreakUiModus,
-  zetBreakUiModusInUrl,
-} from "../deck/breakUiFixture";
 import type { BreakUiModus } from "../deck/breakUiFixture";
+
+type BreakUiModule = typeof import("../deck/breakUiFixture");
+
+class CameraStroom {
+  private huidig: Camerabeeld | null = null;
+  private luisteraars = new Set<() => void>();
+
+  zet(beeld: Camerabeeld): void {
+    this.huidig = beeld;
+    for (const l of this.luisteraars) l();
+  }
+
+  lees = (): Camerabeeld | null => this.huidig;
+
+  volg = (cb: () => void): (() => void) => {
+    this.luisteraars.add(cb);
+    return () => {
+      this.luisteraars.delete(cb);
+    };
+  };
+}
 
 export interface Toegang {
   sleutel: string;
@@ -78,7 +94,7 @@ export interface Regie {
 }
 
 const RegieContext = createContext<Regie | null>(null);
-const CameraContext = createContext<Camerabeeld | null>(null);
+const CameraContext = createContext<CameraStroom | null>(null);
 const GEEN_BEELDEN: Record<Monitor, boolean> = { Voorbeeld: false, Ether: false, Videowand: false };
 const BeeldenContext = createContext(GEEN_BEELDEN);
 const StroomContext = createContext(new Beeldstroom());
@@ -93,7 +109,12 @@ export function useBeeldstroom(): Beeldstroom {
 }
 
 export function useCamera(): Camerabeeld | null {
-  return useContext(CameraContext);
+  const stroom = useContext(CameraContext);
+  return useSyncExternalStore(
+    stroom ? stroom.volg : () => () => {},
+    stroom ? stroom.lees : () => null,
+    () => null,
+  );
 }
 
 export function useRegie(): Regie {
@@ -111,11 +132,25 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
   const [bewerkingen, setBewerkingen] = useState<Bewerking[]>([]);
   const [beelden, setBeelden] = useState(GEEN_BEELDEN);
   const [stroom] = useState(() => new Beeldstroom());
+  const [cameraStroom] = useState(() => new CameraStroom());
   const [melding, setMelding] = useState<Melding | null>(null);
-  const [camera, setCamera] = useState<Camerabeeld | null>(null);
-  const [breakModus, setBreakModus] = useState<BreakUiModus | null>(() => leesBreakUiModus());
+  const [breakModule, setBreakModule] = useState<BreakUiModule | null>(null);
+  const [breakModus, setBreakModus] = useState<BreakUiModus | null>(null);
   const verbinding = useRef<Verbinding | null>(null);
   const meldingTijd = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    let actief = true;
+    void import("../deck/breakUiFixture").then((mod) => {
+      if (!actief) return;
+      setBreakModule(mod);
+      setBreakModus(mod.leesBreakUiModus());
+    });
+    return () => {
+      actief = false;
+    };
+  }, []);
 
   useEffect(() => {
     const afzender = { soort: toegang.tablet ? "Tablet" : "Werkplek", naam: toegang.werkplek } as const;
@@ -123,17 +158,20 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
       staat: (st) => {
         setStaat(st);
         if (st !== "verbonden") {
-          setBewerkingen([]);
-          setRendererstatus(GEEN_RENDERERS);
+          setBewerkingen((oud) => (oud.length === 0 ? oud : []));
+          setRendererstatus((oud) => (oud === GEEN_RENDERERS ? oud : GEEN_RENDERERS));
         }
       },
       bericht: (b) => {
         if (b.soort === "Stand") setStand({ volgnummer: b.volgnummer, stand: b.stand });
-        else if (b.soort === "Renderers") setRendererstatus({ versie: b.versie, verbonden: b.verbonden, geweigerd: b.geweigerd });
-        else if (b.soort === "Bewerkingen") setBewerkingen(b.open);
-        else if (b.soort === "Camera") {
+        else if (b.soort === "Renderers") {
+          const nieuw: Renderermelding = { versie: b.versie, verbonden: b.verbonden, geweigerd: b.geweigerd };
+          setRendererstatus((oud) => (diepGelijk(oud, nieuw) ? oud : nieuw));
+        } else if (b.soort === "Bewerkingen") {
+          setBewerkingen((oud) => (diepGelijk(oud, b.open) ? oud : b.open));
+        } else if (b.soort === "Camera") {
           const { soort: _, ...beeld } = b;
-          setCamera(beeld);
+          cameraStroom.zet(beeld);
         }
       },
       beeld: (m, jpeg) => {
@@ -143,14 +181,14 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
     });
     verbinding.current = v;
     return () => v.stop();
-  }, [toegang, stroom]);
+  }, [toegang, stroom, cameraStroom]);
 
   const effectief = useMemo(() => {
-    if (!stand || !breakModus || breakModus === "live") {
+    if (!import.meta.env.DEV || !breakModule || !stand || !breakModus || breakModus === "live") {
       return { stand, melding };
     }
-    return bouwBreakUiStand(stand, breakModus);
-  }, [stand, melding, breakModus]);
+    return breakModule.bouwBreakUiStand(stand, breakModus);
+  }, [stand, melding, breakModus, breakModule]);
 
   const renderers = useMemo(() => [...new Set(rendererstatus.verbonden.map((r) => r.rol))], [rendererstatus]);
   const regie = useMemo<Regie>(
@@ -237,9 +275,9 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
   );
   return (
     <RegieContext.Provider value={regie}>
-      <CameraContext.Provider value={camera}>
+      <CameraContext.Provider value={cameraStroom}>
         <StroomContext.Provider value={stroom}><BeeldenContext.Provider value={beelden}>{children}</BeeldenContext.Provider></StroomContext.Provider>
-        {breakModus !== null && (
+        {import.meta.env.DEV && breakModule && breakModus !== null && (
           <div
             role="group"
             aria-label="Break-UI dataset schakelaar"
@@ -261,14 +299,14 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
               fontSize: 12,
             }}
           >
-            {BREAK_UI_MODI.map((m) => (
+            {breakModule.BREAK_UI_MODI.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   setBreakModus(m.id);
-                  zetBreakUiModusInUrl(m.id);
+                  breakModule.zetBreakUiModusInUrl(m.id);
                 }}
                 style={{
                   border: 0,

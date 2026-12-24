@@ -221,9 +221,9 @@ async fn ronde(
     // Alleen een Opdracht als de lijst echt iets verandert.
     let ongewijzigd = {
         let s = g.uitzending.borrow();
-        let nu = &s.stand.stemmingen;
+        let nu = &s.stand.stand.stemmingen;
         let mut proef = nu.clone();
-        proef.lees(&dag, nu.ingelezen.as_deref().unwrap_or(""), &punten, &s.stand.kamer);
+        proef.lees(&dag, nu.ingelezen.as_deref().unwrap_or(""), &punten, &s.stand.stand.kamer);
         proef == *nu
     };
     if ongewijzigd {

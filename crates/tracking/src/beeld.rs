@@ -37,16 +37,24 @@ impl Beeld {
     pub fn verklein(&self, deel: usize) -> Beeld {
         let (b, h) = (self.breedte / deel, self.hoogte / deel);
         let mut uit = Vec::with_capacity(b * h);
+        let oppervlak = (deel * deel) as u32;
+        let gebruikte_breedte = b * deel;
+        let mut rijen_som = vec![0u32; b];
         for y in 0..h {
-            for x in 0..b {
-                let som: u32 = (0..deel)
-                    .map(|j| {
-                        let begin = (y * deel + j) * self.breedte + x * deel;
-                        self.grijs[begin..begin + deel].iter().map(|v| u32::from(*v)).sum::<u32>()
-                    })
-                    .sum();
-                uit.push((som / (deel * deel) as u32) as u8);
+            rijen_som.fill(0);
+            let ry = y * deel;
+            for j in 0..deel {
+                let start = (ry + j) * self.breedte;
+                let rij = &self.grijs[start..start + gebruikte_breedte];
+                for (som, vak) in rijen_som.iter_mut().zip(rij.chunks_exact(deel)) {
+                    let mut s = 0u32;
+                    for &p in vak {
+                        s += u32::from(p);
+                    }
+                    *som += s;
+                }
             }
+            uit.extend(rijen_som.iter().map(|&som| (som / oppervlak) as u8));
         }
         Beeld::nieuw(b, h, uit)
     }

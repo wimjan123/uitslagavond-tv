@@ -43,15 +43,32 @@ export function setsIn(cijfers: Pick<Cijfers, "sets">, onderdeel: Onderdeel): Ci
   return cijfers.sets.filter((s) => onderdeelVan(s) === onderdeel);
 }
 
+function heeftZetels(set: Cijferset): boolean {
+  const z = set.zetels;
+  for (const k in z) {
+    if (z[k] > 0) return true;
+  }
+  return false;
+}
+
 /** De betrouwbaarste actuele set met cijfers (gelijk aan `Cijfers::hoogste_set`). */
 export function hoogsteSet(sets: Cijferset[]): Cijferset | undefined {
-  return sets.reduce<Cijferset | undefined>((beste, set) => {
+  let beste: Cijferset | undefined;
+  let besteRang = -1;
+  let besteTijd = "";
+  for (let i = 0; i < sets.length; i++) {
+    const set = sets[i];
     // een net aangemaakte lege set telt niet mee
-    if (set.historisch || som(set) === 0) return beste;
-    if (!beste) return set;
-    const verschil = bronsoorten[set.soort].rang - bronsoorten[beste.soort].rang;
-    return verschil > 0 || (verschil === 0 && (set.tijd ?? "") >= (beste.tijd ?? "")) ? set : beste;
-  }, undefined);
+    if (set.historisch || !heeftZetels(set)) continue;
+    const rang = bronsoorten[set.soort].rang;
+    const tijd = set.tijd ?? "";
+    if (!beste || rang > besteRang || (rang === besteRang && tijd >= besteTijd)) {
+      beste = set;
+      besteRang = rang;
+      besteTijd = tijd;
+    }
+  }
+  return beste;
 }
 
 export function zetelaantal(cijfers: Cijfers, onderdeel: Onderdeel): number {
@@ -61,7 +78,10 @@ export function zetelaantal(cijfers: Cijfers, onderdeel: Onderdeel): number {
 }
 
 export function som(set: Cijferset): number {
-  return Object.values(set.zetels).reduce((a, b) => a + b, 0);
+  const z = set.zetels;
+  let totaal = 0;
+  for (const k in z) totaal += z[k];
+  return totaal;
 }
 
 export function doetMee(partij: Partij, onderdeel: Onderdeel): boolean {
@@ -75,10 +95,21 @@ export function voorgangersIn(partij: Partij, onderdeel: Onderdeel): string[] {
 }
 
 export function vergelijkingsset(cijfers: Cijfers, onderdeel: Onderdeel): Cijferset | undefined {
-  const sets = setsIn(cijfers, onderdeel);
   const id = cijfers.onderdelen?.[onderdeel]?.vergelijk_met
     ?? (onderdeel === "TweedeKamer" ? cijfers.vergelijk_met : null);
-  return id ? sets.find((s) => s.id === id) : sets.reverse().find((s) => s.jaar === 2023 && s.soort === "uitslag");
+  const sets = cijfers.sets;
+  if (id) {
+    for (let i = 0; i < sets.length; i++) {
+      const s = sets[i];
+      if (onderdeelVan(s) === onderdeel && s.id === id) return s;
+    }
+    return undefined;
+  }
+  for (let i = sets.length - 1; i >= 0; i--) {
+    const s = sets[i];
+    if (onderdeelVan(s) === onderdeel && s.jaar === 2023 && s.soort === "uitslag") return s;
+  }
+  return undefined;
 }
 
 export function doorrekeningMelding(cijfers: Cijfers): string {

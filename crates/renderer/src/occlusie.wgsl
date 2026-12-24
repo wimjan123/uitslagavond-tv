@@ -44,7 +44,25 @@ struct Instellingen {
 @group(1) @binding(0) var diepte: texture_depth_multisampled_2d;
 
 const AANTAL: i32 = 16;
-const GULDEN_HOEK: f32 = 2.39996323;
+// Vooraf berekende Vogel-spiraal: vec2(cos(i * GULDEN_HOEK), sin(i * GULDEN_HOEK)) * sqrt((i + 0.5) / 16)
+const SPIRAAL = array<vec2<f32>, 16>(
+    vec2<f32>(0.17677670, 0.00000000),
+    vec2<f32>(-0.22577219, 0.20682582),
+    vec2<f32>(0.03455805, -0.39377118),
+    vec2<f32>(0.28457122, 0.37117276),
+    vec2<f32>(-0.52222319, -0.09237393),
+    vec2<f32>(0.49469539, -0.31468471),
+    vec2<f32>(-0.16546593, 0.61552500),
+    vec2<f32>(-0.31556147, -0.60759440),
+    vec2<f32>(0.68464216, 0.25003022),
+    vec2<f32>(-0.71225609, 0.29400896),
+    vec2<f32>(0.34335450, -0.73372862),
+    vec2<f32>(0.25373024, 0.80893199),
+    vec2<f32>(-0.76474589, -0.44318588),
+    vec2<f32>(0.89713398, -0.19723239),
+    vec2<f32>(-0.54750691, 0.77877223),
+    vec2<f32>(-0.12648677, -0.97608970),
+);
 // zoveel van de lichtstrook valt op een stootbord (een vlak dat opzij kijkt), en zoveel licht komt
 // er daar bovenop: het stootbord is veel donkerder dan het tapijt, dus alleen lichter maken liet
 // donkere strepen in de lijn
@@ -52,13 +70,16 @@ const STOOTBORD: f32 = 0.85;
 const STOOTBORD_EIGEN: f32 = 0.04;
 
 // De plek in de ruimte van de camera bij een pixel; z negatief, voor de camera.
-fn plek(px: vec2<i32>, maat: vec2<f32>) -> vec3<f32> {
-    let p = clamp(px, vec2<i32>(0), vec2<i32>(maat) - 1);
-    let d = max(textureLoad(diepte, p, 0), 1e-7);
-    let z = s.near / d;
-    let uv = (vec2<f32>(p) + 0.5) / maat;
-    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    return vec3<f32>(ndc.x * s.tan_x * z, ndc.y * s.tan_y * z, -z);
+fn plek_van_diepte(p: vec2<i32>, d: f32, schaal_xy: vec2<f32>, verschuif_xy: vec2<f32>) -> vec3<f32> {
+    let z = s.near / max(d, 1e-7);
+    let xy = (vec2<f32>(p) * schaal_xy + verschuif_xy) * z;
+    return vec3<f32>(xy.x, xy.y, -z);
+}
+
+fn plek(px: vec2<i32>, max_px: vec2<i32>, schaal_xy: vec2<f32>, verschuif_xy: vec2<f32>) -> vec3<f32> {
+    let p = clamp(px, vec2<i32>(0), max_px);
+    let d = textureLoad(diepte, p, 0);
+    return plek_van_diepte(p, d, schaal_xy, verschuif_xy);
 }
 
 // Wat er van v overblijft als je de hoogte eruit haalt.
@@ -90,11 +111,12 @@ fn op_de_treden(p: vec3<f32>) -> f32 {
 // Hoeveel van het bloklicht op punt p valt: een zachte schijf rond de dichtstbijzijnde voet.
 fn bloklicht(p: vec3<f32>) -> f32 {
     let n = i32(s.blok_licht.w);
-    var dichtst = 1e6;
+    var dichtst_sq = 1e12;
     for (var i = 0; i < n; i++) {
-        dichtst = min(dichtst, length(vlak(p - s.blok[i].xyz)));
+        let dv = vlak(p - s.blok[i].xyz);
+        dichtst_sq = min(dichtst_sq, dot(dv, dv));
     }
-    return 1.0 - smoothstep(s.blok_straal.x, s.blok_straal.y, dichtst);
+    return 1.0 - smoothstep(s.blok_straal.x, s.blok_straal.y, sqrt(dichtst_sq));
 }
 
 // Hoeveel van een lichtkring op punt p valt: 1 in het midden, zacht naar 0 aan de rand.
@@ -127,20 +149,25 @@ fn strook(p: vec3<f32>) -> f32 {
 @fragment
 fn fragment(@builtin(position) positie: vec4<f32>, @location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let kleur = textureSample(bron, bron_sampler, uv);
-    let maat = vec2<f32>(textureDimensions(diepte));
+    let dim = vec2<i32>(textureDimensions(diepte));
     let px = vec2<i32>(positie.xy);
     let d = textureLoad(diepte, px, 0);
     // niets getekend (achtergrond)
     if (d <= 0.0) {
         return kleur;
     }
-    let p = plek(px, maat);
+    let maat = vec2<f32>(dim);
+    let max_px = dim - vec2<i32>(1);
+    let inv_maat = 1.0 / maat;
+    let schaal_xy = vec2<f32>(2.0 * s.tan_x, -2.0 * s.tan_y) * inv_maat;
+    let verschuif_xy = vec2<f32>(s.tan_x * (inv_maat.x - 1.0), s.tan_y * (1.0 - inv_maat.y));
+    let p = plek_van_diepte(px, d, schaal_xy, verschuif_xy);
 
     // de normaal uit de buren, aan de kant die het minst verspringt (randen van voorwerpen)
-    let l = plek(px - vec2<i32>(1, 0), maat);
-    let r = plek(px + vec2<i32>(1, 0), maat);
-    let o = plek(px + vec2<i32>(0, 1), maat);
-    let b = plek(px - vec2<i32>(0, 1), maat);
+    let l = plek(px - vec2<i32>(1, 0), max_px, schaal_xy, verschuif_xy);
+    let r = plek(px + vec2<i32>(1, 0), max_px, schaal_xy, verschuif_xy);
+    let o = plek(px + vec2<i32>(0, 1), max_px, schaal_xy, verschuif_xy);
+    let b = plek(px - vec2<i32>(0, 1), max_px, schaal_xy, verschuif_xy);
     let dx = select(p - l, r - p, abs(r.z - p.z) < abs(p.z - l.z));
     let dy = select(p - b, o - p, abs(o.z - p.z) < abs(p.z - b.z));
     var n = normalize(cross(dx, dy));
@@ -163,12 +190,13 @@ fn fragment(@builtin(position) positie: vec4<f32>, @location(0) uv: vec2<f32>) -
         licht *= boven * op_de_vloer(p);
     }
     // de lichtstrook ook op de stootborden: die kijken opzij, naar de camera
-    if (s.strook_van.w > 0.0) {
-        licht += s.strook_licht.rgb * strook(p) * op_de_treden(p) * max(boven, STOOTBORD);
-    }
     var eigen = vec3<f32>(0.0);
-    if (s.strook_van.w > 0.0 && boven < 1.0) {
-        eigen = s.strook_licht.rgb * strook(p) * op_de_treden(p) * (1.0 - boven) * STOOTBORD_EIGEN;
+    if (s.strook_van.w > 0.0) {
+        let st = strook(p) * op_de_treden(p);
+        licht += s.strook_licht.rgb * st * max(boven, STOOTBORD);
+        if (boven < 1.0) {
+            eigen = s.strook_licht.rgb * st * (1.0 - boven) * STOOTBORD_EIGEN;
+        }
     }
     // de voorgrond donkerder (de Persoonskaart): het bureau vooraan trekt dan niet het oog
     let voor = s.voorgrond_donker * (1.0 - smoothstep(0.6, 0.92, -p.z / max(s.voorgrond, 1e-3)));
@@ -177,20 +205,20 @@ fn fragment(@builtin(position) positie: vec4<f32>, @location(0) uv: vec2<f32>) -
         return vec4<f32>(verlicht, kleur.a);
     }
 
+    let inv_straal = 1.0 / s.straal;
+    var spiraal = SPIRAAL;
     var dicht = 0.0;
     for (var i = 0; i < AANTAL; i++) {
-        let t = (f32(i) + 0.5) / f32(AANTAL);
-        let hoek = f32(i) * GULDEN_HOEK;
-        let verschuiving = vec2<f32>(cos(hoek), sin(hoek)) * sqrt(t) * straal_px;
-        let q = plek(px + vec2<i32>(round(verschuiving)), maat);
+        let verschuiving = spiraal[i] * straal_px;
+        let q = plek(px + vec2<i32>(round(verschuiving)), max_px, schaal_xy, verschuif_xy);
         let v = q - p;
         let lengte = length(v);
         // alleen wat dichtbij is dekt af; verder weg loopt het zacht uit
-        let bereik = 1.0 - smoothstep(0.5, 1.0, lengte / s.straal);
+        let bereik = 1.0 - smoothstep(0.5, 1.0, lengte * inv_straal);
         // hoe ver het punt boven het vlak uitsteekt, als hoek: een vlak dekt zichzelf niet af
         dicht += max(dot(v, n) / max(lengte, 1e-4) - 0.15, 0.0) * bereik;
     }
-    let ao = clamp(1.0 - dicht / f32(AANTAL) * 1.5, 0.0, 1.0);
+    let ao = clamp(1.0 - dicht * (1.5 / f32(AANTAL)), 0.0, 1.0);
     let factor = mix(1.0, ao, s.sterkte);
     return vec4<f32>(verlicht * factor, kleur.a);
 }

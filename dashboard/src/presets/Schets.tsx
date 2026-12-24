@@ -6,6 +6,7 @@
 // voor-tegenbalk (onderin, of groot bij Fracties voor en tegen en de Hoofdelijke stemming).
 // Binnen de schets gelden de kleuren van de uitzending (de Stijl, docs/vormgeving.md), niet die
 // van het dashboard.
+import { memo } from "react";
 import type { ReactNode } from "react";
 import type { Zaalplattegrond } from "../typen/Zaalplattegrond";
 import { projecteerStoelen } from "../regie/uitzendmodus";
@@ -116,15 +117,16 @@ function stipkleuren(g: Graphic, plattegrond?: Zaalplattegrond): string[] {
   const zetels: string[] = [];
   // In de Coalitiebouwer staat de coalitie links als één blok en is de rest donker.
   const coalitie = g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk" ? gekozenPartijen(g, g.cijfers.partijen) : null;
-  const partijen = coalitie
-    ? [...g.cijfers.partijen.filter((p) => coalitie.includes(p.sleutel)), ...g.cijfers.partijen.filter((p) => !coalitie.includes(p.sleutel))]
+  const coalitieSet = coalitie ? new Set(coalitie) : null;
+  const partijen = coalitieSet
+    ? [...g.cijfers.partijen.filter((p) => coalitieSet.has(p.sleutel)), ...g.cijfers.partijen.filter((p) => !coalitieSet.has(p.sleutel))]
     : g.cijfers.partijen;
   for (const p of partijen) {
     // Partij uitgelicht: alleen haar Stoelen in kleur
     const kleur =
       g.sjabloon === "PartijUitgelicht" && p.sleutel !== g.partij
         ? "#6b7280"
-        : coalitie && !coalitie.includes(p.sleutel)
+        : coalitieSet && !coalitieSet.has(p.sleutel)
           ? `color-mix(in srgb, ${p.kleur} 20%, black)`
           : p.kleur;
     for (let i = 0; i < (g.cijfers.set.zetels[p.sleutel] ?? 0); i++) zetels.push(kleur);
@@ -228,7 +230,7 @@ function Balk({ x, y, breedte, partijen, set, zetelaantal, hoogte = 7, meerderhe
   );
 }
 
-export function Schets({ graphic, kleuren: k, plattegrond, kaart }: {
+export const Schets = memo(function Schets({ graphic, kleuren: k, plattegrond, kaart }: {
   graphic: Graphic;
   kleuren: Stijlkleuren;
   plattegrond?: Zaalplattegrond;
@@ -409,4 +411,4 @@ export function Schets({ graphic, kleuren: k, plattegrond, kaart }: {
       )}
     </svg>
   );
-}
+});

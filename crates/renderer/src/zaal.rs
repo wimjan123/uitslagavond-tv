@@ -576,19 +576,37 @@ fn herken_stoelen(
 
 /// Geeft de bies en de naad van elke Stoel een donkere tint van zijn leer, ook midden in een
 /// kleurgolf: per materiaal van het leer één materiaal voor de bies en één voor de naad.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn kleur_de_bies(
     profiel: Res<Profiel>,
+    standen: Res<Standen>,
+    golf: Res<Golf>,
+    uitlichting: Res<Uitlichting>,
     leer: Query<(&StoelLeer, &MeshMaterial3d<StandardMaterial>)>,
+    gewijzigd_leer: Query<(), (With<StoelLeer>, Changed<MeshMaterial3d<StandardMaterial>>)>,
     mut bies: Query<(&StoelBies, &mut MeshMaterial3d<StandardMaterial>), Without<StoelLeer>>,
+    nieuw_bies: Query<(), Added<StoelBies>>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
     mut per_leer: Local<HashMap<(AssetId<StandardMaterial>, bool), Handle<StandardMaterial>>>,
     mut origineel: Local<[Option<Handle<StandardMaterial>>; 2]>,
     mut leer_van: Local<Vec<Option<AssetId<StandardMaterial>>>>,
+    mut gedaan: Local<bool>,
 ) {
     if bies.is_empty() {
         return;
     }
+    if *gedaan
+        && !golf.bezig
+        && !golf.is_changed()
+        && !uitlichting.is_changed()
+        && !standen.is_changed()
+        && !profiel.is_changed()
+        && gewijzigd_leer.is_empty()
+        && nieuw_bies.is_empty()
+    {
+        return;
+    }
+    *gedaan = true;
     for (b, m) in &bies {
         let o = &mut origineel[b.naad as usize];
         if o.is_none() {
@@ -602,9 +620,9 @@ fn kleur_de_bies(
             *l = Some(m.0.id());
         }
     }
-    // materialen van leer dat niet meer gebruikt wordt, kunnen weg
-    per_leer.retain(|(id, _), _| leer_van.contains(&Some(*id)));
     let gebruikt: std::collections::HashSet<AssetId<StandardMaterial>> = leer_van.iter().flatten().copied().collect();
+    // materialen van leer dat niet meer gebruikt wordt, kunnen weg
+    per_leer.retain(|(id, _), _| gebruikt.contains(id));
     for id in gebruikt {
         let Some((kleur, straling)) = materialen.get(id).map(|m| (LinearRgba::from(m.base_color), m.emissive)) else {
             continue;
@@ -1205,11 +1223,30 @@ fn licht_met(kleur: Kleur, deel: f32) -> LinearRgba {
     warm.mix(&eigen, deel)
 }
 
-fn verlicht_de_opbouw(profiel: Res<Profiel>, golf: Res<Golf>, mut vloer: ResMut<crate::occlusie::Vloerlicht>) {
+fn verlicht_de_opbouw(
+    profiel: Res<Profiel>,
+    golf: Res<Golf>,
+    mut vloer: ResMut<crate::occlusie::Vloerlicht>,
+    mut cache: Local<Option<(usize, Vec<Vec3>)>>,
+) {
     let stap = (golf.bezig && golf.vorm == Overgangsvorm::Opbouw).then(|| golf.opbouw.stap(golf.tijd)).flatten();
+    if stap.is_none() {
+        *cache = None;
+        if vloer.blok.is_some() {
+            vloer.blok = None;
+        }
+        return;
+    }
     let blok = stap.and_then(|(k, t)| {
-        let blok: Vec<usize> = (0..golf.opbouw.stap_van.len()).filter(|&i| golf.opbouw.stap_van[i] == Some(k)).collect();
-        let voeten = stoelvoeten(&profiel.0, &blok);
+        let voeten = match cache.as_ref() {
+            Some((ck, v)) if *ck == k && !profiel.is_changed() => v.clone(),
+            _ => {
+                let blok: Vec<usize> = (0..golf.opbouw.stap_van.len()).filter(|&i| golf.opbouw.stap_van[i] == Some(k)).collect();
+                let v = stoelvoeten(&profiel.0, &blok);
+                *cache = Some((k, v.clone()));
+                v
+            }
+        };
         let sterkte = OPBOUWLICHT_TOP * opbouwlicht_sterkte(t, golf.opbouw.lengte(k));
         (!voeten.is_empty()).then(|| crate::occlusie::Bloklicht {
             voeten,
@@ -1325,6 +1362,15 @@ fn wapen_bij(wit: Color, nabij: f32, emissie: LinearRgba) -> (Color, LinearRgba)
     (wit.mix(&donker, nabij).into(), emissie * (1.0 - nabij))
 }
 
+#[derive(Default)]
+struct SleutelCache {
+    vorig: Option<f32>,
+    vorig_leer: Option<f32>,
+    wapen_wit: HashMap<AssetId<StandardMaterial>, Color>,
+    stoel_in_beeld: Option<f32>,
+    laatste_stoel: Option<bool>,
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn zet_sleutellicht(
     profiel: Res<Profiel>,
@@ -1332,29 +1378,39 @@ fn zet_sleutellicht(
     nabijheid: Option<Res<crate::lens::Nabijheid>>,
     uitlichting: Res<Uitlichting>,
     titel: Res<Titelsterkte>,
-    camera: Query<(&Transform, &Projection), (With<crate::beeld::HoofdCamera>, Without<Sleutellicht>)>,
+    golf: Res<Golf>,
+    camera: Query<(Ref<Transform>, Ref<Projection>), (With<crate::beeld::HoofdCamera>, Without<Sleutellicht>)>,
     mut licht: Query<(&mut SpotLight, &mut Transform, &mut Visibility), With<Sleutellicht>>,
     leer: Query<&MeshMaterial3d<StandardMaterial>, With<StoelLeer>>,
+    gewijzigd_leer: Query<(), (With<StoelLeer>, Changed<MeshMaterial3d<StandardMaterial>>)>,
     gebakken_zaal: Query<&MeshMaterial3d<StandardMaterial>, (With<Lightmap>, Without<StoelLeer>)>,
     wapens: Query<(&GltfMaterialName, &MeshMaterial3d<StandardMaterial>)>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
-    mut vorig: Local<Option<f32>>,
-    mut wapen_wit: Local<HashMap<AssetId<StandardMaterial>, Color>>,
     tijd: Res<Time>,
-    mut stoel_in_beeld: Local<Option<f32>>,
+    mut cache: Local<SleutelCache>,
 ) {
     // De close-up-belichting is er voor een Stoel: zonder Stoel in beeld (de vlag, de katheder,
     // een wand) viel de spot willekeurig op de architectuur en tekenden plafondranden harde
     // lichtvlekken. Dan vloeit hij in [`STOEL_UIT_BEELD_S`] terug naar het gewone gebakken licht.
-    let stoel = camera.iter().next().is_some_and(|(c, projectie)| {
-        let fov = match projectie {
-            Projection::Perspective(p) => p.fov,
-            _ => 0.5,
-        };
-        crate::lens::stoel_in_beeld(&profiel.0, c, fov)
-    });
+    let cam = camera.iter().next();
+    let cam_veranderd = profiel.is_changed()
+        || cam.as_ref().is_some_and(|(c, p)| c.is_changed() || p.is_changed());
+    let stoel = match (cache.laatste_stoel, cam_veranderd) {
+        (Some(s), false) => s,
+        _ => {
+            let s = cam.as_ref().is_some_and(|(c, projectie)| {
+                let fov = match &**projectie {
+                    Projection::Perspective(p) => p.fov,
+                    _ => 0.5,
+                };
+                crate::lens::stoel_in_beeld(&profiel.0, c, fov)
+            });
+            cache.laatste_stoel = Some(s);
+            s
+        }
+    };
     let doel = if stoel { 1.0 } else { 0.0 };
-    let f = stoel_in_beeld.get_or_insert(doel);
+    let f = cache.stoel_in_beeld.get_or_insert(doel);
     let stap = tijd.delta_secs() / STOEL_UIT_BEELD_S;
     *f = if *f < doel { (*f + stap).min(doel) } else { (*f - stap).max(doel) };
     let nabij = nabijheid.map_or(0.0, |n| n.0) * kleurgolf::zacht(*f);
@@ -1378,15 +1434,16 @@ fn zet_sleutellicht(
         ));
         return;
     };
-    if let Some((c, projectie)) = camera.iter().next()
+    if let Some((c, projectie)) = cam
         && nabij > 0.0
+        && (cam_veranderd || uitlichting.is_changed() || cache.vorig != Some(nabij))
     {
-        let fov = match projectie {
+        let fov = match &*projectie {
             Projection::Perspective(p) => p.fov,
             _ => 0.5,
         };
-        let afstand = crate::lens::scherp_op(&profiel.0, c, fov, uitlichting.stoel).unwrap_or(SLEUTEL_STANDAARD_AFSTAND);
-        let (positie, doel) = sleutelplek(&profiel.0, c, afstand);
+        let afstand = crate::lens::scherp_op(&profiel.0, &c, fov, uitlichting.stoel).unwrap_or(SLEUTEL_STANDAARD_AFSTAND);
+        let (positie, doel) = sleutelplek(&profiel.0, &c, afstand);
         let nieuw = Transform::from_translation(positie).looking_at(doel, Vec3::Y);
         if *plek != nieuw {
             *plek = nieuw;
@@ -1401,8 +1458,10 @@ fn zet_sleutellicht(
     // bij komen (een nieuwe kleur, een Stoel midden in de golf)
     let leer_gebakken = (1.0 - (1.0 - SLEUTEL_GEBAKKEN) * nabij) * (1.0 - (1.0 - TITEL_LEER) * kleurgolf::zacht(titel.0));
     let zaal_gebakken = 1.0 - (1.0 - ZAAL_GEBAKKEN_NABIJ) * nabij;
-    let nieuw = *vorig != Some(nabij);
-    *vorig = Some(nabij);
+    let nieuw = cache.vorig != Some(nabij);
+    cache.vorig = Some(nabij);
+    let leer_nieuw = cache.vorig_leer != Some(leer_gebakken);
+    cache.vorig_leer = Some(leer_gebakken);
     let mut zet = |h: &Handle<StandardMaterial>, waarde: f32| {
         if materialen.get(h).is_some_and(|m| m.lightmap_exposure != waarde)
             && let Some(mut m) = materialen.get_mut(h)
@@ -1410,8 +1469,10 @@ fn zet_sleutellicht(
             m.lightmap_exposure = waarde;
         }
     };
-    for m in &leer {
-        zet(&m.0, leer_gebakken);
+    if leer_nieuw || !gewijzigd_leer.is_empty() || golf.is_changed() {
+        for m in &leer {
+            zet(&m.0, leer_gebakken);
+        }
     }
     if !nieuw {
         return;
@@ -1424,7 +1485,7 @@ fn zet_sleutellicht(
             continue;
         }
         let Some(wit) = materialen.get(&m.0).map(|w| w.base_color) else { continue };
-        let wit = *wapen_wit.entry(m.0.id()).or_insert(wit);
+        let wit = *cache.wapen_wit.entry(m.0.id()).or_insert(wit);
         let (kleur, straling) = wapen_bij(wit, nabij, emissiekleur(&profiel.0, &naam.0).unwrap_or(LinearRgba::BLACK));
         if let Some(mut w) = materialen.get_mut(&m.0) {
             w.base_color = kleur;
@@ -1833,23 +1894,27 @@ fn meerderheidslijn_punten(profiel: &Zaalprofiel) -> Vec<Vec3> {
 fn vervaag(beeld: &[f32], b: usize, sigma: f32) -> Vec<f32> {
     let h = beeld.len() / b;
     let r = (sigma * 3.0).ceil() as i64;
-    let kern: Vec<f32> = (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();
-    let som: f32 = kern.iter().sum();
+    let mut kern: Vec<f32> = (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();
+    let inv_som = 1.0 / kern.iter().sum::<f32>();
+    for w in &mut kern {
+        *w *= inv_som;
+    }
     let stap = |bron: &[f32], dx: i64, dy: i64| -> Vec<f32> {
-        (0..b * h)
-            .map(|i| {
-                let (x, y) = ((i % b) as i64, (i / b) as i64);
-                kern.iter()
-                    .enumerate()
-                    .map(|(k, w)| {
-                        let d = k as i64 - r;
-                        let (px, py) = (x + d * dx, y + d * dy);
-                        if (0..b as i64).contains(&px) && (0..h as i64).contains(&py) { w * bron[py as usize * b + px as usize] } else { 0.0 }
-                    })
-                    .sum::<f32>()
-                    / som
-            })
-            .collect()
+        let mut uit = vec![0.0f32; b * h];
+        for y in 0..h as i64 {
+            for x in 0..b as i64 {
+                let mut acc = 0.0;
+                for (k, &w) in kern.iter().enumerate() {
+                    let d = k as i64 - r;
+                    let (px, py) = (x + d * dx, y + d * dy);
+                    if px >= 0 && px < b as i64 && py >= 0 && py < h as i64 {
+                        acc += w * bron[py as usize * b + px as usize];
+                    }
+                }
+                uit[y as usize * b + x as usize] = acc;
+            }
+        }
+        uit
     };
     stap(&stap(beeld, 1, 0), 0, 1)
 }
@@ -1923,7 +1988,7 @@ fn meerderheidsgetal_vlak(lijn: &[Vec3], midden: Vec3, verhouding: f32, cijfers:
     let h = MEERDERHEIDSGETAL_HOOGTE / cijfers.max(0.1);
     let b = h * verhouding * MEERDERHEIDSGETAL_BREED;
     let hoek = |x: f32, y: f32| (midden + rechts * (x * b / 2.0) + langs * (y * h / 2.0)).to_array();
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![hoek(-1.0, 1.0), hoek(1.0, 1.0), hoek(1.0, -1.0), hoek(-1.0, -1.0)])
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4])
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
@@ -2045,7 +2110,11 @@ fn toon_meerderheidslijn(
             _ => true,
         };
         l.camera = nu;
+        let oude_zicht = l.zicht;
         (l.zicht, l.stil) = stap_meerderheidslijn(l.zicht, l.stil, coalitie, stil, dt, dt * snelheid / MEERDERHEIDSLIJN_GROEIT);
+        if !coalitie && l.zicht == 0.0 && oude_zicht == 0.0 {
+            continue;
+        }
         let deel = crate::animatie::zacht_uit(l.zicht);
         let accent = stand.stijl.kleur(gedeeld::sjabloon::Stijlkleur::Accent);
         // de lijn en zijn gloed als licht op de vloer, dat van voor naar achter groeit
@@ -2197,11 +2266,14 @@ fn licht_stoel_op(
                     h
                 }
             };
-            if let Some(mut m) = materialen.get_mut(&h) {
+            let (leer, straling) =
+                uitgelicht(LinearRgba::from(basis.base_color), basis.emissive, partij, kracht, nabij, sterkte);
+            let leer_c: Color = leer.into();
+            if materialen.get(&h).is_some_and(|m| m.base_color != leer_c || m.emissive != straling)
+                && let Some(mut m) = materialen.get_mut(&h)
+            {
                 // de kleur van het leer, ook als die midden in een golf verandert
-                let (leer, straling) =
-                    uitgelicht(LinearRgba::from(basis.base_color), basis.emissive, partij, kracht, nabij, sterkte);
-                m.base_color = leer.into();
+                m.base_color = leer_c;
                 m.emissive = straling;
             }
             h
