@@ -1667,6 +1667,7 @@ fn bouw_verloop(
                 duur: 0.9,
                 zetels: k.zetels,
                 getal: Some(getal),
+                klaar: false,
             },
         ));
         let jaarkleur = if k.nu { l.tekst } else { l.naam_kleur };
@@ -1751,6 +1752,7 @@ pub struct Groei {
     pub duur: f32,
     pub zetels: u16,
     pub getal: Option<Entity>,
+    pub klaar: bool,
 }
 
 /// Maten van de Zetelstrook binnen zijn Plek, in pixels van het 1080p-beeld.
@@ -2163,6 +2165,7 @@ fn bouw_kolommen(
                 duur: 1.1,
                 zetels: d.zetels,
                 getal: Some(getal),
+                klaar: false,
             },
         ));
         // de naam en het verschil onder de basislijn
@@ -2288,6 +2291,7 @@ fn bouw_staven_op_glas(
                 duur: 0.8,
                 zetels: d.zetels,
                 getal: Some(zetels),
+                klaar: false,
             },
         ));
         let vak = commands

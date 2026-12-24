@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use bevy::asset::RenderAssetUsages;
 use bevy::gltf::GltfMaterialName;
 use bevy::image::{ImageFilterMode, ImageSampler};
 use bevy::prelude::*;
@@ -75,14 +76,15 @@ fn werk_af(
         };
         let a = profiel.0.materialen.afwerking(&naam.0).copied().unwrap_or_default();
         stel_bij(&a, &mut m);
+        let desaturatie = profiel.0.materialen.desaturatie.contains_key(&naam.0);
         let texturen = [
-            (m.base_color_texture.clone(), a.contrast),
-            (m.metallic_roughness_texture.clone(), 1.0),
-            (m.emissive_texture.clone(), 1.0),
-            (m.occlusion_texture.clone(), 1.0),
+            (m.base_color_texture.clone(), a.contrast, desaturatie),
+            (m.metallic_roughness_texture.clone(), 1.0, false),
+            (m.emissive_texture.clone(), 1.0, false),
+            (m.occlusion_texture.clone(), 1.0, false),
         ];
         let normaal = m.normal_map_texture.clone().map(|h| (h, a.relief));
-        for (h, contrast) in texturen.into_iter().filter_map(|(h, c)| Some((h?, c))) {
+        for (h, contrast, houdt_cpu) in texturen.into_iter().filter_map(|(h, c, k)| Some((h?, c, k))) {
             if !klare_beelden.insert(h.id()) {
                 continue;
             }
@@ -93,6 +95,11 @@ fn werk_af(
                 verlaag_contrast(&mut beeld, contrast);
             }
             maak_mipmaps(&mut beeld);
+            // Alleen gedesatureerde materialen (hout) lezen hun pixels nog eenmalig in `dim_zaal`;
+            // de rest mag na upload naar de GPU direct uit RAM verdwijnen.
+            if !houdt_cpu {
+                beeld.asset_usage = RenderAssetUsages::RENDER_WORLD;
+            }
         }
         if let Some((h, relief)) = normaal.filter(|(h, _)| klare_beelden.insert(h.id())) {
             let Some(mut beeld) = beelden.get_mut(&h) else {
@@ -102,17 +109,24 @@ fn werk_af(
                 versterk_relief(&mut beeld, relief);
             }
             maak_mipmaps(&mut beeld);
+            beeld.asset_usage = RenderAssetUsages::RENDER_WORLD;
         }
     }
 }
 
 fn srgb_naar_lineair(b: u8) -> f32 {
-    let c = f32::from(b) / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    static LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    let lut = LUT.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let c = i as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    lut[usize::from(b)]
 }
 
 fn lineair_naar_srgb(c: f32) -> u8 {

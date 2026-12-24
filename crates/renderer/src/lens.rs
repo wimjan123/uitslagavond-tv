@@ -113,15 +113,22 @@ fn stel_scherpte_bij(
     profiel: Res<crate::zaal::Profiel>,
     mut commands: Commands,
     mut camera: Query<
-        (Entity, &Transform, &Projection, Option<&DepthOfField>, Option<&mut crate::occlusie::Occlusie>, Has<ZaalOnscherp>),
+        (Entity, Ref<Transform>, Ref<Projection>, Option<&DepthOfField>, Option<&mut crate::occlusie::Occlusie>, Has<ZaalOnscherp>),
         With<HoofdCamera>,
     >,
     uitlichting: Res<crate::zaal::Uitlichting>,
     mut nabijheid: ResMut<Nabijheid>,
+    mut vorig_onscherp: Local<Option<bool>>,
 ) {
     let b = &crate::beeld::BEELD;
+    let res_veranderd = profiel.is_changed() || uitlichting.is_changed();
     for (e, plek, projectie, nu, mut occlusie, zaal_onscherp) in &mut camera {
-        let Projection::Perspective(p) = projectie else { continue };
+        let onscherp_veranderd = *vorig_onscherp != Some(zaal_onscherp);
+        *vorig_onscherp = Some(zaal_onscherp);
+        if !res_veranderd && !onscherp_veranderd && !plek.is_changed() && !projectie.is_changed() {
+            continue;
+        }
+        let Projection::Perspective(p) = &*projectie else { continue };
         let s = sterkte(p.fov, plek.translation.y, profiel.0.schil.plafond_y);
         nabijheid.set_if_neq(Nabijheid(s));
         if let Some(o) = occlusie.as_mut() {
@@ -133,7 +140,7 @@ fn stel_scherpte_bij(
         if zaal_onscherp {
             continue;
         }
-        let afstand = (s > 0.0).then(|| scherp_op(&profiel.0, plek, p.fov, uitlichting.stoel)).flatten();
+        let afstand = (s > 0.0).then(|| scherp_op(&profiel.0, &plek, p.fov, uitlichting.stoel)).flatten();
         let persoon = uitlichting.sterkte();
         if let Some(o) = occlusie.as_mut() {
             let (voor, donker) = (afstand.unwrap_or(0.0), VOORGROND_PERSOON * persoon * s);

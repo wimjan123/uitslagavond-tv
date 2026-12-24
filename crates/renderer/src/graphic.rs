@@ -147,6 +147,12 @@ pub struct Kaart {
     /// De Graphic kwam met Erin in beeld (niet meteen in Staat): de Kolommengrafiek groeit dan
     /// door in Staat, ook als de Blokken al klaar zijn.
     kwam_erin: bool,
+    /// Vooraf berekend eindtijdstip van `Fase::Erin`.
+    erin_klaar: f32,
+    /// Of een van de Blokken een `Vlak` met `om_tekst` heeft.
+    heeft_pasbreedte: bool,
+    /// Of de eindtoestand van `Fase::Staat` al op alle knopen en nakomelingen gezet is.
+    rust: bool,
 }
 
 /// Hoe lang de Partijlabels na een Opbouw over hun komst doen, in seconden.
@@ -307,8 +313,20 @@ fn voer_overgang(
     if standen.huidig.is_none() {
         return;
     }
+    let standen_veranderd = standen.is_changed();
     let stand = stand_van(&standen);
     for (laag_id, mut laag, kinderen) in &mut lagen {
+        if !standen_veranderd && !laag.is_changed() {
+            continue;
+        }
+        // Snel vergelijken op referentie zonder eerst zware Wens-structuren te klonen.
+        if laag.bron == Bron::Klaar {
+            if laag.getoond.as_ref() == Some(&laag.gewenst) && !standen_veranderd {
+                continue;
+            }
+        } else if laag.getoond.as_ref() == Some(&laag.gewenst) {
+            continue;
+        }
         let kaart_ids: Vec<Entity> = kinderen
             .into_iter()
             .flatten()
@@ -456,17 +474,23 @@ fn maak_onscherp(
     kaartsets: Query<&crate::kaart::Kaartset>,
 ) {
     for (id, laag, camera, kinderen, onscherp) in &mut lagen {
-        let donker: Vec<Fase> = kinderen
-            .into_iter()
-            .flatten()
-            .filter_map(|k| kaarten.get(*k).ok())
-            .filter(|k| k.sjabloon.achtergrond == Achtergrond::ZaalDonker)
-            .map(|k| k.fase)
-            .collect();
+        let (mut heeft_actief, mut heeft_staat) = (false, false);
+        for k in kinderen.into_iter().flatten() {
+            if let Ok(k) = kaarten.get(*k)
+                && k.sjabloon.achtergrond == Achtergrond::ZaalDonker
+            {
+                if k.fase != Fase::Eruit {
+                    heeft_actief = true;
+                }
+                if k.fase == Fase::Staat {
+                    heeft_staat = true;
+                }
+            }
+        }
         // bij een wissel tussen twee van zulke Graphics blijft de Zaal onscherp
-        let doel = if donker.iter().any(|f| *f != Fase::Eruit) { 1.0 } else { 0.0 };
+        let doel = if heeft_actief { 1.0 } else { 0.0 };
         // een Graphic die er al staat (het Voorbeeld, of het eindbeeld na het opstarten): meteen
-        let meteen = laag.bron == Bron::Klaar || donker.contains(&Fase::Staat);
+        let meteen = laag.bron == Bron::Klaar || heeft_staat;
         let Some(mut nu) = onscherp else {
             commands.entity(id).insert(Onscherp(0.0));
             continue;
@@ -513,6 +537,7 @@ fn maak_onscherp(
 fn vertrek(kaart: &mut Kaart) {
     kaart.fase = Fase::Eruit;
     kaart.tijd = 0.0;
+    kaart.rust = false;
 }
 
 /// Bouwt een Graphic op uit de Blokken van zijn Sjabloon.
@@ -530,19 +555,26 @@ pub(crate) fn spawn_kaart(
     fase: Fase,
 ) -> Entity {
     let blokken = sjabloon.vul_in_voor(invulling, cijfers, stijl, profiel);
+    let tijden = Tijden::new(&stijl.beweging, stijl.snelheid, sjabloon.snelheid);
+    let animaties: Vec<_> = blokken.iter().map(|b| b.animatie).collect();
+    let erin_klaar = tijden.erin_klaar(&animaties);
+    let heeft_pasbreedte = blokken.iter().any(|b| matches!(b.inhoud, Inhoud::Vlak { om_tekst: Some(_), .. }));
     let kaart = commands
         .spawn((
             ChildOf(laag),
             Kaart {
                 fase,
                 tijd: 0.0,
-                tijden: Tijden::new(&stijl.beweging, stijl.snelheid, sjabloon.snelheid),
+                tijden,
                 sjabloon: sjabloon.clone(),
                 stijl: stijl.clone(),
                 blokken: blokken.clone(),
                 na_opbouw: 1.0,
                 opbouw_gezien: false,
                 kwam_erin: false,
+                erin_klaar,
+                heeft_pasbreedte,
+                rust: false,
             },
             Node {
                 position_type: PositionType::Absolute,
@@ -636,6 +668,7 @@ fn werk_bij(
         }
     }
     kaart.blokken = nieuwe;
+    kaart.rust = false;
 }
 
 /// De Zetelbalk schuift naar de nieuwe breedtes, en de rijen van een Uitslaggrafiek naar hun
@@ -733,7 +766,7 @@ fn animeer(
             &mut UiTransform,
             Option<&mut Wissel>,
             Option<&Children>,
-            Option<&Pasbreedte>,
+            Option<Ref<Pasbreedte>>,
         ),
         Without<Binnen>,
     >,
@@ -751,6 +784,7 @@ fn animeer(
     mut platenvelden: Query<&mut crate::glasplaten::Platenveld>,
 ) {
     let dt = tijd.delta_secs();
+    let schaal_veranderd = schaal.as_ref().is_some_and(|s| s.is_changed());
     let schaal = schaal.map_or(1.0, |s| s.0);
     let opbouw_bezig = opbouw.is_some_and(|o| o.bezig);
     for (kaart_id, mut kaart, blok_ids, laag) in &mut kaarten {
@@ -760,22 +794,27 @@ fn animeer(
         if ether && opbouw_bezig {
             kaart.opbouw_gezien = true;
         }
+        let oude_na_opbouw = kaart.na_opbouw;
         kaart.na_opbouw = if ether && opbouw_bezig && kaart.fase != Fase::Eruit {
             0.0
         } else {
             (kaart.na_opbouw + dt / NA_OPBOUW_S).min(1.0)
         };
+        if kaart.na_opbouw != oude_na_opbouw {
+            kaart.rust = false;
+        }
         let n = kaart.blokken.len();
         match kaart.fase {
             Fase::Wacht(duur) if kaart.tijd >= duur => {
                 kaart.fase = Fase::Erin;
                 kaart.tijd = 0.0;
+                kaart.rust = false;
             }
             Fase::Erin => {
-                let animaties: Vec<_> = kaart.blokken.iter().map(|b| b.animatie).collect();
-                if kaart.tijd >= kaart.tijden.erin_klaar(&animaties) {
+                if kaart.tijd >= kaart.erin_klaar {
                     kaart.fase = Fase::Staat;
                     kaart.kwam_erin = true;
+                    kaart.rust = false;
                 }
             }
             Fase::Eruit if kaart.tijd >= kaart.tijden.eruit_klaar(n) => {
@@ -784,17 +823,33 @@ fn animeer(
             }
             _ => {}
         }
+        if kaart.fase == Fase::Staat && kaart.na_opbouw >= 1.0 && kaart.rust && !schaal_veranderd {
+            let iets_actief = blok_ids.iter().any(|k| {
+                knopen
+                    .get(k)
+                    .is_ok_and(|(_, _, _, w, _, p)| w.is_some() || p.is_some_and(|p| p.is_changed()))
+            });
+            if !iets_actief {
+                continue;
+            }
+        }
+        let mut had_wissel_of_pas = false;
         for knoop in blok_ids.iter() {
             let Ok((BlokKnoop { index }, mut node, mut vorm, wissel, knoop_kinderen, pas)) =
                 knopen.get_mut(knoop)
             else {
                 continue;
             };
-            let Some(blok) = kaart.blokken.get(*index).cloned() else {
+            let Some(blok) = kaart.blokken.get(*index) else {
                 continue;
             };
+            if wissel.is_some() || pas.as_ref().is_some_and(|p| p.is_changed()) {
+                had_wissel_of_pas = true;
+            }
             let animatie = blok.animatie;
             let aard = Aard::van(&blok.inhoud);
+            let p = blok.plek;
+            let is_partijlabels = matches!(blok.inhoud, Inhoud::Partijlabels { .. });
             let t = match kaart.fase {
                 Fase::Wacht(_) => kaart.tijden.erin(&animatie, aard, 0.0),
                 Fase::Erin => kaart.tijden.erin(&animatie, aard, kaart.tijd),
@@ -826,8 +881,7 @@ fn animeer(
                 }
             }
 
-            let p = blok.plek;
-            let b = pas.map_or(p.breedte as f32, |p| p.0);
+            let b = pas.as_deref().map_or(p.breedte as f32, |p| p.0);
             let h = p.hoogte as f32;
             let schuif = op_hele_pixels(t.schuif, schaal);
             let doel_vorm = UiTransform {
@@ -864,7 +918,7 @@ fn animeer(
                 node.top = top;
                 node.overflow = overflow;
             }
-            let na_opbouw = if matches!(blok.inhoud, Inhoud::Partijlabels { .. }) { kaart.na_opbouw } else { 1.0 };
+            let na_opbouw = if is_partijlabels { kaart.na_opbouw } else { 1.0 };
             let dekking = t.dekking * wissel_dekking * na_opbouw;
             for k in knoop_kinderen.into_iter().flatten() {
                 if let Ok(mut bn) = binnen.get_mut(*k) {
@@ -923,6 +977,9 @@ fn animeer(
                 }
             }
         }
+        if kaart.fase == Fase::Staat && kaart.na_opbouw >= 1.0 && !had_wissel_of_pas {
+            kaart.rust = true;
+        }
     }
 }
 
@@ -932,9 +989,13 @@ fn animeer(
 fn toon_opbouwlabel(
     opbouw: Option<Res<Opbouwstand>>,
     mut labels: Query<(Entity, &Opbouwkaart, &mut Visibility, &mut UiTransform)>,
+    nieuw: Query<(), Added<Opbouwkaart>>,
     ouders: Query<&ChildOf>,
     lagen: Query<&Laag>,
 ) {
+    if labels.is_empty() || (opbouw.as_ref().is_none_or(|o| !o.is_changed()) && nieuw.is_empty()) {
+        return;
+    }
     let stap = opbouw.and_then(|o| o.stap.filter(|_| o.bezig));
     for (e, kaart, mut zicht, mut vorm) in &mut labels {
         let ether = || ouders.iter_ancestors(e).any(|a| lagen.get(a).is_ok_and(|l| l.bron == Bron::Ether));
@@ -1106,10 +1167,13 @@ fn volg_opbouw(
 fn groei(
     ouders: Query<&ChildOf>,
     kaarten: Query<&Kaart>,
-    mut kolommen: Query<(Entity, &Groei, &mut Node)>,
+    mut kolommen: Query<(Entity, &mut Groei, &mut Node)>,
     mut teksten: Query<&mut Text>,
 ) {
-    for (e, g, mut node) in &mut kolommen {
+    for (e, mut g, mut node) in &mut kolommen {
+        if g.klaar {
+            continue;
+        }
         // buiten een Graphic, zoals op de ledwand, staan de kolommen er meteen
         let kaart = ouders.iter_ancestors(e).find_map(|a| kaarten.get(a).ok());
         let t = kaart.map_or(f32::MAX, |kaart| match kaart.fase {
@@ -1129,6 +1193,9 @@ fn groei(
             if tekst.0 != s {
                 tekst.0 = s;
             }
+        }
+        if f >= 1.0 && kaart.is_none_or(|k| k.fase == Fase::Staat) {
+            g.klaar = true;
         }
     }
 }
@@ -1182,7 +1249,7 @@ fn tel_en_schuif(
 }
 
 /// Een tekst die op één regel moet blijven, krijgt een kleinere letter tot hij past.
-fn krimp_teksten(mut teksten: Query<(&Krimp, &ComputedNode, &mut TextFont)>) {
+fn krimp_teksten(mut teksten: Query<(&Krimp, &ComputedNode, &mut TextFont), Or<(Changed<ComputedNode>, Added<Krimp>)>>) {
     for (k, node, mut font) in &mut teksten {
         let bevy::text::FontSize::Px(nu) = font.font_size else {
             continue;
@@ -1197,7 +1264,7 @@ fn krimp_teksten(mut teksten: Query<(&Krimp, &ComputedNode, &mut TextFont)>) {
 
 /// Een label onder een Zetelbalk is alleen te zien als het in zijn deel past, met wat ruimte
 /// tot het label van het volgende deel.
-fn verberg_wat_niet_past(mut labels: Query<(&PastIn, &ComputedNode, &mut Visibility)>) {
+fn verberg_wat_niet_past(mut labels: Query<(&PastIn, &ComputedNode, &mut Visibility), Or<(Changed<ComputedNode>, Added<PastIn>)>>) {
     const RUIMTE: f32 = 10.0;
     for (past, node, mut zicht) in &mut labels {
         let breed = node.size.x * node.inverse_scale_factor;
@@ -1219,6 +1286,9 @@ fn pas_om_tekst(
 ) {
     let stap = (tijd.delta_secs() * 14.0).min(1.0);
     for (kaart, ids) in &kaarten {
+        if !kaart.heeft_pasbreedte {
+            continue;
+        }
         // De breedte van de tekst van elk Blok, op plaats in het Sjabloon.
         let mut breedtes = vec![None; kaart.blokken.len()];
         for knoop in ids.iter() {
@@ -1286,8 +1356,15 @@ fn pas_om_tekst(
 }
 
 /// Een lettertype dat later binnenkomt, vervangt het ingebouwde.
-fn zet_letters(bestanden: Res<Bestanden>, mut teksten: Query<(&Letter, &mut TextFont)>) {
-    for (letter, mut font) in &mut teksten {
+fn zet_letters(
+    bestanden: Res<Bestanden>,
+    mut alle: Query<(Ref<Letter>, &mut TextFont)>,
+) {
+    let nieuw_bestand = bestanden.is_changed();
+    for (letter, mut font) in &mut alle {
+        if !nieuw_bestand && !letter.is_changed() {
+            continue;
+        }
         if let Some(h) = bestanden.letter(&letter.0) {
             let bron = bevy::text::FontSource::Handle(h);
             if font.font != bron {
@@ -1303,21 +1380,23 @@ fn wacht_op_beelden(
     mut bestanden: ResMut<Bestanden>,
     beelden: Res<Assets<Image>>,
     wachtend: Query<(Entity, &WachtOpBeeld, &BlokKnoop, &ChildOf)>,
-    kaarten: Query<&Kaart>,
+    mut kaarten: Query<&mut Kaart>,
 ) {
     for (knoop, wacht, BlokKnoop { index }, ouder) in &wachtend {
         if bestanden.beeld(&wacht.0).is_none() {
             continue;
         }
-        let Ok(kaart) = kaarten.get(ouder.parent()) else {
+        let Ok(mut kaart) = kaarten.get_mut(ouder.parent()) else {
             continue;
         };
-        let Some(blok) = kaart.blokken.get(*index) else {
+        if *index >= kaart.blokken.len() {
             continue;
-        };
+        }
+        kaart.rust = false;
+        let dekking = if kaart.fase == Fase::Staat { 1.0 } else { 0.0 };
+        let blok = &kaart.blokken[*index];
         commands.entity(knoop).remove::<WachtOpBeeld>();
         herbouw(&mut commands, knoop);
-        let dekking = if kaart.fase == Fase::Staat { 1.0 } else { 0.0 };
         bouw_inhoud(
             &mut commands,
             &mut bestanden,

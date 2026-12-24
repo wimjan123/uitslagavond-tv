@@ -144,7 +144,7 @@ fn zet_verloop(
 /// de camera.
 fn stel_verloop_bij(
     profiel: Res<crate::zaal::Profiel>,
-    camera: Query<(&Transform, &Projection), With<HoofdCamera>>,
+    camera: Query<(Ref<Transform>, Ref<Projection>), With<HoofdCamera>>,
     mut verloop: Query<
         (&ChildOf, &mut Verloop, &Mesh3d, &mut Transform, &mut Visibility, &MeshMaterial3d<StandardMaterial>),
         Without<HoofdCamera>,
@@ -152,8 +152,13 @@ fn stel_verloop_bij(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materialen: ResMut<Assets<StandardMaterial>>,
 ) {
+    let profiel_veranderd = profiel.is_changed();
     for (ouder, mut v, mesh, mut t, mut zicht, materiaal) in &mut verloop {
-        let Ok((plek, Projection::Perspective(p))) = camera.get(ouder.parent()) else { continue };
+        let Ok((plek, projectie)) = camera.get(ouder.parent()) else { continue };
+        if !profiel_veranderd && !plek.is_changed() && !projectie.is_changed() && !v.is_added() {
+            continue;
+        }
+        let Projection::Perspective(p) = &*projectie else { continue };
         let half = (p.fov / 2.0).tan() * AFSTAND;
         let schaal = Vec3::new(half * p.aspect_ratio, half, 1.0);
         if t.scale != schaal {
@@ -161,7 +166,7 @@ fn stel_verloop_bij(
         }
         let s = profiel.0.schil.studioverloop.map_or(0.0, |grenzen| sterkte(plek.translation.y, grenzen));
         if s > 0.0
-            && let Some(stoelen) = stoelen_in_beeld(&profiel.0, plek, p.fov)
+            && let Some(stoelen) = stoelen_in_beeld(&profiel.0, &plek, p.fov)
             && ((stoelen.0 - v.stoelen.0).abs() > 1e-3 || (stoelen.1 - v.stoelen.1).abs() > 1e-3)
             && let Some(mut m) = meshes.get_mut(&mesh.0)
         {

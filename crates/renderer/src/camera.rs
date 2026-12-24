@@ -132,23 +132,36 @@ impl Camerabeelden {
     /// De twee standen van de server rond dit moment en hoe ver het ertussen is (0 tot 1).
     fn rond(&self, moment: Instant) -> Option<(&Camerabeeld, &Camerabeeld, f32)> {
         let r = self.tikken(moment) + self.klok? - VERTRAGING;
-        match self.reeks.iter().position(|b| b.tik as f64 > r) {
-            None => self.reeks.back().map(|l| (l, l, 1.0)),
-            Some(0) => self.reeks.front().map(|e| (e, e, 0.0)),
-            Some(i) => {
-                let (a, b) = (&self.reeks[i - 1], &self.reeks[i]);
-                Some((a, b, ((r - a.tik as f64) / (b.tik - a.tik) as f64).clamp(0.0, 1.0) as f32))
-            }
+        let i = self.reeks.partition_point(|b| (b.tik as f64) <= r);
+        if i == self.reeks.len() {
+            self.reeks.back().map(|l| (l, l, 1.0))
+        } else if i == 0 {
+            self.reeks.front().map(|e| (e, e, 0.0))
+        } else {
+            let (a, b) = (&self.reeks[i - 1], &self.reeks[i]);
+            Some((a, b, ((r - a.tik as f64) / (b.tik - a.tik) as f64).clamp(0.0, 1.0) as f32))
         }
     }
 
+    /// De camera's van de Ether, het Voorbeeld en de Videowand op dit moment in één opzoeking.
+    pub fn alle_op(&self, moment: Instant) -> Option<(Camerapunt, Camerapunt, Option<Camerapunt>)> {
+        let (a, b, f) = self.rond(moment)?;
+        let wand = match (&a.videowand, &b.videowand) {
+            (Some(x), Some(y)) => Some(tussen(x, y, f)),
+            _ => b.videowand,
+        };
+        Some((tussen(&a.ether, &b.ether, f), tussen(&a.voorbeeld, &b.voorbeeld, f), wand))
+    }
+
     /// De camera's van de Ether en het Voorbeeld op dit moment, of `None` zonder standen.
+    #[cfg(test)]
     pub fn op(&self, moment: Instant) -> Option<(Camerapunt, Camerapunt)> {
         let (a, b, f) = self.rond(moment)?;
         Some((tussen(&a.ether, &b.ether, f), tussen(&a.voorbeeld, &b.voorbeeld, f)))
     }
 
     /// De camera van de Videowand op dit moment, zoals de server hem uitrekent (ADR 0002).
+    #[cfg(test)]
     pub fn videowand(&self, moment: Instant) -> Option<Camerapunt> {
         let (a, b, f) = self.rond(moment)?;
         match (&a.videowand, &b.videowand) {
@@ -250,8 +263,8 @@ pub(crate) fn zet_camera(
     mut ether: Query<(&mut Transform, &mut Projection), (With<EtherCamera>, Without<HoofdCamera>)>,
 ) {
     let nu = Instant::now();
-    let (e, v, videowand) = match beelden.op(nu) {
-        Some((e, v)) => (e, v, beelden.videowand(nu)),
+    let (e, v, videowand) = match beelden.alle_op(nu) {
+        Some(alle) => alle,
         None => (
             zonder_server(&standen, Rol::Ether, &profiel.0),
             zonder_server(&standen, Rol::Voorbeeld, &profiel.0),

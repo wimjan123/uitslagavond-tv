@@ -155,12 +155,19 @@ fn licht4(l: LinearRgba) -> Vec4 {
     Vec4::new(l.red, l.green, l.blue, 0.0)
 }
 
+/// Op een camera waarvan de Zaal verborgen is (Kaart of studio dekt het hele beeld af):
+/// dan is de dieptebuffer leeg en kan de occlusiepas overgeslagen worden zonder visueel verschil.
+#[derive(Component, ExtractComponent, Clone, Copy, Debug)]
+#[extract_app(RenderApp)]
+pub struct OcclusieUit;
+
 pub struct OcclusiePlugin;
 
 impl Plugin for OcclusiePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             ExtractComponentPlugin::<Occlusie>::default(),
+            ExtractComponentPlugin::<OcclusieUit>::default(),
             UniformComponentPlugin::<Occlusie>::default(),
         ))
         .init_resource::<Vloerlicht>()
@@ -190,16 +197,20 @@ impl Plugin for OcclusiePlugin {
 /// Near en beeldhoek van de camera naar de stap, en het licht op de vloer in de ruimte van de
 /// camera.
 fn volg_de_camera(
-    mut q: Query<(&Projection, &GlobalTransform, &mut Occlusie)>,
+    mut q: Query<(Ref<Projection>, Ref<GlobalTransform>, &mut Occlusie)>,
     vloerlicht: Res<Vloerlicht>,
     profiel: Res<crate::zaal::Profiel>,
 ) {
+    let bron_veranderd = vloerlicht.is_changed() || profiel.is_changed();
     let treden = profiel.0.vloertreden.as_ref().map_or(Vec4::Y, |t| {
         Vec4::new(t.vanaf, t.diepte, t.hoogte, f32::from(t.aantal))
     });
     let recht = profiel.0.vliegruimte.achterwand == gedeeld::zaalprofiel::Achterwand::Recht;
     for (projectie, plek, mut o) in &mut q {
-        let Projection::Perspective(p) = projectie else {
+        if !bron_veranderd && !projectie.is_changed() && !plek.is_changed() && !o.is_added() {
+            continue;
+        }
+        let Projection::Perspective(p) = &*projectie else {
             continue;
         };
         let tan_y = (p.fov / 2.0).tan();
@@ -346,15 +357,16 @@ fn occlusie(
         &DynamicUniformIndex<Occlusie>,
         &OcclusiePijplijnId,
         &Msaa,
+        Has<OcclusieUit>,
     )>,
     cache: Res<PipelineCache>,
     pijplijn: Option<Res<OcclusiePijplijn>>,
     uniformen: Res<ComponentUniforms<Occlusie>>,
     mut ctx: RenderContext,
 ) {
-    let (doel, diepte, index, id, msaa) = view.into_inner();
-    // de shader leest een diepte met meer samples
-    if *msaa == Msaa::Off {
+    let (doel, diepte, index, id, msaa, uit) = view.into_inner();
+    // de shader leest een diepte met meer samples; zonder Zaal in beeld hoeft de pas niet
+    if *msaa == Msaa::Off || uit {
         return;
     }
     let (Some(pijplijn), Some(render_pijplijn), Some(instellingen)) =
