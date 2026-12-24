@@ -92,7 +92,7 @@ async fn ronde(
 
     let (k_nu, peil_nu) = {
         let s = g.uitzending.borrow();
-        (s.stand.kamer.clone(), s.stand.kamer.peildatum.clone())
+        (s.stand.stand.kamer.clone(), s.stand.stand.kamer.peildatum.clone())
     };
     let peildatum = peildatum.to_string();
     let zelfde = peil_nu.as_deref() == Some(peildatum.as_str())
@@ -119,7 +119,12 @@ async fn ronde(
 }
 
 fn zelfde_kamerleden(a: &[Kamerlid], b: &[Kamerlid]) -> bool {
-    a.len() == b.len() && b.iter().all(|k| a.iter().any(|o| o == k))
+    if a.len() != b.len() {
+        return false;
+    }
+    let oud: std::collections::HashMap<&str, &Kamerlid> =
+        a.iter().map(|o| (o.id.as_str(), o)).collect();
+    b.iter().all(|k| oud.get(k.id.as_str()) == Some(&k))
 }
 
 async fn haal_kamer_op(

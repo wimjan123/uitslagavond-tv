@@ -22,6 +22,8 @@ use crate::camera::Stuur;
 
 /// Hoe vaak de server de gamepad uitleest: vaker dan de camera rekent.
 const ELKE: Duration = Duration::from_millis(5);
+/// Zonder aangesloten gamepad volstaat rustiger pollen (20 Hz).
+const ELKE_LEEG: Duration = Duration::from_millis(50);
 
 /// Wat de server van een gamepad leest, los van gilrs zodat een test het kan nabootsen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -140,7 +142,7 @@ fn lees(g: Arc<Gedeeld>, runtime: tokio::runtime::Handle) {
             if let Some(gevolg) = druk.and_then(|d| gamepad.druk(d)) {
                 let g = g.clone();
                 runtime.spawn(async move {
-                    let camera = g.uitzending.borrow().stand.camera.clone();
+                    let camera = g.uitzending.borrow().stand.stand.camera.clone();
                     let opdracht = opdracht_voor(gevolg, &camera);
                     if let Err(e) = g.voer_uit(&Afzender::Gamepad { naam }, &opdracht).await {
                         tracing::warn!("{gevolg:?} op de gamepad: {e}");
@@ -149,6 +151,7 @@ fn lees(g: Arc<Gedeeld>, runtime: tokio::runtime::Handle) {
             }
         }
         // De eerste aangesloten gamepad stuurt; zonder gamepad staat alles los.
+        let heeft_gamepad = gilrs.gamepads().next().is_some();
         let stand = gilrs
             .gamepads()
             .next()
@@ -170,7 +173,7 @@ fn lees(g: Arc<Gedeeld>, runtime: tokio::runtime::Handle) {
             *s = stuur;
             anders
         });
-        std::thread::sleep(ELKE);
+        std::thread::sleep(if heeft_gamepad { ELKE } else { ELKE_LEEG });
     }
 }
 

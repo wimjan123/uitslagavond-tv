@@ -212,14 +212,34 @@ impl Tracker {
     /// camerabeweging verandert maar een deel.
     fn is_knip(&mut self, beeld: &Beeld) -> bool {
         let (sx, sy) = ((beeld.breedte / 64).max(1), (beeld.hoogte / 36).max(1));
-        let nu: Vec<u8> = (sy / 2..beeld.hoogte)
-            .step_by(sy)
-            .flat_map(|y| (sx / 2..beeld.breedte).step_by(sx).map(move |x| beeld.grijs[y * beeld.breedte + x]))
-            .collect();
-        let anders = nu.iter().zip(&self.steekproef).filter(|(a, b)| a.abs_diff(**b) > 22).count();
-        let knip = self.steekproef.len() == nu.len() && anders * 100 > nu.len() * 55;
-        self.steekproef = nu;
-        knip
+        let aantal_x = (sx / 2..beeld.breedte).step_by(sx).len();
+        let aantal_y = (sy / 2..beeld.hoogte).step_by(sy).len();
+        let totaal = aantal_x * aantal_y;
+        if self.steekproef.len() != totaal {
+            self.steekproef.clear();
+            self.steekproef.reserve(totaal);
+            for y in (sy / 2..beeld.hoogte).step_by(sy) {
+                let rij = &beeld.grijs[y * beeld.breedte..];
+                for x in (sx / 2..beeld.breedte).step_by(sx) {
+                    self.steekproef.push(rij[x]);
+                }
+            }
+            return false;
+        }
+        let mut anders = 0usize;
+        let mut i = 0usize;
+        for y in (sy / 2..beeld.hoogte).step_by(sy) {
+            let rij = &beeld.grijs[y * beeld.breedte..];
+            for x in (sx / 2..beeld.breedte).step_by(sx) {
+                let nu = rij[x];
+                if nu.abs_diff(self.steekproef[i]) > 22 {
+                    anders += 1;
+                }
+                self.steekproef[i] = nu;
+                i += 1;
+            }
+        }
+        anders * 100 > totaal * 55
     }
 
     /// Zoekt in één referentie; de volgende keer is de volgende aan de beurt.

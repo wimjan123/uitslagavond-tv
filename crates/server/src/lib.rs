@@ -58,14 +58,14 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use axum::Json;
 use axum::Router;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use gedeeld::camera::{Camerabeeld, Camerastand, TIKKEN_PER_SECONDE};
+use gedeeld::camera::{Camerastand, TIKKEN_PER_SECONDE};
 use gedeeld::cijfers::Bewerking;
 use gedeeld::kamer::Foto;
 use gedeeld::{
@@ -175,15 +175,18 @@ impl Server {
         begin.stand.gebruik_studio(studio);
         begin.stand.herbereken_doorrekening(begin.volgnummer);
         begin.stand.herbereken_coalitiecontext();
-        let (uitzending, _) = watch::channel(begin.clone());
+        let begin_arc = Arc::new(begin);
+        let (uitzending, _) = watch::channel(StandUitzending::nieuw(begin_arc.clone()));
         // de camera staat er al voor de eerste tik, zodat "Bewaar als Standpunt" meteen kan
-        let regie = Cameraregie::nieuw(&begin.stand, 0, Ruimte::van_profiel(&begin.stand.zaalprofiel));
+        let regie = Cameraregie::nieuw(&begin_arc.stand, 0, Ruimte::van_profiel(&begin_arc.stand.zaalprofiel));
         let camera_begin = regie.beeld(0).ether.stand;
         let (stoppen, gestopt) = watch::channel(false);
         let (ververs_open_data, verversing) = watch::channel(());
+        let leeg_renderers = Renderers::default();
+        let leeg_renderers_json = leeg_renderers.json();
         let gedeeld = Arc::new(Gedeeld {
             kern: Mutex::new(Kern {
-                huidig: begin,
+                huidig: begin_arc,
                 opslag,
             }),
             uitzending,
@@ -194,7 +197,7 @@ impl Server {
             stoelenplan: inst.stoelenplan.clone(),
             map: inst.map.clone(),
             beelden: Monitor::ALLE.map(|m| watch::channel(leeg_beeld(m)).0),
-            renderers: watch::channel(Renderers::default()).0,
+            renderers: watch::channel((leeg_renderers, leeg_renderers_json)).0,
             verbonden: std::sync::Mutex::new(BTreeMap::new()),
             geweigerd: std::sync::Mutex::new(BTreeMap::new()),
             camera: broadcast::channel(CAMERA_BUFFER).0,
@@ -276,12 +279,35 @@ impl Server {
     }
 }
 
+/// Eenmalig geserialiseerde Stand voor zero-copy WebSocket-uitzending en `GET /api/stand`.
+#[derive(Clone)]
+struct StandUitzending {
+    stand: Arc<GenummerdeStand>,
+    stand_json: Bytes,
+    ws_json: Utf8Bytes,
+}
+
+impl StandUitzending {
+    fn nieuw(stand: Arc<GenummerdeStand>) -> Self {
+        let json = serde_json::to_vec(&*stand).expect("Stand is serialiseerbaar");
+        debug_assert!(json.starts_with(b"{"));
+        let mut ws = String::with_capacity(json.len() + 16);
+        ws.push_str("{\"soort\":\"Stand\",");
+        ws.push_str(std::str::from_utf8(&json[1..]).expect("JSON is UTF-8"));
+        StandUitzending {
+            stand,
+            stand_json: Bytes::from(json),
+            ws_json: Utf8Bytes::from(ws),
+        }
+    }
+}
+
 struct Gedeeld {
     kern: Mutex<Kern>,
     /// Het bestand met het Stoelenplan; een gegeven Stoel komt erin terug.
     stoelenplan: Option<PathBuf>,
-    /// De laatste Stand, voor iedereen die meekijkt.
-    uitzending: watch::Sender<GenummerdeStand>,
+    /// De laatste Stand met vooraf geserialiseerde JSON, voor iedereen die meekijkt.
+    uitzending: watch::Sender<StandUitzending>,
     /// Wordt `true` als de server stopt.
     gestopt: watch::Receiver<bool>,
     ververs_open_data: Option<watch::Sender<()>>,
@@ -292,15 +318,15 @@ struct Gedeeld {
     map: PathBuf,
     /// Het laatste kleine beeld per [`Monitor`], in de volgorde van [`Monitor::ALLE`].
     beelden: [watch::Sender<Bytes>; 3],
-    /// De verbonden en de net geweigerde Renderers, voor de Werkplekken.
-    renderers: watch::Sender<Renderers>,
+    /// De verbonden en de net geweigerde Renderers, met vooraf geserialiseerde JSON.
+    renderers: watch::Sender<(Renderers, Utf8Bytes)>,
     /// De verbonden Renderers, per verbinding.
     verbonden: std::sync::Mutex<BTreeMap<u64, RendererOpMachine>>,
     /// De Renderers die de server weigerde om hun versie, per rol en machine, met het moment
     /// van de laatste poging.
     geweigerd: std::sync::Mutex<BTreeMap<(Rol, String), (RendererOpMachine, Instant)>>,
-    /// De camera's, elke tik.
-    camera: broadcast::Sender<Camerabeeld>,
+    /// De camera's, elke tik eenmalig geserialiseerd.
+    camera: broadcast::Sender<(u64, Utf8Bytes)>,
     /// Waar de camera van de Ether nu staat (tijdens Oefenen die van het Voorbeeld), voor
     /// "Bewaar als Standpunt".
     camera_nu: watch::Sender<Option<Camerastand>>,
@@ -369,7 +395,7 @@ async fn camera_lus(g: Arc<Gedeeld>) {
         let beeld = {
             let mut regie = g.regie.lock().expect("regie");
             if standen.has_changed().unwrap_or(false) {
-                regie.volg(&standen.borrow_and_update().stand, tik);
+                regie.volg(&standen.borrow_and_update().stand.stand, tik);
             }
             let st = *stuur.borrow();
             regie.stap(tik, &st);
@@ -378,8 +404,12 @@ async fn camera_lus(g: Arc<Gedeeld>) {
             g.camera_nu.send_replace(Some(nu.stand));
             beeld
         };
-        // niemand verbonden is geen fout
-        let _ = g.camera.send(beeld);
+        // Serialiseer één keer per tik en alleen als er minstens één client luistert.
+        if g.camera.receiver_count() > 0 {
+            if let Ok(json) = serde_json::to_string(&BerichtVanServer::Camera(beeld)) {
+                let _ = g.camera.send((tik, Utf8Bytes::from(json)));
+            }
+        }
     }
 }
 
@@ -413,7 +443,7 @@ async fn loop_ronde(g: Arc<Gedeeld>) {
             _ = klok.tick() => {}
         }
         let nu = u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(0);
-        let om = standen.borrow().stand.ronde.is_om(nu);
+        let om = standen.borrow().stand.stand.ronde.is_om(nu);
         if let Some(index) = om
             && let Err(e) = g.voer_uit(&afzender, &Opdracht::RondeVerder { index }).await
         {
@@ -473,7 +503,7 @@ impl Drop for Aanwezig {
 }
 
 struct Kern {
-    huidig: GenummerdeStand,
+    huidig: Arc<GenummerdeStand>,
     opslag: Opslag,
 }
 
@@ -489,9 +519,12 @@ impl Gedeeld {
             w.values().map(|(r, _)| r.clone()).collect()
         };
         let nieuw = Renderers { verbonden, geweigerd };
-        self.renderers.send_if_modified(|r| {
+        self.renderers.send_if_modified(|(r, json)| {
             let anders = *r != nieuw;
-            *r = nieuw;
+            if anders {
+                *json = nieuw.json();
+                *r = nieuw;
+            }
             anders
         });
     }
@@ -508,12 +541,12 @@ impl Gedeeld {
     /// Voert één Opdracht uit. Het slot zorgt dat Opdrachten één voor één gaan.
     async fn voer_uit(&self, afzender: &Afzender, opdracht: &Opdracht) -> Result<u64, String> {
         if matches!(opdracht, Opdracht::VerversOpenData) {
-            let stand = self.uitzending.borrow();
-            stand.stand.controleer_afzender(afzender, opdracht).map_err(|w| w.to_string())?;
+            let u = self.uitzending.borrow();
+            u.stand.stand.controleer_afzender(afzender, opdracht).map_err(|w| w.to_string())?;
             self.ververs_open_data.as_ref()
                 .filter(|s| s.send(()).is_ok())
                 .ok_or_else(|| gedeeld::Weigering::GeenOpenData.to_string())?;
-            return Ok(stand.volgnummer);
+            return Ok(u.stand.volgnummer);
         }
         // Bewaren zonder plek: waar de camera van de Ether nu staat. Zo komt de plek in het logboek.
         let opname = matches!(opdracht, Opdracht::ZetOpnemen { aan: false, opname: None, .. })
@@ -540,8 +573,9 @@ impl Gedeeld {
                             schrijf_stoelenplan(pad, &nieuw.stand.stoelenplan);
                         }
                         let volgnummer = nieuw.volgnummer;
-                        kern.huidig = nieuw.clone();
-                        self.uitzending.send_replace(nieuw);
+                        let nieuw_arc = Arc::new(nieuw);
+                        kern.huidig = nieuw_arc.clone();
+                        self.uitzending.send_replace(StandUitzending::nieuw(nieuw_arc));
                         Ok(volgnummer)
                     }
                     Err(e) => {
@@ -618,16 +652,23 @@ fn gelijk(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-async fn stand(State(g): State<Arc<Gedeeld>>) -> Json<GenummerdeStand> {
-    Json(g.uitzending.borrow().clone())
+async fn stand(State(g): State<Arc<Gedeeld>>) -> impl IntoResponse {
+    let json = g.uitzending.borrow().stand_json.clone();
+    ([(header::CONTENT_TYPE, "application/json")], json)
 }
 
 /// De lichte SVG-kaart van de 12 Provincies voor dashboard en tablet. Hij verandert niet zolang
 /// de server draait.
 async fn svgkaart() -> impl axum::response::IntoResponse {
+    static SVG_JSON: std::sync::LazyLock<Bytes> = std::sync::LazyLock::new(|| {
+        Bytes::from(serde_json::to_vec(gedeeld::kaart::svgkaart()).expect("Svgkaart is serialiseerbaar"))
+    });
     (
-        [(axum::http::header::CACHE_CONTROL, "private, max-age=86400")],
-        Json(gedeeld::kaart::svgkaart()),
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "private, max-age=86400"),
+        ],
+        SVG_JSON.clone(),
     )
 }
 
@@ -676,7 +717,8 @@ async fn conceptbeeld(
     State(g): State<Arc<Gedeeld>>,
     Json(vraag): Json<ConceptVraag>,
 ) -> Response {
-    let stand = g.uitzending.borrow().stand.clone();
+    let gs = g.uitzending.borrow().stand.clone();
+    let stand = &gs.stand;
     let stijl = vraag.stijl.unwrap_or_else(|| stand.stijl.clone());
     let mut stoelkleuren: Vec<gedeeld::Kleur> = Vec::new();
     if let Some(sb) = &vraag.stoelbeeld {
@@ -926,11 +968,11 @@ async fn foto(State(g): State<Arc<Gedeeld>>, Path(id): Path<String>) -> Response
 }
 
 fn bekend_kamerlid(g: &Gedeeld, id: &str) -> bool {
-    kamerleden::geldig_id(id) && g.uitzending.borrow().stand.kamer.kamerlid(id).is_some()
+    kamerleden::geldig_id(id) && g.uitzending.borrow().stand.stand.kamer.kamerlid(id).is_some()
 }
 
 fn bekende_persoon(g: &Gedeeld, id: &str) -> bool {
-    kamerleden::geldig_id(id) && g.uitzending.borrow().stand.persoon(id).is_some()
+    kamerleden::geldig_id(id) && g.uitzending.borrow().stand.stand.persoon(id).is_some()
 }
 
 /// Zet een eigen foto (JPEG of PNG): van een Kamerlid in plaats van die uit de open data, of van
@@ -1066,11 +1108,11 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
     let [mut voorbeeld, mut ether, mut wand] = g.beelden.each_ref().map(|b| b.subscribe());
     let mut camera = g.camera.subscribe();
     let mut gestopt = g.gestopt.clone();
-    let eerste = standen.borrow_and_update().clone();
-    stuur(&mut ws, &BerichtVanServer::Stand(eerste)).await?;
+    let eerste = standen.borrow_and_update().ws_json.clone();
+    ws.send(Message::Text(eerste)).await?;
     if werkplek {
-        let r = renderers.borrow_and_update().clone();
-        stuur(&mut ws, &r.bericht()).await?;
+        let r = renderers.borrow_and_update().1.clone();
+        ws.send(Message::Text(r)).await?;
         for b in [&mut voorbeeld, &mut ether, &mut wand] {
             let beeld = b.borrow_and_update().clone();
             if beeld.len() > 1 {
@@ -1093,21 +1135,21 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
                 if r.is_err() {
                     return Ok(());
                 }
-                let s = standen.borrow_and_update().clone();
-                stuur(&mut ws, &BerichtVanServer::Stand(s)).await?;
+                let json = standen.borrow_and_update().ws_json.clone();
+                ws.send(Message::Text(json)).await?;
             }
             c = camera.recv(), if rol.is_some() || werkplek => {
                 match c {
-                    Ok(beeld) if rol.is_some() || beeld.tik % CAMERA_WERKPLEK == 0 => {
-                        stuur(&mut ws, &BerichtVanServer::Camera(beeld)).await?;
+                    Ok((tik, json)) if rol.is_some() || tik % CAMERA_WERKPLEK == 0 => {
+                        ws.send(Message::Text(json)).await?;
                     }
                     Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 }
             }
             Ok(()) = renderers.changed(), if werkplek => {
-                let r = renderers.borrow_and_update().clone();
-                stuur(&mut ws, &r.bericht()).await?;
+                let r = renderers.borrow_and_update().1.clone();
+                ws.send(Message::Text(r)).await?;
             }
             Ok(()) = bewerkingen.changed(), if werkplek => {
                 bewerkingen.mark_unchanged();
@@ -1165,12 +1207,13 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
 }
 
 impl Renderers {
-    fn bericht(self) -> BerichtVanServer {
-        BerichtVanServer::Renderers {
+    fn json(&self) -> Utf8Bytes {
+        let bericht = BerichtVanServer::Renderers {
             versie: VERSIE.into(),
-            verbonden: self.verbonden,
-            geweigerd: self.geweigerd,
-        }
+            verbonden: self.verbonden.clone(),
+            geweigerd: self.geweigerd.clone(),
+        };
+        Utf8Bytes::from(serde_json::to_string(&bericht).expect("Renderers is serialiseerbaar"))
     }
 }
 
@@ -1221,4 +1264,19 @@ async fn lees(ws: &mut WebSocket) -> Option<Inkomend> {
 async fn stuur(ws: &mut WebSocket, b: &BerichtVanServer) -> anyhow::Result<()> {
     ws.send(Message::text(serde_json::to_string(b)?)).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stand_uitzending_is_exact_gelijk_aan_serde_json() {
+        let gs = GenummerdeStand { volgnummer: 7, ..Default::default() };
+        let verwacht_stand = serde_json::to_vec(&gs).unwrap();
+        let verwacht_ws = serde_json::to_string(&BerichtVanServer::Stand(gs.clone())).unwrap();
+        let u = StandUitzending::nieuw(Arc::new(gs));
+        assert_eq!(u.stand_json.as_ref(), verwacht_stand.as_slice());
+        assert_eq!(u.ws_json.as_str(), verwacht_ws.as_str());
+    }
 }
