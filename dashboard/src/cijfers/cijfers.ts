@@ -14,11 +14,12 @@ import type { Volgorde } from "../typen/Volgorde";
  */
 export function inUitslagindeling(cijfers: Cijfers, volgorde?: Volgorde): Partij[] {
   if (!volgorde) return cijfers.partijen;
-  const plaats = (p: Partij) => {
-    const i = volgorde.partijen.indexOf(p.sleutel);
-    return i < 0 ? volgorde.partijen.length : i;
-  };
-  return [...cijfers.partijen].sort((a, b) => plaats(a) - plaats(b));
+  const posities = new Map<string, number>();
+  for (let i = 0; i < volgorde.partijen.length; i++) {
+    if (!posities.has(volgorde.partijen[i])) posities.set(volgorde.partijen[i], i);
+  }
+  const rest = volgorde.partijen.length;
+  return [...cijfers.partijen].sort((a, b) => (posities.get(a.sleutel) ?? rest) - (posities.get(b.sleutel) ?? rest));
 }
 
 /** Eén Partij in het onderdeel Cijfers. */
@@ -47,15 +48,46 @@ export function rijen(cijfers: Cijfers, id: string, volgorde?: Volgorde): Rij[] 
   const onderdeel = onderdeelVan(set);
   const vergelijking = vergelijkingsset(cijfers, onderdeel);
   const vorige = vergelijking?.id === id ? undefined : vergelijking;
-  const opgegaan = new Set(cijfers.partijen.flatMap((p) => voorgangersIn(p, onderdeel)));
-  return inUitslagindeling(cijfers, volgorde).flatMap((p) => {
+  const opgegaan = new Set<string>();
+  const voorgangersPerPartij = new Map<string, string[]>();
+  const partijen = cijfers.partijen;
+  for (let i = 0; i < partijen.length; i++) {
+    const p = partijen[i];
+    const vg = voorgangersIn(p, onderdeel);
+    if (vg.length > 0) {
+      voorgangersPerPartij.set(p.sleutel, vg);
+      for (let j = 0; j < vg.length; j++) opgegaan.add(vg[j]);
+    }
+  }
+  const geordend = inUitslagindeling(cijfers, volgorde);
+  const resultaat: Rij[] = [];
+  for (let i = 0; i < geordend.length; i++) {
+    const p = geordend[i];
     const nu = zetels(set, p.sleutel);
     const weg = opgegaan.has(p.sleutel);
-    const voorgangers = voorgangersIn(p, onderdeel);
-    const eerder = !vorige ? null : weg ? 0 : zetels(vorige, p.sleutel) + voorgangers.reduce((n, v) => n + zetels(vorige, v), 0);
-    if (nu === 0 && (weg || p.fractie_zonder_lijst || (!doetMee(p, onderdeel) && !eerder))) return [];
-    return [metNu({ partij: p, nu: 0, eerder, verschil: null, nieuw: false, kanNieuw: eerder === 0 && voorgangers.length === 0 && !weg }, nu)];
-  });
+    const voorgangers = voorgangersPerPartij.get(p.sleutel);
+    let eerder: number | null = null;
+    if (vorige) {
+      if (weg) eerder = 0;
+      else {
+        eerder = zetels(vorige, p.sleutel);
+        if (voorgangers) {
+          for (let j = 0; j < voorgangers.length; j++) eerder += zetels(vorige, voorgangers[j]);
+        }
+      }
+    }
+    if (nu === 0 && (weg || p.fractie_zonder_lijst || (!doetMee(p, onderdeel) && !eerder))) continue;
+    const kanNieuw = eerder === 0 && !voorgangers && !weg;
+    resultaat.push({
+      partij: p,
+      nu,
+      eerder,
+      verschil: eerder === null ? null : nu - eerder,
+      nieuw: kanNieuw && nu > 0,
+      kanNieuw,
+    });
+  }
+  return resultaat;
 }
 
 /** Dezelfde rij met een ander aantal Zetels nu, zoals een eigen wijziging die nog onderweg is. */
