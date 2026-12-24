@@ -239,15 +239,62 @@ impl Stoelenplan {
         if self.stoelen.is_empty() {
             return Zaalmelding::default();
         }
+        // Eén index-pass maakt controle, zonder_stoel en voorstellen O(N) in plaats van O(N²).
+        let bezet_ids: std::collections::HashSet<&str> = self
+            .stoelen
+            .iter()
+            .filter_map(|b| b.kamerlid.as_deref())
+            .collect();
+        let in_kamer: std::collections::HashSet<&str> =
+            kamer.kamerleden.iter().map(|k| k.id.as_str()).collect();
+        let vertrokken_map: std::collections::HashMap<&str, &Kamerlid> =
+            kamer.vertrokken.iter().map(|v| (v.id.as_str(), v)).collect();
+
+        let mut vrij: Vec<(Stoel, &Kamerlid)> = self
+            .stoelen
+            .iter()
+            .filter_map(|b| {
+                let id = b.kamerlid.as_deref()?;
+                if in_kamer.contains(id) {
+                    return None;
+                }
+                Some((b.stoel(), *vertrokken_map.get(id)?))
+            })
+            .collect();
+        let nieuw: Vec<&Kamerlid> = kamer
+            .kamerleden
+            .iter()
+            .filter(|k| !bezet_ids.contains(k.id.as_str()))
+            .collect();
+        let zonder_stoel: Vec<String> = nieuw.iter().map(|k| k.naam()).collect();
+        let mut gebruikt = std::collections::HashSet::new();
+        let mut voorstellen = Vec::new();
+        for pas in [
+            (|n: &Kamerlid, v: &Kamerlid| n.zetel == v.zetel) as fn(&Kamerlid, &Kamerlid) -> bool,
+            |n, v| n.fractie == v.fractie,
+        ] {
+            for n in &nieuw {
+                if gebruikt.contains(n.id.as_str()) {
+                    continue;
+                }
+                if let Some(i) = vrij.iter().position(|(_, v)| pas(n, v)) {
+                    let (stoel, v) = vrij.remove(i);
+                    gebruikt.insert(n.id.as_str());
+                    voorstellen.push(Stoelvoorstel {
+                        stoel,
+                        kamerlid: n.id.clone(),
+                        naam: n.naam(),
+                        vertrokken: v.naam(),
+                    });
+                }
+            }
+        }
+        voorstellen.sort_by_key(|u| u.stoel.index());
+
         Zaalmelding {
             controle: self.controleer(),
-            zonder_stoel: kamer
-                .kamerleden
-                .iter()
-                .filter(|k| self.stoel_van(&k.id).is_none())
-                .map(Kamerlid::naam)
-                .collect(),
-            voorstellen: self.voorstellen(kamer),
+            zonder_stoel,
+            voorstellen,
         }
     }
 

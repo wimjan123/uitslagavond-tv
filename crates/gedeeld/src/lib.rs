@@ -1354,7 +1354,7 @@ impl Stand {
                 self.alleen_tweede_kamer()?;
                 let stoelen = stemmingen::Stoelbron {
                     zaal: &self.stoelenplan,
-                    volgorde: &self.uitslagvolgorde.bepaal(&self.cijfers),
+                    volgorde: &self.uitslagindeling,
                     profiel: &self.zaalprofiel,
                 };
                 let graphic = self.stemmingen.leg_vast(stemming, &self.kamer, &self.cijfers, &stoelen)?;
@@ -1698,7 +1698,17 @@ impl Stand {
         ) {
             self.herbereken_doorrekening(h.volgnummer);
         }
-        self.uitslagindeling = self.uitslagvolgorde.bepaal(&self.cijfers);
+        if matches!(opdracht,
+            Opdracht::LeesInvoer { .. } | Opdracht::LeesKamer { .. } | Opdracht::MaakSet { .. }
+            | Opdracht::ZetZetels { .. } | Opdracht::VergrendelSet { .. } | Opdracht::OntgrendelSet { .. }
+            | Opdracht::KoppelVoorganger { .. } | Opdracht::OntkoppelVoorganger { .. }
+            | Opdracht::VoegPartijToe { .. } | Opdracht::VulPartijAan { .. }
+            | Opdracht::ZetStemwaarde { .. } | Opdracht::ZetKcniUitslag { .. }
+            | Opdracht::ZetCijfersSortering { .. } | Opdracht::ZetUitslagvolgorde { .. }
+            | Opdracht::ZetUitzendmodus { .. }
+        ) {
+            self.uitslagindeling = self.uitslagvolgorde.bepaal(&self.cijfers);
+        }
         if matches!(opdracht,
             Opdracht::LeesInvoer { .. } | Opdracht::LeesKamer { .. } | Opdracht::ZetUitzendmodus { .. }
             | Opdracht::KoppelVoorganger { .. } | Opdracht::OntkoppelVoorganger { .. }
@@ -1706,8 +1716,22 @@ impl Stand {
         ) {
             self.herbereken_coalitiecontext();
         }
-        self.zaalmelding = self.stoelenplan.melding(&self.kamer);
-        self.stemmingen.reken_controle(&self.kamer);
+        if matches!(opdracht,
+            Opdracht::GeefStoel { .. } | Opdracht::LeesStoelenplan { .. }
+            | Opdracht::LeesKamer { .. } | Opdracht::ZetFoto { .. }
+        ) {
+            self.zaalmelding = self.stoelenplan.melding(&self.kamer);
+        }
+        if matches!(opdracht,
+            Opdracht::LeesKamer { .. } | Opdracht::LeesOfficieleUitslagen { .. }
+            | Opdracht::LeesStemmingslijst { .. } | Opdracht::OntgrendelStemming { .. }
+            | Opdracht::OnzeInvoerKlopt { .. } | Opdracht::VergrendelStemming { .. }
+            | Opdracht::VoegStemmingToe { .. } | Opdracht::ZetStemgedrag { .. }
+            | Opdracht::ZetStemmingIndeling { .. } | Opdracht::ZetVoorUitzending { .. }
+            | Opdracht::NeemOfficieelOver { .. } | Opdracht::LegStemmingVast { .. }
+        ) {
+            self.stemmingen.reken_controle(&self.kamer);
+        }
         Ok(())
     }
 

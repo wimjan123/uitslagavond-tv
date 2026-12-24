@@ -36,29 +36,108 @@ const VAK: usize = 48;
 const PER_VAK: usize = 3;
 const STAP: f64 = 6.0;
 const LIJKT: f32 = 0.72;
+const N_PATCH: usize = ZIJDE * ZIJDE;
+
+/// Klein venster met vooraf berekende structuurtensorcomponenten voor hoekdetectie.
+/// Gebruikt alleen de rijen die de lopende `vy..vy+VAK` strook nodig heeft, zodat het geheugen
+/// in L2-cache past in plaats van het hele beeld drie keer als `f32` op te slaan.
+struct GradientStrook {
+    breedte: usize,
+    y_begin: usize,
+    a: Vec<f32>,
+    b: Vec<f32>,
+    c: Vec<f32>,
+}
+
+impl GradientStrook {
+    fn leeg(breedte: usize, max_rijen: usize) -> Self {
+        let cap = breedte * max_rijen;
+        Self {
+            breedte,
+            y_begin: 0,
+            a: Vec::with_capacity(cap),
+            b: Vec::with_capacity(cap),
+            c: Vec::with_capacity(cap),
+        }
+    }
+
+    fn vul(&mut self, g: &Beeld, y_begin: usize, y_eind: usize) {
+        let br = g.breedte;
+        let rijen = y_eind - y_begin;
+        let len = br * rijen;
+        self.y_begin = y_begin;
+        self.a.clear();
+        self.b.clear();
+        self.c.clear();
+        self.a.resize(len, 0.0);
+        self.b.resize(len, 0.0);
+        self.c.resize(len, 0.0);
+        let grijs = &g.grijs;
+        for (ry, y) in (y_begin..y_eind).enumerate() {
+            let r_boven = (y - 1) * br;
+            let r = y * br;
+            let r_onder = (y + 1) * br;
+            let dst = ry * br;
+            for x in 1..br - 1 {
+                let dx = (f32::from(grijs[r + x + 1]) - f32::from(grijs[r + x - 1])) * 0.5;
+                let dy = (f32::from(grijs[r_onder + x]) - f32::from(grijs[r_boven + x])) * 0.5;
+                self.a[dst + x] = dx * dx;
+                self.b[dst + x] = dx * dy;
+                self.c[dst + x] = dy * dy;
+            }
+        }
+    }
+
+    /// De kleinste eigenwaarde van de structuur rond een pixel: hoog bij een hoek, laag langs een lijn.
+    #[inline]
+    fn hoekigheid(&self, x: usize, y: usize) -> f32 {
+        let br = self.breedte;
+        let (mut sa, mut sb, mut sc) = (0.0f32, 0.0f32, 0.0f32);
+        let start_y = y - 4 - self.y_begin;
+        for j in start_y..=start_y + 8 {
+            let start = j * br + (x - 4);
+            let ra = &self.a[start..start + 9];
+            let rb = &self.b[start..start + 9];
+            let rc = &self.c[start..start + 9];
+            for k in 0..9 {
+                sa += ra[k];
+                sb += rb[k];
+                sc += rc[k];
+            }
+        }
+        let inv = 1.0 / 81.0;
+        let (sa, sb, sc) = (sa * inv, sb * inv, sc * inv);
+        ((sa + sc) - ((sa - sc) * (sa - sc) + 4.0 * sb * sb).sqrt()) * 0.5
+    }
+}
 
 /// Voegt de herkenbare punten van een referentie toe aan de lijst.
 pub fn kies_punten(r: &Referentie, referentie: usize, punten: &mut Vec<Punt>) {
     let (b, h) = (r.beeld.breedte, r.beeld.hoogte);
     let marge = HALF as usize + 4;
     let diepte = |x: usize, y: usize| r.diepte[y * b + x];
+    let mut grads = GradientStrook::leeg(b, VAK + 8);
+    let mut beste: Vec<(f32, usize, usize)> = Vec::new();
+    let mut gekozen: Vec<(usize, usize)> = Vec::with_capacity(PER_VAK);
     for vy in (marge..h - marge).step_by(VAK) {
+        let vy_eind = (vy + VAK).min(h - marge);
+        grads.vul(&r.beeld, vy - 4, vy_eind + 4);
         for vx in (marge..b - marge).step_by(VAK) {
-            let mut beste: Vec<(f32, usize, usize)> = Vec::new();
-            for y in (vy..(vy + VAK).min(h - marge)).step_by(2) {
+            beste.clear();
+            for y in (vy..vy_eind).step_by(2) {
                 for x in (vx..(vx + VAK).min(b - marge)).step_by(2) {
                     if diepte(x, y) <= 0.0 {
                         continue;
                     }
-                    let hoek = hoekigheid(&r.beeld, x, y);
+                    let hoek = grads.hoekigheid(x, y);
                     if hoek > 20.0 {
                         beste.push((hoek, x, y));
                     }
                 }
             }
             beste.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let mut gekozen: Vec<(usize, usize)> = Vec::new();
-            for (_, x, y) in beste {
+            gekozen.clear();
+            for &(_, x, y) in &beste {
                 if gekozen.len() == PER_VAK {
                     break;
                 }
@@ -78,39 +157,33 @@ pub fn kies_punten(r: &Referentie, referentie: usize, punten: &mut Vec<Punt>) {
     }
 }
 
-/// De kleinste eigenwaarde van de structuur rond een pixel: hoog bij een hoek, laag langs een lijn.
-fn hoekigheid(g: &Beeld, x: usize, y: usize) -> f32 {
-    let (mut a, mut b, mut c) = (0.0, 0.0, 0.0);
-    for j in y - 4..=y + 4 {
-        for i in x - 4..=x + 4 {
-            let dx = (g.op(i + 1, j) - g.op(i - 1, j)) * 0.5;
-            let dy = (g.op(i, j + 1) - g.op(i, j - 1)) * 0.5;
-            a += dx * dx;
-            b += dx * dy;
-            c += dy * dy;
-        }
-    }
-    let (a, b, c) = (a / 81.0, b / 81.0, c / 81.0);
-    ((a + c) - ((a - c) * (a - c) + 4.0 * b * b).sqrt()) * 0.5
-}
-
 /// Of hetzelfde stukje vlakbij nog eens voorkomt, zoals bij rijen lampjes: dan klopt een punt ook
 /// als de camera een lampje verder kijkt.
 fn herhaalt(g: &Beeld, x: usize, y: usize) -> bool {
-    let mut stuk = [0.0f32; ZIJDE * ZIJDE];
-    for (k, w) in stuk.iter_mut().enumerate() {
-        *w = g.op(x + k % ZIJDE - HALF as usize, y + k / ZIJDE - HALF as usize);
+    let mut stuk = [0.0f32; N_PATCH];
+    let half = HALF as usize;
+    for j in 0..ZIJDE {
+        let start = (y + j - half) * g.breedte + (x - half);
+        let rij = &g.grijs[start..start + ZIJDE];
+        for i in 0..ZIJDE {
+            stuk[j * ZIJDE + i] = f32::from(rij[i]);
+        }
     }
     if normaliseer(&mut stuk).is_none() {
         return true;
     }
     let ver = 44i32;
+    let (bi, hi) = (g.breedte as i32, g.hoogte as i32);
     (-ver..=ver).step_by(2).any(|dy| {
+        let j = y as i32 + dy;
+        if j < HALF || j >= hi - HALF {
+            return false;
+        }
         (-ver..=ver).step_by(2).any(|dx| {
-            let (i, j) = (x as i32 + dx, y as i32 + dy);
+            let i = x as i32 + dx;
             dx.abs().max(dy.abs()) > 5
-                && i >= HALF && j >= HALF && i < g.breedte as i32 - HALF && j < g.hoogte as i32 - HALF
-                && lijkt(&stuk, g, i, j) > 0.9
+                && i >= HALF && i < bi - HALF
+                && lijkt(&stuk, g, i as usize, j as usize) > 0.9
         })
     })
 }
@@ -129,22 +202,62 @@ fn vast_en_vlak(r: &Referentie, x: usize, y: usize) -> bool {
 /// Zoekt elk zichtbaar punt binnen `straal` pixels van waar het bij deze camera hoort te staan.
 /// Hooguit `hoeveel` punten, gelijk verdeeld. Geeft ook hoeveel punten er te zien hadden moeten zijn.
 pub fn zoek_punten<'a>(punten: &'a [Punt], r: &[Referentie], beeld: &Beeld, kijk: &Kijk, straal: i32, hoeveel: usize, uniek: bool) -> (Vec<Gezien>, usize) {
-    let te_zien: Vec<&'a Punt> = punten
-        .iter()
-        .filter(|p| p.uniek || !uniek)
-        .filter(|p| kijk.in_beeld(p.plek, beeld.breedte, beeld.hoogte).is_some_and(|q| {
-            q.x > 9.0 && q.y > 9.0 && q.x < beeld.breedte as f64 - 9.0 && q.y < beeld.hoogte as f64 - 9.0
-        }))
-        .collect();
+    let (b, h) = (beeld.breedte, beeld.hoogte);
+    let (bm9, hm9) = (b as f64 - 9.0, h as f64 - 9.0);
+    let naar = kijk.draaiing.transpose();
+    let brandpunt = h as f64 / 2.0 / kijk.half;
+    let pos = kijk.positie;
+    let (hb, hh) = (b as f64 / 2.0, h as f64 / 2.0);
+    let mut te_zien: Vec<(&'a Punt, f64)> = Vec::new();
+    let mut dist_sum = 0.0f64;
+    for p in punten {
+        if uniek && !p.uniek {
+            continue;
+        }
+        let dvec = p.plek - pos;
+        let cp = naar * dvec;
+        if cp.z > -0.05 {
+            continue;
+        }
+        let inv_z = brandpunt / cp.z;
+        let qx = hb - cp.x * inv_z;
+        let qy = hh + cp.y * inv_z;
+        if qx > 9.0 && qy > 9.0 && qx < bm9 && qy < hm9 {
+            let d = dvec.length();
+            dist_sum += d;
+            te_zien.push((p, d));
+        }
+    }
     // wat dichtbij is, zegt het meest over de plek van de camera: neem daar tot de helft van
-    let ver = |p: &&'a Punt| (p.plek - kijk.positie).length();
-    let gemiddeld = te_zien.iter().map(ver).sum::<f64>() / te_zien.len().max(1) as f64;
-    let (dichtbij, verweg): (Vec<&'a Punt>, Vec<&'a Punt>) = te_zien.into_iter().partition(|p| ver(p) < 0.8 * gemiddeld);
-    let kies = |p: &[&'a Punt], n: usize| -> Vec<&'a Punt> { p.iter().step_by(p.len().div_ceil(n.max(1)).max(1)).copied().collect() };
-    let mut gekozen = kies(&dichtbij, hoeveel.div_ceil(2));
-    gekozen.extend(kies(&verweg, hoeveel - gekozen.len()));
+    let drempel = 0.8 * (dist_sum / te_zien.len().max(1) as f64);
+    let mut dichtbij = Vec::new();
+    let mut verweg = Vec::new();
+    for (p, d) in te_zien {
+        if d < drempel {
+            dichtbij.push(p);
+        } else {
+            verweg.push(p);
+        }
+    }
+    let kies_in = |src: &[&'a Punt], n: usize, dst: &mut Vec<&'a Punt>| {
+        if n == 0 || src.is_empty() {
+            return;
+        }
+        let stap = src.len().div_ceil(n).max(1);
+        dst.extend(src.iter().step_by(stap).copied());
+    };
+    let mut gekozen = Vec::with_capacity(hoeveel);
+    kies_in(&dichtbij, hoeveel.div_ceil(2), &mut gekozen);
+    let rest = hoeveel.saturating_sub(gekozen.len());
+    kies_in(&verweg, rest, &mut gekozen);
+    let aantal = gekozen.len();
+    // Vermijd thread-spawn overhead bij heel kleine zoekstralen.
+    if straal <= 2 || aantal < 40 {
+        let gezien = gekozen.iter().filter_map(|p| zoek(p, r, beeld, kijk, straal)).collect();
+        return (gezien, aantal);
+    }
     let draden = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-    let deel = gekozen.len().div_ceil(draden).max(1);
+    let deel = aantal.div_ceil(draden).max(1);
     let gezien = std::thread::scope(|s| {
         let taken: Vec<_> = gekozen
             .chunks(deel)
@@ -152,7 +265,7 @@ pub fn zoek_punten<'a>(punten: &'a [Punt], r: &[Referentie], beeld: &Beeld, kijk
             .collect();
         taken.into_iter().flat_map(|t| t.join().expect("zoektaak")).collect()
     });
-    (gezien, gekozen.len())
+    (gezien, aantal)
 }
 
 fn zoek(p: &Punt, r: &[Referentie], beeld: &Beeld, kijk: &Kijk, straal: i32) -> Option<Gezien> {
@@ -169,12 +282,20 @@ fn zoek(p: &Punt, r: &[Referentie], beeld: &Beeld, kijk: &Kijk, straal: i32) -> 
     if !(0.08..12.0).contains(&det) {
         return None;
     }
-    let (ix, iy) = (DVec2::new(v.y, -u.y) / det, DVec2::new(-v.x, u.x) / det);
-    let mut stuk = [0.0f32; ZIJDE * ZIJDE];
-    for (k, w) in stuk.iter_mut().enumerate() {
-        let (dx, dy) = ((k % ZIJDE) as f64 - f64::from(HALF), (k / ZIJDE) as f64 - f64::from(HALF));
-        let q = p.pixel + ix * dx + iy * dy;
-        *w = r[p.referentie].beeld.tussen(q.x as f32, q.y as f32)?;
+    let inv_det = 1.0 / det;
+    let (ix, iy) = (DVec2::new(v.y, -u.y) * inv_det, DVec2::new(-v.x, u.x) * inv_det);
+    let half_f = f64::from(HALF);
+    let ref_beeld = &r[p.referentie].beeld;
+    let mut rij_q = p.pixel - ix * half_f - iy * half_f;
+    let mut stuk = [0.0f32; N_PATCH];
+    for j in 0..ZIJDE {
+        let mut q = rij_q;
+        let row = j * ZIJDE;
+        for i in 0..ZIJDE {
+            stuk[row + i] = ref_beeld.tussen(q.x as f32, q.y as f32)?;
+            q += ix;
+        }
+        rij_q += iy;
     }
     let kracht = normaliseer(&mut stuk)?;
     if kracht < 3.0 {
@@ -184,18 +305,44 @@ fn zoek(p: &Punt, r: &[Referentie], beeld: &Beeld, kijk: &Kijk, straal: i32) -> 
     // eerst grof over hele pixels
     let (cx, cy) = ((midden.x - 0.5).round() as i32, (midden.y - 0.5).round() as i32);
     let stap = if straal > 12 { 2 } else { 1 };
-    let mut beste = (-1.0f32, 0, 0);
+    let mut beste = (-1.0f32, 0i32, 0i32);
+    let (bi, hi) = (b as i32, h as i32);
     let grof = |stap: i32, van: (i32, i32), straal: i32, beste: &mut (f32, i32, i32)| {
-        for dy in (-straal..=straal).step_by(stap as usize) {
-            for dx in (-straal..=straal).step_by(stap as usize) {
-                let (x, y) = (van.0 + dx, van.1 + dy);
-                if x < HALF || y < HALF || x >= b as i32 - HALF || y >= h as i32 - HALF {
-                    continue;
+        let binnen = van.0 - straal >= HALF && van.1 - straal >= HALF
+            && van.0 + straal < bi - HALF && van.1 + straal < hi - HALF;
+        if binnen {
+            let mut dy = -straal;
+            while dy <= straal {
+                let y = (van.1 + dy) as usize;
+                let mut dx = -straal;
+                while dx <= straal {
+                    let x = (van.0 + dx) as usize;
+                    let s = lijkt(&stuk, beeld, x, y);
+                    if s > beste.0 {
+                        *beste = (s, x as i32, y as i32);
+                    }
+                    dx += stap;
                 }
-                let s = lijkt(&stuk, beeld, x, y);
-                if s > beste.0 {
-                    *beste = (s, x, y);
+                dy += stap;
+            }
+        } else {
+            let mut dy = -straal;
+            while dy <= straal {
+                let y = van.1 + dy;
+                if y >= HALF && y < hi - HALF {
+                    let mut dx = -straal;
+                    while dx <= straal {
+                        let x = van.0 + dx;
+                        if x >= HALF && x < bi - HALF {
+                            let s = lijkt(&stuk, beeld, x as usize, y as usize);
+                            if s > beste.0 {
+                                *beste = (s, x, y);
+                            }
+                        }
+                        dx += stap;
+                    }
                 }
+                dy += stap;
             }
         }
     };
@@ -215,59 +362,172 @@ fn zoek(p: &Punt, r: &[Referentie], beeld: &Beeld, kijk: &Kijk, straal: i32) -> 
 }
 
 /// Trekt het gemiddelde eraf en maakt de lengte 1. Geeft de spreiding.
-fn normaliseer(s: &mut [f32]) -> Option<f32> {
-    let n = s.len() as f32;
+#[inline]
+fn normaliseer(s: &mut [f32; N_PATCH]) -> Option<f32> {
+    let n = N_PATCH as f32;
     let m = s.iter().sum::<f32>() / n;
-    let l = s.iter_mut().map(|v| { *v -= m; *v * *v }).sum::<f32>().sqrt();
+    let mut kw = 0.0f32;
+    for v in s.iter_mut() {
+        *v -= m;
+        kw += *v * *v;
+    }
+    let l = kw.sqrt();
     if l < 1e-3 {
         return None;
     }
-    s.iter_mut().for_each(|v| *v /= l);
+    let inv = 1.0 / l;
+    for v in s.iter_mut() {
+        *v *= inv;
+    }
     Some(l / n.sqrt())
 }
 
 /// De genormaliseerde gelijkenis met het beeld rond een hele pixel. Licht en contrast tellen niet.
-fn lijkt(stuk: &[f32], g: &Beeld, x: i32, y: i32) -> f32 {
-    let (mut som, mut kwadraat, mut kruis) = (0.0f32, 0.0f32, 0.0f32);
+#[inline]
+fn lijkt(stuk: &[f32; N_PATCH], g: &Beeld, x: usize, y: usize) -> f32 {
+    let half = HALF as usize;
+    let br = g.breedte;
+    let grijs = &g.grijs;
+    let mut som = 0u32;
+    let mut kwadraat = 0u32;
+    let mut kruis = 0.0f32;
     for j in 0..ZIJDE {
-        let begin = (y as usize - HALF as usize + j) * g.breedte + x as usize - HALF as usize;
-        for (w, p) in stuk[j * ZIJDE..(j + 1) * ZIJDE].iter().zip(&g.grijs[begin..begin + ZIJDE]) {
-            let p = f32::from(*p);
-            som += p;
-            kwadraat += p * p;
-            kruis += p * w;
+        let begin = (y - half + j) * br + (x - half);
+        let p_rij: &[u8; ZIJDE] = grijs[begin..begin + ZIJDE].try_into().unwrap();
+        let s_begin = j * ZIJDE;
+        let w_rij: &[f32; ZIJDE] = stuk[s_begin..s_begin + ZIJDE].try_into().unwrap();
+        for i in 0..ZIJDE {
+            let p_u = u32::from(p_rij[i]);
+            som += p_u;
+            kwadraat += p_u * p_u;
+            kruis += f32::from(p_rij[i]) * w_rij[i];
         }
     }
-    let n = (ZIJDE * ZIJDE) as f32;
-    kruis / (kwadraat - som * som / n).max(1.0).sqrt()
+    let inv_n = 1.0 / (N_PATCH as f32);
+    let s = som as f32;
+    kruis / (kwadraat as f32 - s * s * inv_n).max(1.0).sqrt()
+}
+
+/// Berekent de 4 bilineaire gewichten en linkerboven-index voor een vast fractioneel deel.
+#[inline]
+fn bilineaire_setup(x: f32, y: f32, max_x: f32, max_y: f32) -> Option<(usize, usize, f32, f32, f32, f32)> {
+    let (x, y) = (x - 0.5, y - 0.5);
+    if !(x >= 0.0 && y >= 0.0 && x < max_x && y < max_y) {
+        return None;
+    }
+    let (i, j) = (x as usize, y as usize);
+    let (fx, fy) = (x - i as f32, y - j as f32);
+    let (mx, my) = (1.0 - fx, 1.0 - fy);
+    Some((i, j, mx * my, fx * my, mx * fy, fx * fy))
 }
 
 /// Schuift het stukje met Gauss-Newton naar de beste plek tussen de pixels.
-fn verfijn(stuk: &[f32], g: &Beeld, plek: &mut DVec2) -> Option<f32> {
+fn verfijn(stuk: &[f32; N_PATCH], g: &Beeld, plek: &mut DVec2) -> Option<f32> {
     let begin = *plek;
+    let br = g.breedte;
+    let grijs = &g.grijs;
+    let (bm1, hm1) = ((g.breedte - 1) as f32, (g.hoogte - 1) as f32);
     let mut gelijk = 0.0;
+    let n = N_PATCH as f32;
+    let inv_n = 1.0 / n;
+    let half_f = HALF as f32;
+
     for ronde in 0..8 {
-        let mut nu = [0.0f32; ZIJDE * ZIJDE];
-        let (mut dx, mut dy) = ([0.0f32; ZIJDE * ZIJDE], [0.0f32; ZIJDE * ZIJDE]);
-        for k in 0..nu.len() {
-            let x = plek.x as f32 + (k % ZIJDE) as f32 - HALF as f32;
-            let y = plek.y as f32 + (k / ZIJDE) as f32 - HALF as f32;
-            nu[k] = g.tussen(x, y)?;
-            dx[k] = g.tussen(x + 0.5, y)? - g.tussen(x - 0.5, y)?;
-            dy[k] = g.tussen(x, y + 0.5)? - g.tussen(x, y - 0.5)?;
+        let x0 = plek.x as f32 - half_f;
+        let y0 = plek.y as f32 - half_f;
+        let (ci, cj, cw00, cw10, cw01, cw11) = bilineaire_setup(x0, y0, bm1 - (ZIJDE - 1) as f32, hm1 - (ZIJDE - 1) as f32)?;
+        // `hx` wordt op een 13×14 rooster gesampled: dx[i] = hx[i+1] - hx[i] (scheelt bijna de helft aan samples).
+        let (xi, xj, xw00, xw10, xw01, xw11) = bilineaire_setup(x0 - 0.5, y0, bm1 - ZIJDE as f32, hm1 - (ZIJDE - 1) as f32)?;
+        // `hy` wordt op een 14×13 rooster gesampled: dy[j] = hy[j+1] - hy[j].
+        let (yi, yj, yw00, yw10, yw01, yw11) = bilineaire_setup(x0, y0 - 0.5, bm1 - (ZIJDE - 1) as f32, hm1 - ZIJDE as f32)?;
+
+        let mut nu = [0.0f32; N_PATCH];
+        let mut som = 0.0f32;
+        let mut kruis = 0.0f32;
+        for j in 0..ZIJDE {
+            let r0 = (cj + j) * br + ci;
+            let r1 = r0 + br;
+            let dst = j * ZIJDE;
+            for i in 0..ZIJDE {
+                let v = f32::from(grijs[r0 + i]) * cw00
+                    + f32::from(grijs[r0 + i + 1]) * cw10
+                    + f32::from(grijs[r1 + i]) * cw01
+                    + f32::from(grijs[r1 + i + 1]) * cw11;
+                nu[dst + i] = v;
+                som += v;
+                kruis += v * stuk[dst + i];
+            }
         }
-        let n = nu.len() as f32;
-        let m = nu.iter().sum::<f32>() / n;
-        let l = nu.iter().map(|v| (v - m) * (v - m)).sum::<f32>().sqrt().max(1e-3);
-        gelijk = nu.iter().zip(stuk).map(|(v, w)| (v - m) * w).sum::<f32>() / l;
+        let m = som * inv_n;
+        let mut kw = 0.0f32;
+        for &v in &nu {
+            let d = v - m;
+            kw += d * d;
+        }
+        let l = kw.sqrt().max(1e-3);
+        // stuk heeft som 0, dus sum((v - m) * w) == sum(v * w)
+        gelijk = kruis / l;
         if ronde == 7 {
             break;
         }
-        let (mx, my) = (dx.iter().sum::<f32>() / n, dy.iter().sum::<f32>() / n);
+
+        let mut dx = [0.0f32; N_PATCH];
+        let mut som_x = 0.0f32;
+        for j in 0..ZIJDE {
+            let r0 = (xj + j) * br + xi;
+            let r1 = r0 + br;
+            let dst = j * ZIJDE;
+            let mut prev = f32::from(grijs[r0]) * xw00
+                + f32::from(grijs[r0 + 1]) * xw10
+                + f32::from(grijs[r1]) * xw01
+                + f32::from(grijs[r1 + 1]) * xw11;
+            for i in 0..ZIJDE {
+                let curr = f32::from(grijs[r0 + i + 1]) * xw00
+                    + f32::from(grijs[r0 + i + 2]) * xw10
+                    + f32::from(grijs[r1 + i + 1]) * xw01
+                    + f32::from(grijs[r1 + i + 2]) * xw11;
+                let d = curr - prev;
+                dx[dst + i] = d;
+                som_x += d;
+                prev = curr;
+            }
+        }
+
+        let mut dy = [0.0f32; N_PATCH];
+        let mut som_y = 0.0f32;
+        let mut prev_rij = [0.0f32; ZIJDE];
+        {
+            let r0 = yj * br + yi;
+            let r1 = r0 + br;
+            for i in 0..ZIJDE {
+                prev_rij[i] = f32::from(grijs[r0 + i]) * yw00
+                    + f32::from(grijs[r0 + i + 1]) * yw10
+                    + f32::from(grijs[r1 + i]) * yw01
+                    + f32::from(grijs[r1 + i + 1]) * yw11;
+            }
+        }
+        for j in 0..ZIJDE {
+            let r0 = (yj + j + 1) * br + yi;
+            let r1 = r0 + br;
+            let dst = j * ZIJDE;
+            for i in 0..ZIJDE {
+                let curr = f32::from(grijs[r0 + i]) * yw00
+                    + f32::from(grijs[r0 + i + 1]) * yw10
+                    + f32::from(grijs[r1 + i]) * yw01
+                    + f32::from(grijs[r1 + i + 1]) * yw11;
+                let d = curr - prev_rij[i];
+                dy[dst + i] = d;
+                som_y += d;
+                prev_rij[i] = curr;
+            }
+        }
+
+        let (mx, my) = (som_x * inv_n, som_y * inv_n);
+        let schaal = l * gelijk.max(0.5);
         let (mut a, mut b, mut c, mut p, mut q) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        for k in 0..nu.len() {
+        for k in 0..N_PATCH {
             let (gx, gy) = (dx[k] - mx, dy[k] - my);
-            let e = stuk[k] * l * gelijk.max(0.5) - (nu[k] - m);
+            let e = stuk[k] * schaal - (nu[k] - m);
             a += gx * gx;
             b += gx * gy;
             c += gy * gy;
@@ -278,7 +538,8 @@ fn verfijn(stuk: &[f32], g: &Beeld, plek: &mut DVec2) -> Option<f32> {
         if det < 1e-3 * (a + c) * (a + c) {
             return None;
         }
-        let stap = DVec2::new(f64::from((c * p - b * q) / det), f64::from((a * q - b * p) / det));
+        let inv_det = 1.0 / det;
+        let stap = DVec2::new(f64::from((c * p - b * q) * inv_det), f64::from((a * q - b * p) * inv_det));
         *plek += stap.clamp_length_max(1.0);
         if (*plek - begin).length() > 2.5 {
             return None;
@@ -303,6 +564,7 @@ pub struct Klein {
 struct Gok([f64; 6]);
 
 impl Gok {
+    #[inline]
     fn kijk(&self, r: &Kijk) -> Kijk {
         let [draai, helling, zoom, x, y, z] = self.0;
         Kijk {
@@ -332,19 +594,37 @@ impl Klein {
     }
 
     /// Hoe goed het videobeeld bij deze camera past, -1 tot 1.
+    #[inline]
     fn score(&self, video: &Beeld, k: &Kijk, elke: usize) -> f32 {
         let (b, h) = (video.breedte, video.hoogte);
-        let brandpunt = h as f64 / 2.0 / k.half;
+        let (hb, hh) = (b as f64 / 2.0, h as f64 / 2.0);
+        let (bm1, hm1) = ((b - 1) as f32, (h - 1) as f32);
+        let brandpunt = hh / k.half;
         let naar = k.draaiing.transpose();
+        let t_pos = -(naar * k.positie);
+        let grijs = &video.grijs;
         let (mut n, mut a, mut c, mut aa, mut cc, mut ac) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        for (punt, t) in self.punten.iter().step_by(elke) {
-            let p = naar * (*punt - k.positie);
+        let mut i = 0usize;
+        let len = self.punten.len();
+        while i < len {
+            let (punt, t) = self.punten[i];
+            i += elke;
+            let p = naar * punt + t_pos;
             if p.z > -0.1 {
                 continue;
             }
-            let Some(s) = video.tussen((b as f64 / 2.0 - brandpunt * p.x / p.z) as f32, (h as f64 / 2.0 + brandpunt * p.y / p.z) as f32) else {
+            let inv_z = brandpunt / p.z;
+            let x = (hb - p.x * inv_z) as f32 - 0.5;
+            let y = (hh + p.y * inv_z) as f32 - 0.5;
+            if !(x >= 0.0 && y >= 0.0 && x < bm1 && y < hm1) {
                 continue;
-            };
+            }
+            let (ix, iy) = (x as usize, y as usize);
+            let (fx, fy) = (x - ix as f32, y - iy as f32);
+            let rij = iy * b + ix;
+            let boven = f32::from(grijs[rij]) * (1.0 - fx) + f32::from(grijs[rij + 1]) * fx;
+            let onder = f32::from(grijs[rij + b]) * (1.0 - fx) + f32::from(grijs[rij + b + 1]) * fx;
+            let s = boven * (1.0 - fy) + onder * fy;
             n += 1.0;
             a += s;
             c += t;
@@ -353,10 +633,11 @@ impl Klein {
             ac += s * t;
         }
         // een klein hoekje dat toevallig klopt, telt niet
-        if n < 0.05 * (self.punten.len() / elke) as f32 || n < 60.0 {
+        if n < 0.05 * (len / elke) as f32 || n < 60.0 {
             return -1.0;
         }
-        (ac - a * c / n) / ((aa - a * a / n) * (cc - c * c / n)).max(1.0).sqrt()
+        let inv_n = 1.0 / n;
+        (ac - a * c * inv_n) / ((aa - a * a * inv_n) * (cc - c * c * inv_n)).max(1.0).sqrt()
     }
 
     /// Probeert richtingen en zoomstanden binnen de referentie en geeft de best passende camera's,
@@ -365,6 +646,9 @@ impl Klein {
         let verhouding = video.breedte as f64 / video.hoogte as f64;
         let grof = video.verklein((video.breedte / 96).max(1));
         let fijn = video.verklein((video.breedte / 240).max(1));
+        let (vb, vh) = (video.breedte as f64, video.hoogte as f64);
+        let (hb, hh) = (vb / 2.0, vh / 2.0);
+        let genoeg_aantal = crate::MIN_PUNTEN * 3 / 2;
         let mut gokken = Vec::new();
         for i in 0..15 {
             let zoom = 1.0 * 0.9f64.powi(i);
@@ -393,11 +677,26 @@ impl Klein {
         // Een egaal stuk wand lijkt overal op. Een stand telt pas mee als er genoeg herkenbare punten
         // in beeld zijn om hem straks ook te kunnen controleren.
         let genoeg = |k: &Kijk| {
-            let te_zien = |p: &&Punt| {
-                k.in_beeld(p.plek, video.breedte, video.hoogte)
-                    .is_some_and(|q| q.x > 0.0 && q.y > 0.0 && q.x < video.breedte as f64 && q.y < video.hoogte as f64)
-            };
-            punten.iter().filter(te_zien).take(crate::MIN_PUNTEN * 3 / 2).count() == crate::MIN_PUNTEN * 3 / 2
+            let naar = k.draaiing.transpose();
+            let t_pos = -(naar * k.positie);
+            let brandpunt = hh / k.half;
+            let mut tel = 0usize;
+            for p in punten {
+                let q = naar * p.plek + t_pos;
+                if q.z > -0.05 {
+                    continue;
+                }
+                let inv_z = brandpunt / q.z;
+                let qx = hb - q.x * inv_z;
+                let qy = hh + q.y * inv_z;
+                if qx > 0.0 && qy > 0.0 && qx < vb && qy < vh {
+                    tel += 1;
+                    if tel == genoeg_aantal {
+                        return true;
+                    }
+                }
+            }
+            false
         };
         let gescoord = samen(gokken, &|g| {
             let k = g.kijk(r);
@@ -440,8 +739,9 @@ impl Klein {
         let beste = samen(begin, &|g| {
             let mut g = g;
             let mut s = -1.0;
+            let mut huidig_k = g.kijk(r);
             for (beeld, elke, begin, eind) in [(&grof, elke, 1.0, 0.24), (&fijn, elke / 2 + 1, 0.4, 0.06)] {
-                s = self.score(beeld, &g.kijk(r), elke);
+                s = self.score(beeld, &huidig_k, elke);
                 let mut maat = begin;
                 while maat > eind {
                     let mut beter = false;
@@ -455,9 +755,18 @@ impl Klein {
                             if as_ == 3 {
                                 p.0[0] += kant / 6.0;
                             }
-                            let t = self.score(beeld, &p.kijk(r), elke);
+                            let pk = if as_ <= 1 || as_ == 3 {
+                                p.kijk(r)
+                            } else {
+                                Kijk {
+                                    positie: r.positie + r.draaiing * DVec3::new(p.0[3], p.0[4], p.0[5]),
+                                    draaiing: huidig_k.draaiing,
+                                    half: r.half * p.0[2],
+                                }
+                            };
+                            let t = self.score(beeld, &pk, elke);
                             if t > s {
-                                (s, g, beter) = (t, p, true);
+                                (s, g, huidig_k, beter) = (t, p, pk, true);
                             }
                         }
                     }

@@ -45,17 +45,17 @@ fn status(s: &Stand) -> BTreeMap<&'static str, String> {
 }
 
 pub(crate) async fn alle_velden(State(g): State<Arc<Gedeeld>>) -> Json<BTreeMap<&'static str, String>> {
-    Json(status(&g.uitzending.borrow().stand))
+    Json(status(&g.uitzending.borrow().stand.stand))
 }
 
 pub(crate) async fn een_veld(State(g): State<Arc<Gedeeld>>, Path(naam): Path<String>) -> Response {
-    match status(&g.uitzending.borrow().stand).remove(naam.as_str()) {
+    match status(&g.uitzending.borrow().stand.stand).remove(naam.as_str()) {
         Some(waarde) => ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], waarde).into_response(),
         None => (StatusCode::NOT_FOUND, "geen veld met die naam").into_response(),
     }
 }
 
 pub(crate) async fn wissel_vrije_camera(State(g): State<Arc<Gedeeld>>, koppen: HeaderMap) -> Response {
-    let aan = !g.uitzending.borrow().stand.camera.vrij;
+    let aan = !g.uitzending.borrow().stand.stand.camera.vrij;
     antwoord(g.voer_uit(&knop(&koppen), &Opdracht::ZetVrijeCamera { aan }).await)
 }

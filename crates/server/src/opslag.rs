@@ -13,7 +13,12 @@ const LOGBOEK: &str = "logboek.jsonl";
 
 pub struct Opslag {
     map: PathBuf,
+    stand_pad: PathBuf,
+    tijdelijk_pad: PathBuf,
     logboek: File,
+    /// Hergebruikte schrijfbuffer voor `stand.json` en `logboek.jsonl`.
+    stand_buf: Vec<u8>,
+    log_buf: Vec<u8>,
 }
 
 /// Eén regel in het logboek.
@@ -38,7 +43,11 @@ impl Opslag {
             .context("logboek openen")?;
         Ok(Self {
             map: map.to_owned(),
+            stand_pad: map.join(STAND),
+            tijdelijk_pad: map.join(format!("{STAND}.nieuw")),
             logboek,
+            stand_buf: Vec::new(),
+            log_buf: Vec::new(),
         })
     }
 
@@ -68,16 +77,16 @@ impl Opslag {
 
     /// Schrijft de Stand naar schijf. Eerst naar een los bestand, dan hernoemen: zo staat er
     /// na een stroomstoring altijd een hele Stand.
-    pub fn schrijf_stand(&self, stand: &GenummerdeStand) -> anyhow::Result<()> {
-        // Eerst de hele tekst: rechtstreeks naar het bestand is een schrijfactie per teken JSON,
-        // en dat kostte bij elke Opdracht een halve seconde.
-        let mut tekst = serde_json::to_vec_pretty(stand)?;
-        tekst.push(b'\n');
-        let tijdelijk = self.map.join(format!("{STAND}.nieuw"));
-        let mut f = File::create(&tijdelijk).context("Stand schrijven")?;
-        f.write_all(&tekst)?;
+    pub fn schrijf_stand(&mut self, stand: &GenummerdeStand) -> anyhow::Result<()> {
+        // Eerst de hele tekst in de hergebruikte buffer: rechtstreeks naar het bestand is een
+        // schrijfactie per teken JSON, en dat kostte bij elke Opdracht een halve seconde.
+        self.stand_buf.clear();
+        serde_json::to_writer_pretty(&mut self.stand_buf, stand)?;
+        self.stand_buf.push(b'\n');
+        let mut f = File::create(&self.tijdelijk_pad).context("Stand schrijven")?;
+        f.write_all(&self.stand_buf)?;
         f.sync_all()?;
-        fs::rename(&tijdelijk, self.map.join(STAND)).context("Stand vastleggen")?;
+        fs::rename(&self.tijdelijk_pad, &self.stand_pad).context("Stand vastleggen")?;
         Ok(())
     }
 
@@ -94,9 +103,10 @@ impl Opslag {
             volgnummer: uitkomst.ok(),
             geweigerd: uitkomst.err(),
         };
-        let mut tekst = serde_json::to_string(&regel)?;
-        tekst.push('\n');
-        self.logboek.write_all(tekst.as_bytes()).context("logboek schrijven")?;
+        self.log_buf.clear();
+        serde_json::to_writer(&mut self.log_buf, &regel)?;
+        self.log_buf.push(b'\n');
+        self.logboek.write_all(&self.log_buf).context("logboek schrijven")?;
         Ok(())
     }
 }

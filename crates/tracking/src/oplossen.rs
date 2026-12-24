@@ -32,56 +32,103 @@ fn verschuif(k: &Kijk, d: &[f64; N]) -> Kijk {
     }
 }
 
+#[inline]
+fn middelste_in_plaats(v: &mut [f64]) -> f64 {
+    let i = v.len() / 2;
+    *v.select_nth_unstable_by(i, f64::total_cmp).1
+}
+
 /// Met `verwacht` ligt `begin` al dicht bij de echte stand; met `keur` valt een oplossing af waarvan
 /// de plek niet zeker is. De camera waarbij de punten het best passen, hoeveel punten binnen `grens` pixels liggen, en de
 /// middelste fout daarvan.
 pub fn los_op(gezien: &[Gezien], begin: &Kijk, statief: DVec3, opstelling: Opstelling, grens: f64, beeld: &Beeld, verwacht: bool, keur: bool) -> Option<(Kijk, usize, f64)> {
-    if gezien.len() < 8 {
+    let len = gezien.len();
+    if len < 8 {
         return None;
     }
     let (b, h) = (beeld.breedte, beeld.hoogte);
+    let (half_b, half_h) = (b as f64 / 2.0, h as f64 / 2.0);
     let mut kijk = *begin;
     if opstelling == Opstelling::Statief {
         kijk.positie = statief;
     }
     let vrij = if opstelling == Opstelling::Statief { 4 } else { N };
-    let fouten = |k: &Kijk| -> Vec<f64> {
-        gezien.iter().map(|g| k.in_beeld(g.plek, b, h).map_or(1e3, |p| (p - g.pixel).length())).collect()
-    };
-    let middelste = |mut v: Vec<f64>| -> f64 {
-        let i = v.len() / 2;
-        *v.select_nth_unstable_by(i, f64::total_cmp).1
-    };
+
+    // Hergebruik dezelfde buffers om per-stap allocaties te vermijden.
+    let mut buf = Vec::with_capacity(len);
+    let mut scratch = Vec::with_capacity(len);
+
     // Rijden zie je aan het verschil tussen dichtbij en ver weg. Er zijn altijd meer punten op de wand
     // dan op de tafel: laat beide groepen even zwaar tellen.
-    let afstand: Vec<f64> = gezien.iter().map(|g| (g.plek - kijk.positie).length()).collect();
-    let grens_dichtbij = 0.8 * middelste(afstand.clone());
-    let dichtbij: Vec<bool> = afstand.iter().map(|a| *a < grens_dichtbij).collect();
-    let aantal_dichtbij = dichtbij.iter().filter(|d| **d).count();
+    buf.extend(gezien.iter().map(|g| (g.plek - kijk.positie).length()));
+    scratch.extend_from_slice(&buf);
+    let grens_dichtbij = 0.8 * middelste_in_plaats(&mut scratch);
+    let mut dichtbij = Vec::with_capacity(len);
+    let mut aantal_dichtbij = 0usize;
+    for &a in &buf {
+        let d = a < grens_dichtbij;
+        if d {
+            aantal_dichtbij += 1;
+        }
+        dichtbij.push(d);
+    }
     let zwaarder = if opstelling == Opstelling::Rijdt {
-        ((gezien.len() - aantal_dichtbij) as f64 / aantal_dichtbij.max(1) as f64).clamp(1.0, 8.0)
+        ((len - aantal_dichtbij) as f64 / aantal_dichtbij.max(1) as f64).clamp(1.0, 8.0)
     } else {
         1.0
     };
+
+    let vul_fouten = |k: &Kijk, uit: &mut Vec<f64>| {
+        uit.clear();
+        let naar = k.draaiing.transpose();
+        let brandpunt = half_h / k.half;
+        let pos = k.positie;
+        for g in gezien {
+            let p = naar * (g.plek - pos);
+            let e = if p.z > -0.05 {
+                1e3
+            } else {
+                let inv_z = 1.0 / p.z;
+                let dx = half_b - brandpunt * p.x * inv_z - g.pixel.x;
+                let dy = half_h + brandpunt * p.y * inv_z - g.pixel.y;
+                (dx * dx + dy * dy).sqrt()
+            };
+            uit.push(e);
+        }
+    };
+
     // van ruim naar streng: eerst mag elk punt meedoen, dan alleen wat bij de rest past
-    let mut maat = middelste(fouten(&kijk)).clamp(2.0, 60.0);
+    vul_fouten(&kijk, &mut buf);
+    let mut maat = middelste_in_plaats(&mut buf).clamp(2.0, 60.0);
     for ronde in 0..24 {
         let (mut a, mut r) = ([[0.0f64; N]; N], [0.0f64; N]);
-        for (g, dichtbij) in gezien.iter().zip(&dichtbij) {
-            let Some((afgeleide, u, v)) = afgeleiden(g.plek, &kijk, h) else { continue };
-            let (eu, ev) = (b as f64 / 2.0 + u - g.pixel.x, h as f64 / 2.0 + v - g.pixel.y);
-            let e2 = (eu * eu + ev * ev) / (maat * maat);
-            let gewicht = if *dichtbij { zwaarder } else { 1.0 } * g.gelijkenis * g.gelijkenis / ((1.0 + e2) * (1.0 + e2));
+        let naar = kijk.draaiing.transpose();
+        let brandpunt = half_h / kijk.half;
+        let pos = kijk.positie;
+        let inv_maat2 = 1.0 / (maat * maat);
+        for (g, &dicht) in gezien.iter().zip(&dichtbij) {
+            let Some((afgeleide, u, v)) = afgeleiden_met(g.plek, &naar, pos, brandpunt, vrij) else { continue };
+            let (eu, ev) = (half_b + u - g.pixel.x, half_h + v - g.pixel.y);
+            let e2 = (eu * eu + ev * ev) * inv_maat2;
+            let inv = 1.0 / (1.0 + e2);
+            let gewicht = if dicht { zwaarder } else { 1.0 } * g.gelijkenis * g.gelijkenis * inv * inv;
             for i in 0..vrij {
-                r[i] -= gewicht * (afgeleide[i][0] * eu + afgeleide[i][1] * ev);
-                for j in 0..vrij {
-                    a[i][j] += gewicht * (afgeleide[i][0] * afgeleide[j][0] + afgeleide[i][1] * afgeleide[j][1]);
+                let (di0, di1) = (afgeleide[i][0], afgeleide[i][1]);
+                let wdi0 = gewicht * di0;
+                let wdi1 = gewicht * di1;
+                r[i] -= wdi0 * eu + wdi1 * ev;
+                for j in i..vrij {
+                    a[i][j] += wdi0 * afgeleide[j][0] + wdi1 * afgeleide[j][1];
                 }
             }
         }
-        for (i, rij) in a.iter_mut().enumerate().take(vrij) {
+        // `a` is symmetrisch: spiegel de bovendriehoek naar onder.
+        for i in 0..vrij {
+            for j in i + 1..vrij {
+                a[j][i] = a[i][j];
+            }
             // zonder houvast blijft een richting staan waar hij was
-            rij[i] += if i >= 4 { 40.0 } else { 1e-3 };
+            a[i][i] += if i >= 4 { 40.0 } else { 1e-3 };
         }
         if verwacht && vrij == N {
             // inzoomen en naar voren rijden lijken op elkaar. Een camera doet geen van beide met een
@@ -89,7 +136,7 @@ pub fn los_op(gezien: &[Gezien], begin: &Kijk, statief: DVec3, opstelling: Opste
             let zoom = (kijk.half / begin.half).ln();
             a[3][3] += ZOOM_VAST;
             r[3] -= ZOOM_VAST * zoom;
-            let weg = kijk.draaiing.transpose() * (kijk.positie - begin.positie);
+            let weg = naar * (pos - begin.positie);
             for (k, w) in weg.to_array().into_iter().enumerate() {
                 a[4 + k][4 + k] += PLEK_VAST;
                 r[4 + k] -= PLEK_VAST * w;
@@ -102,22 +149,31 @@ pub fn los_op(gezien: &[Gezien], begin: &Kijk, statief: DVec3, opstelling: Opste
             break;
         }
     }
-    let alle = fouten(&kijk);
+    vul_fouten(&kijk, &mut buf);
+    let max_fout = grens * 2.0;
     // past de tafel niet, dan klopt de plek van de camera niet, hoe goed de wand ook past
-    let tafel = alle.iter().zip(&dichtbij).filter(|(e, d)| **d && **e < grens * 2.0).count();
+    let mut tafel = 0usize;
+    scratch.clear();
+    for (&e, &d) in buf.iter().zip(&dichtbij) {
+        if e < max_fout {
+            scratch.push(e);
+            if d {
+                tafel += 1;
+            }
+        }
+    }
     if keur && opstelling == Opstelling::Rijdt && aantal_dichtbij >= 8 && tafel * 5 < aantal_dichtbij * 2 {
         return None;
     }
-    let binnen: Vec<f64> = alle.iter().copied().filter(|e| *e < grens * 2.0).collect();
-    if binnen.is_empty() || !kijk.positie.is_finite() || !(0.01..3.0).contains(&kijk.half) {
+    if scratch.is_empty() || !kijk.positie.is_finite() || !(0.01..3.0).contains(&kijk.half) {
         return None;
     }
-    let n = binnen.len();
-    let fout = middelste(binnen);
+    let n = scratch.len();
+    let fout = middelste_in_plaats(&mut scratch);
     // zonder vorige beelden moeten de punten zelf zeggen waar de camera staat
     if keur && vrij == N && !verwacht {
-        let passend: Vec<&Gezien> = gezien.iter().zip(&alle).filter(|(_, e)| **e < grens * 2.0).map(|(g, _)| g).collect();
-        if onzekerheid(&passend, &kijk, h)? * fout.max(0.1) > PLEK_ONZEKER {
+        let passend: Vec<&Gezien> = gezien.iter().zip(&buf).filter(|(_, e)| **e < max_fout).map(|(g, _)| g).collect();
+        if onzekerheid(&passend, &kijk, half_h)? * fout.max(0.1) > PLEK_ONZEKER {
             return None;
         }
     }
@@ -126,14 +182,23 @@ pub fn los_op(gezien: &[Gezien], begin: &Kijk, statief: DVec3, opstelling: Opste
 
 /// Hoeveel meter de plek van de camera ernaast kan zitten per pixel fout in de punten. Groot als
 /// alle punten ongeveer even ver weg zijn: dan lijken rijden, draaien en inzoomen op elkaar.
-fn onzekerheid(gezien: &[&Gezien], kijk: &Kijk, h: usize) -> Option<f64> {
+fn onzekerheid(gezien: &[&Gezien], kijk: &Kijk, half_h: f64) -> Option<f64> {
+    let naar = kijk.draaiing.transpose();
+    let brandpunt = half_h / kijk.half;
+    let pos = kijk.positie;
     let mut a = [[0.0f64; N]; N];
     for g in gezien {
-        let (d, _, _) = afgeleiden(g.plek, kijk, h)?;
+        let (d, _, _) = afgeleiden_met(g.plek, &naar, pos, brandpunt, N)?;
         for i in 0..N {
-            for j in 0..N {
-                a[i][j] += d[i][0] * d[j][0] + d[i][1] * d[j][1];
+            let (di0, di1) = (d[i][0], d[i][1]);
+            for j in i..N {
+                a[i][j] += di0 * d[j][0] + di1 * d[j][1];
             }
+        }
+    }
+    for i in 0..N {
+        for j in i + 1..N {
+            a[j][i] = a[i][j];
         }
     }
     let mut som = 0.0;
@@ -146,20 +211,33 @@ fn onzekerheid(gezien: &[&Gezien], kijk: &Kijk, h: usize) -> Option<f64> {
 }
 
 /// Hoe een punt in beeld verschuift per stap van [`verschuif`], en waar het staat vanaf het midden.
-fn afgeleiden(plek: DVec3, kijk: &Kijk, h: usize) -> Option<([[f64; 2]; N], f64, f64)> {
-    let brandpunt = h as f64 / 2.0 / kijk.half;
-    let c = kijk.draaiing.transpose() * (plek - kijk.positie);
+#[inline]
+fn afgeleiden_met(plek: DVec3, naar: &DMat3, pos: DVec3, brandpunt: f64, vrij: usize) -> Option<([[f64; 2]; N], f64, f64)> {
+    let c = *naar * (plek - pos);
     if c.z > -0.05 {
         return None;
     }
-    let (u, v) = (-brandpunt * c.x / c.z, brandpunt * c.y / c.z);
+    let inv_z = 1.0 / c.z;
+    let fz = brandpunt * inv_z;
+    let cx_iz = c.x * inv_z;
+    let cy_iz = c.y * inv_z;
+    let (u, v) = (-brandpunt * cx_iz, brandpunt * cy_iz);
     let mut uit = [[0.0; 2]; N];
-    for (k, as_) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
-        for (i, d) in [(k, -as_.cross(c)), (k + 4, -as_)] {
-            uit[i] = [-brandpunt * (d.x - c.x * d.z / c.z) / c.z, brandpunt * (d.y - c.y * d.z / c.z) / c.z];
-        }
-    }
+    // d = -as × c:
+    //   X: (0, c.z, -c.y)
+    //   Y: (-c.z, 0, c.x)
+    //   Z: (c.y, -c.x, 0)
+    uit[0] = [fz * cx_iz * (-c.y), fz * (c.z + cy_iz * c.y)];
+    uit[1] = [-fz * (-c.z - cx_iz * c.x), fz * (-cy_iz * c.x)];
+    uit[2] = [-fz * c.y, -fz * c.x];
     uit[3] = [-u, -v];
+    if vrij > 4 {
+        // d = -as:
+        //   X: (-1, 0, 0), Y: (0, -1, 0), Z: (0, 0, -1)
+        uit[4] = [fz, 0.0];
+        uit[5] = [0.0, -fz];
+        uit[6] = [-fz * cx_iz, fz * cy_iz];
+    }
     Some((uit, u, v))
 }
 

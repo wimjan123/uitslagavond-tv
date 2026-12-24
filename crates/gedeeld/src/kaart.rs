@@ -93,14 +93,23 @@ pub fn rd_van_kaart([x, z]: [f32; 2]) -> [f64; 2] {
 /// Of een punt binnen deze ringen ligt, met de even-oneven-regel: een gat telt als buiten, een
 /// eiland in een gat weer als binnen. De ringen hoeven niet gesloten te zijn.
 pub fn binnen_ringen(p: [f64; 2], ringen: &[Vec<[f64; 2]>]) -> bool {
+    binnen_ringen_iter(p, ringen.iter().map(Vec::as_slice))
+}
+
+#[inline]
+fn binnen_ringen_iter<'a>(p: [f64; 2], ringen: impl Iterator<Item = &'a [[f64; 2]]>) -> bool {
     let mut binnen = false;
     for ring in ringen {
         let n = ring.len();
-        for i in 0..n {
-            let (a, b) = (ring[i], ring[(i + 1) % n]);
+        if n == 0 {
+            continue;
+        }
+        let mut a = ring[n - 1];
+        for &b in ring {
             if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
                 binnen = !binnen;
             }
+            a = b;
         }
     }
     binnen
@@ -110,13 +119,8 @@ pub fn binnen_ringen(p: [f64; 2], ringen: &[Vec<[f64; 2]>]) -> bool {
 struct Gemeentevlak {
     provincie: Onderdeel,
     bbox: [f64; 4],
-    /// Per vlak de buitenring en de gaten.
-    vlakken: Vec<Vec<Vec<[f64; 2]>>>,
-}
-
-#[derive(Deserialize)]
-struct VlakkenBestand {
-    gemeenten: Vec<GemeenteBron>,
+    /// Per vlak de buitenring en de gaten, zonder overbodige Vec-capaciteit.
+    vlakken: Box<[Box<[Box<[[f64; 2]]>]>]>,
 }
 
 #[derive(Deserialize)]
@@ -131,25 +135,89 @@ struct RingenBron {
     ringen: Vec<Vec<[f64; 2]>>,
 }
 
-/// De Provincie onder een RD-punt (meter), of `None` op zee, open water of buiten Nederland. Hij
-/// vergelijkt eerst met de begrenzing van elke gemeente en dan met haar detailringen, inclusief
-/// de gaten (zoals de enclaves van Baarle-Nassau). Voor de aanraking van de Videowand.
-pub fn provincie_op(rd: [f64; 2]) -> Option<Onderdeel> {
-    static VLAKKEN: LazyLock<Vec<Gemeentevlak>> = LazyLock::new(|| {
-        let b: VlakkenBestand = serde_json::from_str(KAARTBESTAND).expect("ingebouwd kaartbestand");
-        b.gemeenten
+#[derive(Deserialize)]
+struct ProvincieGeheelBron {
+    code: Onderdeel,
+    naam: String,
+    bbox: [f64; 4],
+    #[serde(default)]
+    labelpunt: [f64; 2],
+    svg_pad: String,
+}
+
+#[derive(Deserialize)]
+struct KaartGeheelBron {
+    bbox: [f64; 4],
+    svg_view_box: [f64; 4],
+    provincies: Vec<ProvincieGeheelBron>,
+    gemeenten: Vec<GemeenteBron>,
+}
+
+struct Kaartgeheel {
+    indeling: Kaartindeling,
+    svg: Svgkaart,
+    vlakken: Box<[Gemeentevlak]>,
+}
+
+/// Parset het ingebouwde kaartbestand (7,8 MB) één keer voor indeling, SVG-kaart en gemeentegrenzen.
+fn geheel() -> &'static Kaartgeheel {
+    static GEHEEL: LazyLock<Kaartgeheel> = LazyLock::new(|| {
+        let b: KaartGeheelBron = serde_json::from_str(KAARTBESTAND).expect("ingebouwd kaartbestand");
+        let mut kaders = Vec::with_capacity(b.provincies.len());
+        let mut svg_provincies = Vec::with_capacity(b.provincies.len());
+        for p in b.provincies {
+            kaders.push(Provinciekader {
+                code: p.code,
+                naam: p.naam.clone(),
+                bbox: p.bbox,
+                labelpunt: p.labelpunt,
+            });
+            svg_provincies.push(Svgprovincie {
+                code: p.code,
+                naam: p.naam,
+                pad: p.svg_pad,
+                labelpunt: [p.labelpunt[0], -p.labelpunt[1]],
+            });
+        }
+        let vlakken: Box<[Gemeentevlak]> = b
+            .gemeenten
             .into_iter()
             .map(|g| Gemeentevlak {
                 provincie: g.provincie,
                 bbox: g.bbox,
-                vlakken: g.polygonen.into_iter().map(|p| p.ringen).collect(),
+                vlakken: g
+                    .polygonen
+                    .into_iter()
+                    .map(|p| {
+                        p.ringen
+                            .into_iter()
+                            .map(Vec::into_boxed_slice)
+                            .collect::<Vec<_>>()
+                            .into_boxed_slice()
+                    })
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
             })
-            .collect()
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        Kaartgeheel {
+            indeling: Kaartindeling { bbox: b.bbox, provincies: kaders },
+            svg: Svgkaart { view_box: b.svg_view_box, provincies: svg_provincies },
+            vlakken,
+        }
     });
-    VLAKKEN
+    &GEHEEL
+}
+
+/// De Provincie onder een RD-punt (meter), of `None` op zee, open water of buiten Nederland. Hij
+/// vergelijkt eerst met de begrenzing van elke gemeente en dan met haar detailringen, inclusief
+/// de gaten (zoals de enclaves van Baarle-Nassau). Voor de aanraking van de Videowand.
+pub fn provincie_op(rd: [f64; 2]) -> Option<Onderdeel> {
+    geheel()
+        .vlakken
         .iter()
         .filter(|g| rd[0] >= g.bbox[0] && rd[0] <= g.bbox[2] && rd[1] >= g.bbox[1] && rd[1] <= g.bbox[3])
-        .find(|g| g.vlakken.iter().any(|ringen| binnen_ringen(rd, ringen)))
+        .find(|g| g.vlakken.iter().any(|ringen| binnen_ringen_iter(rd, ringen.iter().map(|r| r.as_ref()))))
         .map(|g| g.provincie)
 }
 
@@ -221,8 +289,7 @@ impl Svgkaart {
 
 /// De SVG-kaart van het ingebouwde kaartbestand.
 pub fn svgkaart() -> &'static Svgkaart {
-    static SVG: LazyLock<Svgkaart> = LazyLock::new(|| Svgkaart::uit_json(KAARTBESTAND).expect("ingebouwd kaartbestand"));
-    &SVG
+    &geheel().svg
 }
 
 impl Kaartindeling {
@@ -233,10 +300,7 @@ impl Kaartindeling {
 
 /// De indeling van het ingebouwde kaartbestand.
 pub fn indeling() -> &'static Kaartindeling {
-    static INDELING: LazyLock<Kaartindeling> = LazyLock::new(|| {
-        Kaartindeling::uit_json(KAARTBESTAND).expect("ingebouwd kaartbestand")
-    });
-    &INDELING
+    &geheel().indeling
 }
 
 /// De 14 vaste Kaart-Standpunten uit het ingebouwde kaartbestand.

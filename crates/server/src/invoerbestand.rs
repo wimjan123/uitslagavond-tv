@@ -23,7 +23,7 @@ pub(crate) fn volg(g: Arc<Gedeeld>, pad: PathBuf) {
     volg_bestanden(g, pad, true, move |naam, inhoud| {
         let invoer = Invoer::uit_json(inhoud);
         // Na een herstart staat dit bestand al in de Stand, met wat de Regie daarna veranderde.
-        if gedeeld.uitzending.borrow().stand.cijfers.al_gelezen(naam, &invoer) {
+        if gedeeld.uitzending.borrow().stand.stand.cijfers.al_gelezen(naam, &invoer) {
             return Ok(None);
         }
         let afzender = Afzender::Invoerbestand { pad: naam.into() };
@@ -49,19 +49,45 @@ pub(crate) fn volg_stoelenplan(g: Arc<Gedeeld>, pad: PathBuf) {
 #[derive(Default)]
 struct GevolgdBestand {
     verwerkt: Option<Vec<u8>>,
+    verwerkt_meta: Option<(u64, std::time::SystemTime)>,
     kandidaat: Option<Vec<u8>>,
     ontbrak: bool,
 }
 
 impl GevolgdBestand {
     async fn lees_wijziging(&mut self, pad: &Path) -> Option<&[u8]> {
+        // Sla schijfleesacties over als lengte en wijzigingstijd onveranderd en ruim in het verleden zijn.
+        let meta = match tokio::fs::metadata(pad).await {
+            Ok(m) => {
+                let sig = m.modified().ok().map(|t| (m.len(), t));
+                if self.kandidaat.is_none()
+                    && let Some((len, modified)) = sig
+                    && self.verwerkt_meta == Some((len, modified))
+                    && modified.elapsed().is_ok_and(|d| d > Duration::from_secs(2))
+                {
+                    return None;
+                }
+                sig
+            }
+            Err(e) => {
+                self.kandidaat = None;
+                self.verwerkt_meta = None;
+                if !self.ontbrak {
+                    tracing::warn!("{} niet te lezen: {e}", pad.display());
+                    self.ontbrak = true;
+                }
+                return None;
+            }
+        };
         match tokio::fs::read(pad).await {
             Ok(inhoud) => {
                 self.ontbrak = false;
                 if self.verwerkt.as_ref() == Some(&inhoud) {
                     self.kandidaat = None;
+                    self.verwerkt_meta = meta;
                 } else if self.kandidaat.as_ref() == Some(&inhoud) {
                     self.verwerkt = self.kandidaat.take();
+                    self.verwerkt_meta = meta;
                     return self.verwerkt.as_deref();
                 } else {
                     self.kandidaat = Some(inhoud);
@@ -69,6 +95,7 @@ impl GevolgdBestand {
             }
             Err(e) => {
                 self.kandidaat = None;
+                self.verwerkt_meta = None;
                 if !self.ontbrak {
                     tracing::warn!("{} niet te lezen: {e}", pad.display());
                     self.ontbrak = true;
