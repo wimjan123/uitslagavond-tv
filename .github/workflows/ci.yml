@@ -23,17 +23,45 @@ jobs:
     env:
       # De gewone tests hebben geen geoptimaliseerde werkruimte nodig.
       CARGO_PROFILE_TEST_OPT_LEVEL: "0"
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Systeembibliotheken voor Bevy en de gamepad
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libudev-dev
+        with:
+          fetch-depth: 2
+      - run: python3 -B scripts/test-ci-wijzigingen.py
+      - name: Bepaal of Rust-tests nodig zijn
+        id: wijziging
+        env:
+          BASIS: ${{ github.event.pull_request.base.sha || github.event.before }}
+          VOLLEDIG: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          if [[ "$VOLLEDIG" == true ]]; then
+            draaien=true
+          else
+            if [[ "$BASIS" =~ [1-9a-f] ]] && ! git cat-file -e "$BASIS^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$BASIS"
+            fi
+            draaien=$(python3 -B scripts/ci-wijzigingen.py --basis "$BASIS" rust)
+          fi
+          echo "draaien=$draaien" >> "$GITHUB_OUTPUT"
+          echo "Rust-tests: $([[ "$draaien" == true ]] && echo uitvoeren || echo 'overgeslagen (geen Rust-wijzigingen)')" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Systeembibliotheken voor Bevy, gamepad en mold
+        if: steps.wijziging.outputs.draaien == 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libudev-dev mold
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.wijziging.outputs.draaien == 'true'
       - uses: Swatinem/rust-cache@v2
+        if: steps.wijziging.outputs.draaien == 'true'
+        with:
+          shared-key: "linux-rust-mold"
       - name: Test de Stand en de server
+        if: steps.wijziging.outputs.draaien == 'true'
         run: cargo test --locked -p gedeeld -p server
-      - run: cargo test --workspace --locked --exclude gedeeld --exclude server
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: cargo test --workspace --locked --exclude gedeeld --exclude server
       - name: TypeScript-typen zijn bijgewerkt
+        if: steps.wijziging.outputs.draaien == 'true'
         run: |
           git status --porcelain dashboard/src/typen
           test -z "$(git status --porcelain dashboard/src/typen)" || {
@@ -49,27 +77,74 @@ jobs:
         working-directory: dashboard
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Bepaal of dashboard-controle nodig is
+        id: wijziging
+        working-directory: .
+        env:
+          BASIS: ${{ github.event.pull_request.base.sha || github.event.before }}
+          VOLLEDIG: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          if [[ "$VOLLEDIG" == true ]]; then
+            draaien=true
+          else
+            if [[ "$BASIS" =~ [1-9a-f] ]] && ! git cat-file -e "$BASIS^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$BASIS"
+            fi
+            draaien=$(python3 -B scripts/ci-wijzigingen.py --basis "$BASIS" dashboard)
+          fi
+          echo "draaien=$draaien" >> "$GITHUB_OUTPUT"
+          echo "Dashboard-typecheck: $([[ "$draaien" == true ]] && echo uitvoeren || echo 'overgeslagen (geen dashboard-wijzigingen)')" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@v5
+        if: steps.wijziging.outputs.draaien == 'true'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: npm ci
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: npm run typecheck
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: npm test
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: npm run build
 
   kaartbestand:
     name: RD-kaartbestand 2027
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Bepaal of kaart- en invoertests nodig zijn
+        id: wijziging
+        env:
+          BASIS: ${{ github.event.pull_request.base.sha || github.event.before }}
+          VOLLEDIG: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          if [[ "$VOLLEDIG" == true ]]; then
+            draaien=true
+          else
+            if [[ "$BASIS" =~ [1-9a-f] ]] && ! git cat-file -e "$BASIS^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$BASIS"
+            fi
+            draaien=$(python3 -B scripts/ci-wijzigingen.py --basis "$BASIS" kaartbestand)
+          fi
+          echo "draaien=$draaien" >> "$GITHUB_OUTPUT"
+          echo "RD-kaartbestand 2027: $([[ "$draaien" == true ]] && echo uitvoeren || echo 'overgeslagen (geen kaart- of invoerwijzigingen)')" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uv run --script scripts/test-kaartbestand.py
-      - run: uv run --script scripts/test-kiesraad-naar-invoer.py
+        if: steps.wijziging.outputs.draaien == 'true'
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: uv run --script scripts/test-kaartbestand.py
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: uv run --script scripts/test-kiesraad-naar-invoer.py
 
   renderer-beeld:
     name: Renderer-beeld
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -94,13 +169,15 @@ jobs:
           fi
           echo "groepen=$groepen" >> "$GITHUB_OUTPUT"
           echo "Beeldproeven: ${groepen:-geen wijzigingen aan het tv-beeld}" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Software-Vulkan en systeembibliotheken
+      - name: Software-Vulkan, systeembibliotheken en mold
         if: steps.beeld.outputs.groepen != ''
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libwayland-dev libxkbcommon-dev libudev-dev jq
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libwayland-dev libxkbcommon-dev libudev-dev jq mold
       - uses: dtolnay/rust-toolchain@stable
         if: steps.beeld.outputs.groepen != ''
       - uses: Swatinem/rust-cache@v2
         if: steps.beeld.outputs.groepen != ''
+        with:
+          shared-key: "linux-rust-mold"
       - name: Teken de gekozen beelden met lavapipe
         if: steps.beeld.outputs.groepen != ''
         env:
@@ -132,6 +209,30 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Bepaal of Windows-build nodig is
+        id: wijziging
+        shell: bash
+        env:
+          BASIS: ${{ github.event.before }}
+          VOLLEDIG: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          if [[ "$VOLLEDIG" == true ]]; then
+            draaien=true
+          else
+            if [[ "$BASIS" =~ [1-9a-f] ]] && ! git cat-file -e "$BASIS^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$BASIS"
+            fi
+            draaien=$(python -B scripts/ci-wijzigingen.py --basis "$BASIS" rust)
+          fi
+          echo "draaien=$draaien" >> "$GITHUB_OUTPUT"
+          echo "Windows-build: $([[ "$draaien" == true ]] && echo uitvoeren || echo 'overgeslagen (geen Rust-wijzigingen)')" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.wijziging.outputs.draaien == 'true'
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --locked -p server -p renderer
+        if: steps.wijziging.outputs.draaien == 'true'
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: cargo build --locked -p server
+      - if: steps.wijziging.outputs.draaien == 'true'
+        run: cargo build --locked -p renderer
