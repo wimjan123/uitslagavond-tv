@@ -335,15 +335,13 @@ pub struct Paneelregel {
     pub partij: Partij,
     /// De Zetels, ook bij winst en verlies.
     pub getal: u16,
-    /// Hoe hoog de staaf op het podium is: de Zetels, of hoeveel er gewonnen of verloren zijn.
-    pub maat: u16,
     /// Wat er naast het logo staat: de Zetels, of "+3" en "−2".
     pub tekst: String,
 }
 
 impl Paneelregel {
     fn zetels(partij: Partij, getal: u16) -> Self {
-        Self { partij, getal, maat: getal, tekst: getal.to_string() }
+        Self { partij, getal, tekst: getal.to_string() }
     }
 
     fn verschil(partij: Partij, getal: u16, verschil: i32) -> Self {
@@ -352,7 +350,7 @@ impl Paneelregel {
             v if v > 0 => format!("+{v}"),
             v => format!("−{}", v.unsigned_abs()),
         };
-        Self { partij, getal, maat: verschil.unsigned_abs() as u16, tekst }
+        Self { partij, getal, tekst }
     }
 
     /// Alle Partijen die er niet bij staan, samen.

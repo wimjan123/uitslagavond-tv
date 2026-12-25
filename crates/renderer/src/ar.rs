@@ -1233,7 +1233,7 @@ fn bouw_podiumtekst(
     for (r, cel) in regels.iter().zip(cellen) {
         maak_logo(commands, bestanden, beelden, cel, 124.0 * s, &r.partij, s * 1.1, stijl);
         let kleur: Kleur = r.partij.kleur.parse().unwrap_or(gedeeld::sjabloon::GRIJS);
-        let getal = tekst(commands, bestanden, cel, &stijl.lettertypes.cijfers, 122.0 * s, crate::blokken::leesbaar_op(kleur));
+        let getal = tekst(commands, bestanden, cel, &stijl.lettertypes.cijfers, if r.tekst.chars().count() > 2 { 88.0 } else { 122.0 } * s, crate::blokken::leesbaar_op(kleur));
         commands.entity(getal).insert(Text::new(r.tekst.clone()));
     }
 }

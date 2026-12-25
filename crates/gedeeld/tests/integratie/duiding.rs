@@ -155,7 +155,7 @@ fn elk_ar_beeld_heeft_tekst_met_de_cijfers_van_nu() {
     assert_eq!(v.kop, "Noord-Holland");
     let regels = p.0.cijfers.winst_en_verlies(&p.0.cijfers.hoogste_set(Onderdeel::PV27).unwrap().id).unwrap();
     for r in &v.regels {
-        assert!(r.maat > 0, "zonder verschil geen staaf");
+        assert_ne!(r.tekst, "0", "zonder verschil geen staaf");
         let hoort = regels.iter().find(|q| q.partij == r.partij.sleutel).unwrap().verschil;
         assert_eq!(r.tekst.replace('−', "-").trim_start_matches('+').parse::<i32>().unwrap(), hoort);
     }

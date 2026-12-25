@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn de_balk_van_het_kabinet_haalt_de_streep_pas_bij_een_meerderheid() {
         let partij = |sleutel: &str| gedeeld::cijfers::Partij { sleutel: sleutel.into(), kleur: "#ff0000".into(), ..Default::default() };
-        let regel = |getal: u16| gedeeld::ar::Paneelregel { partij: partij("p"), getal, maat: getal, tekst: getal.to_string() };
+        let regel = |getal: u16| gedeeld::ar::Paneelregel { partij: partij("p"), getal, tekst: getal.to_string() };
         for (a, b) in [(20, 17), (20, 18)] {
             let zetels = a + b;
             let tekst = Paneeltekst { regels: vec![regel(a), regel(b)], balk: Some(Paneelbalk { zetels, drempel: 38, alle: 75 }), ..Default::default() };

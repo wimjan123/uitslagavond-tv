@@ -192,7 +192,9 @@ impl Staven {
         if regels.is_empty() {
             return Vec::new();
         }
-        let meeste = regels.iter().map(|(_, r)| r.maat).max().unwrap_or(1).max(1);
+        let meeste = regels.iter().map(|(_, r)| r.getal).max().unwrap_or(1).max(1);
+        // bij winst en verlies zegt de hoogte niets: een verliezer hoort niet boven een winnaar uit te steken
+        let gelijk = matches!(ar, Arbeeld::ProvincieVerschil { .. } | Arbeeld::Partijverschil { .. });
         let hoogste = if *ar == Arbeeld::EersteKamerStaven { self.alleen } else { self.hoogste };
         let stap = ((scherm.breedte + self.tussen) / regels.len() as f32).min(self.breedte + self.tussen);
         let links = scherm.plek[0] - stap * (regels.len() - 1) as f32 / 2.0;
@@ -203,7 +205,7 @@ impl Staven {
                 regel,
                 x: links + i as f32 * stap,
                 breedte: stap - self.tussen,
-                hoogte: (hoogste * f32::from(r.maat) / f32::from(meeste)).max(self.laagst),
+                hoogte: if gelijk { hoogste * 0.6 } else { (hoogste * f32::from(r.getal) / f32::from(meeste)).max(self.laagst) },
             })
             .collect()
     }
@@ -318,7 +320,7 @@ mod tests {
     use super::*;
 
     fn tekst(maten: &[u16]) -> Paneeltekst {
-        let regels = maten.iter().map(|&n| gedeeld::ar::Paneelregel { partij: Default::default(), getal: n, maat: n, tekst: n.to_string() }).collect();
+        let regels = maten.iter().map(|&n| gedeeld::ar::Paneelregel { partij: Default::default(), getal: n, tekst: n.to_string() }).collect();
         Paneeltekst { regels, ..Default::default() }
     }
 
