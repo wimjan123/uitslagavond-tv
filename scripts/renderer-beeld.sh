@@ -3,7 +3,7 @@
 # server starten, via HTTP een Titelkaart klaarzetten en tonen, de Renderer (rol Ether) laten tekenen
 # en het beeld opslaan.
 #
-#   scripts/renderer-beeld.sh [uitmap]        (bouw eerst: cargo build -p server -p renderer)
+#   scripts/renderer-beeld.sh [uitmap]        (bouw eerst: cargo build -p server && cargo build -p renderer)
 #
 # Zonder GPU (zoals in CI) werkt het met software-Vulkan (lavapipe uit mesa-vulkan-drivers).
 set -euo pipefail

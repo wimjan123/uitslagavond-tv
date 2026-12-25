@@ -101,7 +101,10 @@ def draai(selectie, release):
     os.environ["UITSLAGAVOND_BEWIJS"] = str(bewijs)
     if "volledig" in selectie or "keten" in selectie:
         if not release:  # Het pakketscript heeft beide programma's al gebouwd.
-            subprocess.run(["cargo", "build", "--locked", "-p", "server", "-p", "renderer"], check=True)
+            # Bouw server en renderer apart: samen in één opdracht zet cargo extra features aan op
+            # gedeelde crates, waardoor `cargo test -p renderer` hierna heel Bevy opnieuw bouwt.
+            subprocess.run(["cargo", "build", "--locked", "-p", "server"], check=True)
+            subprocess.run(["cargo", "build", "--locked", "-p", "renderer"], check=True)
         subprocess.run(["scripts/renderer-beeld.sh", str(bewijs)], check=True)
     if set(selectie) == {"keten"}:
         return
