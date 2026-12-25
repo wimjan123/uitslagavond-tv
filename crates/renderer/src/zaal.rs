@@ -390,6 +390,178 @@ fn stoel_uit_naam(naam: &str) -> Option<Stoel> {
     stoel.index().map(|_| stoel)
 }
 
+/// Maximale afstand tot het groepsmidden waarbij gelijke gebakken lampen samengaan.
+const LAMP_BUNDEL_STRAAL: f32 = 2.2;
+/// Maximaal hoogteverschil binnen één gebundelde lampgroep (houdt plafondlagen gescheiden).
+const LAMP_HOOGTE_MARGE: f32 = 0.6;
+/// Onder deze verlichtingssterkte (in lux) draagt een gebakken lamp niet merkbaar meer bij.
+const LAMP_DREMPEL_LUX: f32 = 0.25;
+/// Kleinste bereik van een gebakken lamp in meter.
+const LAMP_MIN_BEREIK: f32 = 2.5;
+
+#[derive(Debug, Clone)]
+struct GebakkenLamp {
+    punt: bool,
+    vlak: bool,
+    positie: Vec3,
+    richting: Vec3,
+    lumen: f32,
+    kleur: [f32; 3],
+    kegel: f32,
+    zacht: f32,
+    straal: f32,
+    bereik: f32,
+}
+
+fn is_puntlamp(l: &Lamp) -> bool {
+    l.soort == "POINT" || l.kegel >= 3.0
+}
+
+fn kleur_dichtbij(a: [f32; 3], b: [f32; 3]) -> bool {
+    (a[0] - b[0]).abs() <= 0.05 && (a[1] - b[1]).abs() <= 0.05 && (a[2] - b[2]).abs() <= 0.05
+}
+
+fn lamp_bereik(max_lumen: f32, spreiding: f32, max_bereik: f32) -> f32 {
+    let basis = (max_lumen.max(0.0) / (4.0 * std::f32::consts::PI * LAMP_DREMPEL_LUX)).sqrt();
+    (basis + spreiding).clamp(LAMP_MIN_BEREIK, max_bereik)
+}
+
+/// Bundelt nabije gelijke gebakken lampen (`live == false`) en beperkt hun bereik naar hun
+/// lichtsterkte. Live lampen blijven ongemoeid (die handelt `laad` direct af).
+fn bundel_gebakken_lampen(lampen: &[Lamp], max_bereik: f32) -> Vec<GebakkenLamp> {
+    let mut indices: Vec<usize> = lampen
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.live && l.lumen > 0.0)
+        .map(|(i, _)| i)
+        .collect();
+    // Deterministische volgorde zodat bundeling niet afhangt van de volgorde in licht.json.
+    indices.sort_by(|&a, &b| {
+        let (la, lb) = (&lampen[a], &lampen[b]);
+        la.soort
+            .cmp(&lb.soort)
+            .then_with(|| la.positie[1].total_cmp(&lb.positie[1]))
+            .then_with(|| la.positie[0].total_cmp(&lb.positie[0]))
+            .then_with(|| la.positie[2].total_cmp(&lb.positie[2]))
+    });
+
+    struct Groep {
+        leden: Vec<usize>,
+        som_pos: Vec3,
+    }
+
+    let mut groepen: Vec<Groep> = Vec::new();
+    for idx in indices {
+        let l = &lampen[idx];
+        let pos = Vec3::from(l.positie);
+        let dir = Vec3::from(l.richting).normalize_or(Vec3::NEG_Y);
+        let punt = is_puntlamp(l);
+        let vlak = l.soort == "AREA";
+
+        let mut beste: Option<(usize, f32)> = None;
+        for (gi, g) in groepen.iter().enumerate() {
+            let kern = &lampen[g.leden[0]];
+            if is_puntlamp(kern) != punt || (kern.soort == "AREA") != vlak {
+                continue;
+            }
+            if !kleur_dichtbij(kern.kleur, l.kleur) {
+                continue;
+            }
+            if (kern.positie[1] - l.positie[1]).abs() > LAMP_HOOGTE_MARGE {
+                continue;
+            }
+            if !punt {
+                if (kern.kegel - l.kegel).abs() > 0.25 || (kern.zacht - l.zacht).abs() > 0.15 {
+                    continue;
+                }
+                let kern_dir = Vec3::from(kern.richting).normalize_or(Vec3::NEG_Y);
+                if kern_dir.dot(dir) < 0.95 {
+                    continue;
+                }
+            }
+            let midden = g.som_pos / g.leden.len() as f32;
+            let afstand = pos.distance(midden);
+            if afstand <= LAMP_BUNDEL_STRAAL
+                && beste.is_none_or(|(_, beste_afstand)| afstand < beste_afstand)
+            {
+                beste = Some((gi, afstand));
+            }
+        }
+
+        if let Some((gi, _)) = beste {
+            groepen[gi].leden.push(idx);
+            groepen[gi].som_pos += pos;
+        } else {
+            groepen.push(Groep { leden: vec![idx], som_pos: pos });
+        }
+    }
+
+    groepen
+        .into_iter()
+        .map(|g| {
+            let kern = &lampen[g.leden[0]];
+            let punt = is_puntlamp(kern);
+            let vlak = kern.soort == "AREA";
+            let mut totaal_lumen = 0.0_f32;
+            let mut max_lumen = 0.0_f32;
+            let mut pos = Vec3::ZERO;
+            let mut dir = Vec3::ZERO;
+            let mut kleur = [0.0_f32; 3];
+            let mut kegel = 0.0_f32;
+            let mut zacht = 0.0_f32;
+
+            for &i in &g.leden {
+                let l = &lampen[i];
+                let w = l.lumen;
+                totaal_lumen += w;
+                max_lumen = max_lumen.max(w);
+                pos += Vec3::from(l.positie) * w;
+                dir += Vec3::from(l.richting).normalize_or(Vec3::NEG_Y) * w;
+                for c in 0..3 {
+                    kleur[c] += l.kleur[c] * w;
+                }
+                kegel += l.kegel * w;
+                zacht += l.zacht * w;
+            }
+            pos /= totaal_lumen;
+            let richting = dir.normalize_or(Vec3::NEG_Y);
+            for c in &mut kleur {
+                *c /= totaal_lumen;
+            }
+            kegel /= totaal_lumen;
+            zacht /= totaal_lumen;
+
+            let spreiding = g
+                .leden
+                .iter()
+                .map(|&i| Vec3::from(lampen[i].positie).distance(pos))
+                .fold(0.0_f32, f32::max);
+            let meervoud = g.leden.len() > 1;
+            let straal = if vlak && !punt { VLAK_LICHT_STRAAL } else { 0.0 };
+            let kegel = if !punt && meervoud {
+                let half = (kegel / 2.0).min(1.5);
+                ((half.tan() + spreiding * 0.12).atan().min(1.5)) * 2.0
+            } else {
+                kegel
+            };
+            let zacht = if vlak { 1.0 } else { zacht };
+
+            GebakkenLamp {
+                punt,
+                vlak,
+                positie: pos,
+                richting,
+                lumen: totaal_lumen,
+                kleur,
+                kegel,
+                zacht,
+                straal,
+                bereik: lamp_bereik(max_lumen, spreiding, max_bereik),
+            }
+        })
+        .collect()
+}
+
 fn laad(
     profiel: Res<Profiel>,
     mut commands: Commands,
@@ -417,48 +589,55 @@ fn laad(
         );
     }
 
-    for l in &lampen {
+    for l in lampen.iter().filter(|l| l.live) {
         let positie = Vec3::from(l.positie);
         let kleur = Color::linear_rgb(l.kleur[0], l.kleur[1], l.kleur[2]);
-        if l.live {
-            // Daglicht door het glas (alleen een oudere Zaal; de nieuwe heeft het in de bak): van
-            // boven, iets schuin, met schaduw van de Stoelen.
-            commands.spawn((
-                DirectionalLight {
-                    color: kleur,
-                    illuminance: crate::beeld::BEELD.daglicht_lux,
-                    shadow_maps_enabled: true,
-                    affects_lightmapped_mesh_diffuse: true,
-                    ..default()
-                },
-                Transform::from_translation(positie)
-                    .looking_to(Vec3::new(0.12, -1.0, 0.18), Vec3::Z),
-                CascadeShadowConfigBuilder {
-                    num_cascades: 3,
-                    minimum_distance: 0.1,
-                    first_cascade_far_bound: 12.0,
-                    maximum_distance: 45.0,
-                    overlap_proportion: 0.2,
-                }
-                .build(),
-            ));
-            continue;
-        }
-        // De andere lampen zitten in de bak. Hier verlichten ze alleen wat niet gebakken is,
-        // zonder schaduw; op de gebakken vlakken geven ze alleen glans.
-        let richting = Vec3::from(l.richting).normalize_or(Vec3::NEG_Y);
-        let boven = if richting.y.abs() > 0.99 {
+        // Daglicht door het glas (alleen een oudere Zaal; de nieuwe heeft het in de bak): van
+        // boven, iets schuin, met schaduw van de Stoelen.
+        commands.spawn((
+            DirectionalLight {
+                color: kleur,
+                illuminance: crate::beeld::BEELD.daglicht_lux,
+                shadow_maps_enabled: true,
+                affects_lightmapped_mesh_diffuse: true,
+                ..default()
+            },
+            Transform::from_translation(positie)
+                .looking_to(Vec3::new(0.12, -1.0, 0.18), Vec3::Z),
+            CascadeShadowConfigBuilder {
+                num_cascades: 3,
+                minimum_distance: 0.1,
+                first_cascade_far_bound: 12.0,
+                maximum_distance: 45.0,
+                overlap_proportion: 0.2,
+            }
+            .build(),
+        ));
+    }
+
+    // De andere lampen zitten in de bak. Hier verlichten ze alleen wat niet gebakken is, zonder
+    // schaduw; op de gebakken vlakken geven ze alleen glans. Nabije gelijke lampen gaan samen en
+    // zwakkere lampen krijgen een korter bereik zodat de GPU veel minder lampen per pixel rekent.
+    let aantal_gebakken = lampen.iter().filter(|l| !l.live).count();
+    let gebundeld = bundel_gebakken_lampen(&lampen, crate::beeld::BEELD.lamp_bereik);
+    if aantal_gebakken != gebundeld.len() {
+        info!("gebakken lampen gebundeld: {aantal_gebakken} -> {}", gebundeld.len());
+    }
+    for l in &gebundeld {
+        let kleur = Color::linear_rgb(l.kleur[0], l.kleur[1], l.kleur[2]);
+        let boven = if l.richting.y.abs() > 0.99 {
             Vec3::Z
         } else {
             Vec3::Y
         };
-        let plek = Transform::from_translation(positie).looking_to(richting, boven);
-        if l.soort == "POINT" || l.kegel >= 3.0 {
+        let plek = Transform::from_translation(l.positie).looking_to(l.richting, boven);
+        if l.punt {
             commands.spawn((
                 PointLight {
                     color: kleur,
                     intensity: l.lumen,
-                    range: crate::beeld::BEELD.lamp_bereik,
+                    range: l.bereik,
+                    radius: l.straal,
                     shadow_maps_enabled: false,
                     affects_lightmapped_mesh_diffuse: false,
                     ..default()
@@ -471,14 +650,13 @@ fn laad(
             // bak, maar als één spot gaf het een glanskegel met een harde rand: een lichte vlek met
             // een gebogen rand op de voorwand. Daarom valt zijn glans vanaf het midden geleidelijk
             // af, en is de bron zo groot dat de glans breed en zacht is.
-            let vlak = l.soort == "AREA";
-            let zacht = if vlak { 1.0 } else { l.zacht };
+            let zacht = if l.vlak { 1.0 } else { l.zacht };
             commands.spawn((
                 SpotLight {
                     color: kleur,
                     intensity: l.lumen,
-                    range: crate::beeld::BEELD.lamp_bereik,
-                    radius: if vlak { VLAK_LICHT_STRAAL } else { 0.0 },
+                    range: l.bereik,
+                    radius: l.straal,
                     outer_angle: half,
                     inner_angle: half * (1.0 - zacht).clamp(0.0, 1.0),
                     shadow_maps_enabled: false,
@@ -3233,6 +3411,69 @@ mod tests {
         if plek.xz().length() > 12.9 {
             assert!(plek.y < 2.71, "onder de tribune: {plek}");
         }
+    }
+
+    #[test]
+    fn gebakken_lampen_worden_ruimtelijk_gebundeld_met_behoud_van_lumen_en_live_licht() {
+        let spot = |x: f32, y: f32, z: f32, lumen: f32| Lamp {
+            soort: "SPOT".into(),
+            positie: [x, y, z],
+            richting: [0.0, -1.0, 0.0],
+            lumen,
+            kleur: [1.0, 0.86, 0.68],
+            kegel: 1.15,
+            zacht: 0.5,
+            live: false,
+        };
+        let lampen = vec![
+            // Drie gelijke plafondspots dicht bij elkaar: gaan samen in één lamp met de totale lumen.
+            spot(0.0, 5.1, 0.0, 260.0),
+            spot(1.1, 5.1, 0.0, 260.0),
+            spot(0.5, 5.1, 1.0, 260.0),
+            // Een verre spot van hetzelfde type blijft apart.
+            spot(9.0, 5.1, 0.0, 260.0),
+            // Een andere plafondlaag (> 0,6 m hoger) blijft apart, ook al ligt hij recht erboven.
+            spot(0.5, 6.2, 0.5, 90.0),
+            // Een zwakke puntlamp krijgt een krap bereik in plaats van 12 m.
+            Lamp {
+                soort: "POINT".into(),
+                positie: [0.0, 2.0, 0.0],
+                richting: [0.0, -1.0, 0.0],
+                lumen: 22.0,
+                kleur: [1.0, 0.96, 0.9],
+                kegel: std::f32::consts::PI,
+                zacht: 0.0,
+                live: false,
+            },
+            // Een groot vlak licht houdt het volledige maximale bereik.
+            Lamp {
+                soort: "AREA".into(),
+                positie: [0.0, 4.1, 5.0],
+                richting: [0.0, -1.0, 0.0],
+                lumen: 2400.0,
+                kleur: [1.0, 0.95, 0.88],
+                kegel: 1.2,
+                zacht: 0.0,
+                live: false,
+            },
+            // Een live lamp hoort niet in de gebakken bundel.
+            Lamp { live: true, ..spot(0.0, 5.1, 0.0, 500.0) },
+        ];
+
+        let uit = bundel_gebakken_lampen(&lampen, 12.0);
+        assert_eq!(uit.len(), 5, "3 nabije spots samen, 4 overige los, live uitgesloten");
+
+        let bundel = uit.iter().find(|l| (l.lumen - 780.0).abs() < 1e-3).expect("gebundelde spots");
+        assert!(!bundel.punt);
+        assert_eq!(bundel.straal, 0.0, "gebundelde spots behouden puntstraal zoals origineel");
+        assert!(bundel.bereik < 11.0 && bundel.bereik > 8.5, "bereik volgt enkele lamp + spreiding: {}", bundel.bereik);
+
+        let zwak = uit.iter().find(|l| l.punt).expect("zwakke puntlamp");
+        assert!(zwak.bereik < 3.0, "zwakke 22 lm lamp krijgt krap bereik: {}", zwak.bereik);
+
+        let groot = uit.iter().find(|l| l.vlak).expect("groot vlak licht");
+        assert_eq!(groot.bereik, 12.0);
+        assert_eq!(groot.straal, VLAK_LICHT_STRAAL);
     }
 }
 
