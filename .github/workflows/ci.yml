@@ -8,9 +8,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Een nieuwe push op een PR stopt de vorige run. Op main draait elke merge zijn eigen run helemaal af: alleen
+# een cache van main is te gebruiken in een PR, en een gestopte run bewaart er geen.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
