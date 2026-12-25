@@ -169,9 +169,9 @@ fn lees_omtrekken() -> Vec<(Onderdeel, Vec<Vec<Vec3>>)> {
         .collect()
 }
 
-/// De vormen van een Provincie voor het AR-paneel: het bovenvlak van al haar gemeenten samen, de
-/// rand, de zijwand en de groeven.
-pub(crate) fn provincievormen() -> Vec<(Onderdeel, [Mesh; 4])> {
+/// De vormen van een Provincie voor AR: het bovenvlak van al haar gemeenten samen, de rand, de zijwand en de
+/// groeven. En het bovenvlak van de buurlanden.
+pub(crate) fn provincievormen() -> (Vec<(Onderdeel, [Mesh; 4])>, Mesh) {
     let provincie_van = gemeente_provincies();
     let mut boven: BTreeMap<Onderdeel, vormen::Vorm> = BTreeMap::new();
     let mut delen = BTreeMap::new();
@@ -187,14 +187,16 @@ pub(crate) fn provincievormen() -> Vec<(Onderdeel, [Mesh; 4])> {
             delen.insert((v.naam.clone(), v.soort as u8), v);
         }
     }
-    Onderdeel::PROVINCIES
+    let buren = delen.remove(&("BUREN".into(), Soort::Boven as u8)).expect("buren in kaartvorm").mesh();
+    let provincies = Onderdeel::PROVINCIES
         .into_iter()
         .map(|p| {
             let mut deel = |s: Soort| delen.remove(&(format!("{p:?}"), s as u8)).expect("vorm in kaartvorm").mesh();
             let [rand, zij, groeven] = [Soort::Rand, Soort::Zij, Soort::Groeven].map(&mut deel);
             (p, [boven.remove(&p).expect("gemeenten in kaartvorm").mesh(), rand, zij, groeven])
         })
-        .collect()
+        .collect();
+    (provincies, buren)
 }
 
 // ======================= kleuren =======================

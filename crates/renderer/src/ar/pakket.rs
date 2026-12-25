@@ -44,9 +44,34 @@ pub struct Pakketstand {
     /// En hoe ver het blad daar vóór het paneel doorloopt, in meter.
     #[serde(default)]
     pub plek_voor: Option<f32>,
-    /// In plaats van het paneel het Podiumbeeld ([`super::podium`]).
+    /// In plaats van het paneel op de tafel het glas en de streepjes van het Podiumbeeld ([`super::podium`]).
     #[serde(default)]
     pub podium: bool,
+}
+
+/// Een ledscherm waar de Renderer iets op zet, naast de ledwand achter de tafel.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Ledvlak {
+    pub rol: Ledrol,
+    /// Het midden, net voor het scherm.
+    pub positie: [f32; 3],
+    /// Hoeveel het om de verticale as gedraaid is, in radialen; 0 kijkt naar voren.
+    pub draai: f32,
+    pub breedte: f32,
+    pub hoogte: f32,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Ledrol {
+    /// Achter de tafel: waar het over gaat.
+    Wand,
+    /// De achterwand links en rechts daarvan: het beeld van de ledwand loopt erop door.
+    Flank,
+    /// Een smal zijpaneel: wie er bovenaan staat.
+    Poster,
+    /// Het staande scherm vooraan: de hele lijst.
+    Scherm,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -54,6 +79,8 @@ pub struct Pakket {
     pub diepte_stap_m: f32,
     pub plek: Plek,
     pub standen: Vec<Pakketstand>,
+    #[serde(default)]
+    pub ledvlakken: Vec<Ledvlak>,
     #[serde(default)]
     pub cameras: Vec<Pakketcamera>,
     #[serde(default)]

@@ -6,6 +6,7 @@ use gedeeld::doorrekening::DOORREKENING;
 use gedeeld::duiding::Duidingsoort;
 use gedeeld::kaart::Wereld;
 use gedeeld::onderdeel::Onderdeel;
+use gedeeld::podiumbeeld::{Bord, Wie};
 use gedeeld::sjabloon::Inhoud;
 use gedeeld::{Graphic, Herkomst, Kaartmodus, Opdracht, Stand, Uitzendmodus, Weigering};
 
@@ -164,7 +165,6 @@ fn elk_ar_beeld_heeft_tekst_met_de_cijfers_van_nu() {
     assert_eq!(p.0.stoelen_op_paneel().len(), 75);
     assert_eq!(kamer.regels.iter().map(|r| r.getal).sum::<u16>(), 75, "elke Stoel hoort bij een regel, met overig");
     assert_eq!((kamer.regels.len(), kamer.regels.last().unwrap().partij.kort.as_str()), (8, "overig"));
-    assert_eq!(kamer.podiumkop, "Eerste Kamer · Prognose");
     let k = t(Arbeeld::Kabinet);
     let balk = k.balk.unwrap();
     assert_eq!(u32::from(balk.zetels), k.regels.iter().map(|r| u32::from(r.getal)).sum::<u32>());
@@ -173,6 +173,67 @@ fn elk_ar_beeld_heeft_tekst_met_de_cijfers_van_nu() {
     let som: u32 = Onderdeel::PROVINCIES.iter().map(|o| p.0.cijfers.hoogste_set(*o).unwrap().zetels_van("vvd")).sum();
     assert_eq!((sterkte.kop.as_str(), sterkte.regels[0].tekst.as_str()), ("VVD", som.to_string().as_str()));
     assert_eq!(t(Arbeeld::Binnen).kop, "12 van 12 binnen");
+}
+
+/// Op een podiumcamera vertelt de hele studio hetzelfde verhaal: de poster, het glas, de streepjes op de
+/// vloer en de lijst op het grote scherm tellen allemaal dezelfde Zetels.
+#[test]
+fn het_podiumbeeld_telt_overal_dezelfde_zetels() {
+    let p = Proef::vol();
+    let beeld = |ar: Arbeeld| p.0.podiumbeeld(&ar);
+    let provincie = Onderdeel::PV27;
+    let set = p.0.cijfers.hoogste_set(provincie).unwrap();
+
+    let b = beeld(Arbeeld::Provincie { provincie });
+    assert_eq!((b.titel.as_str(), b.ring.len() as u32, b.grens), ("Noord-Holland", set.totaal(), None));
+    let Bord::Staven(staven) = &b.bord else { panic!("{:?}", b.bord) };
+    assert!(staven.windows(2).all(|s| s[0].zetels >= s[1].zetels), "de grootste links");
+    assert!(staven.iter().all(|s| s.zetels > 0 && s.verschil.is_some()));
+    let poster = b.poster.unwrap();
+    assert_eq!((&Wie::Partij(poster.partij.unwrap()), poster.getal), (&staven[0].wie, staven[0].zetels.to_string()));
+    assert_eq!(b.lijst[0].getal, staven[0].zetels.to_string());
+    assert_eq!(b.lijst[0].balk, Some(1.0));
+
+    let Bord::Verschil(v) = beeld(Arbeeld::ProvincieVerschil { provincie }).bord else { panic!() };
+    assert!(v.iter().all(|s| s.verschil.is_some_and(|v| v != 0)));
+    assert!(v.windows(2).all(|s| s[0].verschil >= s[1].verschil), "van winst naar verlies");
+    let hoort: i32 = p.0.cijfers.winst_en_verlies(&set.id).unwrap().iter().map(|r| r.verschil).filter(|v| *v < 0).sum();
+    assert_eq!(v.iter().filter_map(|s| s.verschil).filter(|v| *v < 0).sum::<i32>(), hoort, "ook wie alles verloor");
+
+    let kamer = beeld(Arbeeld::EersteKamerZaal);
+    assert_eq!((kamer.ring.len(), kamer.grens), (75, Some(38)));
+    let Bord::Boog { stoelen, partijen } = &kamer.bord else { panic!() };
+    assert_eq!(stoelen.len(), 75);
+    assert_eq!(partijen.iter().map(|r| r.getal).sum::<u16>(), 75);
+    assert!(partijen.len() <= gedeeld::podiumbeeld::STAVEN);
+
+    let k = beeld(Arbeeld::Kabinet);
+    let Bord::Ruiten { partijen, balk } = &k.bord else { panic!() };
+    assert_eq!(k.ring.iter().flatten().count(), usize::from(balk.zetels));
+    assert_eq!((k.ring.len(), k.lijst.len(), k.poster.unwrap().getal), (75, partijen.len(), balk.zetels.to_string()));
+}
+
+/// Heel Nederland telt Provincies in plaats van Zetels: twaalf streepjes, zoals de uren van een klok.
+#[test]
+fn het_podiumbeeld_van_nederland_heeft_twaalf_streepjes() {
+    let p = Proef::vol();
+    let vvd = || String::from("vvd");
+    for ar in [Arbeeld::Nederland, Arbeeld::Binnen, Arbeeld::Partijsterkte { partij: vvd() }, Arbeeld::Partijverschil { partij: vvd() }] {
+        let b = p.0.podiumbeeld(&ar);
+        assert_eq!(b.ring.iter().flatten().count(), 12, "{ar:?}");
+        assert!(!b.titel.is_empty() && b.poster.is_some() && b.bord != Bord::Leeg, "{ar:?}");
+    }
+    let Bord::Winnaars(w) = p.0.podiumbeeld(&Arbeeld::Nederland).bord else { panic!() };
+    assert_eq!(w.iter().map(|w| w.1.len()).sum::<usize>(), 12);
+    let som: i32 = Onderdeel::PROVINCIES.iter().flat_map(|o| p.0.cijfers.winst_en_verlies(&p.0.cijfers.hoogste_set(*o).unwrap().id).unwrap())
+        .filter(|r| r.partij == "vvd").map(|r| r.verschil).sum();
+    assert_eq!(p.0.podiumbeeld(&Arbeeld::Partijverschil { partij: vvd() }).poster.unwrap().getal, gedeeld::podiumbeeld::met_teken(som));
+    // zonder cijfers is er niets te tellen, en dat stopt de Renderer niet
+    let leeg = Proef::leeg();
+    for ar in [Arbeeld::Nederland, Arbeeld::Provincie { provincie: Onderdeel::PV27 }, Arbeeld::EersteKamerStaven, Arbeeld::Kabinet] {
+        let b = leeg.0.podiumbeeld(&ar);
+        assert!(b.ring.iter().flatten().count() == 0 && b.bord == Bord::Leeg, "{ar:?}");
+    }
 }
 
 #[test]

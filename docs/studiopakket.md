@@ -30,37 +30,56 @@ De map bevat `studio.json` en per camerastand twee bestanden:
 - Maten zijn in meter, hoeken in radialen. X wijst naar rechts, Y omhoog en Z naar de zaal. Bij `draai` 0 kijkt de camera langs -Z; positief draait naar links. `beeldhoek` is verticaal.
 - `plek` is het midden van de voet van het AR-paneel, en hoe breed het is. Een camerastand kan een eigen `plek` hebben, bijvoorbeeld omdat het paneel anders voor de presentator staat.
 - `plek_breedte` en `plek_voor` (mogen ontbreken) geven een camerastand een eigen breedte van het paneel en een eigen `voor`. Zo staat het paneel op de ene camera klein op tafel en op de andere groot op een podium. Zonder die velden gelden `plek.breedte` en `plek.voor`.
-- `podium` (mag ontbreken) toont op die camera niet het glazen paneel maar het Podiumbeeld. Zie hieronder.
+- `podium` (mag ontbreken) toont op die camera niet het paneel op de tafel maar het Podiumbeeld. Zie hieronder.
 - `overscan` zegt hoeveel groter het beeld is dan wat de camera toont. Met 1,15 is het beeld 2208 bij 1242 pixels voor 1080p. Binnen die rand kan de camera draaien en zoomen; van zijn plek kan hij niet, want dan klopt het beeld niet meer.
 - De eerste camerastand is de camera waarmee AR begint.
 
 ## Podiumbeeld
 
-Een paneel op de tafel dekt de presentator en de gasten af. Met `"podium": true` wordt in plaats daarvan de voorkant van de tafel een scherm, over haar hele breedte, met de kop en het land. Ervoor staan de Partijen als staven in één rechte rij op het podium, de grootste links. Alles blijft onder het tafelblad. Alle AR-beelden werken zo.
+Een paneel op de tafel dekt de presentator en de gasten af. Met `"podium": true` doet in plaats daarvan de hele studio mee:
 
-De rij staven staat in beeld precies onder het scherm, ook als de camera van opzij kijkt: de Renderer rekent dat uit de plek van de camera. In de studio staat de rij daarvoor iets opzij.
+| Plek | Wat er staat |
+| --- | --- |
+| Glas vóór de tafel | De cijfers: staven, de halve cirkel van de Eerste Kamer, de ruiten van het Kabinet |
+| Vloer om het podium | Klokstreepjes: elk streepje is een Zetel, of vijf zijn een Provincie. Oranje is de Meerderheid |
+| Ledwand | De titel, met de kaart als het beeld over een Provincie of heel Nederland gaat |
+| Zijpanelen | Wie er bovenaan staat, in de partijkleur |
+| Groot scherm vooraan | De hele lijst |
+
+Wat voor de tafel staat, blijft onder het tafelblad. Alle AR-beelden werken zo.
 
 De maten kun je aanpassen in `podium.json` in dezelfde map. Alles mag ontbreken; dan geldt de standaard uit `crates/renderer/src/ar/podium.rs`:
 
 ```json
 {
-  "scherm": { "plek": [-0.02, 0.665, 0.85], "breedte": 2.3, "hoogte": 1.02, "kop": 0.21, "onder": 0.17 },
-  "staven": { "z": 1.72, "tussen": 0.03, "breedte": 0.42, "hoogste": 0.32, "alleen": 0.8 }
+  "vloer": 0.151,
+  "glas": { "x": 0.0, "z": 1.55, "breedte": 2.9, "hoogte": 1.0 },
+  "ring": { "straal": 2.44, "lengte": 0.3, "hoogte": 0.07, "boog": 208, "dicht": 0.46 }
 }
 ```
 
-- `scherm.plek` is het midden van het scherm, net voor de tafel. `kop` is de hoogte van de strook met de titel, en `onder` blijft vrij omdat de staven ervoor staan.
-- `staven.breedte` is hoe breed een staaf hooguit is. De hoogte is naar verhouding van de zetels, met `hoogste` voor de grootste, of `alleen` als er niets op het scherm staat (de Eerste Kamer in staven).
+- `vloer` is de hoogte van het hout van het podium. `glas.x` en `glas.z` zijn het midden van de voet van het glas.
+- `ring.straal` begint net naast het podium, gerekend vanaf de oorsprong. `boog` is in graden, met het midden naar voren, en `dicht` is het deel van zijn vak dat een streepje vult.
 - De Renderer leest `podium.json` opnieuw zodra je het opslaat. Zo verschuif je het terwijl het in beeld staat, zonder bouwen of herstarten.
 
-## Tafel en ledwand
+## Tafel en ledschermen
 
 - `plek.voor` is hoe ver de tafel vóór het paneel doorloopt, in meter. Zo ver is het paneel in het tafelblad te zien.
-- `ledwand` (mag ontbreken) is het midden, de breedte en de hoogte van de wand achter de presentator, een centimeter vóór de wand in het beeld:
+- `ledwand` (mag ontbreken) is het midden, de breedte en de hoogte van de wand achter de presentator, een centimeter vóór de wand in het beeld.
+- `ledvlakken` (mag ontbreken) zijn de andere schermen waar het Podiumbeeld iets op zet. `draai` is in radialen; bij 0 kijkt het scherm naar voren.
 
 ```json
-"ledwand": { "positie": [0.0, 1.75, -4.455], "breedte": 3.0, "hoogte": 2.035 }
+"ledwand": { "positie": [0.0, 1.75, -4.455], "breedte": 3.0, "hoogte": 2.035 },
+"ledvlakken": [
+  { "rol": "poster", "positie": [-4.132, 1.763, -2.387], "draai": 1.0508, "breedte": 1.016, "hoogte": 2.06 },
+  { "rol": "flank", "positie": [-2.25, 1.736, -4.455], "draai": 0.0, "breedte": 1.5, "hoogte": 2.005 },
+  { "rol": "scherm", "positie": [-2.268, 1.54, 3.681], "draai": -0.244, "breedte": 1.0, "hoogte": 2.0 }
+]
 ```
+
+- `poster` is een smal zijpaneel van ongeveer 1 bij 2, en `scherm` het staande scherm vooraan, ook 1 bij 2.
+- `flank` is de achterwand links of rechts van de ledwand. De kaart loopt daar zonder naad op door en gaat naar buiten toe over in wat er op de wand staat. Zet een flank in hetzelfde vlak als de ledwand, anders zie je van opzij een kier.
+- Zonder kaart tekent de Renderer alleen de tekst. De achtergrond van de schermen hoort dus in het beeld van het pakket. Maak die uit één stuk over alle wanden.
 
 ## Bewegende camera's
 
