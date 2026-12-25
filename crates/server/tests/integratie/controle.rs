@@ -18,15 +18,15 @@ use jiff::civil::{Date, date};
 use server::controle::{debat_direct, open_data};
 use server::{Instellingen, OpenData, Server};
 
-const KAMER: &str = include_str!("opendata/kamerleden-2026-11-22.json");
-const KAMER_15_NOV: &str = include_str!("opendata/kamerleden-2026-11-15.json");
-const LIJST_19_NOV: &str = include_str!("opendata/stemmingslijst-2026-11-19.json");
-const LIJST_12_NOV: &str = include_str!("opendata/stemmingslijst-2026-11-12.json");
-const STEMMING_19_NOV: &str = include_str!("opendata/stemming-2026-11-19.json");
-const DD_AGENDA_19_NOV: &str = include_str!("opendata/debatdirect-agenda-2026-11-19.json");
-const DD_DEBAT_19_NOV: &str = include_str!("opendata/debatdirect-debat-2026-11-19.json");
-const DD_DEBAT_12_NOV: &str = include_str!("opendata/debatdirect-debat-2026-11-12.json");
-const DD_ACTORS: &str = include_str!("opendata/debatdirect-actors-2026-11-22.json");
+const KAMER: &str = include_str!("../opendata/kamerleden-2026-11-22.json");
+const KAMER_15_NOV: &str = include_str!("../opendata/kamerleden-2026-11-15.json");
+const LIJST_19_NOV: &str = include_str!("../opendata/stemmingslijst-2026-11-19.json");
+const LIJST_12_NOV: &str = include_str!("../opendata/stemmingslijst-2026-11-12.json");
+const STEMMING_19_NOV: &str = include_str!("../opendata/stemming-2026-11-19.json");
+const DD_AGENDA_19_NOV: &str = include_str!("../opendata/debatdirect-agenda-2026-11-19.json");
+const DD_DEBAT_19_NOV: &str = include_str!("../opendata/debatdirect-debat-2026-11-19.json");
+const DD_DEBAT_12_NOV: &str = include_str!("../opendata/debatdirect-debat-2026-11-12.json");
+const DD_ACTORS: &str = include_str!("../opendata/debatdirect-actors-2026-11-22.json");
 const SLEUTEL: &str = "proefsleutel";
 
 // Zaken op de lijst van donderdag 19 november (`Zaak.Id`).

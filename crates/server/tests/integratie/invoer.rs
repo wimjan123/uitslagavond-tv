@@ -244,7 +244,7 @@ async fn doorrekening_weigert_voorbereiding_en_take_bij_ontbrekende_provincie() 
     let map = tempfile::tempdir().unwrap();
     let bestand = map.path().join("ps.json");
     let mut invoer: serde_json::Value = serde_json::from_str(include_str!(
-        "../../gedeeld/tests/data/ek/ps-2023.json"
+        "../../../gedeeld/tests/data/ek/ps-2023.json"
     )).unwrap();
     let laatste_provincie = invoer["sets"].as_array_mut().unwrap().pop().unwrap();
     std::fs::write(&bestand, invoer.to_string()).unwrap();

@@ -8,9 +8,9 @@ use gedeeld::onderdeel::Onderdeel;
 use gedeeld::sjabloon::Inhoud;
 use gedeeld::{Graphic, Herkomst, Opdracht, Stand, Uitzendmodus, Weigering};
 
-const CIJFERS: &str = include_str!("../../../cijfers/repetitie-ps-2027/04-00-volledig/20-stand.json");
-const STEMWAARDEN: &str = include_str!("../../../cijfers/repetitie-ps-2027/15-stemwaarden.json");
-const PARTIJEN: &str = include_str!("../../../cijfers/repetitie-ps-2027/10-partijen.json");
+const CIJFERS: &str = include_str!("../../../../cijfers/repetitie-ps-2027/04-00-volledig/20-stand.json");
+const STEMWAARDEN: &str = include_str!("../../../../cijfers/repetitie-ps-2027/15-stemwaarden.json");
+const PARTIJEN: &str = include_str!("../../../../cijfers/repetitie-ps-2027/10-partijen.json");
 
 fn studio() -> Studio {
     serde_json::from_value(serde_json::json!({

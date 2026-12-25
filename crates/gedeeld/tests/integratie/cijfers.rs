@@ -275,7 +275,7 @@ fn een_partij_zonder_kleur_krijgt_een_tijdelijke_kleur_die_afwijkt_van_de_rest()
 
 #[test]
 fn de_uitslag_van_2025_van_de_kiesraad_laadt_en_telt_op_tot_150_zetels() {
-    let json = include_str!("../../../cijfers/uitslag-tk2025.json");
+    let json = include_str!("../../../../cijfers/uitslag-tk2025.json");
     let stand = stand_uit(json);
     let m = stand.cijfers.laatste_invoer.as_ref().unwrap();
     assert!(m.overgeslagen.is_empty(), "{:?}", m.overgeslagen);

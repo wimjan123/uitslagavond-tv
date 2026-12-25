@@ -1,0 +1,37 @@
+//! Samengevoegde integratietests van `gedeeld`: één testbinary in plaats van 35 losse.
+
+mod ar;
+mod camera_blijft;
+mod cameraritten;
+mod cijfers;
+mod coalitie;
+mod controle;
+mod doorrekening;
+mod drie_lagen;
+mod gerichte_camera;
+mod graphic_stroom;
+mod kaart;
+mod kabinetsteller;
+mod kamer;
+mod meerderheid;
+mod persoonskaart;
+mod presets;
+mod provincie_sjablonen;
+mod ronde;
+mod sjablonen;
+mod sjablonen_bewerken;
+mod standaard_sjablonen;
+mod standaard_stijl;
+mod standpunten;
+mod stemming_sjablonen;
+mod stemmingen;
+mod stoelenplan;
+mod tablet;
+mod terug_in_beeld;
+mod uitslagindeling;
+mod uitzendmodus;
+mod vaste_ritten;
+mod videowand;
+mod winst_en_verlies;
+mod zetelbalk;
+mod zetelverdeling;

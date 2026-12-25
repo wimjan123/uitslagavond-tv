@@ -4,7 +4,7 @@
 use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::Fractie;
 use gedeeld::sjabloon::{Inhoud, Kamerteller, Tellerformaat};
-use gedeeld::{Graphic, Herkomst, Opdracht, Stand};
+use gedeeld::{Herkomst, Opdracht, Stand};
 
 fn doe(stand: &mut Stand, opdracht: Opdracht, volgnummer: u64) {
     stand.voer_uit(&opdracht, &Herkomst { door: "test", volgnummer, tijd_ms: 1000 }).unwrap();
