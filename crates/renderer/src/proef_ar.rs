@@ -14,7 +14,7 @@ use gedeeld::{GenummerdeStand, Herkomst, Opdracht, Rol, Stand, Uitzendmodus};
 
 use crate::ar::ArPlugin;
 use crate::camera::{CameraPlugin, Camerabeelden};
-use crate::proef_gpu::{neem, stap};
+use crate::proef_gpu::{BEELD, naar_eindbeeld_met_camera, neem, stap};
 use crate::volging::Standen;
 use crate::{Instelling, maak_app};
 
@@ -63,6 +63,22 @@ fn opname(app: &mut App) -> image::RgbImage {
     panic!("geen opname")
 }
 
+fn wacht_studio(app: &mut App, tik: &mut u64) {
+    for _ in 0..200 {
+        app.world_mut().resource_mut::<Camerabeelden>().proefstap(tik);
+        stap(app);
+        if crate::ar::studio_gereed(app.world_mut()) {
+            // Eén extra beeld zodat de geladen plaat en zichtbaarheid landen.
+            app.world_mut().resource_mut::<Camerabeelden>().proefstap(tik);
+            stap(app);
+            return;
+        }
+        // het Studiopakket komt van een andere draad
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("studiopakket niet op tijd geladen");
+}
+
 #[test]
 #[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
 fn wat_voor_het_paneel_staat_dekt_het_af() {
@@ -87,7 +103,7 @@ fn wat_voor_het_paneel_staat_dekt_het_af() {
         bron: None,
     });
     app.add_plugins((CameraPlugin, ArPlugin { studio: Some(map.path().into()) }));
-    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
     app.finish();
     app.cleanup();
     let zet = |app: &mut App, volgnummer, stand: &Stand| {
@@ -99,21 +115,13 @@ fn wat_voor_het_paneel_staat_dekt_het_af() {
     let beeld = Camerabeeld { tik: 0, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
     app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
     let mut tik = 0;
-    let mut stappen = |app: &mut App, n: usize| {
-        for _ in 0..n {
-            app.world_mut().resource_mut::<Camerabeelden>().proefstap(&mut tik);
-            stap(app);
-            // het Studiopakket komt van een andere draad
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    };
     zet(&mut app, 1, &stand);
-    stappen(&mut app, 100);
+    wacht_studio(&mut app, &mut tik);
     let leeg = opname(&mut app);
     doe(&mut stand, Opdracht::ZetArKlaar { ar: Arbeeld::Nederland, standpunt: None }, 4);
     doe(&mut stand, Opdracht::Toon { versie: None }, 5);
     zet(&mut app, 2, &stand);
-    stappen(&mut app, 200);
+    naar_eindbeeld_met_camera(&mut app, &mut tik, 200);
     let vol = opname(&mut app);
     if let Ok(bewijs) = std::env::var("UITSLAGAVOND_BEWIJS") {
         vol.save(std::path::Path::new(&bewijs).join("ar-diepte.png")).unwrap();
@@ -179,7 +187,7 @@ fn landt(map: &std::path::Path, naam: &str) -> image::RgbImage {
         bron: None,
     });
     app.add_plugins((CameraPlugin, ArPlugin { studio: Some(map.into()) }));
-    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
     app.finish();
     app.cleanup();
     let mut tik = 0;
@@ -187,10 +195,9 @@ fn landt(map: &std::path::Path, naam: &str) -> image::RgbImage {
         for _ in 0..stappen {
             app.world_mut().resource_mut::<Camerabeelden>().proefstap(tik);
             stap(app);
-            std::thread::sleep(Duration::from_millis(1));
         }
     };
-    let zet = |app: &mut App, tik: &mut u64, volgnummer: u64, stand: &Stand, stappen: usize| {
+    let zet_stand = |app: &mut App, tik: &mut u64, volgnummer: u64, stand: &Stand| {
         let s = stand.standpunt(&stand.camera.standpunt).unwrap();
         let punt = Camerapunt { stand: s.stand, snede: volgnummer as u32, wereld: s.wereld, provincie: s.provincie, feed: None };
         // een camerastand met een tijdstip dat er al is, telt niet
@@ -198,18 +205,20 @@ fn landt(map: &std::path::Path, naam: &str) -> image::RgbImage {
         let beeld = Camerabeeld { tik: *tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
         app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
         app.world_mut().resource_mut::<Standen>().huidig = Some(GenummerdeStand { volgnummer, stand: stand.clone() });
-        verder(app, tik, stappen);
     };
-    zet(&mut app, &mut tik, 1, &stand, 200);
+    zet_stand(&mut app, &mut tik, 1, &stand);
+    wacht_studio(&mut app, &mut tik);
+    naar_eindbeeld_met_camera(&mut app, &mut tik, 175);
     doe(&mut stand, Opdracht::ZetArVolledig { aan: true }, 4);
     // elke vijf beelden van 20 ms een opname; tijdens de opname staat de uitzendklok stil
     let mut reeks = vec![opname(&mut app)];
-    zet(&mut app, &mut tik, 2, &stand, 1);
+    zet_stand(&mut app, &mut tik, 2, &stand);
+    verder(&mut app, &mut tik, 1);
     while app.world().resource::<crate::beeld::OvervloeiStand>().sprong().is_some() {
         reeks.push(opname(&mut app));
         verder(&mut app, &mut tik, 5);
     }
-    verder(&mut app, &mut tik, 50);
+    naar_eindbeeld_met_camera(&mut app, &mut tik, 50);
     let eind = opname(&mut app);
     if let Ok(bewijs) = std::env::var("UITSLAGAVOND_BEWIJS") {
         for (i, b) in reeks.iter().enumerate() {

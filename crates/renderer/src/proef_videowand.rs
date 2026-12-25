@@ -7,7 +7,7 @@
 //! Met `UITSLAGAVOND_BEWIJS=<map>` slaan ze hun beelden op.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
@@ -21,7 +21,7 @@ use gedeeld::{GenummerdeStand, Herkomst, Kaartmodus, Opdracht, Rol, Stand};
 use crate::camera::{CameraPlugin, Camerabeelden, Cameraplekken};
 use gedeeld::camera::{Camerabeeld, Camerapunt, Camerastand};
 use crate::graphic::Bron;
-use crate::proef_gpu::{neem, stap};
+use crate::proef_gpu::{BEELD, naar_eindbeeld_met_camera, neem, stap};
 use crate::proef_provincie::{bewaar, hex, pixels_als, ps_stand};
 use crate::videowand::{Wanduitgang, tegel};
 use crate::volging::Standen;
@@ -52,7 +52,7 @@ impl Wand {
         });
         app.add_plugins(CameraPlugin);
         app.add_message::<TouchInput>();
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
         app.finish();
         app.cleanup();
         let venster = app.world_mut().spawn_empty().id();
@@ -107,6 +107,10 @@ impl Wand {
         }
     }
 
+    fn naar_eindbeeld(&mut self, n: u32) {
+        naar_eindbeeld_met_camera(&mut self.app, &mut self.tik, n);
+    }
+
     /// Een vinger tikt op dit punt van het scherm; geeft de Opdrachten die de wand stuurde. De
     /// proef voert ze uit zoals de server en geeft de Stand terug.
     fn tik(&mut self, [x, y]: [f32; 2]) -> Vec<Opdracht> {
@@ -158,7 +162,7 @@ impl Wand {
 #[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
 fn proef_videowand_een_tik_op_utrecht_zoomt_in_met_de_ps_zetelbalk() {
     let mut w = Wand::nieuw();
-    w.stappen(60);
+    w.naar_eindbeeld(60);
     let nl = w.beeld("videowand-kaart-nederland.png");
     assert_eq!(w.kaartset().dekking, 1.0, "de wand toont de Kaart");
     assert_eq!(w.kaartset().labels.iter().filter(|l| l.zichtbaar).count(), 12, "heel Nederland met 12 labels");
@@ -172,10 +176,10 @@ fn proef_videowand_een_tik_op_utrecht_zoomt_in_met_de_ps_zetelbalk() {
     let eind = kaart::standpunten().iter().find(|s| s.letter == "kaart-PV26").unwrap().stand;
     let onderweg = kaart::tussen(&begin, &eind, 0.5);
     w.wandcamera(onderweg, Some(Onderdeel::PV26));
-    w.stappen(40);
+    w.naar_eindbeeld(40);
     assert_eq!(w.camera(), Some(onderweg), "de wand volgt de camera van de server");
     w.wandcamera(eind, Some(Onderdeel::PV26));
-    w.stappen(160);
+    w.naar_eindbeeld(160);
     assert_eq!(w.camera(), Some(eind));
     let b = w.beeld("videowand-kaart-utrecht.png");
     let zichtbaar: Vec<_> = w.kaartset().labels.iter().filter(|l| l.zichtbaar).map(|l| l.provincie).collect();
@@ -190,14 +194,14 @@ fn proef_videowand_een_tik_op_utrecht_zoomt_in_met_de_ps_zetelbalk() {
     // Hoekknop Sterkte: de grootste Partij van Utrecht (GL-PvdA) per gemeente.
     let sterkte = crate::videowand::modusknop(1).midden();
     assert_eq!(w.tik(sterkte), [Opdracht::TikVideowandKaartmodus { modus: Kaartmodus::Partijsterkte }]);
-    w.stappen(120);
+    w.naar_eindbeeld(120);
     w.beeld("videowand-kaart-utrecht-sterkte.png");
     assert_eq!(w.stand.videowand.kaartbeeld.partij.as_deref(), Some("glpvda"));
 
     // Naast de Kaart tikken: terug naar heel Nederland, zonder zetelbalk.
     let zee = [300.0, 200.0];
     assert_eq!(w.tik(zee), [Opdracht::TikVideowandProvincie { provincie: None }]);
-    w.stappen(160);
+    w.naar_eindbeeld(160);
     let terug = w.beeld("videowand-kaart-terug.png");
     assert!(pixels_als(&terug, (96, 838, 1728, 52), hex(GLPVDA), 18) < 500, "geen zetelbalk meer");
     assert_eq!(w.kaartset().labels.iter().filter(|l| l.zichtbaar).count(), 12);
@@ -217,14 +221,14 @@ fn proef_videowand_meerderheid_met_tegels_tellers_en_herstel_kabinet() {
     let mut w = Wand::nieuw();
     w.doe(Opdracht::ZetVideowandStand { stand: Wandstand::Meerderheid });
     w.geef_stand();
-    w.stappen(60);
+    w.naar_eindbeeld(60);
     let m = w.stand.videowand_meerderheid();
     assert_eq!(m.tegels[0].sleutel, "glpvda");
     let voor = w.beeld("videowand-meerderheid-kabinet.png");
 
     // De Presentator tikt GL-PvdA erbij (de grootste tegel, linksboven).
     assert_eq!(w.tik(tegel(0).midden()), [Opdracht::TikVideowandPartij { partij: "glpvda".into() }]);
-    w.stappen(10);
+    w.naar_eindbeeld(10);
     let na = w.beeld("videowand-meerderheid.png");
     let m = w.stand.videowand_meerderheid();
     assert!(m.tegels[0].gekozen && m.ek.zetels >= m.ek.drempel, "met GL-PvdA een meerderheid in de Eerste Kamer: {}", m.ek.zetels);
