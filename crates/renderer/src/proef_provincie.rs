@@ -132,10 +132,8 @@ impl Proef {
         self.app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
     }
 
-    fn stappen(&mut self, n: usize) {
-        for _ in 0..n {
-            stap(&mut self.app);
-        }
+    fn naar_eindbeeld(&mut self, n: u32) {
+        naar_eindbeeld(&mut self.app, n);
     }
 
     fn beeld(&mut self) -> Rgb {
@@ -379,7 +377,7 @@ fn proef_provincie_de_zetelbalk_van_de_eerste_kamer_staat_over_de_zaal() {
             break;
         }
     }
-    p.stappen(60);
+    p.naar_eindbeeld(60);
     let b = p.bekijk(zetelbalk("ek2027"), "eerste-kamer-zetelbalk-zaal.png");
     assert_eq!(p.stand.camera.standpunt, gedeeld::camera::BOVEN_HET_PANEEL);
     assert_eq!(p.kaartset().dekking, 0.0, "de Zaal, niet de Kaart");

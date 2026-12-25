@@ -6,7 +6,7 @@
 //! Met `UITSLAGAVOND_BEWIJS=<map>` slaan ze hun beelden op.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
@@ -21,7 +21,7 @@ const WINST: gedeeld::Kleur = Kaartstijl::STANDAARD.winst;
 use gedeeld::{GenummerdeStand, Herkomst, Kaartbeeld, Kaartmodus, Kleur, Opdracht, Rol, Stand, Uitzendmodus};
 
 use crate::camera::{CameraPlugin, Camerabeelden};
-use crate::proef_gpu::{neem, stap};
+use crate::proef_gpu::{BEELD, naar_eindbeeld_met_camera, neem, stap};
 use crate::volging::Standen;
 use crate::{BREEDTE, HOOGTE, Instelling, maak_app};
 
@@ -116,7 +116,7 @@ impl Proef {
             bron: None,
         });
         app.add_plugins(CameraPlugin);
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
         app.finish();
         app.cleanup();
         Proef { app, tik: 0 }
@@ -144,6 +144,10 @@ impl Proef {
             self.app.world_mut().resource_mut::<Camerabeelden>().proefstap(&mut self.tik);
             stap(&mut self.app);
         }
+    }
+
+    fn naar_eindbeeld(&mut self, n: u32) {
+        naar_eindbeeld_met_camera(&mut self.app, &mut self.tik, n);
     }
 
     fn zonder_tikken(&mut self, n: usize) {
@@ -313,7 +317,7 @@ fn overvloeien_en_knippen_tussen_zaal_en_kaart() {
     p.stappen(19);
     let halverwege = p.beeld();
     bewaar(&halverwege, "wissel-overvloeien-halverwege.png");
-    p.stappen(40);
+    p.naar_eindbeeld(40);
     let kaart_beeld = p.beeld();
     bewaar(&kaart_beeld, "wissel-overvloeien-eind.png");
 
@@ -371,7 +375,7 @@ fn overvloeien_van_de_echte_eerste_kamerzaal_naar_de_kaart() {
     p.stappen(19);
     let halverwege = p.beeld();
     bewaar(&halverwege, "ek-overvloeien-halverwege.png");
-    p.stappen(40);
+    p.naar_eindbeeld(40);
     let eind = p.beeld();
     bewaar(&eind, "ek-overvloeien-eind.png");
     let utrecht = pixel(&kaartpunt(kaart::NEDERLAND, 0).stand, labelpunt("PV26"), DIKTE);
@@ -402,7 +406,7 @@ fn bekijk(p: &mut Proef, volgnummer: u64, kaartbeeld: Kaartbeeld, letter: &str) 
     p.stand(volgnummer, ps_stand_met(kaartbeeld));
     p.camera(kaartpunt(letter, volgnummer as u32));
     // de kleuren gaan vloeiend naar hun nieuwe doel
-    p.stappen(120);
+    p.naar_eindbeeld(120);
     p.beeld()
 }
 
@@ -562,7 +566,7 @@ fn de_labels_raken_elkaar_niet_ook_met_kleinste_letter_30() {
     stand.cijfers.sets.retain(|s| matches!(s.onderdeel, Onderdeel::PV20 | Onderdeel::PV27 | Onderdeel::PV26));
     p.stand(1, stand);
     p.camera(kaartpunt(kaart::NEDERLAND, 1));
-    p.stappen(120);
+    p.naar_eindbeeld(120);
     let b = p.beeld();
     bewaar(&b, "kaart-binnen-kleinste-letter-30.png");
     let set = kaartset(&mut p);
@@ -608,7 +612,7 @@ fn de_legenda_wijkt_uit_voor_een_graphic_bovenin() {
     });
     p.stand(1, stand);
     p.camera(kaartpunt(kaart::NEDERLAND, 1));
-    p.stappen(60);
+    p.naar_eindbeeld(60);
     let b = p.beeld();
     bewaar(&b, "kaart-legenda-uitgeweken.png");
     let (_, plek) = kaartset(&mut p).legenda.clone().expect("legenda");
@@ -641,7 +645,7 @@ fn terug_van_de_kaart_naar_de_zaal_vloeit_echt_over() {
     let (rh, rk) = (kleur_bij(&halverwege, utrecht)[0], kleur_bij(&kaart_beeld, utrecht)[0]);
     assert!(rh > rk * 0.3 && rh < rk * 0.9, "de Kaart is halverwege nog half te zien: {rh} tegen {rk}");
     assert!(kaartset(&mut p).dekking > 0.2 && kaartset(&mut p).dekking < 0.8);
-    p.stappen(40);
+    p.naar_eindbeeld(40);
     let eind = p.beeld();
     assert!(kleur_bij(&eind, utrecht)[0] < rk * 0.3, "daarna alleen de Zaal");
     assert_eq!(kaartset(&mut p).dekking, 0.0);
@@ -678,7 +682,7 @@ fn legenda_en_labels_vloeien_mee_met_de_kaart() {
     let (naam, balk) = dekking_van_label_en_legenda(&mut p);
     assert!(naam > 0.15 && naam < 0.85, "het label vloeit mee in: {naam}");
     assert!(balk > 0.1 && balk < 0.75, "de legenda vloeit mee in: {balk}");
-    p.stappen(40);
+    p.naar_eindbeeld(40);
     let (naam, _) = dekking_van_label_en_legenda(&mut p);
     assert_eq!(naam, 1.0);
     let uitslag = |p: &mut Proef, provincie| {
@@ -686,7 +690,7 @@ fn legenda_en_labels_vloeien_mee_met_de_kaart() {
     };
     assert!(uitslag(&mut p, Onderdeel::PV20) > 0.9);
     assert_eq!(uitslag(&mut p, Onderdeel::PV26), 0.0, "de volgende partij wacht op de eerste");
-    p.stappen(140);
+    p.naar_eindbeeld(140);
     assert_eq!(uitslag(&mut p, Onderdeel::PV26), 1.0);
 
     // en terug naar de Zaal: ze vloeien mee weg in plaats van eruit te springen
@@ -698,7 +702,7 @@ fn legenda_en_labels_vloeien_mee_met_de_kaart() {
     bewaar(&p.beeld(), "legenda-en-labels-terug-halverwege.png");
     let (naam, _) = dekking_van_label_en_legenda(&mut p);
     assert!(naam > 0.15 && naam < 0.85, "het label vloeit mee weg: {naam}");
-    p.stappen(40);
+    p.naar_eindbeeld(40);
     assert!(kaartset(&mut p).labels.iter().all(|l| !l.zichtbaar));
 }
 
@@ -727,12 +731,12 @@ fn de_opbouw_wacht_op_cameratikken_in_nederland_en_in_de_provincie() {
     p.camera_op_tik(nl, p.tik + 500);
     p.stappen(1);
     assert!((voor..voor + 0.1).contains(&groningen(&mut p)), "geen inhaalslag bij herstel");
-    p.stappen(130);
+    p.naar_eindbeeld(130);
     assert_eq!(groningen(&mut p), 1.0);
 
     let ut = kaartpunt("kaart-PV26", 1);
     p.camera(ut);
-    p.stappen(90);
+    p.naar_eindbeeld(90);
     let provincie = p.beeld();
     p.app.insert_resource(Verbinding::Verbroken("proef".into()));
     p.zonder_tikken(60);
@@ -740,7 +744,7 @@ fn de_opbouw_wacht_op_cameratikken_in_nederland_en_in_de_provincie() {
     p.app.insert_resource(Verbinding::Verbonden);
     p.zonder_tikken(5);
     assert!(p.beeld() == provincie, "wacht op het eerste camerabeeld na herstel");
-    p.stappen(50);
+    p.naar_eindbeeld(50);
     let volledig = p.beeld();
     assert!(wit_in(&volledig, [960.0, 870.0], 500, 100) > wit_in(&provincie, [960.0, 870.0], 500, 100),
         "de namen en zetels komen na herstel verder in beeld");
@@ -807,13 +811,13 @@ fn afgebroken_rit_laat_geen_tekst_terugflitsen() {
     verplaats(&mut p, kaart::NEDERLAND);
     assert!(dekking_van_label_en_legenda(&mut p).0 <= begin);
     assert_eq!(kaartset(&mut p).labels.iter().filter(|l| l.zichtbaar).count(), 12);
-    p.stappen(95);
+    p.naar_eindbeeld(95);
     verplaats(&mut p, "kaart-PV26");
     p.stappen(24);
     assert_eq!(dekking_van_label_en_legenda(&mut p).0, 0.0);
     verplaats(&mut p, kaart::NEDERLAND);
     assert_eq!(dekking_van_label_en_legenda(&mut p).0, 0.0);
-    p.stappen(95);
+    p.naar_eindbeeld(95);
     assert_eq!(dekking_van_label_en_legenda(&mut p).0, 1.0);
 }
 
@@ -827,7 +831,7 @@ fn de_partijnaam_blijft_vrij_van_zetels_en_de_tabel_vrij_van_het_land() {
     p.stand(1, stand);
     let mut nl = kaartpunt(kaart::NEDERLAND, 1);
     p.camera(nl);
-    p.stappen(30);
+    p.naar_eindbeeld(30);
     let beeld = p.beeld();
     bewaar(&beeld, "kaart-lange-partijnaam.png");
     let groningen = &kaartset(&mut p).labels[0];
@@ -839,7 +843,7 @@ fn de_partijnaam_blijft_vrij_van_zetels_en_de_tabel_vrij_van_het_land() {
     assert!(wit_in(&beeld, [x + 250.0, y], 46, 48) > 40);
     nl.stand.positie[0] += 79.0;
     p.camera(nl);
-    p.stappen(30);
+    p.naar_eindbeeld(30);
     assert!(p.app.world().get::<Text>(partij).unwrap().0.is_empty(), "terug naar de labels op het land");
 }
 

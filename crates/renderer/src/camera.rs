@@ -101,8 +101,14 @@ impl Camerabeelden {
     /// Eén sample per beeld maakt de proef onafhankelijk van de snelheid van de GPU.
     #[cfg(test)]
     pub(crate) fn proefstap(&mut self, tik: &mut u64) {
+        self.proefstap_met(tik, 1);
+    }
+
+    /// Zoals [`Self::proefstap`], maar voor `beelden` beelden van 20 ms ineens (2 tikken per beeld).
+    #[cfg(test)]
+    pub(crate) fn proefstap_met(&mut self, tik: &mut u64, beelden: u32) {
         let laatste = *self.reeks.back().expect("een camerastand voor de beeldproef");
-        *tik += 2;
+        *tik += 2 * u64::from(beelden);
         self.reeks.clear();
         self.neem(Camerabeeld { tik: *tik, ..laatste }, Instant::now());
     }

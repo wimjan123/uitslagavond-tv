@@ -91,6 +91,30 @@ pub(crate) fn naar_eindbeeld(app: &mut App, beelden: u32) {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
 }
 
+/// Zoals [`naar_eindbeeld`], voor proeven met een gesimuleerde camerastroom (`Camerabeelden`).
+/// Zet de testklok en de cameratiks samen in stappen van maximaal 12 beelden (240 ms) vooruit,
+/// binnen de grens van 250 ms van zowel Bevy als `Kaartklok`.
+pub(crate) fn naar_eindbeeld_met_camera(app: &mut App, tik: &mut u64, beelden: u32) {
+    if beelden == 0 {
+        return;
+    }
+    app.world_mut()
+        .resource_mut::<crate::camera::Camerabeelden>()
+        .proefstap(tik);
+    stap(app);
+    let mut over = beelden - 1;
+    while over > 0 {
+        let aantal = over.min(12);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD * aantal));
+        app.world_mut()
+            .resource_mut::<crate::camera::Camerabeelden>()
+            .proefstap_met(tik, aantal);
+        stap(app);
+        over -= aantal;
+    }
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
+}
+
 /// Vraagt een opname van het beeld dat in de volgende `stap` getekend wordt.
 pub(crate) fn neem(app: &mut App, opslag: &Arc<Mutex<Option<Image>>>) {
     let RenderTarget::Image(doel) = app.world().resource::<Doel>().0.clone() else {

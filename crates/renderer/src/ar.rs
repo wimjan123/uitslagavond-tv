@@ -103,6 +103,26 @@ enum Rol3d {
     Spiegeling,
 }
 
+/// Of de studio in een proef is opgewarmd en alle platen van het pakket geladen zijn.
+#[cfg(test)]
+pub(crate) fn studio_gereed(world: &mut World) -> bool {
+    let geladen = world.get_resource::<Studiobron>().is_some_and(|b| {
+        b.pakket.is_some() && !b.platen.is_empty() && b.platen.iter().all(Option::is_some)
+    });
+    if !geladen {
+        return false;
+    }
+    let mut q = world.query::<&Arset>();
+    let mut gezien = false;
+    for set in q.iter(world) {
+        gezien = true;
+        if set.warm < WARM {
+            return false;
+        }
+    }
+    gezien
+}
+
 /// Het beeld van de studio vanaf een camerastand, of een videobeeld.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, PartialEq)]
 #[bind_group_data(Rol3d)]
