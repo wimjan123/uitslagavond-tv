@@ -25,7 +25,7 @@ Uit het beeld van een Bewegende camera uitrekenen waar hij staat, hoe hij kijkt 
 _Avoid_: volgen (dat is de Stand volgen), matchmoving
 
 **Ledwand**:
-De wand achter de Presentator in de Studio. De Renderer kan er de zetels van de Eerste Kamer op zetten. Iets anders dan de Videowand, die een eigen Renderer en aanraking heeft.
+De wand achter de Presentator in de Studio. Bij een Podiumbeeld zet de Renderer er de titel of de kaart op; de Regie kan er ook zelf de zetels van de Eerste Kamer op zetten. Iets anders dan de Videowand, die een eigen Renderer en aanraking heeft.
 _Avoid_: scherm, videowand
 
 **AR-paneel**:
@@ -33,10 +33,10 @@ De glazen plaat op de tafel in de Studio met de Kaart, één Provincie, de Eerst
 _Avoid_: hologram, AR-graphic (het is geen Graphic)
 
 **Podiumbeeld**:
-Dezelfde inhoud als op het AR-paneel, maar dan vóór de tafel: de voorkant van de tafel is een scherm met de kop en het land, en op het podium ervoor staan de Partijen als staven in één rij. Hij blijft onder het tafelblad, zodat iedereen aan tafel in beeld blijft. Welke camera's hem tonen, staat in het Studiopakket.
+Dezelfde inhoud als op het AR-paneel, maar dan met de hele Studio. Vóór de tafel staat glas met de cijfers, op de vloer om het podium liggen klokstreepjes die de Zetels of de Provincies tellen, op de Ledwand staat waar het over gaat, op de zijpanelen wie er bovenaan staat en op het grote scherm vooraan de hele lijst. Wat voor de tafel staat, blijft onder het tafelblad, zodat iedereen aan tafel in beeld blijft. Welke camera's hem tonen, staat in het Studiopakket.
 
 **Volledig beeld**:
-Dezelfde inhoud als op het AR-paneel, maar dan beeldvullend op de Kaart. De Regie wisselt met één knop; het land vliegt dan van de tafel naar zijn plek op de Kaart, of terug.
+Dezelfde inhoud als op het AR-paneel, maar dan beeldvullend op de Kaart. De Regie wisselt met één knop; het land vliegt dan van de tafel, of bij een Podiumbeeld uit de Ledwand, naar zijn plek op de Kaart, of terug.
 _Avoid_: fullscreen, uitvergroten
 
 **Stoel**:

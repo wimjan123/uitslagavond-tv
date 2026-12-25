@@ -22,6 +22,7 @@ pub mod kaartbeeld;
 mod graphic;
 pub mod kamer;
 pub mod opbouw;
+pub mod podiumbeeld;
 pub mod persoonskaart;
 pub mod presets;
 pub mod ronde;

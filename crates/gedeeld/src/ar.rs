@@ -201,9 +201,8 @@ pub const LEDWAND_PX: (u32, u32) = (1470, 997);
 
 /// Hoeveel Partijen naast een Provincie op het paneel staan.
 pub const PARTIJEN_OP_PANEEL: usize = 6;
-/// Hoeveel staven de Eerste Kamer op het glazen paneel hooguit heeft, en op het podium.
+/// Hoeveel staven de Eerste Kamer op het glazen paneel hooguit heeft.
 pub const STAVEN_OP_PANEEL: usize = 7;
-pub const STAVEN_OP_PODIUM: usize = 8;
 /// Hoeveel Partijen er hooguit boven de kleine Eerste Kamer en onder de balk van het Kabinet staan.
 pub const PARTIJEN_IN_RIJEN: usize = 8;
 
@@ -340,21 +339,16 @@ pub struct Paneelregel {
 }
 
 impl Paneelregel {
-    fn zetels(partij: Partij, getal: u16) -> Self {
+    pub(crate) fn zetels(partij: Partij, getal: u16) -> Self {
         Self { partij, getal, tekst: getal.to_string() }
     }
 
     fn verschil(partij: Partij, getal: u16, verschil: i32) -> Self {
-        let tekst = match verschil {
-            0 => "0".into(),
-            v if v > 0 => format!("+{v}"),
-            v => format!("−{}", v.unsigned_abs()),
-        };
-        Self { partij, getal, tekst }
+        Self { partij, getal, tekst: crate::podiumbeeld::met_teken(verschil) }
     }
 
     /// Alle Partijen die er niet bij staan, samen.
-    fn overig(getal: u16) -> Self {
+    pub(crate) fn overig(getal: u16) -> Self {
         let partij = Partij {
             sleutel: crate::cijfers::OVERIG.into(),
             naam: "Overig".into(),
@@ -380,8 +374,6 @@ pub struct Paneeltekst {
     pub kop: String,
     /// Klein onder de kop; leeg bij de meeste beelden.
     pub onder: String,
-    /// De kop op de voorkant van de tafel bij het Podiumbeeld: daar is geen regel eronder.
-    pub podiumkop: String,
     pub regels: Vec<Paneelregel>,
     /// Alleen bij [`Arbeeld::Kabinet`].
     pub balk: Option<Paneelbalk>,
@@ -507,18 +499,6 @@ impl Stand {
 
     /// De tekst op het paneel, met de laatste cijfers.
     pub fn paneeltekst(&self, ar: &Arbeeld) -> Paneeltekst {
-        let mut tekst = self.paneelinhoud(ar);
-        tekst.podiumkop = match (ar, tekst.balk) {
-            (Arbeeld::Partijsterkte { .. }, _) => format!("{} in de provincies", tekst.kop),
-            (Arbeeld::Partijverschil { .. }, _) => format!("{}: winst en verlies", tekst.kop),
-            (Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven, _) => format!("{} · {}", tekst.kop, tekst.onder),
-            (Arbeeld::Kabinet, Some(b)) => format!("Kabinet: {} van {} nodig", b.zetels, b.drempel),
-            _ => tekst.kop.clone(),
-        };
-        tekst
-    }
-
-    fn paneelinhoud(&self, ar: &Arbeeld) -> Paneeltekst {
         let c = &self.cijfers;
         let mut uit = Paneeltekst::default();
         // per Provincie met een vergelijkingsset: winst en verlies
@@ -578,7 +558,7 @@ impl Stand {
                 (uit.kop, uit.onder) = ("Eerste Kamer".into(), self.setregel(set));
                 let alle = self.zetels_per_partij(set);
                 let te_veel = *ar == Arbeeld::EersteKamerZaal && alle.len() > PARTIJEN_IN_RIJEN;
-                uit.regels = op_grootte(alle, if te_veel { PARTIJEN_IN_RIJEN - 1 } else { STAVEN_OP_PODIUM });
+                uit.regels = op_grootte(alle, if te_veel { PARTIJEN_IN_RIJEN - 1 } else { STAVEN_OP_PANEEL.max(PARTIJEN_IN_RIJEN) });
                 if te_veel {
                     // elke Stoel hoort ergens bij: de kleine Partijen en een onbesliste Zetel samen
                     let genoemd = uit.regels.iter().map(|r| r.getal).sum::<u16>();
@@ -602,7 +582,7 @@ impl Stand {
     }
 
     /// "Prognose" bij de Doorrekening, en anders de naam van de set.
-    fn setregel(&self, set: &crate::cijfers::Cijferset) -> String {
+    pub(crate) fn setregel(&self, set: &crate::cijfers::Cijferset) -> String {
         if set.id == crate::doorrekening::DOORREKENING { "Prognose".into() } else { set.label.clone() }
     }
 
@@ -624,7 +604,7 @@ impl Stand {
     }
 }
 
-fn provincienaam(o: Onderdeel) -> String {
+pub fn provincienaam(o: Onderdeel) -> String {
     crate::kaart::indeling().provincies.iter().find(|p| p.code == o).map(|p| p.naam.clone()).unwrap_or_default()
 }
 
