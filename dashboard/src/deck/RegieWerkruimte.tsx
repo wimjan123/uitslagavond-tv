@@ -248,6 +248,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   const gekozenVergelijking = vergelijkbareSets.find((s) => s.id === tweedeSetId)?.id;
   const gekozenTweede = gekozenVergelijking ?? vergelijkbareSets[0]?.id ?? gekozenSet;
 
+  const arPreset = stand?.presets.find((p) => p.nummer === bewerkPresetNr && p.ar);
   const conceptGraphic: Graphic | undefined = useMemo(() => {
     if (zonderGraphic) return undefined;
     const gekozenPartij = partijSleutel || stand?.cijfers.partijen[0]?.sleutel || "";
@@ -512,6 +513,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   async function zetKlaarUitInspector() {
     if (!stand) return;
+    if (arPreset) {
+      await zetKeuzeKlaar(regie, { soort: "ZetPresetKlaar", nummer: arPreset.nummer });
+      return;
+    }
     if (overgangKeuze) {
       await regie.stuur(
         {
@@ -565,7 +570,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         naam: presetNaam.trim() || undefined,
         graphic: conceptGraphic,
         zonder_graphic: zonderGraphic,
-        standpunt: effectiefStandpunt,
+        standpunt: bewerkt?.ar ? bewerkt.standpunt : effectiefStandpunt,
         stoelbeeld: stoelbeeldDraft,
         // de Inspector bewerkt het Kaartbeeld en het AR-beeld niet: die van de Preset blijven staan
         kaartbeeld: bewerkt?.kaartbeeld,
@@ -900,7 +905,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
           {regie.melding?.bij === KLAAR_BIJ && <div className="melding-balk">{regie.melding.tekst}</div>}
 
           {/* Zichtbare 1-klik schakelaar: Camera blijft lopen vs. passende beweging/Standpunt */}
-          <div className="field">
+          {arPreset && <p className="uz-uitleg">Deze favoriet zet een beeld op de tafel in de studio, met zijn eigen studiocamera. Een ander beeld of een andere camera kies je op het scherm AR.</p>}
+          {!arPreset && <div className="field">
             <label>Camera bij deze Graphic</label>
             <div className="seg" style={{ width: "100%" }}>
               <button
@@ -970,7 +976,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 )}
               </>
             )}
-          </div>
+          </div>}
 
           {/* Sjabloonkiezer */}
           {!zonderGraphic && (

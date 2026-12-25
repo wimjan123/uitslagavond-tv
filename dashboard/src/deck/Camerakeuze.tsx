@@ -66,7 +66,7 @@ export function Camerakeuze({ stand }: { stand: Stand }) {
           <div className="uz-ar-rij">{vakken(bewegend)}</div>
         </>
       )}
-      {wereldVan(stand, stand.camera.standpunt) === "Kaart" && <p className="uz-uitleg">Op de kaart kiest een provincie zelf haar camera. Kies die bij Provincies.</p>}
+      {wereldVan(stand, stand.camera.standpunt) === "Kaart" && <p className="uz-uitleg">Op de kaart kiest een provincie zelf haar camera. Kies die bij Uitslagen.</p>}
     </div>
   );
 }

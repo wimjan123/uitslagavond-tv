@@ -286,7 +286,10 @@ function Zoekresultaat({ kant, stand, kaart, tekst, opKies }: { kant: Kant; stan
   const keuzes = zoekKeuzes(kant, stand, tekst);
   const namen = new Map(onderwerpen(stand).map((o) => [o.id, o.naam]));
   const vak = useRef<HTMLDivElement>(null);
-  useEffect(() => vak.current?.scrollTo(0, 0), [tekst]);
+  useEffect(() => {
+    // zonder accolades geeft Chrome een Promise terug, en die roept React aan als opruimfunctie
+    vak.current?.scrollTo(0, 0);
+  }, [tekst]);
   return (
     <div className="kz-vak" ref={vak}>
       {presets.length === 0 && keuzes.length === 0 && <p className="uz-uitleg">Niets gevonden. Zoek op een provincie, een partij of een soort beeld.</p>}

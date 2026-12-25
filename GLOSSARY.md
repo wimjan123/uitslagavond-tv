@@ -29,7 +29,7 @@ De wand achter de Presentator in de Studio. De Renderer kan er de zetels van de 
 _Avoid_: scherm, videowand
 
 **AR-paneel**:
-De glazen plaat op de tafel in de Studio met de Kaart of één Provincie, die met Take uit de tafel komt en met Uit beeld weer wegzakt. Wat ervoor staat, dekt het af. Volgt steeds de laatste cijfers.
+De glazen plaat op de tafel in de Studio met de Kaart, één Provincie, de Eerste Kamer of het Kabinet, die met Take uit de tafel komt en met Uit beeld weer wegzakt. Wat ervoor staat, dekt het af. Volgt steeds de laatste cijfers.
 _Avoid_: hologram, AR-graphic (het is geen Graphic)
 
 **Podiumbeeld**:
@@ -130,14 +130,18 @@ De schatting op de Uitslagavond van de Zetels per Partij in de Eerste Kamer, die
 In beeld heet de Doorrekening Prognose Eerste Kamer; in de code en deze woordenlijst blijft het Doorrekening.
 _Avoid_: omrekening, projectie
 
+**Duiding**:
+Een Graphic die de Doorrekening uitlegt met rijen en balken: wie de laatste zetel krijgt, met welke Partij het Kabinet een Meerderheid haalt, hoe zwaar elke Provincie telt, en op welke cijfers de Doorrekening steunt.
+_Avoid_: analyse, uitlegkaart
+
 ## Uitzending
 
 **Regie**:
 De bedieners in de regiekamer die het beeld sturen en de cijfers invoeren.
 _Avoid_: operator, control room
 
-**Uitzending**, **Redactie**, **Voorbereiden**:
-De drie schermen van het dashboard: live werken, cijfers invullen, en al het andere gereedschap. Redactie is ook de groep mensen die de cijfers invult.
+**Uitzending**, **AR**, **Redactie**, **Voorbereiden**:
+De schermen van het dashboard: live werken in volledig beeld, live werken op de tafel in de Studio, cijfers invullen, en al het andere gereedschap. Redactie is ook de groep mensen die de cijfers invult.
 _Avoid_: regiescherm, tab, rol
 
 **Presentator**:
@@ -244,6 +248,9 @@ _Avoid_: Kamerlid-kaart, naamkaart
 **Preset**:
 Een opgeslagen combinatie van een Graphic, een Stoelbeeld of Kaartbeeld en/of een Standpunt of Camerarit die de Regie met één klik klaarzet, met de gegevens zoals ze waren bij het opslaan.
 _Avoid_: knop, favoriet (en nooit voor een camerapositie: dat is een Standpunt)
+
+**Favoriet**:
+Hoe een Preset heet op de schermen Uitzending en AR. Een favoriet die met het sterretje is bewaard, krijgt bij elke klik de nieuwste cijfers; een Preset uit Voorbereiden houdt de cijfers van het bewaren.
 
 **Provincierondje**:
 De Provincies met hun uitslag één voor één vanzelf in de Ether, in een volgorde en een tempo die de Regie kiest, in volledig beeld of op het AR-paneel. Neemt de Regie het over, zoals met Toon, dan stopt het.

@@ -3592,6 +3592,15 @@ input[type="checkbox"] {
 
 /* ---------- Keuzevak ---------- */
 
+.kz-kies,
+.kz-ster,
+.kz-zoek button,
+.kz-partijen button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
 .kz {
   flex: 1;
   min-height: 0;
@@ -3771,6 +3780,11 @@ input[type="checkbox"] {
   color: inherit;
 }
 
+/* de naam loopt niet onder het sterretje door */
+.uz-preset:has(.kz-ster) .uz-preset-naam {
+  padding-right: 32px;
+}
+
 .kz-ster {
   position: absolute;
   top: 0;
@@ -3784,6 +3798,11 @@ input[type="checkbox"] {
 
 .kz-ster:hover:not(:disabled) {
   color: var(--text);
+}
+
+.kz-kies:disabled,
+.kz-ster:disabled {
+  cursor: default;
 }
 
 .kz-ster[aria-pressed="true"] {
