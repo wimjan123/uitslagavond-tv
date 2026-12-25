@@ -23,24 +23,30 @@ serde.workspace = true
 serde_json.workspace = true
 # het getal 76 op de vloer van de Zaal; dezelfde versie als in Bevy
 ab_glyph = "0.2"
-# Geen gamepad (die leest de server) en geen geluid.
+# Geen gamepad (die leest de server), geen geluid en geen ongebruikte Bevy-onderdelen
+# (gizmos, animatie, anti-aliasing/SMAA, ktx2/zstd, tonemapping_luts want ACES gebruikt geen LUT).
 bevy = { workspace = true, features = [
-    "default_app",
     "std",
+    "async_executor",
     "multi_threaded",
+    "reflect_auto_register",
+    "bevy_asset",
+    "bevy_log",
     "bevy_winit",
     "x11",
     "wayland",
-    "3d_bevy_render",
-    "ui_bevy_render",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_gltf",
+    "bevy_mikktspace",
+    "bevy_post_process",
+    "bevy_ui_render",
     "png",
     # texturen in de GLB van de Zaal
     "jpeg",
-    # TonyMcMapface heeft een opzoektabel nodig
-    "tonemapping_luts",
     # zachte schaduwen (PCSS) van het sleutellicht in een close-up
     "experimental_pbr_pcss",
-    "zstd_rust",
 ] }
 
 [dev-dependencies]
