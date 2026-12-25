@@ -22,6 +22,10 @@ The five default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`,
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Compute and build caches
+
+Build and test commands without double-Bevy rebuilds or worktree lock waits. See `docs/agents/compute.md`.
+
 ## Design
 
 - `PRODUCT.md`: product context for design work (users, laptop setup, fastest actions).

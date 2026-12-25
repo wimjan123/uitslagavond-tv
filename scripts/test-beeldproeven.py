@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from beeldproeven import PROEVEN, groepen, kies, proefsets
+from beeldproeven import PROEVEN, draai, groepen, kies, proefsets
 
 
 class BeeldproevenTest(unittest.TestCase):
@@ -47,6 +47,14 @@ class BeeldproevenTest(unittest.TestCase):
         for zaal, verwacht in [(False, gewoon), (True, gewoon + met_zaal)]:
             sets = proefsets(["volledig"], gewoon + met_zaal, zaal)
             self.assertCountEqual([naam for groep in sets for naam in groep], verwacht)
+
+    @patch("subprocess.run")
+    def test_keten_bouwt_server_en_renderer_apart(self, run):
+        draai(["keten"], release=False)
+        opdrachten = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(opdrachten[0], ["cargo", "build", "--locked", "-p", "server"])
+        self.assertEqual(opdrachten[1], ["cargo", "build", "--locked", "-p", "renderer"])
+        self.assertEqual(opdrachten[2][0], "scripts/renderer-beeld.sh")
 
 
 if __name__ == "__main__":

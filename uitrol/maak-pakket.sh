@@ -11,7 +11,10 @@ doel=${CARGO_TARGET_DIR:-$repo/target}
 versie=$(git -C "$repo" describe --always --dirty --tags)
 naam=uitslagavond-tv-$versie-linux-$(uname -m)
 
-cargo build --release --locked -j "${JOBS:-8}" -p server -p renderer --manifest-path "$repo/Cargo.toml"
+# Bouw server en renderer apart zodat de feature-set van `renderer` gelijk blijft aan
+# `cargo test --release -p renderer` in `beeldproeven.py` (voorkomt dubbele Bevy-compile).
+cargo build --release --locked -j "${JOBS:-8}" -p server --manifest-path "$repo/Cargo.toml"
+cargo build --release --locked -j "${JOBS:-8}" -p renderer --manifest-path "$repo/Cargo.toml"
 (cd "$repo/dashboard" && npm ci --no-audit --no-fund && npm run build)
 
 mkdir -p "$uit"
