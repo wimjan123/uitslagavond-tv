@@ -41,8 +41,24 @@ export type Opdracht = { "soort": "ZetUitzendmodus", modus: Uitzendmodus, } | { 
 /**
  * Een los Kaartbeeld dat deze Preset klaarzet.
  */
-kaartbeeld?: Kaartbeeld, overgang?: OvergangSoort, overvloei_ms?: number, } | { "soort": "BewerkPreset", nummer: number, naam?: string, graphic?: Graphic, zonder_graphic: boolean, standpunt?: string, stoelbeeld?: Stoelbeeld, 
+kaartbeeld?: Kaartbeeld, 
+/**
+ * Een AR-beeld, met `standpunt` als studiocamera ([`Preset::ar`]).
+ */
+ar?: Arbeeld, 
+/**
+ * Zie [`Preset::nieuwste_cijfers`].
+ */
+nieuwste_cijfers?: boolean, overgang?: OvergangSoort, overvloei_ms?: number, } | { "soort": "BewerkPreset", nummer: number, naam?: string, graphic?: Graphic, zonder_graphic: boolean, standpunt?: string, stoelbeeld?: Stoelbeeld, 
 /**
  * Een los Kaartbeeld dat deze Preset klaarzet.
  */
-kaartbeeld?: Kaartbeeld, overgang?: OvergangSoort, overvloei_ms?: number, } | { "soort": "VerplaatsPreset", nummer: number, naar: number, } | { "soort": "ZetArKlaar", ar: Arbeeld, standpunt?: string, } | { "soort": "ZetArVolledig", aan: boolean, } | { "soort": "ZetRonde", volgorde: Array<Onderdeel>, seconden: number, herhaal: boolean, } | { "soort": "StartRonde", op_tafel: boolean, } | { "soort": "PauzeerRonde", aan: boolean, } | { "soort": "StapRonde", vooruit: boolean, } | { "soort": "StopRonde" } | { "soort": "RondeVerder", index: number, } | { "soort": "ZetLedwand", aan: boolean, } | { "soort": "ZetStudiobeweging", beweging: Studiobeweging, tempo?: Studiotempo, } | { "soort": "ZetProvincieKlaar", provincie?: Onderdeel, } | { "soort": "TikVideowandProvincie", provincie?: Onderdeel, } | { "soort": "TikVideowandKaartmodus", modus: Kaartmodus, } | { "soort": "TikVideowandPartij", partij: string, } | { "soort": "TikVideowandHerstelKabinet" } | { "soort": "ZetVideowandStand", stand: Wandstand, } | { "soort": "VergrendelVideowand", aan: boolean, } | { "soort": "StuurPreviewNaarVideowand" };
+kaartbeeld?: Kaartbeeld, 
+/**
+ * Een AR-beeld, met `standpunt` als studiocamera ([`Preset::ar`]).
+ */
+ar?: Arbeeld, 
+/**
+ * Zie [`Preset::nieuwste_cijfers`].
+ */
+nieuwste_cijfers?: boolean, overgang?: OvergangSoort, overvloei_ms?: number, } | { "soort": "VerplaatsPreset", nummer: number, naar: number, } | { "soort": "ZetArKlaar", ar: Arbeeld, standpunt?: string, } | { "soort": "ZetArVolledig", aan: boolean, } | { "soort": "ZetRonde", volgorde: Array<Onderdeel>, seconden: number, herhaal: boolean, } | { "soort": "StartRonde", op_tafel: boolean, } | { "soort": "PauzeerRonde", aan: boolean, } | { "soort": "StapRonde", vooruit: boolean, } | { "soort": "StopRonde" } | { "soort": "RondeVerder", index: number, } | { "soort": "ZetLedwand", aan: boolean, } | { "soort": "ZetStudiobeweging", beweging: Studiobeweging, tempo?: Studiotempo, } | { "soort": "ZetProvincieKlaar", provincie?: Onderdeel, } | { "soort": "TikVideowandProvincie", provincie?: Onderdeel, } | { "soort": "TikVideowandKaartmodus", modus: Kaartmodus, } | { "soort": "TikVideowandPartij", partij: string, } | { "soort": "TikVideowandHerstelKabinet" } | { "soort": "ZetVideowandStand", stand: Wandstand, } | { "soort": "VergrendelVideowand", aan: boolean, } | { "soort": "StuurPreviewNaarVideowand" };

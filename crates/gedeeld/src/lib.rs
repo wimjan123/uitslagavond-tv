@@ -14,6 +14,7 @@ pub mod camera;
 pub mod camerarit;
 pub mod cijfers;
 pub mod doorrekening;
+pub mod duiding;
 pub mod onderdeel;
 pub mod coalitie;
 pub mod kaart;
@@ -678,6 +679,14 @@ pub enum Opdracht {
         #[serde(default)]
         #[ts(optional)]
         kaartbeeld: Option<Kaartbeeld>,
+        /// Een AR-beeld, met `standpunt` als studiocamera ([`Preset::ar`]).
+        #[serde(default)]
+        #[ts(optional)]
+        ar: Option<ar::Arbeeld>,
+        /// Zie [`Preset::nieuwste_cijfers`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<_>", optional)]
+        nieuwste_cijfers: bool,
         #[serde(default)]
         #[ts(optional)]
         overgang: Option<OvergangSoort>,
@@ -706,6 +715,14 @@ pub enum Opdracht {
         #[serde(default)]
         #[ts(optional)]
         kaartbeeld: Option<Kaartbeeld>,
+        /// Een AR-beeld, met `standpunt` als studiocamera ([`Preset::ar`]).
+        #[serde(default)]
+        #[ts(optional)]
+        ar: Option<ar::Arbeeld>,
+        /// Zie [`Preset::nieuwste_cijfers`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<_>", optional)]
+        nieuwste_cijfers: bool,
         #[serde(default)]
         #[ts(optional)]
         overgang: Option<OvergangSoort>,
@@ -918,6 +935,12 @@ pub enum Weigering {
     GeenProvincieInRonde,
     #[error("er staat geen AR live")]
     GeenArLive,
+    #[error("dit AR-beeld heeft geen land dat naar volledig beeld kan")]
+    ArZonderLand,
+    #[error("er zijn nog geen cijfers voor de Eerste Kamer")]
+    GeenEersteKamercijfers,
+    #[error("er is geen laatste restzetel te verdelen")]
+    GeenLaatsteZetel,
     #[error("de Kaart staat niet live")]
     GeenKaartLive,
     #[error("deze studio heeft geen ledwand")]
@@ -959,7 +982,7 @@ impl Stand {
             stoelbeeld: self.klaar_stoelbeeld.clone(),
             kleuren: self.klaar_stoelkleuren.clone(),
             kaartbeeld: self.klaar_kaartbeeld.clone(),
-            ar: self.klaar_ar,
+            ar: self.klaar_ar.clone(),
             standpunt: self.camera.klaar_standpunt.clone(),
             overgang: self.camera.overgang,
             overvloei_ms: self.camera.overvloei_ms,
@@ -1397,6 +1420,8 @@ impl Stand {
                     standpunt: standpunt.clone(),
                     stoelbeeld: None,
                     kaartbeeld: None,
+                    ar: None,
+                    nieuwste_cijfers: false,
                     overgang: None,
                     overvloei_ms: None,
                     op_tablet: false,
@@ -1417,7 +1442,19 @@ impl Stand {
             }
             Opdracht::ZetPresetKlaar { nummer } => {
                 let mut p = self.preset(*nummer)?.clone();
+                if let Some(ar) = p.ar {
+                    // een ander Studiopakket heeft misschien andere camera's: dan de camera van nu
+                    let camera = p.standpunt.filter(|l| self.wereld_van(l) == kaart::Wereld::Studio);
+                    self.zet_ar_klaar(ar, camera.as_deref())?;
+                    if let Some(ov) = p.overgang {
+                        self.camera.overgang = Some(ov);
+                    }
+                    return Ok(());
+                }
                 if !p.zonder_graphic {
+                    if p.nieuwste_cijfers {
+                        p.graphic = self.met_nieuwste_cijfers(&p.graphic, h.tijd_ms)?;
+                    }
                     if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
                         self.controleer_sjabloon_van(&p.graphic)?;
                         self.controleer_zetelstand(p.graphic.zetelstand())?;
@@ -1524,7 +1561,7 @@ impl Stand {
                     self.camera.klaar_standpunt = Some(letter);
                 }
             }
-            Opdracht::ZetArKlaar { ar, standpunt } => self.zet_ar_klaar(*ar, standpunt.as_deref())?,
+            Opdracht::ZetArKlaar { ar, standpunt } => self.zet_ar_klaar(ar.clone(), standpunt.as_deref())?,
             Opdracht::ZetArVolledig { aan } => self.zet_ar_volledig(*aan, h)?,
             Opdracht::ZetRonde { volgorde, seconden, herhaal } => self.zet_ronde(volgorde, *seconden, *herhaal)?,
             Opdracht::StartRonde { op_tafel } => self.start_ronde(*op_tafel, h)?,
@@ -1559,14 +1596,20 @@ impl Stand {
                 standpunt,
                 stoelbeeld,
                 kaartbeeld,
+                ar,
+                nieuwste_cijfers,
                 overgang,
                 overvloei_ms,
             } => {
-                if graphic.is_none() && stoelbeeld.is_none() && standpunt.is_none() && kaartbeeld.is_none() {
+                if graphic.is_none() && stoelbeeld.is_none() && standpunt.is_none() && kaartbeeld.is_none() && ar.is_none() {
                     return Err(Weigering::PresetLeeg);
                 }
                 self.controleer_standpunt(standpunt.as_deref())?;
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
+                if let Some(ar) = ar {
+                    self.alleen_provinciale_staten()?;
+                    self.controleer_ar(ar)?;
+                }
                 if let Some(sb) = stoelbeeld {
                     sb.bereken_kleuren(self)?;
                 }
@@ -1581,7 +1624,7 @@ impl Stand {
                     None => (
                         true,
                         Graphic::Titelkaart {
-                            kop: naam.clone().unwrap_or_else(|| "Stoelbeeld".into()),
+                            kop: naam.clone().unwrap_or_else(|| if ar.is_some() { "AR" } else { "Stoelbeeld" }.into()),
                             regel: String::new(),
                         },
                     ),
@@ -1609,6 +1652,8 @@ impl Stand {
                     standpunt: standpunt.clone(),
                     stoelbeeld: schoon_sb,
                     kaartbeeld: kaartbeeld.clone(),
+                    ar: ar.clone(),
+                    nieuwste_cijfers: *nieuwste_cijfers,
                     overgang: *overgang,
                     overvloei_ms: overvloei_ms.map(|ms| ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS)),
                     op_tablet: false,
@@ -1628,11 +1673,17 @@ impl Stand {
                 standpunt,
                 stoelbeeld,
                 kaartbeeld,
+                ar,
+                nieuwste_cijfers,
                 overgang,
                 overvloei_ms,
             } => {
                 self.controleer_standpunt(standpunt.as_deref())?;
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
+                if let Some(ar) = ar {
+                    self.alleen_provinciale_staten()?;
+                    self.controleer_ar(ar)?;
+                }
                 if let Some(sb) = stoelbeeld {
                     sb.bereken_kleuren(self)?;
                 }
@@ -1653,6 +1704,8 @@ impl Stand {
                     .filter(|s| !s.is_empty())
                     .map(|s| s.chars().take(80).collect());
                 p.zonder_graphic = *zonder_graphic;
+                p.ar = ar.clone();
+                p.nieuwste_cijfers = *nieuwste_cijfers;
                 if let Some(g) = ingevuld {
                     p.graphic = g;
                 }
@@ -1825,6 +1878,9 @@ impl Stand {
     fn vul_cijfers_in(&self, graphic: &Graphic, tijd_ms: u64) -> Result<Graphic, Weigering> {
         self.controleer_doorrekening_graphic(graphic)?;
         let mut g = graphic.clone();
+        if let Graphic::Duiding { soort, inhoud } = &mut g {
+            *inhoud = Some(self.duiding(*soort)?);
+        }
         if let Graphic::Persoonskaart { wie, gegevens, .. } = &mut g {
             *gegevens = Some(self.persoonsgegevens(wie, tijd_ms)?);
         }
@@ -1953,6 +2009,16 @@ impl Stand {
         Ok(g)
     }
 
+    /// Dezelfde Graphic met de betrouwbaarste set van hetzelfde onderdeel, opnieuw ingevuld. Een
+    /// onderdeel zonder actuele cijfers houdt de set die de Graphic had.
+    fn met_nieuwste_cijfers(&self, graphic: &Graphic, tijd_ms: u64) -> Result<Graphic, Weigering> {
+        let mut g = graphic.clone();
+        if let Some(set) = g.onderdeel().and_then(|o| self.cijfers.hoogste_set(o)).map(|s| s.id.clone()) {
+            g.zet_set(&set);
+        }
+        self.vul_cijfers_in(&g, tijd_ms)
+    }
+
     /// Geeft de kopie van de cijfers het Kabinet van nu, met de koppelingen en de Tweede Kamer
     /// van de Meerderheidsbouwer, voor een Kabinetsteller. Zonder Kabinet blijft hij leeg.
     fn met_kabinet(&self, stand: &mut Zetelstand) {
@@ -1991,6 +2057,9 @@ impl Stand {
 
     fn controleer_sjabloon_van(&self, graphic: &Graphic) -> Result<(), Weigering> {
         let id = graphic.sjabloon_id();
+        if matches!(graphic, Graphic::Duiding { .. }) {
+            self.alleen_provinciale_staten()?;
+        }
         if sjabloon::is_stemmingssjabloon(&id)
             || matches!(graphic, Graphic::Zetelverdeling { indeling: Indeling::Stoelenplan, .. }
                 | Graphic::Persoonskaart { wie: persoonskaart::Wie::Kamerlid { .. }, .. })
@@ -2094,6 +2163,8 @@ impl Stand {
                             || (!zonder_tk_context && oud.tweede_kamer != nu.tweede_kamer)
                     })
                 }
+            // de rijen hangen ook af van de Provincies en het Kabinet: reken ze opnieuw uit
+            Graphic::Duiding { soort, inhoud } => self.duiding(*soort).is_ok_and(|nu| inhoud.as_ref() != Some(&nu)),
             _ => false,
         };
         // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast
@@ -2401,6 +2472,7 @@ impl Stand {
             Graphic::UitslagPerPartij { .. }
             | Graphic::WinstEnVerlies { .. }
             | Graphic::FractiesVoorEnTegen { .. }
+            | Graphic::Duiding { .. }
             | Graphic::HoofdelijkeStemming { .. } => CameraProfiel::GrootPaneel,
             Graphic::Titelkaart { .. } => CameraProfiel::Algemeen,
             Graphic::Eigen { id, partij, .. } => match self.sjabloon(id) {
@@ -2596,7 +2668,7 @@ impl Stand {
         // staat het AR-paneel in beeld, dan springt het land naar de Kaart of terug, ook al knipt
         // een studiocamera anders altijd
         let sprong = !knip && van != naar && van != kaart::Wereld::Zaal && naar != kaart::Wereld::Zaal
-            && self.ether_ar.or(self.klaar_ar).is_some_and(|ar| ar != ar::Arbeeld::Leeg);
+            && self.ether_ar.as_ref().or(self.klaar_ar.as_ref()).is_some_and(|ar| ar.kaartbeeld().is_some());
         if !knip && van != naar && (sprong || !knipt_zelf) {
             knip = true;
             self.camera.overvloei_sinds = h.volgnummer;

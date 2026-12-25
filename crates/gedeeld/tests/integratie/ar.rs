@@ -62,7 +62,7 @@ fn ar_gaat_pas_met_take_live_en_uit_beeld_haalt_alleen_het_paneel_weg() {
     p.doe(Opdracht::Toon { versie: None }).unwrap();
     assert_eq!((p.0.ar_in_beeld(false), p.0.camera.standpunt.as_str()), (Some(Arbeeld::Nederland), "studio-6"));
     p.doe(Opdracht::UitBeeld).unwrap();
-    assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (None, "studio-6"));
+    assert_eq!((p.0.ether_ar.clone(), p.0.camera.standpunt.as_str()), (None, "studio-6"));
     assert!(matches!(p.doe(Opdracht::UitBeeld), Err(Weigering::NietsInBeeld)));
 }
 
@@ -71,11 +71,11 @@ fn zonder_keuze_blijft_de_studiocamera_en_leeg_haalt_het_paneel_weg() {
     let mut p = Proef::nieuw();
     p.take(Arbeeld::Nederland, Some("studio-6"));
     p.take(NH, None);
-    assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (Some(NH), "studio-6"));
+    assert_eq!((p.0.ether_ar.clone(), p.0.camera.standpunt.as_str()), (Some(NH), "studio-6"));
     p.take(NH, Some("studio-3"));
-    assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (Some(NH), "studio-3"));
+    assert_eq!((p.0.ether_ar.clone(), p.0.camera.standpunt.as_str()), (Some(NH), "studio-3"));
     p.take(Arbeeld::Leeg, None);
-    assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (None, "studio-3"));
+    assert_eq!((p.0.ether_ar.clone(), p.0.camera.standpunt.as_str()), (None, "studio-3"));
 }
 
 #[test]
@@ -89,15 +89,15 @@ fn een_graphic_en_het_paneel_staan_niet_over_elkaar() {
     // van de studio naar de Kaart: het paneel blijft niet stiekem klaarstaan voor later
     p.doe(Opdracht::ZetProvincieKlaar { provincie: Some(Onderdeel::PV27) }).unwrap();
     p.doe(Opdracht::Toon { versie: None }).unwrap();
-    assert_eq!((p.0.ether_ar, p.0.wereld_van(&p.0.camera.standpunt)), (None, Wereld::Kaart));
+    assert_eq!((p.0.ether_ar.clone(), p.0.wereld_van(&p.0.camera.standpunt)), (None, Wereld::Kaart));
 }
 
 #[test]
 fn het_paneel_rekent_met_de_laatste_cijfers() {
     let p = Proef::nieuw();
-    let nl = p.0.paneeltekst(Arbeeld::Nederland);
+    let nl = p.0.paneeltekst(&Arbeeld::Nederland);
     assert_eq!(nl.regels.iter().map(|r| r.getal).sum::<u16>(), 12, "elke Provincie heeft één grootste Partij");
-    let nh = p.0.paneeltekst(NH);
+    let nh = p.0.paneeltekst(&NH);
     assert_eq!(nh.kop, "Noord-Holland");
     let set = p.0.cijfers.hoogste_set(Onderdeel::PV27).unwrap();
     assert_eq!(Some(nh.regels[0].getal), set.zetels.values().max().copied());
@@ -228,7 +228,7 @@ fn een_stand_van_voor_de_langzame_zoom_opent_met_stille_cameras() {
 fn een_camera_met_bewegend_beeld_gaat_live_zoals_een_vaste() {
     let mut p = Proef::nieuw();
     p.take(NH, Some("camera-1"));
-    assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (Some(NH), "camera-1"));
+    assert_eq!((p.0.ether_ar.clone(), p.0.camera.standpunt.as_str()), (Some(NH), "camera-1"));
     assert_eq!((camera_van_sleutel("camera-1"), camera_van_sleutel("studio-6")), (Some(1), None));
     // de tracking bepaalt de stand: vanzelf bewegen is er alleen voor de vaste camera's
     p.doe(Opdracht::ZetStudiobeweging { beweging: Studiobeweging::In, tempo: None }).unwrap();
@@ -263,10 +263,10 @@ fn het_paneel_gaat_in_een_keer_naar_volledig_beeld_en_terug_op_dezelfde_camera()
     let nh = p.0.standpunt(&p.0.camera.standpunt).unwrap();
     assert_eq!((nh.wereld, nh.provincie), (Wereld::Kaart, Some(Onderdeel::PV27)));
     assert_eq!(p.0.ether.as_ref().unwrap().graphic.sjabloon_id(), gedeeld::sjabloon::PROVINCIE_IN_STAVEN);
-    assert_eq!((p.0.ether_ar, p.0.camera.sprong, p.0.camera.overvloei_nu_ms), (None, true, Some(SPRONG_MS)));
+    assert_eq!((p.0.ether_ar.clone(), p.0.camera.sprong, p.0.camera.overvloei_nu_ms), (None, true, Some(SPRONG_MS)));
     assert_eq!(p.doe(Opdracht::ZetArVolledig { aan: true }), Err(Weigering::GeenArLive));
     p.doe(Opdracht::ZetArVolledig { aan: false }).unwrap();
-    assert_eq!((p.0.ether_ar, p.0.camera.standpunt.as_str()), (Some(NH), "studio-6"));
+    assert_eq!((p.0.ether_ar.clone(), p.0.camera.standpunt.as_str()), (Some(NH), "studio-6"));
     assert!(p.0.camera.sprong && p.0.camera.overvloei_sinds == p.1, "ook terug springt het land");
     assert!(p.0.ether.is_none());
     assert_eq!(p.doe(Opdracht::ZetArVolledig { aan: false }), Err(Weigering::GeenKaartLive));
@@ -282,10 +282,10 @@ fn wat_klaarstaat_en_de_gekozen_overgang_blijven_bij_volledig_beeld() {
     p.take(NH, Some("studio-6"));
     let gelderland = Arbeeld::Provincie { provincie: Onderdeel::PV25 };
     p.doe(Opdracht::ZetOvergang { overgang: Some(gedeeld::camera::OvergangSoort::Knippen), overvloei_ms: None }).unwrap();
-    p.doe(Opdracht::ZetArKlaar { ar: gelderland, standpunt: Some("studio-3".into()) }).unwrap();
+    p.doe(Opdracht::ZetArKlaar { ar: gelderland.clone(), standpunt: Some("studio-3".into()) }).unwrap();
     p.doe(Opdracht::ZetArVolledig { aan: true }).unwrap();
     assert!(p.0.camera.sprong && p.0.ether.is_some());
-    assert_eq!((p.0.klaar_ar, p.0.camera.klaar_standpunt.as_deref()), (Some(gelderland), Some("studio-3")));
+    assert_eq!((p.0.klaar_ar.clone(), p.0.camera.klaar_standpunt.as_deref()), (Some(gelderland.clone()), Some("studio-3")));
     assert_eq!(p.0.camera.overgang, Some(gedeeld::camera::OvergangSoort::Knippen));
 }
 

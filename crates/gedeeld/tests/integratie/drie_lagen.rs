@@ -154,6 +154,8 @@ fn uitgebreide_preset_met_stoelbeeld_bewerken_en_verplaatsen() {
         standpunt: Some("D".into()),
         stoelbeeld: Some(sb.clone()),
         kaartbeeld: None,
+        ar: None,
+        nieuwste_cijfers: false,
         overgang: Some(OvergangSoort::Overvloeien),
         overvloei_ms: Some(500),
     })
@@ -166,6 +168,8 @@ fn uitgebreide_preset_met_stoelbeeld_bewerken_en_verplaatsen() {
         standpunt: Some("A".into()),
         stoelbeeld: None,
         kaartbeeld: None,
+        ar: None,
+        nieuwste_cijfers: false,
         overgang: None,
         overvloei_ms: None,
     })
@@ -204,6 +208,8 @@ fn uitgebreide_preset_met_stoelbeeld_bewerken_en_verplaatsen() {
         standpunt: Some("F".into()),
         stoelbeeld: None,
         kaartbeeld: None,
+        ar: None,
+        nieuwste_cijfers: false,
         overgang: Some(OvergangSoort::Overvloeien),
         overvloei_ms: Some(9999),
     })

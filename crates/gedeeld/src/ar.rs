@@ -16,12 +16,13 @@ use ts_rs::TS;
 use crate::camera::{CameraOvergang, Camerastand, NaAankomst, OvergangSoort, Standpunt};
 use crate::cijfers::Partij;
 use crate::kaart::Wereld;
+use crate::kaartbeeld::{Kaartbeeld, Kaartmodus};
 use crate::onderdeel::Onderdeel;
 use crate::{Herkomst, Stand, Uitzendmodus, Weigering};
 
 /// Wat er op het AR-paneel staat. De kleuren en Zetels volgen steeds de laatste cijfers, zoals bij
 /// het Kaartbeeld.
-#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "soort")]
 #[ts(export)]
 pub enum Arbeeld {
@@ -31,6 +32,58 @@ pub enum Arbeeld {
     Nederland,
     /// Eén Provincie met haar grootste Partijen.
     Provincie { provincie: Onderdeel },
+    /// Eén Provincie met de grootste winst en het grootste verlies.
+    ProvincieVerschil { provincie: Onderdeel },
+    /// Heel Nederland op de sterkte van één Partij.
+    Partijsterkte { partij: String },
+    /// Heel Nederland op winst en verlies van één Partij.
+    Partijverschil { partij: String },
+    /// Welke Provincies binnen zijn.
+    Binnen,
+    /// De Eerste Kamer in het klein: elke Stoel op zijn plek, in de kleur van zijn Partij.
+    EersteKamerZaal,
+    /// De Eerste Kamer in staven, de grootste Partij links.
+    EersteKamerStaven,
+    /// De Zetels van het Kabinet in de Eerste Kamer, op weg naar de Meerderheid.
+    Kabinet,
+}
+
+impl Arbeeld {
+    /// De Provincie waar dit beeld over gaat.
+    pub fn provincie(&self) -> Option<Onderdeel> {
+        match self {
+            Arbeeld::Provincie { provincie } | Arbeeld::ProvincieVerschil { provincie } => Some(*provincie),
+            _ => None,
+        }
+    }
+
+    /// Hoe het land op het paneel kleurt. `None`: dit beeld heeft geen land, dus er is ook niets dat
+    /// naar volledig beeld kan vliegen.
+    pub fn kaartbeeld(&self) -> Option<Kaartbeeld> {
+        let met = |modus, partij: Option<&String>| Some(Kaartbeeld { modus, partij: partij.cloned(), ..Kaartbeeld::default() });
+        match self {
+            Arbeeld::Nederland | Arbeeld::Provincie { .. } | Arbeeld::ProvincieVerschil { .. } => met(Kaartmodus::GrootstePartij, None),
+            Arbeeld::Partijsterkte { partij } => met(Kaartmodus::Partijsterkte, Some(partij)),
+            Arbeeld::Partijverschil { partij } => met(Kaartmodus::WinstEnVerlies, Some(partij)),
+            Arbeeld::Binnen => met(Kaartmodus::Binnen, None),
+            Arbeeld::Leeg | Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven | Arbeeld::Kabinet => None,
+        }
+    }
+
+    /// Heel Nederland op het paneel met dezelfde kleuring als dit Kaartbeeld.
+    pub(crate) fn van_kaartbeeld(kb: Option<&Kaartbeeld>) -> Arbeeld {
+        match kb.map(|k| (k.modus, k.partij.clone())) {
+            Some((Kaartmodus::Partijsterkte, Some(partij))) => Arbeeld::Partijsterkte { partij },
+            Some((Kaartmodus::WinstEnVerlies, Some(partij))) => Arbeeld::Partijverschil { partij },
+            Some((Kaartmodus::Binnen, _)) => Arbeeld::Binnen,
+            _ => Arbeeld::Nederland,
+        }
+    }
+
+    /// Of het Podiumbeeld dit kan tonen; de andere beelden staan ook daar op het glazen paneel.
+    pub fn kan_op_podium(&self) -> bool {
+        matches!(self, Arbeeld::Nederland | Arbeeld::Provincie { .. })
+    }
 }
 
 /// Een camerastand van de studio.
@@ -153,6 +206,10 @@ pub const LEDWAND_PX: (u32, u32) = (1470, 997);
 
 /// Hoeveel Partijen naast een Provincie op het paneel staan.
 pub const PARTIJEN_OP_PANEEL: usize = 6;
+/// Hoeveel staven de Eerste Kamer op het paneel hooguit heeft.
+pub const STAVEN_OP_PANEEL: usize = 7;
+/// Hoeveel Partijen er hooguit boven de kleine Eerste Kamer en onder de balk van het Kabinet staan.
+pub const PARTIJEN_IN_RIJEN: usize = 10;
 
 impl Studio {
     /// Leest `studio.json` uit de map van het Studiopakket.
@@ -280,14 +337,44 @@ pub fn op_statief(statief: Camerastand, overscan: f32, wens: Camerastand) -> Cam
 #[derive(Clone, Debug, PartialEq)]
 pub struct Paneelregel {
     pub partij: Partij,
+    /// De Zetels, ook bij winst en verlies.
     pub getal: u16,
+    /// Wat er naast het logo staat: de Zetels, of "+3" en "−2".
+    pub tekst: String,
+}
+
+impl Paneelregel {
+    fn zetels(partij: Partij, getal: u16) -> Self {
+        Self { partij, getal, tekst: getal.to_string() }
+    }
+
+    fn verschil(partij: Partij, getal: u16, verschil: i32) -> Self {
+        let tekst = match verschil {
+            0 => "0".into(),
+            v if v > 0 => format!("+{v}"),
+            v => format!("−{}", v.unsigned_abs()),
+        };
+        Self { partij, getal, tekst }
+    }
+}
+
+/// De balk van het Kabinet op het paneel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paneelbalk {
+    pub zetels: u16,
+    pub drempel: u16,
+    pub alle: u16,
 }
 
 /// De tekst op het AR-paneel.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paneeltekst {
     pub kop: String,
+    /// Klein onder de kop; leeg bij de meeste beelden.
+    pub onder: String,
     pub regels: Vec<Paneelregel>,
+    /// Alleen bij [`Arbeeld::Kabinet`].
+    pub balk: Option<Paneelbalk>,
 }
 
 impl Stand {
@@ -323,6 +410,7 @@ impl Stand {
     /// klaargezette, die van de Ether of waar die het laatst stond, en anders de eerste van het pakket.
     pub(crate) fn zet_ar_klaar(&mut self, ar: Arbeeld, standpunt: Option<&str>) -> Result<(), Weigering> {
         self.alleen_provinciale_staten()?;
+        self.controleer_ar(&ar)?;
         let studio = self.studio.as_ref().ok_or(Weigering::GeenStudio)?;
         let in_studio = |l: &str| self.standpunt(l).is_some_and(|s| s.wereld == Wereld::Studio);
         let letter = match standpunt {
@@ -337,6 +425,29 @@ impl Stand {
         self.wis_klaar();
         self.klaar_ar = Some(ar);
         self.camera.klaar_standpunt = Some(letter);
+        Ok(())
+    }
+
+    /// Weigert een AR-beeld waar nog niets voor te tonen is.
+    pub(crate) fn controleer_ar(&self, ar: &Arbeeld) -> Result<(), Weigering> {
+        match ar {
+            Arbeeld::Partijsterkte { partij } | Arbeeld::Partijverschil { partij } => {
+                self.cijfers.partij(partij).ok_or_else(|| Weigering::KaartbeeldOnbekendePartij(partij.clone()))?;
+            }
+            Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven => {
+                self.eerste_kamer_set()?;
+            }
+            Arbeeld::Kabinet => {
+                self.eerste_kamer_set()?;
+                if self.kabinet.is_empty() {
+                    return Err(Weigering::GeenKabinet);
+                }
+            }
+            Arbeeld::Provincie { provincie } | Arbeeld::ProvincieVerschil { provincie } if !provincie.is_provincie() => {
+                return Err(Weigering::GeenProvincieInRonde);
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -380,39 +491,118 @@ impl Stand {
 
     /// Het AR-beeld dat de Ether toont, of met `voorbeeld` wat er na Take te zien is.
     pub fn ar_in_beeld(&self, voorbeeld: bool) -> Option<Arbeeld> {
-        let ar = if voorbeeld { self.klaar_ar.or(self.ether_ar) } else { self.ether_ar };
-        ar.filter(|ar| *ar != Arbeeld::Leeg)
+        let ar = if voorbeeld { self.klaar_ar.as_ref().or(self.ether_ar.as_ref()) } else { self.ether_ar.as_ref() };
+        ar.filter(|ar| **ar != Arbeeld::Leeg).cloned()
     }
 
     /// De tekst op het paneel, met de laatste cijfers.
-    pub fn paneeltekst(&self, ar: Arbeeld) -> Paneeltekst {
-        let mut regels: Vec<Paneelregel> = Vec::new();
-        let mut kop = String::new();
+    pub fn paneeltekst(&self, ar: &Arbeeld) -> Paneeltekst {
+        let c = &self.cijfers;
+        let mut uit = Paneeltekst::default();
+        // per Provincie met een vergelijkingsset: winst en verlies
+        let verschillen = |p: Onderdeel| c.hoogste_set(p).and_then(|s| c.winst_en_verlies(&s.id)).unwrap_or_default();
         match ar {
             Arbeeld::Leeg => {}
             Arbeeld::Nederland => {
-                kop = "Grootste partij".into();
+                uit.kop = "Grootste partij".into();
                 // in hoeveel Provincies elke Partij de grootste is
-                let winnaars = crate::kaartbeeld::Kaartbeeld::default().kleuren(&self.cijfers, &self.stijl.kaart).winnaars;
+                let winnaars = Kaartbeeld::default().kleuren(c, &self.stijl.kaart).winnaars;
+                let mut regels: Vec<(Partij, u16)> = Vec::new();
                 for (partij, _) in winnaars.values() {
-                    if let Some(r) = regels.iter_mut().find(|r| r.partij.sleutel == *partij || r.partij.kort == *partij) {
-                        r.getal += 1;
-                    } else if let Some(p) = self.cijfers.partijen.iter().find(|p| p.sleutel == *partij || p.kort == *partij) {
-                        regels.push(Paneelregel { partij: p.clone(), getal: 1 });
+                    if let Some(r) = regels.iter_mut().find(|r| r.0.sleutel == *partij || r.0.kort == *partij) {
+                        r.1 += 1;
+                    } else if let Some(p) = c.partijen.iter().find(|p| p.sleutel == *partij || p.kort == *partij) {
+                        regels.push((p.clone(), 1));
                     }
                 }
+                uit.regels = op_grootte(regels, PARTIJEN_OP_PANEEL);
             }
             Arbeeld::Provincie { provincie } => {
-                kop = crate::kaart::indeling().provincies.iter().find(|p| p.code == provincie).map(|p| p.naam.clone()).unwrap_or_default();
-                if let Some(set) = self.cijfers.hoogste_set(provincie) {
-                    regels = set.zetels.iter().filter(|(_, n)| **n > 0).filter_map(|(sleutel, n)| {
-                        Some(Paneelregel { partij: self.cijfers.partij(sleutel)?.clone(), getal: *n })
-                    }).collect();
+                uit.kop = provincienaam(*provincie);
+                uit.regels = c.hoogste_set(*provincie).map(|s| op_grootte(self.zetels_per_partij(s), PARTIJEN_OP_PANEEL)).unwrap_or_default();
+            }
+            Arbeeld::ProvincieVerschil { provincie } => {
+                uit.kop = provincienaam(*provincie);
+                let mut v = verschillen(*provincie);
+                v.retain(|r| r.verschil != 0);
+                // wie het meest won of verloor, van winst naar verlies
+                v.sort_by_key(|r| std::cmp::Reverse((r.verschil.unsigned_abs(), r.zetels)));
+                v.truncate(PARTIJEN_OP_PANEEL);
+                v.sort_by_key(|r| std::cmp::Reverse((r.verschil, r.zetels)));
+                uit.regels = v
+                    .into_iter()
+                    .filter_map(|r| Some(Paneelregel::verschil(c.partij(&r.partij)?.clone(), r.zetels, r.verschil)))
+                    .collect();
+            }
+            Arbeeld::Partijsterkte { partij } | Arbeeld::Partijverschil { partij } => {
+                let Some(p) = c.partij(partij) else { return uit };
+                uit.kop = p.kort.clone();
+                let zetels = Onderdeel::PROVINCIES.into_iter().filter_map(|o| c.hoogste_set(o)).map(|s| s.zetels_van(partij)).sum::<u32>() as u16;
+                if matches!(ar, Arbeeld::Partijsterkte { .. }) {
+                    uit.onder = "zetels in de provincies".into();
+                    uit.regels = vec![Paneelregel::zetels(p.clone(), zetels)];
+                } else {
+                    uit.onder = "winst en verlies".into();
+                    let som = Onderdeel::PROVINCIES.into_iter().flat_map(verschillen).filter(|r| r.partij == *partij).map(|r| r.verschil).sum();
+                    uit.regels = vec![Paneelregel::verschil(p.clone(), zetels, som)];
                 }
             }
+            Arbeeld::Binnen => {
+                let n = Onderdeel::PROVINCIES.into_iter().filter(|o| c.hoogste_set(*o).is_some()).count();
+                uit.kop = format!("{n} van {} binnen", Onderdeel::PROVINCIES.len());
+            }
+            Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven => {
+                let Ok(set) = self.eerste_kamer_set() else { return uit };
+                (uit.kop, uit.onder) = ("Eerste Kamer".into(), self.setregel(set));
+                let aantal = if *ar == Arbeeld::EersteKamerZaal { PARTIJEN_IN_RIJEN } else { STAVEN_OP_PANEEL };
+                uit.regels = op_grootte(self.zetels_per_partij(set), aantal);
+            }
+            Arbeeld::Kabinet => {
+                let Ok(set) = self.eerste_kamer_set() else { return uit };
+                uit.kop = "Kabinet".into();
+                let kabinet = self.coalitiecontext.clone().unwrap_or_default().partijen_in(set, &self.kabinet);
+                let alleen = self.zetels_per_partij(set).into_iter().filter(|(p, _)| kabinet.contains(&p.sleutel)).collect();
+                uit.regels = op_grootte(alleen, PARTIJEN_IN_RIJEN);
+                let zetels = uit.regels.iter().map(|r| r.getal).sum::<u16>();
+                let alle = crate::doorrekening::EK_ZETELS;
+                let telling = crate::coalitie::Telling { zetels: zetels.into(), drempel: u32::from(alle / 2 + 1) };
+                uit.onder = telling.regel();
+                uit.balk = Some(Paneelbalk { zetels, drempel: alle / 2 + 1, alle });
+            }
         }
-        regels.sort_by(|a, b| b.getal.cmp(&a.getal).then_with(|| a.partij.sleutel.cmp(&b.partij.sleutel)));
-        regels.truncate(PARTIJEN_OP_PANEEL);
-        Paneeltekst { kop, regels }
+        uit
     }
+
+    /// "Prognose" bij de Doorrekening, en anders de naam van de set.
+    fn setregel(&self, set: &crate::cijfers::Cijferset) -> String {
+        if set.id == crate::doorrekening::DOORREKENING { "Prognose".into() } else { set.label.clone() }
+    }
+
+    fn zetels_per_partij(&self, set: &crate::cijfers::Cijferset) -> Vec<(Partij, u16)> {
+        set.zetels.iter().filter(|(_, n)| **n > 0).filter_map(|(p, n)| Some((self.cijfers.partij(p)?.clone(), *n))).collect()
+    }
+
+    /// De Stoelen van de kleine Eerste Kamer op het paneel: de plek van bovenaf (x naar rechts, z naar
+    /// de Voorzitter, in meter) en de kleur. Leeg zonder cijfers.
+    pub fn stoelen_op_paneel(&self) -> Vec<([f32; 2], crate::Kleur)> {
+        let volgorde = self.uitslagvolgorde.bepaal(&self.cijfers);
+        let Some(z) = self.eerste_kamer_set().ok()
+            .and_then(|s| crate::uitslagindeling::Zetelstand::van_in_vaste_volgorde(&volgorde, &self.cijfers, &s.id))
+        else {
+            return Vec::new();
+        };
+        let kleuren = z.op_grootte().stoelkleuren_in(&self.zaalprofiel);
+        self.zaalprofiel.stoelen.iter().map(|s| [s.positie[0], s.positie[2]]).zip(kleuren).collect()
+    }
+}
+
+fn provincienaam(o: Onderdeel) -> String {
+    crate::kaart::indeling().provincies.iter().find(|p| p.code == o).map(|p| p.naam.clone()).unwrap_or_default()
+}
+
+/// De grootste Partijen eerst, bij gelijke Zetels op hun sleutel.
+fn op_grootte(mut regels: Vec<(Partij, u16)>, aantal: usize) -> Vec<Paneelregel> {
+    regels.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.sleutel.cmp(&b.0.sleutel)));
+    regels.truncate(aantal);
+    regels.into_iter().map(|(p, n)| Paneelregel::zetels(p, n)).collect()
 }

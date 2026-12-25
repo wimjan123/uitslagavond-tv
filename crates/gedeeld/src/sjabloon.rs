@@ -15,6 +15,7 @@
 //! Renderer (`crates/renderer/src/blokken.rs`). Een nieuw vast Sjabloon: een functie die het
 //! Sjabloon bouwt, in [`vaste_sjablonen`], en een variant in [`crate::Graphic`].
 
+use crate::duiding::Duidingsoort;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -885,6 +886,10 @@ pub enum Bloksoort {
         #[serde(default = "verloopdekking")]
         dekking: u8,
     },
+    /// Groot Blok met de rijen van een Duiding ([`crate::duiding`]): per rij de naam, een balk en
+    /// het getal, met soms een streep door alle rijen. Bij meer dan acht rijen in twee kolommen.
+    /// De kleur van het Blok is die van een balk zonder partijkleur.
+    Duidingsgrafiek { letter: Letterkeuze, naamletter: Letterkeuze },
 }
 
 fn verloopdekking() -> u8 {
@@ -1046,6 +1051,7 @@ impl Bloksoort {
             | Bloksoort::Zetelstrook { letter, .. }
             | Bloksoort::Kolommengrafiek { letter, .. }
             | Bloksoort::Verloopgrafiek { letter, .. }
+            | Bloksoort::Duidingsgrafiek { letter, .. }
             | Bloksoort::Kabinetsteller { letter, .. } => Some(letter),
             Bloksoort::Vlak { .. }
             | Bloksoort::Partijlogo { .. }
@@ -1078,6 +1084,8 @@ pub enum Tekstbron {
     Onderdeelzetels,
     /// De naam van de set, met "verschil met" en de vergelijkingsset als die er is.
     SetMetVergelijking,
+    /// De regel onder de kop van een Duiding.
+    Duidingsregel,
     Persoonsnaam,
     PartijVanPersoon,
 }
@@ -1281,6 +1289,7 @@ pub struct Invulling {
     /// Het Kabinet voor een Kabinetsteller, met de koppelingen en de Tweede Kamer van de
     /// Meerderheidsbouwer. `None`: de Kabinetsteller is leeg.
     pub kabinet: Option<Kabinetsinvulling>,
+    pub duiding: Option<crate::duiding::Duiding>,
 }
 
 /// Het Kabinet zoals een Graphic het vasthoudt.
@@ -1332,6 +1341,7 @@ impl IngevuldBlok {
         match &self.inhoud {
             Inhoud::Tekst { tekst, .. } => !tekst.trim().is_empty(),
             Inhoud::Kabinetsteller { kamers, .. } => !kamers.is_empty(),
+            Inhoud::Duidingsgrafiek { rijen, .. } => !rijen.is_empty(),
             // versiering in de diepte: daar hoeft niets voor te wijken
             Inhoud::Glasplaten { .. } => false,
             Inhoud::Vlak { dekking, verloop, rand, .. } => *dekking > 0 || verloop.is_some() || rand.is_some(),
@@ -1557,6 +1567,19 @@ pub enum Inhoud {
         accentkleur: Kleur,
         /// [`Stijl::kleinste_letter`].
         kleinste_letter: u16,
+    },
+    /// Leeg: niets te tonen.
+    Duidingsgrafiek {
+        rijen: Vec<crate::duiding::Duidingsrij>,
+        streep: Option<(u16, String)>,
+        letter: String,
+        naamletter: String,
+        /// De namen en getallen (Hoofd uit de Stijl).
+        tekstkleur: Kleur,
+        /// De noten (Tekst uit de Stijl).
+        naamkleur: Kleur,
+        /// De streep en de getallen met nadruk (Accent uit de Stijl).
+        accentkleur: Kleur,
     },
     /// Leeg zonder Stemming.
     Namenlijst {
@@ -2082,6 +2105,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 format!("{naam}, {} zetels", s.zetels.values().map(|z| u32::from(*z)).sum::<u32>())
             })
             .unwrap_or_default(),
+        Tekstbron::Duidingsregel => i.duiding.as_ref().map(|d| d.regel.clone()).unwrap_or_default(),
         Tekstbron::SetMetVergelijking => set()
             .map(|s| match vorige_set().filter(|v| v.id != s.id) {
                 Some(v) => format!("{}, verschil met {}", s.label, v.label),
@@ -2393,6 +2417,15 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
                 kleinste_letter: stijl.kleinste_letter,
             }
         }
+        Bloksoort::Duidingsgrafiek { letter, naamletter } => Inhoud::Duidingsgrafiek {
+            rijen: i.duiding.as_ref().map(|d| d.rijen.clone()).unwrap_or_default(),
+            streep: i.duiding.as_ref().and_then(|d| d.streep.clone()),
+            letter: letter.in_stijl(stijl),
+            naamletter: naamletter.in_stijl(stijl),
+            tekstkleur: stijl.kleur(Stijlkleur::Hoofd),
+            naamkleur: stijl.kleur(Stijlkleur::Tekst),
+            accentkleur: stijl.kleur(Stijlkleur::Accent),
+        },
         Bloksoort::Kabinetsteller { formaat, letter, naamletter, tweede_kamer, verschil } => Inhoud::Kabinetsteller {
             formaat: *formaat,
             kamers: kabinetstelling(i, set(), vorige_set().filter(|_| *verschil), totaal_zetels, meerderheid, *tweede_kamer),
@@ -2624,6 +2657,10 @@ pub fn vaste_sjablonen() -> Vec<Sjabloon> {
         coalitie_in_de_zaal(),
         coalitiebalk(),
         kabinetsstand(),
+        duiding(Duidingsoort::LaatsteZetel),
+        duiding(Duidingsoort::KabinetPlusEen),
+        duiding(Duidingsoort::Provinciegewicht),
+        duiding(Duidingsoort::Zekerheid),
         uitslag_stemming(),
         fracties_voor_en_tegen(),
         hoofdelijke_stemming(),
@@ -3552,6 +3589,35 @@ fn kabinetsstand() -> Sjabloon {
     }
 }
 
+/// Een Duiding bij de Doorrekening: over de donkere Zaal linksboven de titel met de regel van de
+/// Duiding, en eronder de rijen, zoals bij Winst en verlies.
+fn duiding(soort: Duidingsoort) -> Sjabloon {
+    let [kop_blok, regel_blok] = titel(Tekstbron::Vast(soort.naam().into()), Tekstbron::Duidingsregel);
+    Sjabloon {
+        id: soort.sjabloon_id().into(),
+        naam: soort.naam().into(),
+        groep: "Uitslagavond".into(),
+        snelheid: 100,
+        achtergrond: Achtergrond::ZaalDonker,
+        stoelen: Stoelen::Houden,
+        standpunt: Some("G".into()),
+        blokken: vec![
+            kop_blok,
+            regel_blok,
+            Blok {
+                plek: plek(96, 232, 1728, 780),
+                soort: Bloksoort::Duidingsgrafiek {
+                    letter: Letterkeuze::Stijl(Stijlletter::Cijfers),
+                    naamletter: Letterkeuze::Stijl(Stijlletter::Tekst),
+                },
+                kleur: Kleurkeuze::Stijl(Stijlkleur::Tekst),
+                animatie: animatie(Erin::Opbouwen, Eruit::Vervagen, 200),
+            },
+        ],
+        kleurovergang: None,
+    }
+}
+
 /// Of een bestandsnaam bij de server veilig is: delen van letters, cijfers, `.`, `-` en `_`,
 /// gescheiden door `/`, en geen deel dat met een punt begint. Zo blijft elk bestand in de map
 /// van de server en in de kopie van de Renderer.
@@ -3818,6 +3884,7 @@ fn tweede_letter(soort: &Bloksoort) -> Option<&Letterkeuze> {
         | Bloksoort::Zetelstrook { naamletter: l, .. }
         | Bloksoort::Kolommengrafiek { naamletter: l, .. }
         | Bloksoort::Verloopgrafiek { naamletter: l, .. }
+        | Bloksoort::Duidingsgrafiek { naamletter: l, .. }
         | Bloksoort::Kabinetsteller { naamletter: l, .. } => Some(l),
         _ => None,
     }

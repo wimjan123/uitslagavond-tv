@@ -119,7 +119,7 @@ impl Stand {
             true if self.ronde.herhaal => 0,
             // klaar: eindig bij heel Nederland
             true => {
-                self.toon_plek(None, stap.op_tafel, h)?;
+                self.toon_plek(Arbeeld::Nederland, stap.op_tafel, h)?;
                 self.ronde.loopt = None;
                 return Ok(());
             }
@@ -134,7 +134,7 @@ impl Stand {
 
     fn ronde_naar(&mut self, index: usize, op_tafel: bool, h: &Herkomst) -> Result<(), Weigering> {
         let provincie = *self.ronde.volgorde.get(index).ok_or(Weigering::LegeRonde)?;
-        self.toon_plek(Some(provincie), op_tafel, h)?;
+        self.toon_plek(Arbeeld::Provincie { provincie }, op_tafel, h)?;
         self.ronde.loopt = Some(Rondestap { index: index as u8, op_tafel, sinds_ms: h.tijd_ms, pauze: false });
         Ok(())
     }
@@ -142,18 +142,19 @@ impl Stand {
     /// Zet heel Nederland of een Provincie in één keer live, op het AR-paneel of in volledig beeld. Wat
     /// klaarstaat en de gekozen overgang blijven zoals ze zijn. Alles gaat op een kopie, zodat een
     /// weigering halverwege niets verandert.
-    pub(crate) fn toon_plek(&mut self, provincie: Option<Onderdeel>, op_tafel: bool, h: &Herkomst) -> Result<(), Weigering> {
+    pub(crate) fn toon_plek(&mut self, plek: Arbeeld, op_tafel: bool, h: &Herkomst) -> Result<(), Weigering> {
         let mut nu = self.clone();
+        let provincie = plek.provincie();
         // de vlucht hoort bij Bewegen; een gekozen Fade of Knippen geldt voor Take
         nu.camera.overgang = None;
         nu.wis_klaar();
         if op_tafel {
-            nu.zet_ar_klaar(provincie.map_or(Arbeeld::Nederland, |provincie| Arbeeld::Provincie { provincie }), None)?;
+            nu.zet_ar_klaar(plek, None)?;
         } else {
             nu.pas_opdracht_toe(&Opdracht::ZetProvincieKlaar { provincie }, h)?;
-            // het paneel kleurt altijd de grootste Partij, en zo vliegt het land er zonder kleurwissel heen
+            // dezelfde kleuring als op het paneel: zo vliegt het land er zonder kleurwissel heen
             let vol = provincie.is_none();
-            nu.klaar_kaartbeeld = Some(Kaartbeeld { labels: vol, legenda: vol, ..Kaartbeeld::default() });
+            nu.klaar_kaartbeeld = Some(Kaartbeeld { labels: vol, legenda: vol, ..plek.kaartbeeld().unwrap_or_default() });
         }
         nu.pas_opdracht_toe(&Opdracht::Toon { versie: None }, h)?;
         // heel Nederland heeft geen eigen Graphic: die van de vorige Provincie gaat weg
@@ -163,7 +164,7 @@ impl Stand {
         nu.camera.overgang = self.camera.overgang;
         if self.kan_tonen() {
             nu.klaar.clone_from(&self.klaar);
-            nu.klaar_ar = self.klaar_ar;
+            nu.klaar_ar.clone_from(&self.klaar_ar);
             nu.klaar_kaartbeeld.clone_from(&self.klaar_kaartbeeld);
             nu.klaar_stoelbeeld.clone_from(&self.klaar_stoelbeeld);
             nu.klaar_stoelkleuren.clone_from(&self.klaar_stoelkleuren);
@@ -176,21 +177,26 @@ impl Stand {
     /// Wisselt tussen het AR-paneel en dezelfde inhoud in volledig beeld, in één keer live.
     pub(crate) fn zet_ar_volledig(&mut self, aan: bool, h: &Herkomst) -> Result<(), Weigering> {
         let wereld = self.wereld_van(&self.camera.standpunt);
-        let provincie = if aan {
+        let plek = if aan {
             if wereld != Wereld::Studio {
                 return Err(Weigering::GeenArLive);
             }
-            match self.ether_ar {
-                Some(Arbeeld::Provincie { provincie }) => Some(provincie),
-                _ => None,
+            match self.ether_ar.clone() {
+                // zonder paneel gaat de camera naar heel Nederland
+                None | Some(Arbeeld::Leeg) => Arbeeld::Nederland,
+                Some(ar) if ar.kaartbeeld().is_none() => return Err(Weigering::ArZonderLand),
+                Some(ar) => ar,
             }
         } else {
             if wereld != Wereld::Kaart {
                 return Err(Weigering::GeenKaartLive);
             }
-            self.standpunt(&self.camera.standpunt).and_then(|s| s.provincie)
+            match self.standpunt(&self.camera.standpunt).and_then(|s| s.provincie) {
+                Some(provincie) => Arbeeld::Provincie { provincie },
+                None => Arbeeld::van_kaartbeeld(self.ether_kaartbeeld.as_ref()),
+            }
         };
-        self.toon_plek(provincie, !aan, h)?;
+        self.toon_plek(plek, !aan, h)?;
         if let Some(stap) = &mut self.ronde.loopt {
             (stap.op_tafel, stap.sinds_ms) = (!aan, h.tijd_ms);
         }

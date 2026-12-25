@@ -8,6 +8,7 @@ mod coalitie;
 mod controle;
 mod doorrekening;
 mod drie_lagen;
+mod duiding;
 mod gerichte_camera;
 mod graphic_stroom;
 mod kaart;

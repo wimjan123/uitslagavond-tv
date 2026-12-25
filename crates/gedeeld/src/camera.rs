@@ -1502,6 +1502,7 @@ fn graphic_naam(g: &Graphic) -> String {
         Graphic::Coalitie { .. } => "Coalitie in de Zaal",
         Graphic::Coalitiebalk { .. } => "Coalitiebalk",
         Graphic::Kabinetsstand { .. } => "Kabinetsstand",
+        Graphic::Duiding { soort, .. } => soort.naam(),
         Graphic::Eigen { id, .. } => id,
     };
     let kop = match g {
@@ -1526,6 +1527,7 @@ fn graphic_naam(g: &Graphic) -> String {
             },
             |g| g.naam.clone(),
         ),
+        Graphic::Duiding { inhoud, .. } => inhoud.as_ref().map(|d| d.regel.clone()).unwrap_or_default(),
         Graphic::Eigen { velden, .. } => velden.values().find(|v| !v.trim().is_empty()).cloned().unwrap_or_default(),
     };
     format!("{sjabloon} \"{kop}\"")

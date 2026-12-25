@@ -5,4 +5,4 @@ import type { Onderdeel } from "./Onderdeel";
  * Wat er op het AR-paneel staat. De kleuren en Zetels volgen steeds de laatste cijfers, zoals bij
  * het Kaartbeeld.
  */
-export type Arbeeld = { "soort": "Leeg" } | { "soort": "Nederland" } | { "soort": "Provincie", provincie: Onderdeel, };
+export type Arbeeld = { "soort": "Leeg" } | { "soort": "Nederland" } | { "soort": "Provincie", provincie: Onderdeel, } | { "soort": "ProvincieVerschil", provincie: Onderdeel, } | { "soort": "Partijsterkte", partij: string, } | { "soort": "Partijverschil", partij: string, } | { "soort": "Binnen" } | { "soort": "EersteKamerZaal" } | { "soort": "EersteKamerStaven" } | { "soort": "Kabinet" };
