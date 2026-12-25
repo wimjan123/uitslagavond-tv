@@ -1,0 +1,2 @@
+type=large
+prepare=sudo apt-get update && sudo apt-get install -y --no-install-recommends libudev-dev libwayland-dev libxkbcommon-dev mesa-vulkan-drivers libvulkan1 jq mold
