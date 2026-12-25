@@ -2,6 +2,7 @@
 
     blender -b --factory-startup <tweede-kamer>/blend/zaal.blend --python-exit-code 1 \
         --python zaal/export.py -- --uit <map> [--bak 8192] [--samples 512] [--stoelbak 4096] [--geen-bak]
+            [--adaptief-drempel 0.01] [--min-samples 64] [--geen-adaptief] [--voorbeeld-px 2048] [--geen-voorbeeld]
             [--omgeving 1024] [--omgeving-samples 256] [--alleen-omgeving] [--beelden zaal-3,... [--beelden-samples 64] [--beelden-map <map>]]
 
 `--alleen-omgeving` maakt in een bestaande map alleen het omgevingsbeeld opnieuw (en werkt het manifest bij), zonder
@@ -45,6 +46,7 @@ from mathutils import Matrix, Vector
 MODEL = os.path.dirname(os.path.dirname(bpy.data.filepath))
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, MODEL]
+from lichtkaart import schrijf_lichtkaart as schrijf_lichtkaart_bin, verklein_voorbeeld  # noqa: E402
 from profiel import controleer_model, lees_profiel, schrijf_profiel  # noqa: E402
 
 # Modelprojecten met gescande materialen kunnen die zelf voorbereiden voor glTF.
@@ -65,6 +67,11 @@ EXPORT = PROFIEL.get("export", {})
 BAK_PX = int(optie("--bak", 8192))
 SAMPLES = int(optie("--samples", 512))
 STOEL_PX = int(optie("--stoelbak", 4096))
+ADAPTIEF = not optie("--geen-adaptief")
+ADAPTIEF_DREMPEL = float(optie("--adaptief-drempel", 0.01))
+ADAPTIEF_MIN_SAMPLES = int(optie("--min-samples", 64))
+VOORBEELD_PX = int(optie("--voorbeeld-px", 2048))
+GEEN_VOORBEELD = bool(optie("--geen-voorbeeld"))
 # Vorm van de eilanden bij het inpakken van de lichtkaart-UV. CONCAVE vult de kaart veel beter dan AABB (de ronde
 # delen van de zaal lieten met AABB het grootste deel van de kaart leeg), zodat elk vlak meer pixels krijgt.
 PAK = optie("--pak", "CONCAVE")
@@ -475,6 +482,7 @@ def ontruis(rgb):
     p = np.ones((h, b, 4), np.float32)
     p[..., :3] = rgb
     img.pixels.foreach_set(p.ravel())
+    del p
     oud = (sc.compositing_node_group, sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage,
            sc.render.image_settings.file_format, sc.render.image_settings.color_depth, sc.render.filepath,
            sc.view_settings.view_transform)
@@ -512,12 +520,20 @@ def ontruis(rgb):
     return np.where(rgb.max(-1, keepdims=True) > 0, np.maximum(uit_rgb, 0), 0)
 
 
+def stel_adaptief_in(sc, samples):
+    sc.cycles.use_adaptive_sampling = ADAPTIEF
+    if ADAPTIEF:
+        sc.cycles.adaptive_threshold = ADAPTIEF_DREMPEL
+        sc.cycles.adaptive_min_samples = min(ADAPTIEF_MIN_SAMPLES, samples)
+
+
 def bak(z):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     apparaat = gpu()
     sc.cycles.device = "GPU" if apparaat != "CPU" else "CPU"
     sc.cycles.samples = SAMPLES
+    stel_adaptief_in(sc, SAMPLES)
     sc.cycles.max_bounces = 8
     sc.cycles.diffuse_bounces = 6
     sc.render.bake.margin = 6
@@ -612,17 +628,21 @@ def bak(z):
     schrijf_lichtkaart(os.path.join(UIT, "stoelkaart.bin"), stoel_rgb[::-1])
     json.dump(dict(px=STOEL_PX, stoelen=vakken_gltf), open(os.path.join(UIT, "stoelkaart.json"), "w"), indent=1)
     zwart = zwart_per_materiaal(z, rgb)
-    for naam, beeld in (("lichtkaart-voorbeeld.png", rgb), ("stoelkaart-voorbeeld.png", stoel_rgb[::-1])):
-        n = beeld.shape[0]
-        voorbeeld = bpy.data.images.new("voorbeeld", n, n, alpha=False)
-        p = np.ones((n, n, 4), np.float32)
-        p[..., :3] = np.clip(beeld[::-1] / (1 + beeld[::-1]), 0, 1)
-        voorbeeld.pixels.foreach_set(p.ravel())
-        voorbeeld.filepath_raw = os.path.join(UIT, naam)
-        voorbeeld.file_format = "PNG"
-        voorbeeld.save()
-        bpy.data.images.remove(voorbeeld)
-    return dict(px=BAK_PX, samples=SAMPLES, apparaat=apparaat, seconden=round(duur, 1), pak=PAK, ontruisd=True,
+    if not GEEN_VOORBEELD:
+        for naam, beeld in (("lichtkaart-voorbeeld.png", rgb), ("stoelkaart-voorbeeld.png", stoel_rgb[::-1])):
+            klein = verklein_voorbeeld(beeld, VOORBEELD_PX)
+            nh, nb = klein.shape[:2]
+            voorbeeld = bpy.data.images.new("voorbeeld", nb, nh, alpha=False)
+            p = np.ones((nh, nb, 4), np.float32)
+            p[..., :3] = np.clip(klein[::-1] / (1 + klein[::-1]), 0, 1)
+            voorbeeld.pixels.foreach_set(p.ravel())
+            del p
+            voorbeeld.filepath_raw = os.path.join(UIT, naam)
+            voorbeeld.file_format = "PNG"
+            voorbeeld.save()
+            bpy.data.images.remove(voorbeeld)
+    return dict(px=BAK_PX, samples=SAMPLES, adaptief=ADAPTIEF, adaptief_drempel=ADAPTIEF_DREMPEL,
+                min_samples=ADAPTIEF_MIN_SAMPLES, apparaat=apparaat, seconden=round(duur, 1), pak=PAK, ontruisd=True,
                 gemiddeld=float(rgb.mean()), max=float(rgb.max()), zwart_per_materiaal=zwart,
                 stoelen=dict(px=STOEL_PX, seconden=round(stoel_duur, 1), aantal=len(stoel_objecten)))
 
@@ -663,24 +683,8 @@ def zwart_per_materiaal(z, rgb):
 
 
 def schrijf_lichtkaart(pad, rgb):
-    """RGB9E5: drie getallen met één gedeelde exponent in 32 bits, door de GPU te filteren.
-    Kop: magic b'LK95', breedte en hoogte als u32 little-endian; daarna rij voor rij de u32-pixels, bovenste rij eerst."""
-    rgb = np.clip(np.nan_to_num(rgb.astype(np.float64)), 0, 65408.0)
-    mx = rgb.max(-1)
-    exp = np.maximum(-16, np.floor(np.log2(np.maximum(mx, 1e-30)))) + 1 + 15
-    exp = np.clip(exp, 0, 31)
-    schaal = 2.0 ** (exp - 15 - 9)
-    m = np.floor(mx / schaal + 0.5)
-    exp = np.where(m == 512, exp + 1, exp)
-    schaal = 2.0 ** (exp - 15 - 9)
-    q = np.clip(np.floor(rgb / schaal[..., None] + 0.5), 0, 511).astype(np.uint32)
-    woord = q[..., 0] | (q[..., 1] << 9) | (q[..., 2] << 18) | (exp.astype(np.uint32) << 27)
-    h, b = woord.shape
-    with open(pad, "wb") as f:
-        f.write(b"LK95")
-        f.write(np.array([b, h], "<u4").tobytes())
-        f.write(woord.astype("<u4").tobytes())
-    log("lichtkaart", pad, round(os.path.getsize(pad) / 1e6, 1), "MB")
+    grootte = schrijf_lichtkaart_bin(pad, rgb)
+    log("lichtkaart", pad, round(grootte / 1e6, 1), "MB")
 
 
 # --- omgevingsbeeld voor reflecties (#65) -------------------------------------------------------
@@ -733,6 +737,7 @@ def cycles_instellen(samples):
     apparaat = gpu()
     sc.cycles.device = "GPU" if apparaat != "CPU" else "CPU"
     sc.cycles.samples = samples
+    stel_adaptief_in(sc, samples)
     sc.cycles.use_denoising = True
     sc.cycles.max_bounces = 8
     sc.cycles.diffuse_bounces = 6
