@@ -205,6 +205,14 @@ pub enum Graphic {
         #[ts(optional)]
         cijfers: Option<Zetelstand>,
     },
+    /// Een uitleg bij de Doorrekening van de Eerste Kamer ([`crate::duiding`]): rijen met balken over
+    /// de donkere Zaal. `inhoud` vult de server bij klaarzetten in. Kleurt geen Stoelen.
+    Duiding {
+        soort: crate::duiding::Duidingsoort,
+        #[serde(default)]
+        #[ts(optional)]
+        inhoud: Option<crate::duiding::Duiding>,
+    },
 }
 
 /// Hoe een Zetelverdeling de Stoelen verdeelt.
@@ -376,6 +384,13 @@ impl Graphic {
                     ..Default::default()
                 };
             }
+            Graphic::Duiding { soort, inhoud } => {
+                return crate::sjabloon::Invulling {
+                    sjabloon: soort.sjabloon_id().into(),
+                    duiding: inhoud.clone(),
+                    ..Default::default()
+                };
+            }
             Graphic::Kabinetsstand { set, cijfers } => {
                 let kabinet = kabinet_van(cijfers.as_ref());
                 return crate::sjabloon::Invulling {
@@ -450,6 +465,7 @@ impl Graphic {
             Self::TweeSets { set, tweede, .. } => is_doorrekening(set) || is_doorrekening(tweede),
             Self::WinstEnVerlies { set, vergelijk_met, .. } => is_doorrekening(set) || vergelijk_met.as_deref().is_some_and(is_doorrekening),
             Self::Eigen { set, .. } => set.as_deref().is_some_and(is_doorrekening),
+            Self::Duiding { soort, inhoud } => crate::duiding::uit_doorrekening(*soort, inhoud.as_ref()),
             _ => false,
         }) || self.zetelstand().is_some_and(|cijfers| {
             is_doorrekening(&cijfers.set.id)
@@ -461,6 +477,24 @@ impl Graphic {
     /// van het Sjabloon in op, in plaats van in de cijfers van de Stand.
     pub fn cijfers(&self) -> Option<Cijfers> {
         self.zetelstand().map(Zetelstand::als_cijfers)
+    }
+
+    /// Laat een Graphic met één set een andere set tonen. `false`: deze Graphic heeft er geen, of
+    /// vergelijkt twee gekozen sets.
+    pub(crate) fn zet_set(&mut self, nieuw: &str) -> bool {
+        match self {
+            Graphic::Zetelverdeling { set, indeling, .. } if *indeling != Indeling::Stoelenplan => *set = nieuw.into(),
+            Graphic::Zetelbalk { set, .. }
+            | Graphic::UitslagPerPartij { set, .. }
+            | Graphic::WinstEnVerlies { set, .. }
+            | Graphic::PartijUitgelicht { set, .. }
+            | Graphic::Coalitie { set, .. }
+            | Graphic::Coalitiebalk { set, .. }
+            | Graphic::Kabinetsstand { set, .. }
+            | Graphic::Eigen { set: Some(set), .. } => *set = nieuw.into(),
+            _ => return false,
+        }
+        true
     }
 
     /// De kopie van de cijfers die deze Graphic vasthoudt.
@@ -480,6 +514,7 @@ impl Graphic {
             | Graphic::UitslagStemming { .. }
             | Graphic::HoofdelijkeStemming { .. }
             | Graphic::FractiesVoorEnTegen { .. }
+            | Graphic::Duiding { .. }
             | Graphic::Persoonskaart { .. } => None,
         }
     }
@@ -553,6 +588,7 @@ impl Graphic {
             | Graphic::Coalitie { .. }
             | Graphic::Coalitiebalk { .. }
             | Graphic::Kabinetsstand { .. }
+            | Graphic::Duiding { .. }
             | Graphic::Eigen { .. } => None,
             Graphic::UitslagStemming { uitslag }
             | Graphic::HoofdelijkeStemming { uitslag }
@@ -578,6 +614,7 @@ impl Graphic {
             Graphic::Coalitie { .. } => s::COALITIE,
             Graphic::Coalitiebalk { .. } => s::COALITIEBALK,
             Graphic::Kabinetsstand { .. } => s::KABINETSSTAND,
+            Graphic::Duiding { soort, .. } => soort.sjabloon_id(),
             Graphic::Eigen { id, .. } => return Cow::Borrowed(id),
         })
     }
@@ -695,7 +732,7 @@ impl Graphic {
             | Graphic::Kabinetsstand { .. }
             | Graphic::Eigen { .. } => Cow::Borrowed("A"),
             // Bovenaf: alle Stoelen met hun eigen kleur, en het paneel dekt het beeld bijna.
-            Graphic::HoofdelijkeStemming { .. } | Graphic::FractiesVoorEnTegen { .. } => Cow::Borrowed("G"),
+            Graphic::HoofdelijkeStemming { .. } | Graphic::FractiesVoorEnTegen { .. } | Graphic::Duiding { .. } => Cow::Borrowed("G"),
             // langzaam naar het blok van de gekozen Partij
             Graphic::PartijUitgelicht { .. } => match self.aanschuifsleutel() {
                 Some(s) => Cow::Owned(s),
@@ -738,6 +775,7 @@ impl Graphic {
             | Graphic::PartijUitgelicht { .. }
             | Graphic::Coalitie { .. }
             | Graphic::Coalitiebalk { .. }
+            | Graphic::Duiding { .. }
             | Graphic::Kabinetsstand { .. } => {}
             // de persoon controleert de Stand bij het invullen van de gegevens
             Graphic::Persoonskaart { regel, .. } => {

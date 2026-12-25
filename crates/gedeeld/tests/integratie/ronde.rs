@@ -62,10 +62,10 @@ fn het_rondje_gaat_in_de_gekozen_volgorde_en_eindigt_bij_nederland() {
     p.doe(Opdracht::ZetRonde { volgorde: vec![PV27, PV20], seconden: 1, herhaal: true }).unwrap();
     assert_eq!(p.0.ronde.seconden, gedeeld::ronde::RONDE_MIN_S);
     p.doe(Opdracht::StartRonde { op_tafel: true }).unwrap();
-    assert_eq!(p.0.ether_ar, Some(Arbeeld::Provincie { provincie: PV27 }));
+    assert_eq!(p.0.ether_ar.clone(), Some(Arbeeld::Provincie { provincie: PV27 }));
     p.doe(Opdracht::StapRonde { vooruit: true }).unwrap();
     p.doe(Opdracht::StapRonde { vooruit: true }).unwrap();
-    assert_eq!((p.0.ether_ar, p.0.ronde.loopt.unwrap().index), (Some(Arbeeld::Provincie { provincie: PV27 }), 0), "begint opnieuw");
+    assert_eq!((p.0.ether_ar.clone(), p.0.ronde.loopt.unwrap().index), (Some(Arbeeld::Provincie { provincie: PV27 }), 0), "begint opnieuw");
 }
 
 #[test]
@@ -112,7 +112,8 @@ fn partijen_kiezen_werkt_door_in_live_en_in_de_presets() {
     let set = p.0.cijfers.set("doorrekening").or_else(|| p.0.cijfers.hoogste_set(Onderdeel::EersteKamer)).unwrap().id.clone();
     let balk = Graphic::Coalitiebalk { set: set.clone(), partijen: partijen(&["cda", "d66"]), cijfers: None, zonder_tk_context: false };
     p.doe(Opdracht::BewaarPresetUitgebreid {
-        naam: None, graphic: Some(balk), standpunt: None, stoelbeeld: None, kaartbeeld: None, overgang: None, overvloei_ms: None,
+        naam: None, graphic: Some(balk), standpunt: None, stoelbeeld: None, kaartbeeld: None, ar: None, nieuwste_cijfers: false,
+        overgang: None, overvloei_ms: None,
     }).unwrap();
     p.doe(Opdracht::ZetKlaar { graphic: Graphic::Kabinetsstand { set, cijfers: None }, standpunt: None }).unwrap();
     p.doe(Opdracht::Toon { versie: None }).unwrap();

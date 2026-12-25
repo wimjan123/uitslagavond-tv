@@ -1,5 +1,5 @@
-// De camera op het scherm Uitzending: vaste standpunten en rustige bewegingen van de Zaal, en de camera's
-// van de studio. Een klik zet klaar, Take zet live.
+// De camera op het scherm Uitzending: vaste standpunten en rustige bewegingen van de Zaal. Een klik zet
+// klaar, Take zet live. De camera's van de studio staan op het scherm AR.
 import { Eye } from "lucide-react";
 import { BLIJF, cameraKeuzes, passendeCameraKeuzes } from "../regie/camerarit";
 import { wereldVan } from "../regie/kaart";
@@ -8,7 +8,6 @@ import { useRegie } from "../regie/regie";
 import type { Camerakeus } from "../regie/camerarit";
 import type { OvergangSoort } from "../typen/OvergangSoort";
 import type { Stand } from "../typen/Stand";
-import { Studiocameras } from "./Studiocameras";
 import { Vak } from "./Vak";
 
 const geenFocus = (e: React.MouseEvent) => e.preventDefault();
@@ -67,8 +66,7 @@ export function Camerakeuze({ stand }: { stand: Stand }) {
           <div className="uz-ar-rij">{vakken(bewegend)}</div>
         </>
       )}
-      {stand.studio && <Studiocameras stand={stand} />}
-      {wereldVan(stand, stand.camera.standpunt) === "Kaart" && <p className="uz-uitleg">Op de kaart kiest een provincie zelf haar camera. Kies die bij Provincies.</p>}
+      {wereldVan(stand, stand.camera.standpunt) === "Kaart" && <p className="uz-uitleg">Op de kaart kiest een provincie zelf haar camera. Kies die bij Uitslagen.</p>}
     </div>
   );
 }

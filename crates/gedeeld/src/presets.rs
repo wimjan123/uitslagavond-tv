@@ -39,6 +39,15 @@ pub struct Preset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub kaartbeeld: Option<crate::kaartbeeld::Kaartbeeld>,
+    /// Een AR-beeld dat deze Preset klaarzet; `standpunt` is dan de studiocamera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ar: Option<crate::ar::Arbeeld>,
+    /// Zet de Graphic klaar met de betrouwbaarste cijfers van dat moment, in plaats van die van het
+    /// bewaren.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<_>", optional)]
+    pub nieuwste_cijfers: bool,
     /// Gewenste overgang (Bewegen, Overvloeien/Fade of Knippen) bij deze Preset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

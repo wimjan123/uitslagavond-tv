@@ -13,6 +13,7 @@
 mod feed;
 mod pakket;
 mod podium;
+mod vormen;
 
 use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
@@ -26,10 +27,9 @@ use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::render::render_resource::{
     AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
 };
-use gedeeld::ar::{Arbeeld, LEDWAND_PX, Ledwand, Paneeltekst, Trackingmelding, Trackingstand};
+use gedeeld::ar::{Arbeeld, LEDWAND_PX, Ledwand, Paneelregel, Paneeltekst, Trackingmelding, Trackingstand};
 use gedeeld::camera::Camerastand;
 use gedeeld::kaart::{DIKTE, LIFT, Wereld, indeling, naar_kaart};
-use gedeeld::kaartbeeld::Kaartbeeld;
 use gedeeld::onderdeel::Onderdeel;
 use gedeeld::sjabloon::Stijl;
 use gedeeld::{Kleur, Rol, Uitzendmodus};
@@ -530,9 +530,9 @@ struct Arset {
     tekst_materiaal: Handle<StandardMaterial>,
     /// Aantal resterende beelden dat `tekst_camera` moet tekenen om `tekstbeeld` bij te werken.
     tekst_tekenen: u8,
-    /// Gecachete provinciekleuren uit `Kaartbeeld::default().kleuren`, alleen herberekend bij nieuwe Stand.
+    /// Gecachete provinciekleuren van dit AR-beeld, alleen herberekend bij een nieuwe Stand of een ander beeld.
     provincie_kleuren: std::collections::BTreeMap<Onderdeel, Kleur>,
-    provincie_kleuren_geldig: bool,
+    provincie_kleuren_van: Option<Arbeeld>,
     zichtbaar: bool,
     snede: Option<u32>,
     /// Wat er op het paneel staat, hoe ver de plaat omhoog is en hoe lang de inhoud er al staat.
@@ -540,7 +540,12 @@ struct Arset {
     plaat: f32,
     tijd: f32,
     weg: f32,
-    gebouwd: Option<(Paneeltekst, Stijl, usize)>,
+    gebouwd: Option<(Paneeltekst, Stijl, usize, vormen::Vormen)>,
+    /// Het vlak met de blokken bij een beeld zonder land.
+    vormvlak: Entity,
+    kubus: Handle<Mesh>,
+    blokken: Vec<Entity>,
+    laag: RenderLayers,
 }
 
 /// Het Podiumbeeld, in plaats van het paneel.
@@ -764,6 +769,7 @@ fn bouw_ar(
 
         let land = commands.spawn((ChildOf(paneel), Transform::default(), Visibility::default(), laag.clone())).id();
         let land_binnen = commands.spawn((ChildOf(land), Transform::default(), Visibility::default(), laag.clone())).id();
+        let vormvlak = commands.spawn((ChildOf(paneel), Transform::default(), Visibility::default(), laag.clone())).id();
         let mut provincies = Vec::new();
         for (p, m) in vormen.iter() {
             let zuid = indeling().provincies.iter().find(|k| k.code == *p).map_or(0.0, |k| k.labelpunt[1]);
@@ -884,7 +890,7 @@ fn bouw_ar(
             tekst_materiaal,
             tekst_tekenen: 0,
             provincie_kleuren: std::collections::BTreeMap::new(),
-            provincie_kleuren_geldig: false,
+            provincie_kleuren_van: None,
             zichtbaar: false,
             snede: None,
             getoond: None,
@@ -892,6 +898,10 @@ fn bouw_ar(
             tijd: 0.0,
             weg: 0.0,
             gebouwd: None,
+            vormvlak,
+            kubus: meshes.add(podium::kubus()),
+            blokken: Vec::new(),
+            laag,
         });
     }
     if let (None, Some(textuur)) = (led, ledtextuur.as_ref()) {
@@ -964,7 +974,7 @@ fn bouw_tekst(
     wortel: Entity,
     s: f32,
     inhoud: &Paneeltekst,
-    provincie: bool,
+    ar: &Arbeeld,
     op_podium: bool,
     stijl: &Stijl,
 ) {
@@ -985,14 +995,26 @@ fn bouw_tekst(
             },
         ))
         .id();
-    let kop = tekst(commands, bestanden, blok, &stijl.lettertypes.cijfers, 84.0 * s, srgb(stijl.kleuren.tekst));
+    let letters = inhoud.kop.chars().count() as f32;
+    let kop = tekst(commands, bestanden, blok, &stijl.lettertypes.cijfers, (1500.0 / letters.max(1.0)).min(84.0) * s, srgb(stijl.kleuren.tekst));
     commands.entity(kop).insert(Text::new(inhoud.kop.clone()));
+    if !inhoud.onder.is_empty() {
+        let onder = tekst(commands, bestanden, blok, &stijl.lettertypes.tekst, 50.0 * s, srgb(stijl.kleuren.tekst));
+        commands.entity(onder).insert(Text::new(inhoud.onder.clone()));
+    }
+    match ar {
+        Arbeeld::EersteKamerStaven => return bouw_staaftekst(commands, bestanden, beelden, wortel, s, inhoud, stijl),
+        Arbeeld::EersteKamerZaal => return bouw_logorijen(commands, bestanden, beelden, wortel, s, 206.0, &inhoud.regels, stijl),
+        Arbeeld::Kabinet => return bouw_balktekst(commands, bestanden, beelden, wortel, s, inhoud, stijl),
+        _ => {}
+    }
+    let provincie = ar.provincie().is_some();
     let regels = commands
         .spawn((
             ChildOf(wortel),
             Node {
                 position_type: PositionType::Absolute,
-                top: Val::Px(158.0 * s),
+                top: Val::Px(if inhoud.onder.is_empty() { 158.0 } else { 216.0 } * s),
                 left: if provincie { Val::Auto } else { Val::Px(40.0 * s) },
                 right: if provincie { Val::Px(44.0 * s) } else { Val::Auto },
                 flex_direction: FlexDirection::Column,
@@ -1008,8 +1030,115 @@ fn bouw_tekst(
             .id();
         maak_logo(commands, bestanden, beelden, rij, maat, &r.partij, s, stijl);
         let getal = tekst(commands, bestanden, rij, &stijl.lettertypes.cijfers, 92.0 * s, srgb(stijl.kleuren.tekst));
-        commands.entity(getal).insert(Text::new(r.getal.to_string()));
+        commands.entity(getal).insert(Text::new(r.tekst.clone()));
     }
+}
+
+/// Een vak op een vaste plek in het tekstbeeld (links, boven, breed, hoog), met de inhoud in het midden.
+fn tekstvak(commands: &mut Commands, wortel: Entity, s: f32, [links, boven, breed, hoog]: [f32; 4]) -> Entity {
+    commands
+        .spawn((
+            ChildOf(wortel),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(links * s),
+                top: Val::Px(boven * s),
+                width: Val::Px(breed * s),
+                height: Val::Px(hoog * s),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(12.0 * s),
+                ..default()
+            },
+        ))
+        .id()
+}
+
+/// Boven elke staaf de Zetels en eronder het logo.
+fn bouw_staaftekst(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    beelden: &Assets<Image>,
+    wortel: Entity,
+    s: f32,
+    inhoud: &Paneeltekst,
+    stijl: &Stijl,
+) {
+    let meeste = inhoud.regels.first().map_or(1, |r| r.getal);
+    for (i, r) in inhoud.regels.iter().enumerate() {
+        let x = vormen::STAAF_LINKS + i as f32 * vormen::STAAF_VAK;
+        let boven = vormen::STAAF_VOET - vormen::staafhoogte(r.getal, meeste);
+        let vak = tekstvak(commands, wortel, s, [x, boven - 92.0, vormen::STAAF_VAK, 80.0]);
+        let getal = tekst(commands, bestanden, vak, &stijl.lettertypes.cijfers, 72.0 * s, srgb(stijl.kleuren.tekst));
+        commands.entity(getal).insert(Text::new(r.tekst.clone()));
+        let vak = tekstvak(commands, wortel, s, [x, vormen::STAAF_VOET + 24.0, vormen::STAAF_VAK, 100.0]);
+        maak_logo(commands, bestanden, beelden, vak, 96.0 * s, &r.partij, s, stijl);
+    }
+}
+
+/// Hooguit twee rijen van vijf logo's met hun Zetels, vanaf hoogte `boven`.
+#[expect(clippy::too_many_arguments, reason = "de tekst heeft de lettertypes, de logo's en de Stijl nodig")]
+fn bouw_logorijen(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    beelden: &Assets<Image>,
+    wortel: Entity,
+    s: f32,
+    boven: f32,
+    regels: &[Paneelregel],
+    stijl: &Stijl,
+) {
+    const NAAST: usize = 4;
+    for (i, r) in regels.iter().enumerate() {
+        let (x, y) = ((i % NAAST) as f32 * 212.0, (i / NAAST) as f32 * 116.0);
+        let vak = tekstvak(commands, wortel, s, [40.0 + x, boven + y, 212.0, 104.0]);
+        commands.entity(vak).entry::<Node>().and_modify(|mut n| n.justify_content = JustifyContent::FlexStart);
+        maak_logo(commands, bestanden, beelden, vak, 92.0 * s, &r.partij, s * 0.88, stijl);
+        let getal = tekst(commands, bestanden, vak, &stijl.lettertypes.cijfers, 72.0 * s, srgb(stijl.kleuren.tekst));
+        commands.entity(getal).insert(Text::new(r.tekst.clone()));
+    }
+}
+
+/// Het Kabinet: groot zijn Zetels, de Meerderheid boven de streep van de balk en de Partijen eronder.
+fn bouw_balktekst(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    beelden: &Assets<Image>,
+    wortel: Entity,
+    s: f32,
+    inhoud: &Paneeltekst,
+    stijl: &Stijl,
+) {
+    let Some(balk) = inhoud.balk else { return };
+    let vak = tekstvak(commands, wortel, s, [35.0, 225.0, 330.0, 210.0]);
+    let getal = tekst(commands, bestanden, vak, &stijl.lettertypes.cijfers, 210.0 * s, srgb(stijl.kleuren.tekst));
+    commands.entity(getal).insert(Text::new(balk.zetels.to_string()));
+    let x = vormen::BALK_LINKS + f32::from(balk.drempel) / f32::from(balk.alle.max(1)) * vormen::BALK_BREED;
+    let vak = tekstvak(commands, wortel, s, [x - 80.0, vormen::BALK_BOVEN - 92.0, 160.0, 64.0]);
+    let streep = tekst(commands, bestanden, vak, &stijl.lettertypes.cijfers, 60.0 * s, srgb(stijl.kleuren.accent));
+    commands.entity(streep).insert(Text::new(balk.drempel.to_string()));
+    bouw_logorijen(commands, bestanden, beelden, wortel, s, 748.0, &inhoud.regels, stijl);
+}
+
+/// Zet de blokken op het paneel; ze groeien vanaf het volgende beeld.
+fn bouw_blokken(commands: &mut Commands, materialen: &mut Assets<StandardMaterial>, set: &mut Arset, v: &vormen::Vormen) {
+    commands.entity(set.vormvlak).insert(v.vlak);
+    set.blokken = v
+        .lijst
+        .iter()
+        .map(|f| {
+            commands
+                .spawn((
+                    ChildOf(set.vormvlak),
+                    Mesh3d(set.kubus.clone()),
+                    MeshMaterial3d(effen(materialen, srgb(f.kleur), AlphaMode::Opaque)),
+                    f.plek(0.0),
+                    Visibility::Hidden,
+                    set.laag.clone(),
+                ))
+                .id()
+        })
+        .collect();
 }
 
 /// Het logo van een Partij, of haar korte naam in een rondje.
@@ -1097,16 +1226,16 @@ fn bouw_podiumtekst(
 
 /// Waar het land op het paneel staat: heel Nederland rechtsonder naast de tekst, een Provincie links.
 /// Geeft de verschuiving (in km, op de Kaart) en de schaal in meter per km.
-fn kadreer(ar: Arbeeld, b: f32, h: f32) -> (Vec3, f32, Vec2) {
+fn kadreer(ar: &Arbeeld, b: f32, h: f32) -> (Vec3, f32, Vec2) {
     // x, y van het midden, breedte en hoogte als deel van het paneel; een Provincie links, onder de kop
-    let vak = if matches!(ar, Arbeeld::Provincie { .. }) { [-0.15, 0.42, 0.56, 0.68] } else { [0.07, 0.42, 0.74, 0.76] };
+    let vak = if ar.provincie().is_some() { [-0.15, 0.42, 0.56, 0.68] } else { [0.07, 0.42, 0.74, 0.76] };
     kadreer_in(ar, [vak[0] * b, vak[1] * h, vak[2] * b, vak[3] * h])
 }
 
 /// Zet het land zo groot mogelijk in een vak: x en y van het midden, breedte en hoogte, in meter.
-fn kadreer_in(ar: Arbeeld, vak: [f32; 4]) -> (Vec3, f32, Vec2) {
-    let bbox = match ar {
-        Arbeeld::Provincie { provincie } => {
+fn kadreer_in(ar: &Arbeeld, vak: [f32; 4]) -> (Vec3, f32, Vec2) {
+    let bbox = match ar.provincie() {
+        Some(provincie) => {
             indeling().provincies.iter().find(|p| p.code == provincie).map_or(indeling().bbox, |p| p.bbox)
         }
         _ => indeling().bbox,
@@ -1270,11 +1399,13 @@ fn werk_ar_bij(
                     let maat = s.plek_breedte.unwrap_or(plek.breedte) / plek.breedte;
                     (p, maat, s.plek_voor.map_or(maat, |v| v / plek.voor.max(0.05)))
                 }));
-                op_podium = s.podium;
+                // een beeld dat het podium niet kent, staat ook daar op het glazen paneel
+                let toont = set.getoond.clone().or_else(|| stand.ar_in_beeld(set.bron == Bron::Klaar));
+                op_podium = s.podium && toont.is_none_or(|ar| ar.kan_op_podium());
                 let r = draaiing(&punt.stand, s.kanteling);
                 stand_nu = Some((Transform::from_translation(punt.stand.positie.into()).with_rotation(r), punt.stand.beeldhoek));
             }
-            if set.snede != Some(punt.snede) || net_in_beeld {
+            if set.snede != Some(punt.snede) || net_in_beeld || set.podium.aan != op_podium {
                 (set.snede, set.gericht) = (Some(punt.snede), false);
             }
             if op_podium && set.podium.versie != bron.podium.versie {
@@ -1383,14 +1514,14 @@ fn werk_ar_bij(
         if set.bron == Bron::Klaar {
             // het Voorbeeld toont meteen hoe het na Take staat
             if doel != set.getoond {
-                set.getoond = doel;
+                set.getoond.clone_from(&doel);
                 set.gebouwd = None;
             }
             (set.plaat, set.tijd, set.weg) = (f32::from(u8::from(doel.is_some())), 10.0, 0.0);
         } else if sprong.is_some() {
             // het paneel vliegt met wat erop staat; terug naar de studio staat het er meteen al
             if let Some(ar) = stand.ar_in_beeld(false) {
-                if set.getoond != Some(ar) {
+                if set.getoond.as_ref() != Some(&ar) {
                     (set.getoond, set.gebouwd) = (Some(ar), None);
                 }
                 (set.plaat, set.tijd, set.weg) = (1.0, 10.0, 0.0);
@@ -1405,7 +1536,7 @@ fn werk_ar_bij(
                 // eerst gaat de oude inhoud weg
                 set.weg += dt / WISSEL_DUUR;
                 if set.getoond.is_none() || set.weg >= 1.0 {
-                    (set.getoond, set.tijd, set.weg) = (doel, if set.plaat > 0.9 { LAND_START } else { 0.0 }, 0.0);
+                    (set.getoond, set.tijd, set.weg) = (doel.clone(), if set.plaat > 0.9 { LAND_START } else { 0.0 }, 0.0);
                     set.gebouwd = None;
                 }
             } else {
@@ -1416,7 +1547,7 @@ fn werk_ar_bij(
                 set.getoond = None;
             }
         }
-        let Some(ar) = set.getoond else {
+        let Some(ar) = set.getoond.clone() else {
             for camera in [set.tekst_camera, set.spiegelcamera] {
                 if let Ok((mut c, ..)) = cameras.get_mut(camera)
                     && c.is_active != opwarmen
@@ -1443,9 +1574,9 @@ fn werk_ar_bij(
         let op_podium = set.podium.aan;
         let (midden, schaal, waar) = if op_podium {
             let l = &bron.podium.indeling.land;
-            kadreer_in(ar, [0.0, 0.0, l.breedte, l.diepte])
+            kadreer_in(&ar, [0.0, 0.0, l.breedte, l.diepte])
         } else {
-            kadreer(ar, b, h)
+            kadreer(&ar, b, h)
         };
         // het glas komt omhoog vanaf de tafel; op het podium komt elk deel zelf uit het hout
         let open = if op_podium { 1.0 } else { omhoog.max(0.001) };
@@ -1542,17 +1673,17 @@ fn werk_ar_bij(
         // op het podium zakt alles terug in het hout als het uit beeld gaat
         let boven = if op_podium { inhoud * vloei(set.plaat) } else { inhoud };
         let zijlicht = if op_podium { bron.podium.indeling.land.zij * (1.0 - ver) + ver } else { 1.0 };
-        if standen.is_changed() || !set.provincie_kleuren_geldig {
-            set.provincie_kleuren = Kaartbeeld::default().kleuren(&stand.cijfers, &stand.stijl.kaart).provincies;
-            set.provincie_kleuren_geldig = true;
+        let kaartbeeld = ar.kaartbeeld();
+        if standen.is_changed() || set.provincie_kleuren_van.as_ref() != Some(&ar) {
+            set.provincie_kleuren =
+                kaartbeeld.as_ref().map(|kb| kb.kleuren(&stand.cijfers, &stand.stijl.kaart).provincies).unwrap_or_default();
+            set.provincie_kleuren_van = Some(ar.clone());
         }
         let kleuren = &set.provincie_kleuren;
         for p in &set.provincies {
-            let te_zien = match ar {
-                Arbeeld::Provincie { provincie } => provincie == p.provincie,
-                _ => true,
-            };
-            let rang = if ar == Arbeeld::Nederland { p.rang } else { 0.0 };
+            let alleen = ar.provincie();
+            let te_zien = kaartbeeld.is_some() && alleen.is_none_or(|q| q == p.provincie);
+            let rang = if alleen.is_none() { p.rang } else { 0.0 };
             let op = uitloop((set.tijd - LAND_START - rang * 0.035) / if op_podium { 0.8 } else { 0.45 }) * boven;
             // op de Kaart staat de gekozen Provincie iets omhoog
             let omhoog = match (sprong, set.kaartcamera) {
@@ -1580,21 +1711,29 @@ fn werk_ar_bij(
             let band = kleur * (zijlicht * 1.45).min(1.0);
             dek(&p.rand, if op_podium { band.mix(&rand, ver) } else { rand }.with_alpha(1.0).into());
             dek(&p.zij, (kleur * zijlicht).with_alpha(1.0).into());
-            let groef = if ar == Arbeeld::Nederland { 0.0 } else { 0.5 * op };
+            let groef = if alleen.is_none() { 0.0 } else { 0.5 * op };
             dek(&p.groeven, (kleur * 0.3).with_alpha(groef).into());
         }
 
         // de tekst, opnieuw als de cijfers, de Stijl of de binnengekomen logo's veranderen
+        let mut nieuwe_blokken = None;
         if bestanden.is_changed() {
             set.tekst_tekenen = set.tekst_tekenen.max(4);
         }
         if set.gebouwd.is_none() || standen.is_changed() || bestanden.is_changed() {
-            let inhoud = stand.paneeltekst(ar);
+            let inhoud = stand.paneeltekst(&ar);
+            let stoelen = if ar == Arbeeld::EersteKamerZaal { stand.stoelen_op_paneel() } else { Vec::new() };
+            let blokken = vormen::vormen(&ar, &inhoud, &stoelen, &stand.stijl, b);
             let logos = inhoud.regels.iter().filter(|r| r.partij.logo.as_deref().is_some_and(|l| bestanden.beeld(l).is_some())).count();
-            let nieuw = (inhoud, stand.stijl.clone(), logos);
+            let nieuw = (inhoud, stand.stijl.clone(), logos, blokken);
             if set.gebouwd.as_ref() != Some(&nieuw) {
                 let s = schalen.get(set.tekst_wortel).map_or(SCHERPTE, |s| s.0);
-                bouw_tekst(&mut commands, &mut bestanden, &beelden, set.tekst_wortel, s, &nieuw.0, ar != Arbeeld::Nederland, op_podium, &nieuw.1);
+                bouw_tekst(&mut commands, &mut bestanden, &beelden, set.tekst_wortel, s, &nieuw.0, &ar, op_podium, &nieuw.1);
+                if set.gebouwd.as_ref().is_none_or(|g| g.3 != nieuw.3) {
+                    commands.entity(set.vormvlak).despawn_related::<Children>();
+                    set.blokken.clear();
+                    nieuwe_blokken = Some(nieuw.3.clone());
+                }
                 set.gebouwd = Some(nieuw);
                 set.tekst_tekenen = 4;
             }
@@ -1610,6 +1749,17 @@ fn werk_ar_bij(
         }
         let f = vloei((set.tijd - TEKST_START) / 0.35) * inhoud * zicht * blijft(0.0, 0.25);
         dek(&set.tekst_materiaal, LinearRgba::new(f, f, f, f).into());
+
+        // de blokken bij een beeld zonder land
+        if let Some((.., v)) = &set.gebouwd {
+            for (f, blok) in v.lijst.iter().zip(&set.blokken) {
+                let op = uitloop((set.tijd - LAND_START - f.na) / 0.6) * inhoud;
+                if let Ok((mut t, mut z)) = delen.get_mut(*blok) {
+                    z.set_if_neq(if op > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+                    t.set_if_neq(f.plek(op));
+                }
+            }
+        }
 
         // de staven op het podium
         let regels = set.gebouwd.as_ref().filter(|_| op_podium).map_or(&[][..], |g| &g.0.regels);
@@ -1654,6 +1804,9 @@ fn werk_ar_bij(
             dek(&s.kleur, srgb(kleur));
             dek(&s.schaduw, Color::BLACK.with_alpha(indeling.schaduw * op));
         }
+        if let Some(v) = nieuwe_blokken {
+            bouw_blokken(&mut commands, materialen, set, &v);
+        }
     }
 }
 
@@ -1676,7 +1829,7 @@ mod tests {
         assert!(knoop.is_finite() && plek.is_finite() && plek.translation.z < 0.0);
         for s in gedeeld::kaart::standpunten() {
             let ar = s.provincie.map_or(Arbeeld::Nederland, |provincie| Arbeeld::Provincie { provincie });
-            let (midden, schaal, waar) = kadreer(ar, 0.8, 0.8 * VERHOUDING);
+            let (midden, schaal, waar) = kadreer(&ar, 0.8, 0.8 * VERHOUDING);
             let anker = waar.extend(0.004);
             let kaart = (crate::camera::transform(&s.stand), s.stand.beeldhoek);
             // een punt van de Kaart op het paneel, zonder de extra dikte

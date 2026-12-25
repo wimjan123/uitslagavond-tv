@@ -38,6 +38,8 @@ De map bevat `studio.json` en per camerastand twee bestanden:
 
 Een paneel vóór de tafel dekt de presentator en de gasten af. Met `"podium": true` ligt het land in plaats daarvan schuin op het podium, komen de Partijen als staven uit de rand omhoog en staat de naam op de voorkant van de tafel. Alles blijft onder het tafelblad. Wat onder het podium zit, valt weg door de dieptekaart: zo komt het Podiumbeeld uit het hout omhoog.
 
+Het Podiumbeeld kent heel Nederland op grootste Partij en de uitslag van één Provincie. Elk ander AR-beeld staat ook op zo'n camera op het glazen paneel.
+
 De maten staan in `podium.json` in dezelfde map. Alles mag ontbreken; dan geldt de standaard uit `crates/renderer/src/ar/podium.rs`:
 
 ```json

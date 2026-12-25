@@ -176,6 +176,8 @@ fn een_preset_bewaart_en_zet_een_kaartbeeld_klaar() {
         standpunt: Some("kaart-PV26".into()),
         stoelbeeld: None,
         kaartbeeld: Some(binnen()),
+        ar: None,
+        nieuwste_cijfers: false,
         overgang: None,
         overvloei_ms: None,
     })
@@ -195,6 +197,8 @@ fn een_preset_bewaart_en_zet_een_kaartbeeld_klaar() {
         standpunt: None,
         stoelbeeld: None,
         kaartbeeld: Some(Kaartbeeld::default()),
+        ar: None,
+        nieuwste_cijfers: false,
         overgang: None,
         overvloei_ms: None,
     })
@@ -285,6 +289,8 @@ fn partijsterkte_en_winst_en_verlies_vragen_een_bekende_partij() {
                 standpunt: None,
                 stoelbeeld: None,
                 kaartbeeld: Some(zonder.clone()),
+                ar: None,
+                nieuwste_cijfers: false,
                 overgang: None,
                 overvloei_ms: None,
             }),

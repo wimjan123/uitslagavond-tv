@@ -65,4 +65,4 @@ kaartjes: boolean, } | { "blok": "Opbouwlabel", letter: Letterkeuze, naamletter:
  * Op een glazen plaat met de partijlogo's op de as (zonder logo de korte naam in een
  * cirkel) en het verschil in groen of rood boven de Zetels, zonder omtrek.
  */
-glas: boolean, } | { "blok": "Kabinetsteller", formaat: Tellerformaat, letter: Letterkeuze, naamletter: Letterkeuze, tweede_kamer: boolean, verschil: boolean, } | { "blok": "Verloopgrafiek", letter: Letterkeuze, naamletter: Letterkeuze, dekking: number, };
+glas: boolean, } | { "blok": "Kabinetsteller", formaat: Tellerformaat, letter: Letterkeuze, naamletter: Letterkeuze, tweede_kamer: boolean, verschil: boolean, } | { "blok": "Verloopgrafiek", letter: Letterkeuze, naamletter: Letterkeuze, dekking: number, } | { "blok": "Duidingsgrafiek", letter: Letterkeuze, naamletter: Letterkeuze, };

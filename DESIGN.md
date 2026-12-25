@@ -11,24 +11,26 @@ Gekozen en opnieuw vanaf nul opgebouwd als **DaVinci Deck** (vervangt de oudere 
    - **Camera:** Standpunt, Camerarit of Vrije camera. Een klaargezette Camerarit wacht op zijn beginpunt in Preview (met `▶ Test rit`) en start pas op Live bij `Take` (`Spatie`).
    - **Stoelbeeld:** Losse stoelkleuring (zonder 2D-Graphic) uit 5 bronnen (`Partij(en)`, `Hele set`, `Coalitie`, `Stemming`, `Losse stoelen`) met directe `Kleurovergang` en `Kleurkracht`.
    - **Graphic:** 2D-overlay die met `Camera blijft staan` over een lopende Camerarit of actief Stoelbeeld heen start zonder die te onderbreken.
-2. **Drie schermen, elk met één taak** (`regie/schermen.ts`, `deck/SchermBalk.tsx`):
-   - **Uitzending** (`deck/UitzendingScherm.tsx`): Volgende en Live zo groot als past, met in woorden wat er staat. Drie knoppen op een vaste plek (Take, Uit beeld, Alles uit). Links ervan verschijnt een melding of **Zet nieuwe cijfers live**, rechts het herstel. Daaronder de Presets, of de Provincies.
+2. **Vier schermen, elk met één taak** (`regie/schermen.ts`, `deck/SchermBalk.tsx`):
+   - **Uitzending** en **AR** (`deck/UitzendingScherm.tsx`): één kader (`deck/LiveKader.tsx`), zodat alles op beide schermen op dezelfde plek staat. Links Volgende boven Live, rechts het keuzevak over de hele hoogte, onderin de knoppen (Take, Volledig beeld, Uit beeld, Alles uit). Een klik op een beeld zet het groot over het keuzevak; **Beelden los** zet beide in een eigen venster en geeft het keuzevak de hele breedte. Links in de balk verschijnt een melding of **Zet nieuwe cijfers live**, rechts het herstel.
+   - Het keuzevak (`deck/Kiezer.tsx`, `regie/keuzes.ts`) heeft drie tabs en een zoekvak over alles: **Favorieten** (Presets, met de toetsen 1 tot en met 9), **Uitslagen** (eerst het onderwerp, dan alleen de beelden die daarbij passen) en **Camera**. Een nieuw beeld komt in `graphicKeuzes` of `arKeuzes`.
+   - **AR** (`/ar`) is er alleen in Provinciale Staten met een geladen studio, en heeft als enige de studiocamera's, de zoom, de tracking en de ledwand.
    - **Redactie** (`deck/RedactieScherm.tsx`): links de onderdelen met wat er nog mist, rechts één groot vakje per Partij met de vorige uitslag ernaast. Enter gaat naar het volgende vakje, elk vakje bewaart meteen.
    - **Voorbereiden**: alles hieronder.
-   - In Uitzending en Redactie zijn knoppen en vakjes minstens 36 px hoog (hoofdacties 60 px) en letters minstens 12 px, lopende tekst vanaf 14 px. In Voorbereiden zijn gewone knoppen 32 px.
+   - In Uitzending, AR en Redactie zijn knoppen en vakjes minstens 36 px hoog (hoofdacties 60 px) en letters minstens 12 px, lopende tekst vanaf 14 px. In Voorbereiden zijn gewone knoppen 32 px.
 3. **Voorbereiden: OBS Studio Mode-transport:**
    - Edge-to-edge twin **720p Preview & Live monitoren** (`1280×720`) met versleepbare hoogte, 1-klik vergroten en los pop-out venster (`/monitors`).
    - Direct onder elke monitor staan 3 statuschips (`Camera · Stoelen · Graphic`) zodat zonder uitlegteksten direct helder is wat er in Preview klaarstaat en wat er Live op zender staat.
    - Eén horizontale transportbalk: **`Beweeg | Fade (duur) | Knip`** · **`TAKE (Spatie)`** · **`Uit beeld (X)`** · **`Kleur uit (Z)`** · **`▾ Meer`** · 20 seconden herstel (`Ctrl+Z`). De status, de Videowand en de klok staan in de schermbalk.
-4. **Maken direct in Presets + intuïtieve Studio-editor:**
+4. **Maken direct in Presets + intuïtieve editor in Vormgeving:**
    - Geen losse `Maken`-tab: in `Presets` staat de **Media Pool (Presets)** links (visuele 16:9 kaarten + 1-klik lijst, drag-and-drop herordenen voor `1–9`, schone contextmenu's) direct naast de **Inspector** rechts (met privé-**Conceptbeeld** over het echte 3D-Zaalbeeld).
-   - In `Studio` klappen de monitoren in tot een smalle `38px` rode `LIVE`-balk (met `Uit beeld`-noodrem) voor volledige werkhoogte in de drag-and-snap **Sjabloon-editor** (over echt 3D-Zaalbeeld, Title-safe, magnetisch uitlijnen, anker-presets, `▶ Test animatie`, `Ctrl+Z`/`Ctrl+Shift+Z`, exacte pixels standaard ingeklapt).
+   - In `Vormgeving` klappen de monitoren in tot een smalle `38px` rode `LIVE`-balk (met `Uit beeld`-noodrem) voor volledige werkhoogte in de drag-and-snap **Sjabloon-editor** (over echt 3D-Zaalbeeld, Title-safe, magnetisch uitlijnen, anker-presets, `▶ Test animatie`, `Ctrl+Z`/`Ctrl+Shift+Z`, exacte pixels standaard ingeklapt).
 5. **Rustig en gecontroleerd uitklapbaar:**
    - Maximaal **1 niveau** uitklapbaarheid (`details.deck-fold` of één dropdown).
    - Geen muren van uitlegtekst, geen dubbele rijen actieknoppen op kaarten.
 6. **Live-veiligheid:**
    - `Enter` triggert **nooit** `Take`, en een toets die je vasthoudt telt één keer.
-   - In Uitzending werken alleen toetsen die er als knop staan, in Redactie geen enkele.
+   - In Uitzending en AR werken alleen toetsen die er als knop staan, in Redactie geen enkele.
    - Weigert de server een Preset of Provincie, dan gaat Volgende leeg: Take kan dan niet de vorige keuze live zetten. Take vlak na een keuze wacht op die keuze.
    - Eén woord per handeling: `Zet klaar` (groen), `Take` (rood), `Uit beeld`. `Direct live` staat nooit naast `Zet klaar`.
    - Is de server weg, of 4 seconden stil, dan zegt een rode balk dat en staan de knoppen uit. Een fout in één scherm laat de andere schermen werken (`deck/Vangnet.tsx`).
@@ -69,10 +71,10 @@ Dark-only warm-neutraal antraciet DaVinci-studiodeck:
 
 ## 4. Werkruimtes in Voorbereiden (onderste paginabalk)
 
-Tweede Kamer: `Presets` · `Zaal & Camera` · `Stemmingen` · `Coalitie` · `Cijfers` · `Studio`
-Provinciale Staten: `Presets` · `Zaal & Kaart` · `Meerderheid` · `Cijfers` · `Studio` (geen `Stemmingen`)
+Tweede Kamer: `Presets` · `Zaal & Camera` · `Stemmingen` · `Coalitie` · `Cijfers` · `Vormgeving`
+Provinciale Staten: `Presets` · `Zaal & Kaart` · `Meerderheid` · `Cijfers` · `Vormgeving` (geen `Stemmingen`)
 - **Systeem** opent als slide-over lade vanuit de statusknop in de schermbalk.
-- **Videowand** (alleen Provinciale Staten) opent als lade vanuit de knop Videowand in de schermbalk (Uitzending en Voorbereiden).
+- **Videowand** (alleen Provinciale Staten) opent als lade vanuit de knop Videowand in de schermbalk (Uitzending, AR en Voorbereiden).
 - **`/tablet`** hergebruikt exact dezelfde DaVinci Deck-tokens. Tweede Kamer: de T2 2-tabindeling (`Presets` + `Coalitiebouwer`). Provinciale Staten: drie tabs (`Presets` + `Kaart` + `Meerderheid`); Kaart is een aanraakkaart met de 12 Provincies, Heel Nederland en de kleurmodi, Meerderheid de partijtegels met de tellers van Eerste en Tweede Kamer. Aanraakdoelen zijn minstens 56 px (`.aanraak-knop`).
 - **`/monitors`** opent de twin 720p Preview & Live monitoren in een los venster voor een tweede scherm.
 
@@ -80,7 +82,7 @@ Provinciale Staten: `Presets` · `Zaal & Kaart` · `Meerderheid` · `Cijfers` ·
 
 ## 5. Sneltoetsen (buiten invoervelden)
 
-In Uitzending alleen `Spatie`, `M`, `X`, `B`, `1–9` en `Ctrl+Z`. In Voorbereiden allemaal.
+In Uitzending en AR alleen `Spatie`, `M`, `X`, `B`, `1–9` en `Ctrl+Z`. In Voorbereiden allemaal.
 
 | Toets | Actie |
 | --- | --- |
@@ -94,4 +96,4 @@ In Uitzending alleen `Spatie`, `M`, `X`, `B`, `1–9` en `Ctrl+Z`. In Voorbereid
 | `1–9` | Preset 1 t/m 9 klaarzetten in Preview |
 | `A–H`, `J–L`, `Q–U` | Standpunt of Camerarit (`Shift` = knip) |
 | `V` / `O` / `R` | Vrije camera / Oefenen / Opnemen |
-| `Ctrl+Z` | Laatste wis- of Uit beeld-actie terugdraaien (in Studio: canvas-undo) |
+| `Ctrl+Z` | Laatste wis- of Uit beeld-actie terugdraaien (in Vormgeving: canvas-undo) |

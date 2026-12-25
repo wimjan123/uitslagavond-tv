@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, ExternalLink, Layers, Map as KaartIcoon, Maximize2, Minimize2, Play, Sparkles } from "lucide-react";
 import { graphicTekst, sjabloonNaam, takeStandpunt } from "../graphic";
 import { cameraNaam } from "../regie/beeldtekst";
+import { openBeelden } from "../regie/losvenster";
 import { CAMERA, heeftIetsKlaar, klaarStaatInBeeld } from "../regie/take";
 import { BLIJF, kaartbeeldNaam, middelsteLaag } from "../regie/kaart";
 import { useBeelden, useRegie } from "../regie/regie";
@@ -80,9 +81,6 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
     window.addEventListener("pointerup", klaar);
   }
 
-  function openPopout() {
-    window.open("/monitors", "uitslagavond-monitors", "width=1360,height=460,menubar=no,toolbar=no,location=no");
-  }
 
   const klaarVoorTake = heeftIetsKlaar(stand);
   const graphicVerandert = !!(stand?.klaar && !klaarStaatInBeeld(stand));
@@ -161,7 +159,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                       type="button"
                       className="btn icon sm ghost"
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={openPopout}
+                      onClick={openBeelden}
                       title="Monitoren openen in los venster"
                     >
                       <ExternalLink size={13} />

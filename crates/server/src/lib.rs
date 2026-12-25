@@ -787,6 +787,10 @@ async fn conceptbeeld(
                     "Verloopgrafiek",
                     kolommen.iter().map(|k| format!("{} {}", k.jaar, k.zetels)).collect::<Vec<_>>().join(" · "),
                 ),
+                gedeeld::sjabloon::Inhoud::Duidingsgrafiek { rijen, .. } => (
+                    "Duidingsgrafiek",
+                    rijen.iter().map(|r| format!("{} {}", r.naam, r.getal)).collect::<Vec<_>>().join(" · "),
+                ),
                 gedeeld::sjabloon::Inhoud::Kabinetsteller { kamers, .. } => (
                     "Kabinetsteller",
                     kamers.iter().map(|k| format!("{} {} / {}", k.naam, k.zetels, k.drempel)).collect::<Vec<_>>().join(" · "),

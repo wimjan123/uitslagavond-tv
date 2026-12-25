@@ -3498,20 +3498,381 @@ input[type="checkbox"] {
 
 /* ---------- Uitzending ---------- */
 
-.uitzending {
+/* Links Volgende boven Live, rechts het keuzevak, onderin de knoppen. De beelden zijn precies zo breed dat
+   ze samen de hoogte vullen: schermbalk 52, knoppenbalk 76 en twee koppen van 30 met ruimte ertussen. */
+.lk {
+  --lk-balk: 76px;
+  --lk-beeld: min(calc((100vh - 52px - var(--lk-balk) - 88px) / 2 * 16 / 9), 52vw);
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: "beelden kiezer" minmax(0, 1fr) "balk balk" var(--lk-balk) / var(--lk-beeld) minmax(0, 1fr);
+  column-gap: 16px;
+  padding-left: 16px;
+  background: var(--bg-deck);
+}
+
+.lk.los {
+  grid-template: "kiezer" minmax(0, 1fr) "balk" var(--lk-balk) / minmax(0, 1fr);
+  padding-left: 0;
+}
+
+.lk-beelden {
+  grid-area: beelden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 10px;
+}
+
+.lk-beelden .uz-beeld {
+  flex: 1;
+  min-height: 0;
+}
+
+.lk-kiezer {
+  grid-area: kiezer;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-well);
+  border-left: 1px solid var(--hairline);
+}
+
+.lk-groot {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  padding: 4px 16px 10px;
+  background: var(--bg-well);
+}
+
+.lk-groot .uz-beeld {
+  flex: 1;
+  min-height: 0;
+}
+
+.lk-regels {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 10px 16px 0;
+}
+
+.lk-regel {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.lk-regel.vol {
+  color: var(--text);
+}
+
+.lk-regel.volgende.vol strong {
+  color: #6ee7b7;
+}
+
+.lk-regel.live.vol strong {
+  color: #ff9a9e;
+}
+
+.lk-regels .knop {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* ---------- Keuzevak ---------- */
+
+.kz-kies,
+.kz-ster,
+.kz-zoek button,
+.kz-partijen button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.kz {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg-deck);
+  gap: 10px;
+  padding: 10px 0 0 16px;
 }
 
-.uz-beelden {
+.kz-kop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-right: 16px;
+}
+
+.kz-zoek {
+  flex: 0 1 240px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-input);
+  color: var(--text-2);
+}
+
+.kz-zoek:focus-within {
+  border-color: var(--amber);
+}
+
+.kz-zoek input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.kz-zoek input::placeholder {
+  color: var(--text-2);
+}
+
+.kz-zoek button {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  padding: 16px 16px 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  color: inherit;
+}
+
+.kz-uitslagen {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.kz-uitslagen.een {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* veertien onderwerpen passen altijd onder elkaar, zonder schuiven */
+.kz-onderwerpen {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+
+.kz-onderwerpen button {
+  flex: 1 1 36px;
+  min-height: 34px;
+  max-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.kz-onderwerpen button:hover {
+  background: var(--bg-tile);
+  color: var(--text);
+}
+
+.kz-onderwerpen button[aria-pressed="true"] {
+  border-color: var(--amber);
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.kz-stip {
   flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--text-3);
+}
+
+.kz-stip.voorlopig {
+  border-color: var(--amber);
+  background: linear-gradient(90deg, var(--amber) 50%, transparent 50%);
+}
+
+.kz-stip.uitslag {
+  border-color: var(--preview-bright);
+  background: var(--preview-bright);
+}
+
+.kz-vak {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 16px 16px 2px;
+}
+
+.kz-vak > * {
+  flex-shrink: 0;
+}
+
+.kz-vak .uz-ar {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding: 0;
+}
+
+.kz-vak .uz-ar-kop {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.kz-vak .uz-ar-rij {
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  margin-bottom: 0;
+}
+
+.kz-vak .rondje {
+  flex-wrap: wrap;
+}
+
+.kz-rooster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 10px;
+}
+
+.kz-kies {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  align-items: center;
+  height: 100%;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+}
+
+/* de naam loopt niet onder het sterretje door */
+.uz-preset:has(.kz-ster) .uz-preset-naam {
+  padding-right: 32px;
+}
+
+.kz-ster {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.kz-ster:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.kz-kies:disabled,
+.kz-ster:disabled {
+  cursor: default;
+}
+
+.kz-ster[aria-pressed="true"] {
+  color: var(--amber);
+}
+
+.kz-partijen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kz-partijen h3 {
+  margin: 0 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.kz-partijen button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kz-partijen button:hover {
+  color: var(--text);
+}
+
+.kz-partijen button[aria-pressed="true"] {
+  border-color: var(--amber);
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.kz-partijen i {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+/* het glazen paneel op de tafel */
+.ar-schets {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: linear-gradient(#10131b 78%, #2a211b 78%);
+}
+
+.ar-schets-glas {
+  width: 46%;
+  height: 84%;
+  margin-bottom: 9%;
+  padding: 3px;
+  border: 1px solid rgba(214, 226, 255, 0.6);
+  background: rgba(20, 28, 46, 0.85);
+}
+
+.ar-schets-glas svg.schets {
+  background: transparent !important;
 }
 
 .uz-beeld {
@@ -3533,13 +3894,13 @@ input[type="checkbox"] {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  height: 32px;
+  height: 30px;
   min-width: 0;
-  font-size: 16px;
+  font-size: 15px;
 }
 
 .uz-beeld header strong {
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .uz-beeld.volgende.vol header strong {
@@ -3574,10 +3935,10 @@ input[type="checkbox"] {
 
 .uz-beeld-vlak {
   position: relative;
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  /* op een lage laptop houden de Presets minstens één hele rij over */
-  height: min(calc((100vw - 48px) / 2 * 9 / 16), calc(100vh - 430px));
-  min-height: 180px;
+  padding: 0;
   border: 3px solid var(--rand);
   border-radius: var(--r-md);
   background: #0d1016;
@@ -3585,6 +3946,26 @@ input[type="checkbox"] {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.uz-beeld-knop {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  opacity: 0;
+}
+
+.uz-beeld-vlak:hover .uz-beeld-knop,
+.uz-beeld-vlak:focus-visible .uz-beeld-knop,
+.lk-groot .uz-beeld-knop {
+  opacity: 1;
 }
 
 .uz-beeld-vlak img,
@@ -3595,7 +3976,7 @@ input[type="checkbox"] {
   object-fit: contain;
 }
 
-.uz-beeld.volgende:not(.vol) .uz-beeld-vlak > * {
+.uz-beeld.volgende:not(.vol) .uz-beeld-vlak > *:not(.uz-beeld-knop) {
   opacity: 0.35;
 }
 
@@ -3616,12 +3997,19 @@ input[type="checkbox"] {
 }
 
 .uz-balk {
+  grid-area: balk;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 16px;
-  padding: 14px 16px;
-  flex-shrink: 0;
+  margin-left: -16px;
+  padding: 0 16px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--hairline);
+}
+
+.lk.los .uz-balk {
+  margin-left: 0;
 }
 
 .uz-knoppen {
@@ -3647,36 +4035,6 @@ input[type="checkbox"] {
   font-size: 14px;
 }
 
-.uz-lijst {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px 0;
-  border-top: 1px solid var(--hairline);
-  background: var(--bg-well);
-}
-
-.uz-presets,
-.uz-provincies {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  padding: 2px 2px 16px;
-}
-
-.uz-presets {
-  grid-template-columns: repeat(auto-fill, minmax(262px, 1fr));
-}
-
-.uz-provincies {
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-}
-
 .uz-preset,
 .uz-provincie {
   position: relative;
@@ -3688,10 +4046,8 @@ input[type="checkbox"] {
 }
 
 .uz-preset {
-  display: grid;
-  grid-template-columns: 116px 1fr;
-  align-items: center;
-  height: 86px;
+  display: flex;
+  height: 76px;
   overflow: hidden;
   padding: 0;
 }
@@ -3703,13 +4059,6 @@ input[type="checkbox"] {
   gap: 2px;
   height: 72px;
   padding: 0 14px;
-}
-
-.uz-keuze {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 24px;
 }
 
 .uz-uitleg {
@@ -3939,7 +4288,7 @@ input[type="checkbox"] {
   height: 20px;
 }
 
-.uz-preset:hover:not(:disabled),
+.uz-preset:hover,
 .uz-provincie:hover:not(:disabled) {
   background: var(--bg-tile-hover);
 }
@@ -3994,7 +4343,7 @@ input[type="checkbox"] {
 
 .uz-preset-naam small {
   display: block;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 400;
   color: var(--text-2);
 }
@@ -4323,9 +4672,14 @@ input[type="checkbox"] {
     columns: 1;
   }
 
+  .lk {
+    --lk-balk: 124px;
+  }
+
   .uz-balk {
     grid-template-columns: 1fr;
     justify-items: center;
+    gap: 6px;
   }
 
   .uz-hulp:empty {
@@ -4333,45 +4687,27 @@ input[type="checkbox"] {
   }
 }
 
-/* Lage laptops (1280 × 720, 1366 × 768): alle negen Presets met een toets blijven in beeld. */
+/* Lage laptops (1280 × 720, 1366 × 768): kleinere kaarten, zodat er meer in één keer te zien zijn. */
 @media (max-height: 820px) {
-  .uz-beelden {
-    padding-top: 8px;
-  }
-
-  .uz-beeld-vlak {
-    height: min(calc((100vw - 48px) / 2 * 9 / 16), calc(100vh - 438px));
-  }
-
-  .uz-balk {
-    padding: 10px 16px;
-  }
-
-  .uz-lijst {
-    padding-top: 10px;
-    gap: 10px;
-  }
-
-  .uz-presets {
-    grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
-    gap: 10px;
+  .kz-rooster {
+    grid-template-columns: repeat(auto-fill, minmax(222px, 1fr));
+    gap: 8px;
   }
 
   .uz-preset {
-    grid-template-columns: 88px 1fr;
     height: 66px;
+  }
+
+  .kz-kies {
+    grid-template-columns: 104px minmax(0, 1fr);
   }
 
   .uz-preset-naam {
     font-size: 14px;
   }
 
-  .uz-provincies {
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 10px;
-  }
-
-  .uz-provincie {
-    height: 60px;
+  .kz-onderwerpen button {
+    min-height: 32px;
+    font-size: 14px;
   }
 }

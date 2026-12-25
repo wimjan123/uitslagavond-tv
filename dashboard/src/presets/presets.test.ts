@@ -1,7 +1,7 @@
 // Presets in het dashboard: `npm test` (node --test). De Presets hier zijn voorbeeldgegevens.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bewaardAls, filterPresets, presetInhoud, statusVan } from "./presets.ts";
+import { presetTitel, bewaardAls, filterPresets, presetInhoud, statusVan } from "./presets.ts";
 import { schetsProvincie } from "./schetskaart.ts";
 import type { Graphic } from "../typen/Graphic";
 import type { Preset } from "../typen/Preset";
@@ -73,6 +73,8 @@ test("hernoemen, dupliceren en terugzetten nemen alles van de Preset mee, ook he
     standpunt: "kaart-PV26",
     stoelbeeld: undefined,
     kaartbeeld: { modus: "Partijsterkte", partij: "glpvda", legenda: true, labels: true },
+    ar: undefined,
+    nieuwste_cijfers: undefined,
     overgang: "Overvloeien",
     overvloei_ms: 800,
   });
@@ -86,4 +88,14 @@ test("de schets van een Graphic op een Provincie toont de Kaart, niet de Zaal", 
   assert.equal(schetsProvincie(met("PV26")), "PV26");
   assert.equal(schetsProvincie(met("EersteKamer")), null);
   assert.equal(schetsProvincie(titelkaart("x")), null);
+});
+
+test("een favoriet met AR is live en klaar op zijn eigen camera", () => {
+  const p = preset(5, titelkaart("AR"), { zonder_graphic: true, ar: { soort: "Kabinet" }, standpunt: "studio-6" });
+  const s = (camera: object, extra: object) =>
+    ({ standpunten: [{ letter: "studio-6", wereld: "Studio" }, { letter: "studio-3", wereld: "Studio" }], cameraritten: [], camera, ...extra }) as unknown as Stand;
+  assert.equal(statusVan(p, s({ standpunt: "A", klaar_standpunt: "studio-6" }, { klaar_ar: { soort: "Kabinet" } })).klaar, true);
+  assert.equal(statusVan(p, s({ standpunt: "studio-3" }, { ether_ar: { soort: "Kabinet" } })).live, false);
+  assert.equal(statusVan(p, s({ standpunt: "studio-6" }, { ether_ar: { soort: "Kabinet" } })).live, true);
+  assert.equal(presetTitel(p), "AR: kabinet en meerderheid");
 });

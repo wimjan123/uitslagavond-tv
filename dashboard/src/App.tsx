@@ -1,4 +1,4 @@
-// De schil van het dashboard: drie schermen (/uitzending, /redactie en /voorbereiden) onder één
+// De schil van het dashboard: de schermen /uitzending, /ar, /redactie en /voorbereiden onder één
 // balk. Voorbereiden bevat al het gereedschap: monitoren, transportbalk en de werkruimtes met de
 // paginabalk onderin. /monitors is een los venster met alleen de monitoren.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -154,7 +154,7 @@ function DeckShell() {
         opVideowand={() => setVideowandOpen(true)}
       />
       <Storingsbalk />
-      {scherm === "uitzending" && <Vangnet><UitzendingScherm opVoorbereiden={() => setScherm("voorbereiden")} /></Vangnet>}
+      {(scherm === "uitzending" || scherm === "ar") && <Vangnet key={scherm}><UitzendingScherm kant={scherm} opVoorbereiden={() => setScherm("voorbereiden")} /></Vangnet>}
       {scherm === "redactie" && <Vangnet><Suspense fallback={LAAD_VAK}><RedactieScherm /></Suspense></Vangnet>}
       {(voorbereidenOpen || scherm === "voorbereiden") && <Voorbereiden zichtbaar={scherm === "voorbereiden"} />}
       {systeemOpen && <Suspense fallback={null}><SysteemDrawer opSluit={() => setSysteemOpen(false)} /></Suspense>}

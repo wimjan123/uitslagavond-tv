@@ -12,10 +12,10 @@ PROEVEN = {
     "stijl": ["proef_beeld::een_kleurverloop", "proef_beeld::de_titelkaart"],
     "kaart": ["proef_kaart::een_provinciezoom", "proef_provincie::proef_provincie_de_zetelbalk_staat"],
     "labels": ["proef_kaart::de_partijnaam_blijft"],
-    "zetels": ["proef_beeld::de_zetelstrook_eerste_kamer", "proef_beeld::de_doorrekening"],
+    "zetels": ["proef_beeld::de_zetelstrook_eerste_kamer", "proef_beeld::de_doorrekening", "proef_beeld::elke_duiding"],
     "kabinet": ["proef_beeld::de_kleine_kabinetsteller", "proef_beeld::de_kabinetsstand"],
     "coalitie": ["proef_beeld::de_meerderheidsbalk"],
-    "ar": ["proef_ar::wat_voor_het_paneel"],
+    "ar": ["proef_ar::wat_voor_het_paneel", "proef_ar::de_eerste_kamer_en_het_kabinet"],
     "videowand": ["proef_videowand::proef_videowand_een_tik", "proef_videowand::proef_videowand_meerderheid"],
 }
 
@@ -53,7 +53,7 @@ def groepen(pad):
         return {"kabinet"}
     if naam == "coalitie":
         return {"coalitie"}
-    if naam in {"zetelbalk", "doorrekening", "opbouw", "kleurgolf", "uitslagindeling", "cijfers"}:
+    if naam in {"zetelbalk", "doorrekening", "duiding", "opbouw", "kleurgolf", "uitslagindeling", "cijfers"}:
         return {"zetels"}
     if naam in {"animatie", "bestanden", "persoonskaart"} or "/fonts/" in pad:
         return {"tekst"}
