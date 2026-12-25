@@ -99,3 +99,12 @@ test("een favoriet met AR is live en klaar op zijn eigen camera", () => {
   assert.equal(statusVan(p, s({ standpunt: "studio-6" }, { ether_ar: { soort: "Kabinet" } })).live, true);
   assert.equal(presetTitel(p), "AR: kabinet en meerderheid");
 });
+
+test("een kaartfavoriet is niet live als de camera in de studio staat", () => {
+  const kaartbeeld = { modus: "GrootstePartij", legenda: true, labels: true } as const;
+  const p = preset(6, titelkaart("Kaart"), { zonder_graphic: true, standpunt: "kaart-NL", kaartbeeld });
+  const s = (standpunt: string) =>
+    ({ standpunten: [{ letter: "studio-6", wereld: "Studio" }, { letter: "kaart-NL", wereld: "Kaart" }], cameraritten: [], camera: { standpunt }, ether_kaartbeeld: kaartbeeld }) as unknown as Stand;
+  assert.equal(statusVan(p, s("kaart-NL")).live, true);
+  assert.equal(statusVan(p, s("studio-6")).live, false);
+});

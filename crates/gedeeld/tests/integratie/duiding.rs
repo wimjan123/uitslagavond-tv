@@ -155,12 +155,16 @@ fn elk_ar_beeld_heeft_tekst_met_de_cijfers_van_nu() {
     assert_eq!(v.kop, "Noord-Holland");
     let regels = p.0.cijfers.winst_en_verlies(&p.0.cijfers.hoogste_set(Onderdeel::PV27).unwrap().id).unwrap();
     for r in &v.regels {
+        assert_ne!(r.tekst, "0", "zonder verschil geen staaf");
         let hoort = regels.iter().find(|q| q.partij == r.partij.sleutel).unwrap().verschil;
         assert_eq!(r.tekst.replace('−', "-").trim_start_matches('+').parse::<i32>().unwrap(), hoort);
     }
     let kamer = t(Arbeeld::EersteKamerZaal);
     assert_eq!((kamer.kop.as_str(), kamer.onder.as_str()), ("Eerste Kamer", "Prognose"));
     assert_eq!(p.0.stoelen_op_paneel().len(), 75);
+    assert_eq!(kamer.regels.iter().map(|r| r.getal).sum::<u16>(), 75, "elke Stoel hoort bij een regel, met overig");
+    assert_eq!((kamer.regels.len(), kamer.regels.last().unwrap().partij.kort.as_str()), (8, "overig"));
+    assert_eq!(kamer.podiumkop, "Eerste Kamer · Prognose");
     let k = t(Arbeeld::Kabinet);
     let balk = k.balk.unwrap();
     assert_eq!(u32::from(balk.zetels), k.regels.iter().map(|r| u32::from(r.getal)).sum::<u32>());

@@ -36,23 +36,21 @@ De map bevat `studio.json` en per camerastand twee bestanden:
 
 ## Podiumbeeld
 
-Een paneel vóór de tafel dekt de presentator en de gasten af. Met `"podium": true` ligt het land in plaats daarvan schuin op het podium, komen de Partijen als staven uit de rand omhoog en staat de naam op de voorkant van de tafel. Alles blijft onder het tafelblad. Wat onder het podium zit, valt weg door de dieptekaart: zo komt het Podiumbeeld uit het hout omhoog.
+Een paneel op de tafel dekt de presentator en de gasten af. Met `"podium": true` wordt in plaats daarvan de voorkant van de tafel een scherm, over haar hele breedte, met de kop en het land. Ervoor staan de Partijen als staven in één rechte rij op het podium, de grootste links. Alles blijft onder het tafelblad. Alle AR-beelden werken zo.
 
-Het Podiumbeeld kent heel Nederland op grootste Partij en de uitslag van één Provincie. Elk ander AR-beeld staat ook op zo'n camera op het glazen paneel.
+De rij staven staat in beeld precies onder het scherm, ook als de camera van opzij kijkt: de Renderer rekent dat uit de plek van de camera. In de studio staat de rij daarvoor iets opzij.
 
-De maten staan in `podium.json` in dezelfde map. Alles mag ontbreken; dan geldt de standaard uit `crates/renderer/src/ar/podium.rs`:
+De maten kun je aanpassen in `podium.json` in dezelfde map. Alles mag ontbreken; dan geldt de standaard uit `crates/renderer/src/ar/podium.rs`:
 
 ```json
 {
-  "land": { "plek": [-0.8, 0.56, 1.36], "kantel": 40, "draai": 20, "breedte": 1.3, "diepte": 1.32 },
-  "staven": { "straal": 1.97, "hoeken": [68, 47, 34, 23, 12, 1], "hoogste": 0.72, "breedte": 0.335 },
-  "kop": { "plek": [0.25, 1.075, 0.846], "breedte": 1.8 }
+  "scherm": { "plek": [-0.02, 0.665, 0.85], "breedte": 2.3, "hoogte": 1.02, "kop": 0.21, "onder": 0.17 },
+  "staven": { "z": 1.72, "tussen": 0.03, "breedte": 0.42, "hoogste": 0.32, "alleen": 0.8 }
 }
 ```
 
-- Hoeken zijn hier in graden. `kantel` 0 is plat, 90 rechtop.
-- `staven.hoeken` is de plek op de boog, de grootste Partij eerst. De hoogte is naar verhouding van de zetels, met `hoogste` voor de grootste.
-- De maten gelden voor een camera rechts van het midden. Van links gezien staat alles in spiegelbeeld.
+- `scherm.plek` is het midden van het scherm, net voor de tafel. `kop` is de hoogte van de strook met de titel, en `onder` blijft vrij omdat de staven ervoor staan.
+- `staven.breedte` is hoe breed een staaf hooguit is. De hoogte is naar verhouding van de zetels, met `hoogste` voor de grootste, of `alleen` als er niets op het scherm staat (de Eerste Kamer in staven).
 - De Renderer leest `podium.json` opnieuw zodra je het opslaat. Zo verschuif je het terwijl het in beeld staat, zonder bouwen of herstarten.
 
 ## Tafel en ledwand

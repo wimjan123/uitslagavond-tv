@@ -4,9 +4,10 @@
 
 use bevy::prelude::*;
 use gedeeld::Kleur;
-use gedeeld::ar::{Arbeeld, Paneelbalk, Paneeltekst};
+use gedeeld::ar::{Arbeeld, Paneelbalk, Paneeltekst, STAVEN_OP_PANEEL};
 use gedeeld::sjabloon::{GRIJS, Stijl};
 
+use super::podium::Indeling;
 use super::{PANEEL_PX, VERHOUDING};
 
 /// De staven: links en onder in het tekstbeeld, hoe breed een vak is en hoe hoog de hoogste staaf.
@@ -73,7 +74,7 @@ pub fn staafhoogte(getal: u16, meeste: u16) -> f32 {
 /// De blokken bij dit beeld, op een paneel van `b` meter breed.
 pub fn vormen(ar: &Arbeeld, tekst: &Paneeltekst, stoelen: &[([f32; 2], Kleur)], stijl: &Stijl, b: f32) -> Vormen {
     match ar {
-        Arbeeld::EersteKamerZaal => zaal(stoelen, stijl, b),
+        Arbeeld::EersteKamerZaal => zaal(stoelen, stijl, Vec2::new(ZAAL_BREED, ZAAL_DIEP) * b, 0.008).op_het_glas(b),
         Arbeeld::EersteKamerStaven => staven(tekst, b),
         Arbeeld::Kabinet => tekst.balk.map(|k| balk(tekst, k, stijl, b)).unwrap_or_default(),
         _ => Vormen::default(),
@@ -93,7 +94,7 @@ fn op_glas([x, y, breed, hoog]: [f32; 4], b: f32) -> (Vec3, Vec2) {
 
 fn staven(tekst: &Paneeltekst, b: f32) -> Vormen {
     let meeste = tekst.regels.first().map_or(1, |r| r.getal);
-    let lijst = tekst.regels.iter().enumerate().map(|(i, r)| {
+    let lijst = tekst.regels.iter().take(STAVEN_OP_PANEEL).enumerate().map(|(i, r)| {
         let hoog = staafhoogte(r.getal, meeste);
         let x = STAAF_LINKS + i as f32 * STAAF_VAK + (STAAF_VAK - STAAF_BREED) / 2.0;
         let (hoek, maat) = op_glas([x, STAAF_VOET - hoog, STAAF_BREED, hoog], b);
@@ -121,7 +122,69 @@ fn balk(tekst: &Paneeltekst, k: Paneelbalk, stijl: &Stijl, b: f32) -> Vormen {
     Vormen { vlak: Transform::IDENTITY, lijst }
 }
 
-fn zaal(stoelen: &[([f32; 2], Kleur)], stijl: &Stijl, b: f32) -> Vormen {
+impl Vormen {
+    /// Schuin tegen het glas, met de onderkant op de tafel.
+    fn op_het_glas(self, b: f32) -> Self {
+        let diep = self.lijst.first().map_or(0.0, |v| v.maat.y);
+        let vlak = Transform::from_xyz(0.0, 0.012, ZAAL_VOOR * b).with_rotation(Quat::from_rotation_x((ZAAL_KANTEL - 90.0).to_radians()));
+        Self { vlak: vlak * Transform::from_xyz(0.0, diep / 2.0, 0.0), ..self }
+    }
+}
+
+/// Dezelfde beelden op het scherm voor de tafel, om het midden van het vlak onder de kop.
+pub fn op_podium(ar: &Arbeeld, tekst: &Paneeltekst, stoelen: &[([f32; 2], Kleur)], stijl: &Stijl, i: &Indeling) -> Vormen {
+    let ruimte = i.scherm.ruimte();
+    match ar {
+        Arbeeld::EersteKamerZaal => zaal(stoelen, stijl, ruimte, 0.008),
+        Arbeeld::Kabinet => tekst.balk.map(|k| zetelbalk(tekst, k, stijl, ruimte)).unwrap_or_default(),
+        _ => Vormen::default(),
+    }
+}
+
+/// Hoe hoog de zetelbalk en de streep van de Meerderheid op het scherm zijn, in delen van het vak.
+const ZETELBALK: f32 = 0.34;
+const GRENS: f32 = 0.5;
+/// Het getal van de Meerderheid staat boven de streep: de onderkant en de hoogte, in delen van het vak.
+pub const GRENSGETAL: [f32; 2] = [0.22, 0.32];
+
+/// Waar op het scherm de grens na `zetels` van `alle` Zetels ligt, vanaf het midden.
+pub fn grens_x(zetels: u16, alle: u16, breedte: f32) -> f32 {
+    breedte * (f32::from(zetels) / f32::from(alle.max(1)) - 0.5)
+}
+
+/// Alle 75 Zetels als blokjes op één rij: die van het Kabinet in de partijkleuren naar voren, de rest vlak, en een
+/// streep waar de Meerderheid begint.
+fn zetelbalk(tekst: &Paneeltekst, k: Paneelbalk, stijl: &Stijl, ruimte: Vec2) -> Vormen {
+    let kleuren: Vec<Kleur> = tekst.regels.iter().flat_map(|r| std::iter::repeat_n(partijkleur(&r.partij), r.getal.into())).collect();
+    let stap = ruimte.x / f32::from(k.alle.max(1));
+    let hoog = ruimte.y * ZETELBALK;
+    // iets onder het midden: erboven staat het getal
+    let y = -ruimte.y * 0.1;
+    let mut lijst: Vec<Vorm> = (0..k.alle)
+        .map(|n| {
+            let (kleur, diep) = kleuren.get(usize::from(n)).map_or((stijl.kleuren.vlak, 0.015), |k| (*k, 0.06));
+            Vorm {
+                hoek: Vec3::new(grens_x(n, k.alle, ruimte.x) + stap * 0.08, y - hoog / 2.0, 0.0),
+                maat: Vec3::new(stap * 0.84, hoog, diep),
+                kleur,
+                na: 0.15 + f32::from(n) * 0.012,
+                groeit: Groeit::NaarVoren,
+            }
+        })
+        .collect();
+    let streep = ruimte.y * GRENS;
+    lijst.push(Vorm {
+        hoek: Vec3::new(grens_x(k.drempel, k.alle, ruimte.x) - 0.007, y - streep / 2.0, 0.0),
+        maat: Vec3::new(0.014, streep, 0.075),
+        kleur: stijl.kleuren.accent,
+        na: 0.6,
+        groeit: Groeit::Omhoog,
+    });
+    Vormen { vlak: Transform::IDENTITY, lijst }
+}
+
+/// De kleine zaal in een vak van `vak` meter, om het midden, met een vloer van `dik` meter.
+fn zaal(stoelen: &[([f32; 2], Kleur)], stijl: &Stijl, vak: Vec2, dik: f32) -> Vormen {
     if stoelen.is_empty() {
         return Vormen::default();
     }
@@ -140,22 +203,21 @@ fn zaal(stoelen: &[([f32; 2], Kleur)], stijl: &Stijl, b: f32) -> Vormen {
         }
     }
     let maat = (hoog - laag).max(Vec2::splat(0.1));
-    let vak = Vec2::new(ZAAL_BREED, ZAAL_DIEP) * b;
-    let rand = b * 0.05;
+    let rand = vak.min_element() * 0.05;
     let schaal = ((vak.x - 2.0 * rand) / maat.x).min((vak.y - 2.0 * rand) / maat.y);
-    let blok = (dichtst.min(1.4) * schaal * 0.84).clamp(b * 0.012, b * 0.05);
+    let blok = (dichtst.min(1.4) * schaal * 0.84).clamp(vak.min_element() * 0.02, vak.min_element() * 0.1);
     let vloer = maat * schaal + Vec2::splat(2.0 * rand);
     let midden = (laag + hoog) / 2.0;
     let mut lijst = vec![Vorm {
-        hoek: Vec3::new(-vloer.x / 2.0, 0.0, -0.008),
-        maat: Vec3::new(vloer.x, vloer.y, 0.008),
+        hoek: Vec3::new(-vloer.x / 2.0, -vloer.y / 2.0, -dik),
+        maat: Vec3::new(vloer.x, vloer.y, dik),
         kleur: stijl.kleuren.achtergrond,
         na: 0.0,
-        groeit: Groeit::Omhoog,
+        groeit: Groeit::NaarVoren,
     }];
     lijst.extend(stoelen.iter().map(|&(p, kleur)| {
         let x = (p.x - midden.x) * schaal;
-        let y = vloer.y / 2.0 + (midden.y - p.y) * schaal;
+        let y = (midden.y - p.y) * schaal;
         Vorm {
             hoek: Vec3::new(x - blok / 2.0, y - blok / 2.0, 0.0),
             maat: Vec3::new(blok, blok, blok * 1.15),
@@ -165,10 +227,7 @@ fn zaal(stoelen: &[([f32; 2], Kleur)], stijl: &Stijl, b: f32) -> Vormen {
             groeit: Groeit::NaarVoren,
         }
     }));
-    Vormen {
-        vlak: Transform::from_xyz(0.0, 0.012, ZAAL_VOOR * b).with_rotation(Quat::from_rotation_x((ZAAL_KANTEL - 90.0).to_radians())),
-        lijst,
-    }
+    Vormen { vlak: Transform::IDENTITY, lijst }
 }
 
 #[cfg(test)]
@@ -201,6 +260,24 @@ mod tests {
                 assert!(f.hoek.truncate().distance(g.hoek.truncate()) >= blok, "{} {}", f.hoek, g.hoek);
             }
         }
+    }
+
+    #[test]
+    fn op_het_podium_blijft_elk_blok_binnen_het_scherm_onder_de_kop() {
+        let i = Indeling::default();
+        let profiel = gedeeld::uitzendmodus::Zaalprofielen::default().eerste_kamer;
+        let stoelen: Vec<_> = profiel.stoelen.iter().map(|s| ([s.positie[0], s.positie[2]], GRIJS)).collect();
+        let tekst = Paneeltekst { balk: Some(Paneelbalk { zetels: 0, drempel: 38, alle: 75 }), ..Default::default() };
+        for ar in [Arbeeld::EersteKamerZaal, Arbeeld::Kabinet] {
+            let v = op_podium(&ar, &tekst, &stoelen, &Stijl::default(), &i);
+            assert_eq!(v.lijst.len(), 76);
+            let helft = i.scherm.ruimte() / 2.0 + 0.001;
+            for p in hoeken(&v) {
+                assert!(p.x.abs() <= helft.x && p.y.abs() <= helft.y, "{ar:?}: {p}");
+            }
+        }
+        // de Meerderheid ligt een halve Zetel rechts van het midden
+        assert!((grens_x(38, 75, 1.5) - 0.01).abs() < 1e-5);
     }
 
     #[test]

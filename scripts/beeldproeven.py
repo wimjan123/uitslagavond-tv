@@ -15,7 +15,7 @@ PROEVEN = {
     "zetels": ["proef_beeld::de_zetelstrook_eerste_kamer", "proef_beeld::de_doorrekening", "proef_beeld::elke_duiding"],
     "kabinet": ["proef_beeld::de_kleine_kabinetsteller", "proef_beeld::de_kabinetsstand"],
     "coalitie": ["proef_beeld::de_meerderheidsbalk"],
-    "ar": ["proef_ar::wat_voor_het_paneel", "proef_ar::de_eerste_kamer_en_het_kabinet"],
+    "ar": ["proef_ar::wat_voor_het_paneel", "proef_ar::elk_ar_beeld_staat"],
     "videowand": ["proef_videowand::proef_videowand_een_tik", "proef_videowand::proef_videowand_meerderheid"],
 }
 
