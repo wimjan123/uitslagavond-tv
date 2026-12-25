@@ -1,6 +1,7 @@
 // Presets in het dashboard: groep, stempels, filters en titels (ook voor Stoelbeeld-/camera-presets).
 import { diepGelijk } from "../gelijk.ts";
 import { graphicTekst, sjabloonNaam } from "../graphic.ts";
+import { arNaam, gelijkAr, liveAr } from "../regie/ar.ts";
 import type { Graphic } from "../typen/Graphic";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
@@ -21,6 +22,7 @@ export function groepVan(g: Graphic): Groep {
     case "UitslagPerPartij":
     case "WinstEnVerlies":
     case "PartijUitgelicht":
+    case "Duiding":
       return "Uitslagavond";
     case "Coalitie":
     case "Coalitiebalk":
@@ -45,6 +47,7 @@ export function groepVanPreset(p: Preset): Groep {
 
 export function presetTitel(p: Preset, stand?: Stand): string {
   if (p.naam?.trim()) return p.naam.trim();
+  if (p.ar) return arNaam(p.ar, stand?.cijfers.partijen);
   if (p.zonder_graphic) {
     if (p.stoelbeeld?.label?.trim()) return p.stoelbeeld.label.trim();
     if (p.stoelbeeld) return "Stoelbeeld";
@@ -65,6 +68,11 @@ function ongewijzigd(g: { id: number; versie: number } | null | undefined, als: 
 }
 
 export function statusVan(p: Preset, s: Stand): PresetStatus {
+  if (p.ar) {
+    const camera = p.standpunt;
+    const klaar = !!s.klaar_ar && gelijkAr(s.klaar_ar, p.ar) && (!camera || s.camera.klaar_standpunt === camera);
+    return { klaar, live: gelijkAr(liveAr(s), p.ar) && (!camera || s.camera.standpunt === camera), wasLiveOm: null };
+  }
   if (p.zonder_graphic) {
     // elke laag van de Preset moet kloppen: twee Kaart-presets delen vaak hetzelfde Standpunt
     const stoelIn = (nu: Stand["klaar_stoelbeeld"]) => !p.stoelbeeld || diepGelijk(nu, p.stoelbeeld);
@@ -98,12 +106,14 @@ export function bewaardAls(lijst: Preset[], graphic: Graphic, standpunt: string 
 
 /** Wat een Preset klaarzet, voor een Opdracht die hem opnieuw bewaart (hernoemen, dupliceren,
  *  terugzetten na wissen). Laat je een veld weg, dan wist de server het in de Preset. */
-export function presetInhoud(p: Preset): Pick<Preset, "standpunt" | "stoelbeeld" | "kaartbeeld" | "overgang" | "overvloei_ms"> & { graphic: Graphic | undefined } {
+export function presetInhoud(p: Preset): Pick<Preset, "standpunt" | "stoelbeeld" | "kaartbeeld" | "ar" | "nieuwste_cijfers" | "overgang" | "overvloei_ms"> & { graphic: Graphic | undefined } {
   return {
     graphic: p.zonder_graphic ? undefined : p.graphic,
     standpunt: p.standpunt,
     stoelbeeld: p.stoelbeeld,
     kaartbeeld: p.kaartbeeld,
+    ar: p.ar,
+    nieuwste_cijfers: p.nieuwste_cijfers,
     overgang: p.overgang,
     overvloei_ms: p.overvloei_ms,
   };

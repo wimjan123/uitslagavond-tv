@@ -1,13 +1,24 @@
 // Namen en tijden van Graphics, zoals het dashboard ze toont.
 import type { BewerktSjabloon } from "./typen/BewerktSjabloon";
+import type { Duidingsoort } from "./typen/Duidingsoort";
 import type { Graphic } from "./typen/Graphic";
 import type { Stand } from "./typen/Stand";
 import type { Stemmingsuitslag } from "./typen/Stemmingsuitslag";
 import { diepGelijk } from "./gelijk.ts";
 import { coalitieTekst } from "./coalitie/coalitie.ts";
 import { provincieVanGraphic } from "./regie/provinciebalk.ts";
+import { hoogsteSet, provincies, setsIn } from "./cijfers/onderdelen.ts";
 import { geldendSjabloon } from "./vormgeving/sjablonen.ts";
+import type { Onderdeel } from "./typen/Onderdeel";
 import type { Cijfers } from "./typen/Cijfers";
+
+/** De uitleg bij de prognose van de Eerste Kamer (gelijk aan `Duidingsoort` op de server). */
+export const DUIDINGEN: Record<Duidingsoort, { naam: string; sjabloon: string; uitleg: string }> = {
+  LaatsteZetel: { naam: "De laatste zetel", sjabloon: "laatste-zetel", uitleg: "Wie hem net krijgt en wie net niet" },
+  KabinetPlusEen: { naam: "Kabinet plus één partij", sjabloon: "kabinet-plus-een", uitleg: "Met wie haalt het kabinet 38" },
+  Provinciegewicht: { naam: "Zo zwaar telt elke provincie", sjabloon: "provinciegewicht", uitleg: "Aandeel in de Eerste Kamer" },
+  Zekerheid: { naam: "Waar de prognose op steunt", sjabloon: "zekerheid", uitleg: "Exitpoll, tussenstand of uitslag" },
+};
 
 /** De naam van het Sjabloon. Een eigen Sjabloon heet zoals in `sjablonen` (de bewerkte Sjablonen van de Stand). */
 export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] = []): string {
@@ -42,6 +53,8 @@ export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] =
       return g.cijfers?.coalitiecontext ? "Meerderheidsbalk" : "Coalitiebalk";
     case "Kabinetsstand":
       return "Kabinetsstand";
+    case "Duiding":
+      return DUIDINGEN[g.soort].naam;
   }
 }
 
@@ -64,6 +77,8 @@ export function sjabloonId(g: Graphic): string {
       return "winst-en-verlies";
     case "PartijUitgelicht":
       return "partij-uitgelicht";
+    case "Duiding":
+      return DUIDINGEN[g.soort].sjabloon;
     default:
       return g.sjabloon.toLowerCase();
   }
@@ -131,6 +146,7 @@ export function standaardStandpunt(g: Graphic, cijfers?: Pick<Cijfers, "sets">):
     }
     case "HoofdelijkeStemming":
     case "FractiesVoorEnTegen":
+    case "Duiding":
       return "G";
   }
 }
@@ -163,6 +179,8 @@ export function graphicTekst(g: Graphic): string {
     case "Coalitie":
     case "Coalitiebalk":
       return coalitieTekst(g);
+    case "Duiding":
+      return g.inhoud?.regel ?? "";
     case "Eigen":
       return Object.values(g.velden).find((v) => v?.trim()) ?? "";
   }
@@ -170,6 +188,7 @@ export function graphicTekst(g: Graphic): string {
 
 /** Of er nieuwere cijfers zijn dan die waarmee de Graphic is ingevuld (gelijk aan `Stand::nieuwere_cijfers`). */
 export function nieuwereCijfers(s: Stand, g: Graphic): boolean {
+  if (g.sjabloon === "Duiding") return duidingVerouderd(s, g);
   const c = "cijfers" in g ? g.cijfers : undefined;
   if (!c) return false;
   if ((g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk") && c.coalitiecontext) {
@@ -182,6 +201,28 @@ export function nieuwereCijfers(s: Stand, g: Graphic): boolean {
     || !diepGelijk(c.coalitiecontext ?? null, s.coalitiecontext ?? null))) return true;
   const sets = c.vorige ? [c.vorige, c.set] : [c.set];
   return sets.some((set) => s.cijfers.sets.some((x) => x.id === set.id && x.versie > set.versie));
+}
+
+/** Of een Duiding andere cijfers heeft dan de Stand van nu. De server rekent de rijen precies uit; hier
+ * telt waar ze van afhangen: de set, en per Provincie de soort cijfers. */
+function duidingVerouderd(s: Stand, g: Extract<Graphic, { sjabloon: "Duiding" }>): boolean {
+  if (!g.inhoud) return false;
+  return !diepGelijk(g.inhoud.stempel, duidingstempel(s, g.soort));
+}
+
+/** Gelijk aan `Stand::duidingstempel`. */
+export function duidingstempel(s: Pick<Stand, "cijfers" | "kabinet">, soort: Duidingsoort): string {
+  const ek = hoogsteSet(setsIn(s.cijfers, "EersteKamer"));
+  const provincie = (o: Onderdeel) => `${o}:${s.cijfers.doorrekening?.bronnen[o]?.soort ?? ""}`;
+  switch (soort) {
+    case "LaatsteZetel":
+    case "KabinetPlusEen":
+      return [ek?.id ?? "", ek?.versie ?? 0, ...(soort === "KabinetPlusEen" ? s.kabinet ?? [] : [])].join(" ");
+    case "Provinciegewicht":
+      return provincies.map((o) => `${o}:${s.cijfers.doorrekening?.stemwaarden[o] ?? 0}`).join(" ");
+    case "Zekerheid":
+      return provincies.map(provincie).join(" ");
+  }
 }
 
 /** De plaats van een Partij van links naar rechts in de Uitslagindeling (gelijk aan `Volgorde::plaats`). */

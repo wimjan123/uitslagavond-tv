@@ -17,12 +17,12 @@ export function zichtbareWerkruimtes(modus: Uitzendmodus | undefined): { id: Pag
     ...midden,
     { id: "coalitie", naam: ps ? "Meerderheid" : "Coalitie" },
     { id: "cijfers", naam: "Cijfers" },
-    { id: "studio", naam: "Studio" },
+    { id: "studio", naam: "Vormgeving" },
   ];
 }
 
-export function etherIsLeeg(stand: Pick<Stand, "ether" | "stoelkleuren" | "ether_stoelbeeld" | "ether_kaartbeeld">): boolean {
-  return !stand.ether && stand.stoelkleuren.length === 0 && !stand.ether_stoelbeeld && !stand.ether_kaartbeeld;
+export function etherIsLeeg(stand: Pick<Stand, "ether" | "stoelkleuren" | "ether_stoelbeeld" | "ether_kaartbeeld" | "ether_ar">): boolean {
+  return !stand.ether && stand.stoelkleuren.length === 0 && !stand.ether_stoelbeeld && !stand.ether_kaartbeeld && !stand.ether_ar;
 }
 
 const projectieCache = new WeakMap<readonly (readonly [number, number])[], readonly { x: number; y: number }[]>();

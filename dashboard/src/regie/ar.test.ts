@@ -55,6 +55,8 @@ test("volledig beeld wisselt alleen tussen de studio en de Kaart", () => {
   const met = (letter: string) => ({ ...stand(letter, { studio: {} }), standpunten: [...stand(letter).standpunten, { letter: "kaart-NL", wereld: "Kaart" }] }) as unknown as Stand;
   assert.equal(kanVolledig(met("studio-6")), true);
   assert.equal(kanVolledig(met("kaart-NL")), false);
+  assert.equal(kanVolledig({ ...met("studio-6"), ether_ar: { soort: "Partijsterkte", partij: "vvd" } }), true);
+  assert.equal(kanVolledig({ ...met("studio-6"), ether_ar: { soort: "EersteKamerZaal" } }), null, "zonder land kan het niet");
   assert.equal(kanVolledig(met("A")), null);
   assert.equal(kanVolledig({ ...met("kaart-NL"), studio: undefined }), null);
 });

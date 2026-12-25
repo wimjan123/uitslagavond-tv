@@ -220,6 +220,7 @@ export function cameraProfielVanGraphic(
     case "WinstEnVerlies":
     case "FractiesVoorEnTegen":
     case "HoofdelijkeStemming":
+    case "Duiding":
       return "GrootPaneel";
     case "Titelkaart":
       return "Algemeen";

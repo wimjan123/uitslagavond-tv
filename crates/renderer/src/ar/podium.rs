@@ -249,6 +249,17 @@ fn stuk(p: [[f32; 3]; 4], [links, boven, rechts, onder]: [f32; 4]) -> Mesh {
     m.mesh().with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[links, onder], [rechts, onder], [rechts, boven], [links, boven]])
 }
 
+/// Een kubus van 0 tot 1 met vaste schaduw, zodat een blok zonder lampen toch diepte heeft.
+pub fn kubus() -> Mesh {
+    let mut m = Vormer::default();
+    m.vlak([[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]], [0.94, 0.94, 1.0, 1.0]);
+    m.vlak([[0.0, 1.0, 1.0], [1.0, 1.0, 1.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]], [0.8; 4]);
+    m.vlak([[1.0, 0.0, 1.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 1.0]], [0.52; 4]);
+    m.vlak([[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 1.0], [0.0, 1.0, 0.0]], [0.52; 4]);
+    m.vlak([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0]], [0.35; 4]);
+    m.mesh()
+}
+
 #[derive(Default)]
 struct Vormer {
     plek: Vec<[f32; 3]>,

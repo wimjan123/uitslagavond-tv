@@ -1295,3 +1295,55 @@ fn met_een_grotere_kleinste_letter_groeit_de_kleine_kabinetsteller_mee() {
     assert!(licht_in(&plaat, 1404 + 20, 54 + 168, 120, 8) > 100, "de balk van de Tweede Kamer schoof mee omlaag");
     assert!(licht_in(&plaat, 1404, 54, 420, 180) > 600, "de teller staat er groter");
 }
+
+/// Elke Duiding met de repetitiecijfers: de kop, een rij per Partij of Provincie en bij het Kabinet de
+/// streep bij 38.
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn elke_duiding_toont_haar_rijen() {
+    use gedeeld::duiding::Duidingsoort;
+    const BESTANDEN: [&str; 4] = [
+        include_str!("../../../cijfers/repetitie-ps-2027/00-historie.json"),
+        include_str!("../../../cijfers/repetitie-ps-2027/10-partijen.json"),
+        include_str!("../../../cijfers/repetitie-ps-2027/15-stemwaarden.json"),
+        include_str!("../../../cijfers/repetitie-ps-2027/04-00-volledig/20-stand.json"),
+    ];
+    let mut app = app(kopie("duiding"));
+    let mut stand = Stand::default();
+    let mut volgnummer = 0;
+    let mut doe = |stand: &mut Stand, opdracht| {
+        volgnummer += 1;
+        stand.voer_uit(&opdracht, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        GenummerdeStand { volgnummer, stand: stand.clone() }
+    };
+    doe(&mut stand, Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten });
+    app.world_mut().resource_mut::<crate::zaal::Profiel>().0 = stand.zaalprofiel.clone();
+    for json in BESTANDEN {
+        doe(&mut stand, Opdracht::LeesInvoer { bestand: "proef.json".into(), ontvangen: "nu".into(), invoer: Invoer::uit_json(json) });
+    }
+    doe(&mut stand, Opdracht::ZetKabinet { partijen: vec!["vvd".into(), "cda".into(), "d66".into()] });
+    for soort in Duidingsoort::ALLE {
+        let rijen = stand.duiding(soort).unwrap().rijen.len();
+        doe(&mut stand, Opdracht::ZetKlaar { graphic: Graphic::Duiding { soort, inhoud: None }, standpunt: None });
+        let live = doe(&mut stand, Opdracht::Toon { versie: None });
+        app.world_mut().resource_mut::<Standen>().huidig = Some(live);
+        naar_eindbeeld(&mut app, 150);
+        let plaat = opname(&mut app);
+        if let Some(map) = bewijs() {
+            std::fs::create_dir_all(&map).unwrap();
+            plaat.save(map.join(format!("duiding-{}.png", soort.sjabloon_id()))).unwrap();
+        }
+        assert!(licht_in(&plaat, 96, 54, 900, 80) > 800, "{soort:?}: de kop");
+        // in elke rij van de eerste kolom staat een naam
+        let per_kolom = if rijen > 8 { rijen.div_ceil(2) } else { rijen };
+        let boven = if matches!(soort, Duidingsoort::KabinetPlusEen | Duidingsoort::LaatsteZetel) { 48.0 } else { 0.0 };
+        let rij = ((780.0 - boven) / per_kolom as f32).min(136.0).floor() as u32;
+        for i in 0..per_kolom as u32 {
+            assert!(licht_in(&plaat, 96, 232 + boven as u32 + i * rij, 250, rij) > 60, "{soort:?}: de naam in rij {i}");
+        }
+        if soort == Duidingsoort::KabinetPlusEen {
+            let x = 96 + 270 + ((1728 - 570) as f32 * 0.506) as u32;
+            assert!(amber_in(&plaat, x - 6, 280, 12, 400) > 600, "de streep bij 38");
+        }
+    }
+}

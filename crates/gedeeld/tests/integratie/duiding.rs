@@ -83,6 +83,8 @@ fn de_laatste_zetel_noemt_dezelfde_winnaar_als_de_doorrekening() {
     assert_eq!(d.rijen[1].naam, details.namen[&laatste.verliezer]);
     assert!(d.rijen[1].getal.ends_with("% tekort") && !d.rijen[1].nadruk);
     assert!(d.rijen.windows(2).all(|r| r[0].tot >= r[1].tot));
+    assert!(d.rijen.iter().all(|r| r.tot >= 200), "ook de laatste heeft nog een balk");
+    assert!(d.regel.contains("de laatste 5%"), "{}", d.regel);
 }
 
 #[test]
@@ -236,4 +238,17 @@ fn een_favoriet_met_de_nieuwste_cijfers_neemt_de_uitslag_over() {
     p.doe(Opdracht::ZetPresetKlaar { nummer: 1 }).unwrap();
     let (set, versie) = p.0.klaar.as_ref().unwrap().graphic.cijferset().map(|(s, v)| (s.to_owned(), v)).unwrap();
     assert_eq!((set.as_str(), versie), (uitslag.as_str(), p.0.cijfers.set(&uitslag).unwrap().versie));
+}
+
+#[test]
+fn een_gekozen_graphic_vervangt_een_klaargezet_ar_beeld() {
+    let mut p = Proef::vol();
+    p.doe(Opdracht::ZetArKlaar { ar: Arbeeld::Kabinet, standpunt: Some("studio-6".into()) }).unwrap();
+    p.doe(Opdracht::KiesGraphic { graphic: Graphic::Duiding { soort: Duidingsoort::Provinciegewicht, inhoud: None } }).unwrap();
+    assert!(p.0.klaar_ar.is_none() && p.0.camera.klaar_standpunt.is_none() && p.0.klaar.is_some());
+    // een weigering laat staan wat er klaarstond
+    p.doe(Opdracht::ZetArKlaar { ar: Arbeeld::Kabinet, standpunt: None }).unwrap();
+    let fout = Graphic::PartijUitgelicht { set: "bestaat-niet".into(), partij: "vvd".into(), cijfers: None, zonder_verloopgrafiek: false };
+    assert!(p.doe(Opdracht::KiesGraphic { graphic: fout }).is_err());
+    assert_eq!(p.0.klaar_ar, Some(Arbeeld::Kabinet));
 }

@@ -48,13 +48,14 @@ export function TransportBalk() {
   const kanKleurUit = kan("KleurUit", stand);
   const kanOpbouwOver = kan("SlaOpbouwOver", stand);
   const kanVervers = kan("Ververs", stand);
-  const heeftKlaarIets = !!(stand?.klaar || stand?.klaar_stoelbeeld || stand?.klaar_kaartbeeld || stand?.camera.klaar_standpunt);
+  const heeftKlaarIets = !!(stand?.klaar || stand?.klaar_stoelbeeld || stand?.klaar_kaartbeeld || stand?.klaar_ar || stand?.camera.klaar_standpunt);
 
   // Korte samenvatting op de Take-knop zodat de Regie direct ziet welke lagen veranderen
   const lagen: string[] = [];
   if (stand?.klaar && !klaarStaatInBeeld(stand)) lagen.push("Graphic");
   if (stand?.klaar_stoelbeeld) lagen.push("Stoelen");
   if (stand?.klaar_kaartbeeld) lagen.push("Kaartbeeld");
+  if (stand?.klaar_ar) lagen.push("AR");
   if (stand?.camera.klaar_standpunt && stand.camera.klaar_standpunt !== "blijf") lagen.push("Camera");
   const takeSub = lagen.length > 0 ? lagen.join(" + ") : null;
   // vooraf: Take gaat straks van wereld wisselen terwijl de overgang op Beweeg staat

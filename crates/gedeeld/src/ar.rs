@@ -209,7 +209,7 @@ pub const PARTIJEN_OP_PANEEL: usize = 6;
 /// Hoeveel staven de Eerste Kamer op het paneel hooguit heeft.
 pub const STAVEN_OP_PANEEL: usize = 7;
 /// Hoeveel Partijen er hooguit boven de kleine Eerste Kamer en onder de balk van het Kabinet staan.
-pub const PARTIJEN_IN_RIJEN: usize = 10;
+pub const PARTIJEN_IN_RIJEN: usize = 8;
 
 impl Studio {
     /// Leest `studio.json` uit de map van het Studiopakket.

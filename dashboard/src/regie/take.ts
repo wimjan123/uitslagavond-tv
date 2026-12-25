@@ -69,13 +69,13 @@ export function kan(actie: TakeActie, s: Stand | undefined): boolean {
   }
 }
 
-type Klaarzetten = Extract<Opdracht, { soort: "ZetPresetKlaar" | "ZetProvincieKlaar" | "ZetArKlaar" }>;
+export type Klaarzetten = Extract<Opdracht, { soort: "ZetPresetKlaar" | "ZetProvincieKlaar" | "ZetArKlaar" | "ZetKaartKlaar" | "KiesGraphic" }>;
 
 /** De keuze die nog onderweg is naar de server. */
 let onderweg: Promise<Antwoord> | null = null;
 
 /**
- * Zet een Preset of Provincie klaar. Weigert de server haar, dan gaat Volgende leeg: anders zet
+ * Zet een Preset, Graphic, Provincie of AR-beeld klaar. Weigert de server haar, dan gaat Volgende leeg: anders zet
  * Take daarna de vorige keuze live.
  */
 export async function zetKeuzeKlaar(regie: Regie, keuze: Klaarzetten): Promise<void> {

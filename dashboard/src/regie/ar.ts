@@ -6,14 +6,43 @@ import type { Stand } from "../typen/Stand";
 import type { Standpunt } from "../typen/Standpunt";
 import type { Studiobeweging } from "../typen/Studiobeweging";
 import type { Studiotempo } from "../typen/Studiotempo";
+import { diepGelijk } from "../gelijk.ts";
 import { onderdelen } from "../cijfers/onderdelen.ts";
 import { wereldVan } from "./kaart.ts";
 
-export const arNaam = (ar: Arbeeld): string =>
-  ar.soort === "Leeg" ? "Studio zonder AR" : ar.soort === "Nederland" ? "AR: Nederland" : `AR: ${onderdelen[ar.provincie].naam}`;
+const kortVan = (partijen: readonly { sleutel: string; kort: string }[] | undefined, sleutel: string) =>
+  partijen?.find((p) => p.sleutel === sleutel)?.kort || sleutel;
 
-export const gelijkAr = (a: Arbeeld | undefined, b: Arbeeld | undefined): boolean =>
-  (a?.soort === "Provincie" ? a.provincie : a?.soort) === (b?.soort === "Provincie" ? b.provincie : b?.soort);
+export function arNaam(ar: Arbeeld, partijen?: readonly { sleutel: string; kort: string }[]): string {
+  switch (ar.soort) {
+    case "Leeg":
+      return "Studio zonder AR";
+    case "Nederland":
+      return "AR: Nederland";
+    case "Provincie":
+      return `AR: ${onderdelen[ar.provincie].naam}`;
+    case "ProvincieVerschil":
+      return `AR: ${onderdelen[ar.provincie].naam}, winst en verlies`;
+    case "Partijsterkte":
+      return `AR: sterkte ${kortVan(partijen, ar.partij)}`;
+    case "Partijverschil":
+      return `AR: winst en verlies ${kortVan(partijen, ar.partij)}`;
+    case "Binnen":
+      return "AR: wat is binnen";
+    case "EersteKamerZaal":
+      return "AR: Eerste Kamer in het klein";
+    case "EersteKamerStaven":
+      return "AR: Eerste Kamer in staven";
+    case "Kabinet":
+      return "AR: kabinet en meerderheid";
+  }
+}
+
+export const gelijkAr = (a: Arbeeld | undefined, b: Arbeeld | undefined): boolean => diepGelijk(a, b);
+
+/** Of er land op het paneel staat, dat naar volledig beeld kan vliegen (gelijk aan `Arbeeld::kaartbeeld`). */
+const heeftLand = (ar: Arbeeld | undefined): boolean =>
+  !ar || !["EersteKamerZaal", "EersteKamerStaven", "Kabinet"].includes(ar.soort);
 
 /** Wat Live nu in de studio toont; buiten de studio niets. */
 export function liveAr(stand: Pick<Stand, "ether_ar" | "camera" | "standpunten" | "cameraritten">): Arbeeld | undefined {
@@ -38,11 +67,11 @@ export const STUDIOTEMPOS: readonly { tempo: Studiotempo; naam: string }[] = [
 ];
 
 /** Waar de knop Volledig beeld heen gaat: `true` van de studio naar de Kaart, `false` terug, en
- * `null` als Live niet op een van beide staat. */
-export function kanVolledig(stand: Pick<Stand, "studio" | "camera" | "standpunten" | "cameraritten">): boolean | null {
+ * `null` als Live niet op een van beide staat of er geen land op het paneel staat. */
+export function kanVolledig(stand: Pick<Stand, "studio" | "ether_ar" | "camera" | "standpunten" | "cameraritten">): boolean | null {
   if (!stand.studio) return null;
   const wereld = wereldVan(stand, stand.camera.standpunt);
-  return wereld === "Studio" ? true : wereld === "Kaart" ? false : null;
+  return wereld === "Studio" ? (heeftLand(stand.ether_ar) ? true : null) : wereld === "Kaart" ? false : null;
 }
 
 /** Het nummer van een camera met bewegend beeld, die de Renderer op beeld volgt. */

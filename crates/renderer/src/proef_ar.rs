@@ -237,3 +237,90 @@ fn landt(map: &std::path::Path, naam: &str) -> image::RgbImage {
     assert!(verschil(geland, &eind) < 250, "geen verspringing bij het overnemen: {}", verschil(geland, &eind));
     reeks.swap_remove(0)
 }
+
+/// Elk AR-beeld zonder land zet zijn blokken in de partijkleuren op het glazen paneel, ook op een
+/// podiumcamera, en bij het volgende beeld zijn ze weg.
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn de_eerste_kamer_en_het_kabinet_staan_in_blokken_op_het_paneel() {
+    const BESTANDEN: [&str; 4] = [
+        include_str!("../../../cijfers/repetitie-ps-2027/00-historie.json"),
+        include_str!("../../../cijfers/repetitie-ps-2027/10-partijen.json"),
+        include_str!("../../../cijfers/repetitie-ps-2027/15-stemwaarden.json"),
+        include_str!("../../../cijfers/repetitie-ps-2027/04-00-volledig/20-stand.json"),
+    ];
+    let eigen = std::env::var_os("UITSLAGAVOND_STUDIO").map(std::path::PathBuf::from);
+    let tijdelijk = tempfile::tempdir().unwrap();
+    podiumpakket(tijdelijk.path());
+    let map = eigen.as_deref().unwrap_or(tijdelijk.path());
+    let mut stand = Stand::default();
+    let mut volgnummer = 0;
+    let mut doe = |stand: &mut Stand, o: Opdracht| {
+        volgnummer += 1;
+        stand.voer_uit(&o, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
+        volgnummer
+    };
+    doe(&mut stand, Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten });
+    stand.gebruik_studio(Some(Studio::laad(map).unwrap()));
+    for json in BESTANDEN {
+        stand.cijfers.lees_invoer("proef.json", "20:00", &serde_json::from_str(json).unwrap());
+    }
+    stand.herbereken_doorrekening(1);
+    doe(&mut stand, Opdracht::ZetKabinet { partijen: vec!["vvd".into(), "cda".into(), "d66".into()] });
+    let mut app = maak_app(&Instelling {
+        rol: Rol::Ether,
+        zonder_venster: true,
+        info: false,
+        zaal: None,
+        kopie: std::env::temp_dir().join("uitslagavond-proef-blokken"),
+        bron: None,
+    });
+    app.add_plugins((CameraPlugin, ArPlugin { studio: Some(map.into()) }));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEELD));
+    app.finish();
+    app.cleanup();
+    let vvd = || String::from("vvd");
+    let provincie = gedeeld::onderdeel::Onderdeel::PV27;
+    let beelden = [
+        ("zaal", Arbeeld::EersteKamerZaal, true),
+        ("staven", Arbeeld::EersteKamerStaven, true),
+        ("kabinet", Arbeeld::Kabinet, true),
+        ("verschil", Arbeeld::ProvincieVerschil { provincie }, false),
+        ("sterkte", Arbeeld::Partijsterkte { partij: vvd() }, false),
+        ("partijverschil", Arbeeld::Partijverschil { partij: vvd() }, false),
+        ("binnen", Arbeeld::Binnen, false),
+    ];
+    let mut tik = 0;
+    let mut gewacht = false;
+    for (naam, ar, met_blokken) in beelden {
+        doe(&mut stand, Opdracht::ZetArKlaar { ar, standpunt: None });
+        let volgnummer = doe(&mut stand, Opdracht::Toon { versie: None });
+        let s = stand.standpunt(&stand.camera.standpunt).unwrap();
+        let punt = Camerapunt { stand: s.stand, snede: 1, wereld: s.wereld, provincie: None, feed: None };
+        tik += 2;
+        let beeld = Camerabeeld { tik, ether: punt, voorbeeld: punt, opname: None, voorbeeld_rit: None, videowand: None };
+        app.world_mut().resource_mut::<Camerabeelden>().neem(beeld, Instant::now());
+        app.world_mut().resource_mut::<Standen>().huidig = Some(GenummerdeStand { volgnummer, stand: stand.clone() });
+        if !gewacht {
+            wacht_studio(&mut app, &mut tik);
+            gewacht = true;
+        }
+        naar_eindbeeld_met_camera(&mut app, &mut tik, 160);
+        let b = opname(&mut app);
+        if let Ok(bewijs) = std::env::var("UITSLAGAVOND_BEWIJS") {
+            b.save(std::path::Path::new(&bewijs).join(format!("ar-{naam}.png"))).unwrap();
+        }
+        if eigen.is_some() {
+            continue;
+        }
+        // de voorkant van een blok is de partijkleur, iets donkerder naar onder
+        let kleur = |sleutel: &str| -> gedeeld::Kleur { stand.cijfers.partij(sleutel).unwrap().kleur.parse().unwrap() };
+        let telt = |k: gedeeld::Kleur| {
+            b.pixels().filter(|p| p.0.iter().zip([k.r, k.g, k.b]).all(|(a, b)| a.abs_diff(b) <= 14)).count()
+        };
+        let blokken = [kleur("vvd"), kleur("cda")].map(telt);
+        if met_blokken {
+            assert!(blokken.iter().all(|n| *n > 60), "{naam}: VVD en CDA in blokken, {blokken:?}");
+        }
+    }
+}

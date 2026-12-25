@@ -91,6 +91,10 @@ pub struct Duiding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub set: Option<String>,
+    /// Waar de rijen van afhangen ([`Stand::duidingstempel`]): verandert dit, dan zijn er nieuwere
+    /// cijfers.
+    #[serde(default)]
+    pub stempel: String,
 }
 
 fn duizendsten(deel: u64, geheel: u64) -> u16 {
@@ -106,11 +110,40 @@ impl Stand {
     /// De Duiding met de cijfers van nu.
     pub fn duiding(&self, soort: Duidingsoort) -> Result<Duiding, Weigering> {
         self.alleen_provinciale_staten()?;
+        let mut duiding = match soort {
+            Duidingsoort::LaatsteZetel => self.laatste_zetel()?,
+            Duidingsoort::KabinetPlusEen => self.kabinet_plus_een()?,
+            Duidingsoort::Provinciegewicht => self.provinciegewicht(),
+            Duidingsoort::Zekerheid => self.zekerheid(),
+        };
+        duiding.stempel = self.duidingstempel(soort);
+        Ok(duiding)
+    }
+
+    /// Alles waar de rijen van afhangen, kort (gelijk aan `duidingstempel` in het dashboard): de set
+    /// met haar versie en het Kabinet, of per Provincie de Stemwaarde of de soort cijfers.
+    pub fn duidingstempel(&self, soort: Duidingsoort) -> String {
+        let status = self.cijfers.doorrekening.as_ref();
+        let per_provincie = |waarde: &dyn Fn(Onderdeel) -> String| {
+            Onderdeel::PROVINCIES.map(|p| format!("{p:?}:{}", waarde(p))).join(" ")
+        };
         match soort {
-            Duidingsoort::LaatsteZetel => self.laatste_zetel(),
-            Duidingsoort::KabinetPlusEen => self.kabinet_plus_een(),
-            Duidingsoort::Provinciegewicht => Ok(self.provinciegewicht()),
-            Duidingsoort::Zekerheid => Ok(self.zekerheid()),
+            Duidingsoort::LaatsteZetel | Duidingsoort::KabinetPlusEen => {
+                let set = self.cijfers.hoogste_set(Onderdeel::EersteKamer);
+                let mut delen = vec![set.map(|s| s.id.clone()).unwrap_or_default(), set.map_or(0, |s| s.versie).to_string()];
+                if soort == Duidingsoort::KabinetPlusEen {
+                    delen.extend(self.kabinet.iter().cloned());
+                }
+                delen.join(" ")
+            }
+            Duidingsoort::Provinciegewicht => {
+                per_provincie(&|p| status.and_then(|d| d.stemwaarden.get(&p)).copied().unwrap_or(0).to_string())
+            }
+            Duidingsoort::Zekerheid => per_provincie(&|p| {
+                let soort = status.and_then(|d| d.bronnen.get(&p)).map(|b| b.soort);
+                // de naam zoals het dashboard hem kent
+                soort.and_then(|s| serde_json::to_value(s).ok()).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+            }),
         }
     }
 
@@ -143,26 +176,31 @@ impl Stand {
             kans[..=i].rotate_right(1);
         }
         let Some(&(_, s1, z1)) = kans.first() else { return Err(Weigering::GeenLaatsteZetel) };
+        // de gemiddelden liggen vlak bij elkaar: laat alleen het laatste stuk tot de zetel zien, en zeg dat erbij
+        let dichtbij = |s: u64, z: u64| (u128::from(s) * u128::from(z1) * 1000 / (u128::from(s1) * u128::from(z)).max(1)).min(1000) as u64;
+        let aantal = KANSHEBBERS.max(gelijk.map_or(0, |g| g.partijen.len()));
+        let verst = kans.iter().take(aantal).map(|&(_, s, z)| 1000 - dichtbij(s, z)).max().unwrap_or(0);
+        // in stappen van 5 procent, met ruimte zodat ook de laatste nog een balk heeft
+        let stuk = (verst * 5 / 4).div_ceil(50).clamp(1, 20) * 50;
         let gelijk_met = |p: &str| gelijk.is_some_and(|g| g.partijen.iter().any(|q| q == p));
         let rijen = kans
             .iter()
-            .take(KANSHEBBERS.max(gelijk.map_or(0, |g| g.partijen.len())))
+            .take(aantal)
             .map(|&(p, s, z)| {
-                // hoe dicht het gemiddelde bij dat van de winnaar ligt
-                let dichtbij = (u128::from(s) * u128::from(z1) * 1000 / (u128::from(s1) * u128::from(z)).max(1)).min(1000) as u64;
+                let tekort = 1000 - dichtbij(s, z);
                 let (getal, nadruk) = if winnaar == Some(p) {
                     ("Net wel".into(), true)
                 } else if gelijk_met(p) {
                     ("Gelijk".into(), true)
                 } else {
-                    (format!("{} tekort", procent((1000 - dichtbij).max(1))), false)
+                    (format!("{} tekort", procent(tekort.max(1))), false)
                 };
                 let partij = self.cijfers.partij(p);
                 Duidingsrij {
                     naam: partij.map_or(p, |q| q.kort.as_str()).into(),
                     kleur: partij.map(|q| q.kleur.clone()),
                     basis: 0,
-                    tot: dichtbij as u16,
+                    tot: ((stuk - tekort) * 1000 / stuk) as u16,
                     getal,
                     noot: format!("voor zetel {z}"),
                     nadruk,
@@ -170,10 +208,11 @@ impl Stand {
             })
             .collect();
         Ok(Duiding {
-            regel: format!("{}: wie krijgt de laatste restzetel", set.label),
+            regel: format!("{}: de laatste {}% tot de restzetel", set.label, stuk / 10),
             rijen,
-            streep: None,
+            streep: Some((1000, "zetel".into())),
             set: Some(set.id.clone()),
+            ..Duiding::default()
         })
     }
 
@@ -211,6 +250,7 @@ impl Stand {
                 .collect(),
             streep: Some((duizendsten(drempel.into(), alle), drempel.to_string())),
             set: Some(set.id.clone()),
+            ..Duiding::default()
         })
     }
 
@@ -240,8 +280,7 @@ impl Stand {
                     ..Duidingsrij::default()
                 })
                 .collect(),
-            streep: None,
-            set: None,
+            ..Duiding::default()
         }
     }
 
@@ -267,8 +306,7 @@ impl Stand {
         Duiding {
             regel: format!("{klaar} van {} provincies met een uitslag", Onderdeel::PROVINCIES.len()),
             rijen,
-            streep: None,
-            set: None,
+            ..Duiding::default()
         }
     }
 }

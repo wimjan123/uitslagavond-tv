@@ -111,6 +111,7 @@ export const BLOKNAMEN: Record<Bloksoort["blok"], string> = {
   Kolommengrafiek: "Kolommengrafiek",
   Verloopgrafiek: "Verloopgrafiek",
   Kabinetsteller: "Kabinetsteller",
+  Duidingsgrafiek: "Rijen met uitleg",
 };
 
 /** De plekken van de Kabinetsteller in de vaste Sjablonen: klein rechtsboven, groot onderin. */
@@ -209,6 +210,7 @@ export const TEKSTBRONNEN: { bron: Exclude<Tekstbron, object>; naam: string }[] 
   { bron: "Coalitiepartijen", naam: "Partijen van de coalitie" },
   { bron: "Coalitieregel", naam: "Tekort voor de meerderheid" },
   { bron: "Zaalzetels", naam: "Aantal zetels en meerderheid" },
+  { bron: "Duidingsregel", naam: "Regel bij de uitleg" },
   { bron: "Persoonsnaam", naam: "Naam van de persoon" },
   { bron: "PartijVanPersoon", naam: "Partij van de persoon" },
 ];

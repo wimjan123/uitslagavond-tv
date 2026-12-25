@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { schermVanPad, toetsWerktIn } from "./schermen.ts";
+import type { Studio } from "../typen/Studio";
+import { schermVanPad, toetsWerktIn, zichtbareSchermen } from "./schermen.ts";
 
 test("elk scherm heeft een eigen adres", () => {
   assert.equal(schermVanPad("/redactie"), "redactie");
@@ -21,4 +22,14 @@ test("in Redactie kan geen toets iets live zetten", () => {
   assert.equal(toetsWerktIn("uitzending", "WisselVolledig"), true);
   assert.equal(toetsWerktIn("redactie", { soort: "Preset", nummer: 1 }), false);
   assert.equal(toetsWerktIn("voorbereiden", { soort: "Standpunt", toets: "A", knip: true }), true);
+});
+
+test("AR is er alleen in Provinciale Staten met een studio, en kent dezelfde toetsen als Uitzending", () => {
+  const namen = (s: Parameters<typeof zichtbareSchermen>[0]) => zichtbareSchermen(s).map((x) => x.id);
+  const studio = {} as Studio;
+  assert.deepEqual(namen({ uitzendmodus: "ProvincialeStaten", studio }), ["uitzending", "ar", "redactie", "voorbereiden"]);
+  assert.deepEqual(namen({ uitzendmodus: "ProvincialeStaten" }), ["uitzending", "redactie", "voorbereiden"]);
+  assert.deepEqual(namen({ uitzendmodus: "TweedeKamer", studio }), ["uitzending", "redactie", "voorbereiden"]);
+  assert.equal(toetsWerktIn("ar", "WisselVolledig"), true);
+  assert.equal(toetsWerktIn("ar", { soort: "Standpunt", toets: "A", knip: false }), false);
 });

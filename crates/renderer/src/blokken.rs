@@ -1493,6 +1493,17 @@ pub fn bouw_inhoud(
             };
             bouw_verloop(commands, bestanden, binnen, kolommen, &vorm);
         }
+        Inhoud::Duidingsgrafiek { rijen, streep, letter, naamletter, tekstkleur, naamkleur, accentkleur } => bouw_duiding(
+            commands,
+            bestanden,
+            binnen,
+            Strookletters { cijfers: letter, naam: naamletter, tekst: kleur(*tekstkleur), naam_kleur: kleur(*naamkleur), vlak: k },
+            kleur(*accentkleur),
+            rijen,
+            streep.as_ref(),
+            (b, h),
+            dekking,
+        ),
         Inhoud::Kabinetsteller { formaat, kamers, letter, naamletter, tekstkleur, accentkleur, kleinste_letter } => crate::kabinetsteller::bouw(
             commands,
             bestanden,
@@ -1682,6 +1693,122 @@ fn bouw_verloop(
                 ..default()
             },
         ));
+    }
+}
+
+/// Meer rijen dan dit staan in twee kolommen.
+const DUIDING_ONDER_ELKAAR: usize = 8;
+const DUIDING_KOLOMRUIMTE: f32 = 96.0;
+const DUIDING_NAAM: f32 = 270.0;
+const DUIDING_GETAL: f32 = 300.0;
+/// Ruimte voor het getal boven de streep.
+const DUIDING_STREEP: f32 = 48.0;
+
+/// De rijen van een Duiding: links de naam, een balk op een lichte baan en rechts het getal met de noot
+/// eronder. Het neutrale begin van de balk is het deel dat er al was.
+#[expect(clippy::too_many_arguments, reason = "elk groot Blok krijgt zijn letters, kleuren, maat en dekking")]
+fn bouw_duiding(
+    commands: &mut Commands,
+    bestanden: &mut Bestanden,
+    binnen: Entity,
+    l: Strookletters,
+    accent: Color,
+    rijen: &[gedeeld::duiding::Duidingsrij],
+    streep: Option<&(u16, String)>,
+    (b, h): (f32, f32),
+    dekking: f32,
+) {
+    if rijen.is_empty() {
+        return;
+    }
+    let kolommen = if rijen.len() > DUIDING_ONDER_ELKAAR { 2 } else { 1 };
+    let per_kolom = rijen.len().div_ceil(kolommen);
+    let breed = (b - (kolommen - 1) as f32 * DUIDING_KOLOMRUIMTE) / kolommen as f32;
+    let baan = breed - DUIDING_NAAM - DUIDING_GETAL;
+    let boven = if streep.is_some() { DUIDING_STREEP } else { 0.0 };
+    let rij = ((h - boven) / per_kolom as f32).min(136.0).floor();
+    let balk = (rij * 0.42).round();
+    let vlak = |commands: &mut Commands, [x, y, bb, hh]: [f32; 4], kl: Color| {
+        commands.spawn((
+            ChildOf(binnen),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(x.round()),
+                top: Val::Px(y.round()),
+                width: Val::Px(bb.round()),
+                height: Val::Px(hh),
+                ..default()
+            },
+            BackgroundColor(kl.with_alpha(kl.alpha() * dekking)),
+            Deel { kleur: kl },
+        ));
+    };
+    for (i, r) in rijen.iter().enumerate() {
+        let links = (i / per_kolom) as f32 * (breed + DUIDING_KOLOMRUIMTE);
+        let y = boven + (i % per_kolom) as f32 * rij;
+        let regel = |commands: &mut Commands, x: f32, bb: f32, kolom: FlexDirection| {
+            commands
+                .spawn((
+                    ChildOf(binnen),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(x),
+                        top: Val::Px(y),
+                        width: Val::Px(bb),
+                        height: Val::Px(rij),
+                        flex_direction: kolom,
+                        align_items: if kolom == FlexDirection::Row { AlignItems::Center } else { AlignItems::FlexStart },
+                        justify_content: if kolom == FlexDirection::Row { JustifyContent::FlexStart } else { JustifyContent::Center },
+                        ..default()
+                    },
+                ))
+                .id()
+        };
+        let naamvak = regel(commands, links, DUIDING_NAAM - 16.0, FlexDirection::Row);
+        // een lange naam krijgt een kleinere letter: ongeveer 0,58 keer de grootte per teken
+        let past = |t: &str, grootte: f32, ruimte: f32| (ruimte / (t.chars().count().max(1) as f32 * 0.58)).min(grootte);
+        let naam = tekst_deel(commands, bestanden, naamvak, &r.naam, l.naam, past(&r.naam, 34.0, DUIDING_NAAM - 16.0), l.tekst, Uitlijning::Links, dekking);
+        commands.entity(naam).insert(TextLayout::no_wrap());
+        let (x, top) = (links + DUIDING_NAAM, y + (rij - balk) / 2.0);
+        let deel = |d: u16| baan * f32::from(d) / 1000.0;
+        vlak(commands, [x, top, baan, balk], l.naam_kleur.with_alpha(0.14));
+        if r.basis > 0 {
+            vlak(commands, [x, top, deel(r.basis) - 3.0, balk], l.naam_kleur.with_alpha(0.62));
+        }
+        if r.tot > r.basis {
+            let eigen = r.kleur.as_deref().and_then(|k| k.parse::<Kleur>().ok()).map(kleur);
+            let kl = eigen.unwrap_or(if r.nadruk { l.tekst } else { l.vlak.with_alpha(0.7) });
+            vlak(commands, [x + deel(r.basis), top, deel(r.tot - r.basis), balk], kl);
+        }
+        let getalvak = regel(commands, links + breed - DUIDING_GETAL + 24.0, DUIDING_GETAL - 24.0, FlexDirection::Column);
+        // de markering is er voor een Partij die het haalt; een Provincie met een uitslag is gewoon wit
+        let kl = if r.nadruk && r.kleur.is_some() { accent } else { l.tekst };
+        // in de cijferletter is elke komma zo breed als een cijfer: alleen voor hele getallen
+        let letter = if r.getal.chars().all(|c| c.is_ascii_digit()) { l.cijfers } else { l.naam };
+        let getal = tekst_deel(commands, bestanden, getalvak, &r.getal, letter, past(&r.getal, 40.0, DUIDING_GETAL - 24.0), kl, Uitlijning::Links, dekking);
+        commands.entity(getal).insert(TextLayout::no_wrap());
+        if !r.noot.is_empty() {
+            let noot = tekst_deel(commands, bestanden, getalvak, &r.noot, l.naam, 24.0, l.naam_kleur, Uitlijning::Links, dekking);
+            commands.entity(noot).insert(TextLayout::no_wrap());
+        }
+    }
+    if let Some((plek, tekst)) = streep {
+        let x = DUIDING_NAAM + baan * f32::from(*plek) / 1000.0;
+        vlak(commands, [x - 2.0, boven - 6.0, 4.0, rij * per_kolom as f32 + 6.0], accent);
+        let vak = commands
+            .spawn((
+                ChildOf(binnen),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(x - 60.0),
+                    top: Val::Px(0.0),
+                    width: Val::Px(120.0),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ))
+            .id();
+        tekst_deel(commands, bestanden, vak, tekst, if tekst.chars().all(|c| c.is_ascii_digit()) { l.cijfers } else { l.naam }, 32.0, accent, Uitlijning::Midden, dekking);
     }
 }
 

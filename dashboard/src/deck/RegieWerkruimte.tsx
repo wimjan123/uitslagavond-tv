@@ -23,7 +23,7 @@ import {
   Tablet,
   Trash2,
 } from "lucide-react";
-import { graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
+import { DUIDINGEN, graphicTekst, sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic";
 import { kabinetsregel, kabinetstelling, kanKabinetsteller } from "../kabinet/kabinetsteller";
 import { stoelVan } from "../persoonskaart/persoonskaart";
 import { filterPresets, GROEPEN, presetInhoud, presetTitel, statusVan } from "../presets/presets";
@@ -56,6 +56,7 @@ import {
 import type { Onderdeelfilter } from "../regie/provinciebalk";
 import type { Onderdeel } from "../typen/Onderdeel";
 import { benodigd, geldendSjabloon, lijst as sjablonenLijst } from "../vormgeving/sjablonen";
+import type { Duidingsoort } from "../typen/Duidingsoort";
 import type { Graphic } from "../typen/Graphic";
 import type { Indeling } from "../typen/Indeling";
 import type { OvergangSoort } from "../typen/OvergangSoort";
@@ -100,6 +101,7 @@ type TemplateKeuze =
   | "PartijUitgelicht"
   | "Persoonskaart"
   | "Kabinetsstand"
+  | `duiding:${Duidingsoort}`
   | `eigen:${string}`;
 
 const VASTE_TEMPLATES: { id: TemplateKeuze; naam: string; groep: string }[] = [
@@ -112,7 +114,11 @@ const VASTE_TEMPLATES: { id: TemplateKeuze; naam: string; groep: string }[] = [
   { id: "PartijUitgelicht", naam: "Partij uitgelicht", groep: "Focus partij" },
   { id: "Persoonskaart", naam: "Persoonskaart", groep: "Kamerlid" },
   { id: "Kabinetsstand", naam: "Kabinetsstand", groep: "Kabinet in beide Kamers" },
+  ...(Object.keys(DUIDINGEN) as Duidingsoort[]).map((d) => ({ id: `duiding:${d}` as const, naam: DUIDINGEN[d].naam, groep: "Eerste Kamer uitgelegd" })),
 ];
+
+/** Alleen in Provinciale Staten. */
+const alleenPs = (id: TemplateKeuze) => id === "Kabinetsstand" || id.startsWith("duiding:");
 
 interface MenuPositie {
   preset: Preset;
@@ -254,6 +260,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         set: gekozenSet || undefined,
         partij: gekozenPartij || undefined,
       };
+    }
+    if (sjabloonKeuze.startsWith("duiding:")) {
+      return { sjabloon: "Duiding", soort: sjabloonKeuze.slice("duiding:".length) as Duidingsoort };
     }
     switch (sjabloonKeuze) {
       case "Titelkaart":
@@ -412,6 +421,9 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         setSjabloonKeuze("Zetelbalk");
         setSetId(g.set);
         break;
+      case "Duiding":
+        setSjabloonKeuze(`duiding:${g.soort}`);
+        break;
       case "Kabinetsstand":
         setSjabloonKeuze("Kabinetsstand");
         setSetId(g.set);
@@ -545,6 +557,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
 
   async function bewaarWijzigingPreset() {
     if (bewerkPresetNr === null) return;
+    const bewerkt = stand?.presets.find((p) => p.nummer === bewerkPresetNr);
     await regie.stuur(
       {
         soort: "BewerkPreset",
@@ -554,8 +567,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
         zonder_graphic: zonderGraphic,
         standpunt: effectiefStandpunt,
         stoelbeeld: stoelbeeldDraft,
-        // de Inspector bewerkt het Kaartbeeld niet: dat van de Preset blijft staan
-        kaartbeeld: stand?.presets.find((p) => p.nummer === bewerkPresetNr)?.kaartbeeld,
+        // de Inspector bewerkt het Kaartbeeld en het AR-beeld niet: die van de Preset blijven staan
+        kaartbeeld: bewerkt?.kaartbeeld,
+        ar: bewerkt?.ar,
+        nieuwste_cijfers: bewerkt?.nieuwste_cijfers,
         overgang: overgangKeuze || undefined,
         overvloei_ms: overgangKeuze === "Overvloeien" ? fadeMs : undefined,
       },
@@ -962,7 +977,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             <div className="field">
               <label>Sjabloon</label>
               <div className="tpl-grid">
-                {VASTE_TEMPLATES.filter((t) => ps || t.id !== "Kabinetsstand").map((t) => (
+                {VASTE_TEMPLATES.filter((t) => ps || !alleenPs(t.id)).map((t) => (
                   <button
                     key={t.id}
                     type="button"

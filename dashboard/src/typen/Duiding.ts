@@ -16,4 +16,9 @@ streep?: [number, string],
 /**
  * De set waaruit de rijen komen, als dat er één is.
  */
-set?: string, };
+set?: string, 
+/**
+ * Waar de rijen van afhangen ([`Stand::duidingstempel`]): verandert dit, dan zijn er nieuwere
+ * cijfers.
+ */
+stempel: string, };

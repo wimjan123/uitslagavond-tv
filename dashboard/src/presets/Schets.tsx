@@ -15,6 +15,7 @@ import type { Graphic } from "../typen/Graphic";
 import type { Partij } from "../typen/Partij";
 import type { Stemmingsuitslag } from "../typen/Stemmingsuitslag";
 import type { Stijlkleuren } from "../typen/Stijlkleuren";
+import { DUIDINGEN } from "../graphic";
 import { coalitieTekst } from "../coalitie/coalitie";
 import type { Coalitiegraphic } from "../coalitie/coalitie";
 import { EK_MEERDERHEID, TK_MEERDERHEID, kamerTelling } from "../coalitie/meerderheid";
@@ -41,6 +42,8 @@ function alsTitelkaart(g: Graphic): [string, string] {
     case "UitslagPerPartij":
     case "WinstEnVerlies":
       return [g.cijfers?.set.label ?? g.set, ""];
+    case "Duiding":
+      return [DUIDINGEN[g.soort].naam, g.inhoud?.regel ?? ""];
     case "Kabinetsstand":
       return ["Kabinet", g.cijfers?.set.label ?? g.set];
     case "Persoonskaart":
@@ -193,6 +196,28 @@ function PersoonskaartSchets({ graphic: g, kleuren: k, zaal }: { graphic: Extrac
   );
 }
 
+/** Een Duiding: de kop en rijen met een balk. Zonder uitgerekende rijen een vast patroon. */
+function Duidingsschets({ graphic: g, kleuren: k }: { graphic: Extract<Graphic, { sjabloon: "Duiding" }>; kleuren: Stijlkleuren }) {
+  const vast = { LaatsteZetel: [100, 97, 95, 91, 88], KabinetPlusEen: [72, 66, 60, 58, 55, 52], Provinciegewicht: [100, 82, 72, 58, 41, 33, 29, 24], Zekerheid: [100, 33, 100, 67, 33, 100, 67, 33] }[g.soort];
+  const rijen = g.inhoud?.rijen.slice(0, 8).map((r) => ({ tot: r.tot / 10, basis: r.basis / 10, kleur: r.kleur })) ?? vast.map((tot) => ({ tot, basis: g.soort === "KabinetPlusEen" ? 40 : 0, kleur: undefined }));
+  const hoog = 118 / rijen.length;
+  return (
+    <svg className="schets" viewBox="0 0 320 180" role="img" aria-label={`Klein beeld: ${DUIDINGEN[g.soort].naam}`}>
+      <rect width="320" height="180" fill="#0d1220" />
+      <text x="16" y="28" fontSize="15" fontWeight="700" fill={k.hoofd}>{DUIDINGEN[g.soort].naam}</text>
+      {rijen.map((r, i) => (
+        <g key={i} transform={`translate(0 ${46 + i * hoog})`}>
+          <rect x="16" y={hoog * 0.3} width="36" height={hoog * 0.3} fill={k.tekst} fillOpacity="0.5" />
+          <rect x="62" y={hoog * 0.12} width="240" height={hoog * 0.66} fill={k.tekst} fillOpacity="0.14" />
+          <rect x="62" y={hoog * 0.12} width={2.4 * r.basis} height={hoog * 0.66} fill={k.tekst} fillOpacity="0.6" />
+          <rect x={62 + 2.4 * r.basis} y={hoog * 0.12} width={2.4 * Math.max(0, r.tot - r.basis)} height={hoog * 0.66} fill={r.kleur ?? k.tekst} />
+        </g>
+      ))}
+      {g.soort === "KabinetPlusEen" && <path d="M 183.6 42 v 124" stroke={k.accent} strokeWidth="2" />}
+    </svg>
+  );
+}
+
 /** De Partijen van een set met hun Zetels, op volgorde, zoals de Zetelbalk ze toont (zonder overig). */
 function delen(partijen: Partij[], set: Cijferset): { kleur: string; zetels: number }[] {
   return partijen.map((p) => ({ kleur: p.kleur, zetels: set.zetels[p.sleutel] ?? 0 })).filter((d) => d.zetels > 0);
@@ -251,6 +276,7 @@ export const Schets = memo(function Schets({ graphic, kleuren: k, plattegrond, k
   const kopMaat = Math.min(14, 260 / Math.max(kop.length * 0.62, 1));
   const zetelverdeling =
     graphic.sjabloon === "Zetelverdeling" || graphic.sjabloon === "PartijUitgelicht" || graphic.sjabloon === "Coalitie";
+  if (graphic.sjabloon === "Duiding") return <Duidingsschets graphic={graphic} kleuren={k} />;
   if (graphic.sjabloon === "Persoonskaart") return <PersoonskaartSchets graphic={graphic} kleuren={k} zaal={zaal} />;
   const c = "cijfers" in graphic ? graphic.cijfers : undefined;
   const context = c?.coalitiecontext;

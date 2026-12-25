@@ -341,6 +341,9 @@ pub enum Opdracht {
         #[ts(optional)]
         standpunt: Option<String>,
     },
+    /// Zet deze Graphic klaar in plaats van alles wat er klaarstaat, ook een AR-beeld, Stoelbeeld of
+    /// Kaartbeeld: één klik op het scherm Uitzending is één beeld.
+    KiesGraphic { graphic: Graphic },
     /// Wijzigt de klaargezette Graphic met dit id. Staat die al in de Ether, dan blijft de
     /// Ether gelijk tot Bijwerken.
     WijzigKlaar {
@@ -1081,6 +1084,13 @@ impl Stand {
                 let graphic = self.vul_cijfers_in(graphic, h.tijd_ms)?;
                 self.controleer_standpunt_voor(self.camera_profiel(&graphic), standpunt.as_deref())?;
                 self.zet_klaar(graphic, standpunt.clone(), h);
+            }
+            Opdracht::KiesGraphic { graphic } => {
+                graphic.controleer()?;
+                self.controleer_sjabloon_van(graphic)?;
+                let graphic = self.vul_cijfers_in(graphic, h.tijd_ms)?;
+                self.wis_klaar();
+                self.zet_klaar(graphic, None, h);
             }
             Opdracht::WijzigKlaar { id, graphic, standpunt } => {
                 graphic.controleer()?;
@@ -2163,8 +2173,8 @@ impl Stand {
                             || (!zonder_tk_context && oud.tweede_kamer != nu.tweede_kamer)
                     })
                 }
-            // de rijen hangen ook af van de Provincies en het Kabinet: reken ze opnieuw uit
-            Graphic::Duiding { soort, inhoud } => self.duiding(*soort).is_ok_and(|nu| inhoud.as_ref() != Some(&nu)),
+            // de rijen hangen ook af van de Provincies en het Kabinet
+            Graphic::Duiding { soort, inhoud } => inhoud.as_ref().is_some_and(|i| i.stempel != self.duidingstempel(*soort)),
             _ => false,
         };
         // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast

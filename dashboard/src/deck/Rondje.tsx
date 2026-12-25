@@ -1,7 +1,7 @@
 // Het Provincierondje: vanzelf langs de Provincies met hun uitslag, in een eigen volgorde.
 import { ListOrdered, Minus, Pause, Play, Plus, Repeat, SkipBack, SkipForward, Square } from "lucide-react";
 import { onderdelen } from "../cijfers/onderdelen";
-import { ALLE, MAX_S, MIN_S, duur } from "../regie/ronde";
+import { ALLE, MAX_S, MIN_S, duur, tik } from "../regie/ronde";
 import { useRegie } from "../regie/regie";
 import type { RegieOpdracht } from "../regie/regie";
 import type { Ronde } from "../typen/Ronde";
@@ -65,6 +65,34 @@ export function Rondje({ ronde, opTafel, kiest, opKiezen }: { ronde: Ronde; opTa
         {knop("Langer per provincie", <Plus size={16} />, () => zet({ seconden: ronde.seconden + 1 }), { dicht: ronde.seconden >= MAX_S })}
       </span>
       {knop("Herhalen", <Repeat size={18} />, () => zet({ herhaal: !ronde.herhaal }), { aan: ronde.herhaal, tekst: true })}
+    </div>
+  );
+}
+
+/** Welke Provincies meedoen, en in welke volgorde: tik ze aan. */
+export function RondjeVolgorde({ ronde }: { ronde: Ronde }) {
+  const regie = useRegie();
+  return (
+    <div className="uz-ar-rij">
+      {ALLE.map((o) => {
+        const plek = ronde.volgorde.indexOf(o);
+        const laatste = plek >= 0 && ronde.volgorde.length === 1;
+        return (
+          <button
+            key={o}
+            type="button"
+            className={`uz-provincie${plek >= 0 ? " is-gekozen" : ""}`}
+            aria-pressed={plek >= 0}
+            disabled={regie.staat !== "verbonden" || laatste}
+            onMouseDown={geenFocus}
+            onClick={() => void regie.stuur({ soort: "ZetRonde", volgorde: tik(ronde.volgorde, o), seconden: ronde.seconden, herhaal: ronde.herhaal }, "ronde")}
+          >
+            <span className="uz-provincie-naam">{onderdelen[o].naam}</span>
+            <span className="uz-provincie-stand">{plek >= 0 ? "Doet mee" : "Doet niet mee"}</span>
+            {plek >= 0 && <span className="uz-nummer mono">{plek + 1}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }

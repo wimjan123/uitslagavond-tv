@@ -58,7 +58,7 @@ export function volgendeTekst(stand: Stand): Beeldtekst | null {
   const regels = tekst([
     preset && presetTitel(preset, stand),
     ...graphicTitels(stand, graphic),
-    stand.klaar_ar && arNaam(stand.klaar_ar),
+    stand.klaar_ar && arNaam(stand.klaar_ar, stand.cijfers.partijen),
     stand.klaar_kaartbeeld && `Kaart: ${kaartbeeldNaam(stand.klaar_kaartbeeld, stand.cijfers.partijen)}`,
     stoelen && (stoelen.bron.soort === "Uit" ? "Stoelen zonder kleur" : `Stoelen: ${stoelen.label?.trim() || "gekleurd"}`),
   ]);
@@ -76,7 +76,7 @@ export function liveTekst(stand: Stand): Beeldtekst | null {
   return tekst([
     preset && presetTitel(preset, stand),
     ...graphicTitels(stand, graphic),
-    ar && arNaam(ar),
+    ar && arNaam(ar, stand.cijfers.partijen),
     ar && plekNaam(stand, stand.camera.standpunt),
     opKaart && stand.ether_kaartbeeld && `Kaart: ${kaartbeeldNaam(stand.ether_kaartbeeld, stand.cijfers.partijen)}`,
     !opKaart && !ar && stand.stoelkleuren.length > 0 && !graphic && "Gekleurde stoelen",
