@@ -79,11 +79,6 @@ impl Arbeeld {
             _ => Arbeeld::Nederland,
         }
     }
-
-    /// Of het Podiumbeeld dit kan tonen; de andere beelden staan ook daar op het glazen paneel.
-    pub fn kan_op_podium(&self) -> bool {
-        matches!(self, Arbeeld::Nederland | Arbeeld::Provincie { .. })
-    }
 }
 
 /// Een camerastand van de studio.
@@ -206,8 +201,9 @@ pub const LEDWAND_PX: (u32, u32) = (1470, 997);
 
 /// Hoeveel Partijen naast een Provincie op het paneel staan.
 pub const PARTIJEN_OP_PANEEL: usize = 6;
-/// Hoeveel staven de Eerste Kamer op het paneel hooguit heeft.
+/// Hoeveel staven de Eerste Kamer op het glazen paneel hooguit heeft, en op het podium.
 pub const STAVEN_OP_PANEEL: usize = 7;
+pub const STAVEN_OP_PODIUM: usize = 8;
 /// Hoeveel Partijen er hooguit boven de kleine Eerste Kamer en onder de balk van het Kabinet staan.
 pub const PARTIJEN_IN_RIJEN: usize = 8;
 
@@ -339,13 +335,15 @@ pub struct Paneelregel {
     pub partij: Partij,
     /// De Zetels, ook bij winst en verlies.
     pub getal: u16,
+    /// Hoe hoog de staaf op het podium is: de Zetels, of hoeveel er gewonnen of verloren zijn.
+    pub maat: u16,
     /// Wat er naast het logo staat: de Zetels, of "+3" en "−2".
     pub tekst: String,
 }
 
 impl Paneelregel {
     fn zetels(partij: Partij, getal: u16) -> Self {
-        Self { partij, getal, tekst: getal.to_string() }
+        Self { partij, getal, maat: getal, tekst: getal.to_string() }
     }
 
     fn verschil(partij: Partij, getal: u16, verschil: i32) -> Self {
@@ -354,7 +352,19 @@ impl Paneelregel {
             v if v > 0 => format!("+{v}"),
             v => format!("−{}", v.unsigned_abs()),
         };
-        Self { partij, getal, tekst }
+        Self { partij, getal, maat: verschil.unsigned_abs() as u16, tekst }
+    }
+
+    /// Alle Partijen die er niet bij staan, samen.
+    fn overig(getal: u16) -> Self {
+        let partij = Partij {
+            sleutel: crate::cijfers::OVERIG.into(),
+            naam: "Overig".into(),
+            kort: "overig".into(),
+            kleur: String::from(crate::sjabloon::GRIJS),
+            ..Partij::default()
+        };
+        Self::zetels(partij, getal)
     }
 }
 
@@ -372,6 +382,8 @@ pub struct Paneeltekst {
     pub kop: String,
     /// Klein onder de kop; leeg bij de meeste beelden.
     pub onder: String,
+    /// De kop op de voorkant van de tafel bij het Podiumbeeld: daar is geen regel eronder.
+    pub podiumkop: String,
     pub regels: Vec<Paneelregel>,
     /// Alleen bij [`Arbeeld::Kabinet`].
     pub balk: Option<Paneelbalk>,
@@ -497,6 +509,18 @@ impl Stand {
 
     /// De tekst op het paneel, met de laatste cijfers.
     pub fn paneeltekst(&self, ar: &Arbeeld) -> Paneeltekst {
+        let mut tekst = self.paneelinhoud(ar);
+        tekst.podiumkop = match (ar, tekst.balk) {
+            (Arbeeld::Partijsterkte { .. }, _) => format!("{} in de provincies", tekst.kop),
+            (Arbeeld::Partijverschil { .. }, _) => format!("{}: winst en verlies", tekst.kop),
+            (Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven, _) => format!("{} · {}", tekst.kop, tekst.onder),
+            (Arbeeld::Kabinet, Some(b)) => format!("Kabinet: {} van {} nodig", b.zetels, b.drempel),
+            _ => tekst.kop.clone(),
+        };
+        tekst
+    }
+
+    fn paneelinhoud(&self, ar: &Arbeeld) -> Paneeltekst {
         let c = &self.cijfers;
         let mut uit = Paneeltekst::default();
         // per Provincie met een vergelijkingsset: winst en verlies
@@ -554,8 +578,14 @@ impl Stand {
             Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven => {
                 let Ok(set) = self.eerste_kamer_set() else { return uit };
                 (uit.kop, uit.onder) = ("Eerste Kamer".into(), self.setregel(set));
-                let aantal = if *ar == Arbeeld::EersteKamerZaal { PARTIJEN_IN_RIJEN } else { STAVEN_OP_PANEEL };
-                uit.regels = op_grootte(self.zetels_per_partij(set), aantal);
+                let alle = self.zetels_per_partij(set);
+                let te_veel = *ar == Arbeeld::EersteKamerZaal && alle.len() > PARTIJEN_IN_RIJEN;
+                uit.regels = op_grootte(alle, if te_veel { PARTIJEN_IN_RIJEN - 1 } else { STAVEN_OP_PODIUM });
+                if te_veel {
+                    // elke Stoel hoort ergens bij: de kleine Partijen en een onbesliste Zetel samen
+                    let genoemd = uit.regels.iter().map(|r| r.getal).sum::<u16>();
+                    uit.regels.push(Paneelregel::overig(crate::doorrekening::EK_ZETELS.saturating_sub(genoemd)));
+                }
             }
             Arbeeld::Kabinet => {
                 let Ok(set) = self.eerste_kamer_set() else { return uit };

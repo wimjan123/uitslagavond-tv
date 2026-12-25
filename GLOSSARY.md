@@ -33,7 +33,7 @@ De glazen plaat op de tafel in de Studio met de Kaart, één Provincie, de Eerst
 _Avoid_: hologram, AR-graphic (het is geen Graphic)
 
 **Podiumbeeld**:
-Dezelfde inhoud als op het AR-paneel, maar dan op het podium vóór de tafel: het land als schuin blok, de Partijen als staven in de rand. Hij blijft onder het tafelblad, zodat iedereen aan tafel in beeld blijft. Welke camera's hem tonen, staat in het Studiopakket.
+Dezelfde inhoud als op het AR-paneel, maar dan vóór de tafel: de voorkant van de tafel is een scherm met de kop en het land, en op het podium ervoor staan de Partijen als staven in één rij. Hij blijft onder het tafelblad, zodat iedereen aan tafel in beeld blijft. Welke camera's hem tonen, staat in het Studiopakket.
 
 **Volledig beeld**:
 Dezelfde inhoud als op het AR-paneel, maar dan beeldvullend op de Kaart. De Regie wisselt met één knop; het land vliegt dan van de tafel naar zijn plek op de Kaart, of terug.

@@ -238,11 +238,21 @@ fn landt(map: &std::path::Path, naam: &str) -> image::RgbImage {
     reeks.swap_remove(0)
 }
 
-/// Elk AR-beeld zonder land zet zijn blokken in de partijkleuren op het glazen paneel, ook op een
-/// podiumcamera, en bij het volgende beeld zijn ze weg.
+/// Alle AR-beelden op het podium: ze zetten iets neer in de partijkleuren, en niets komt boven het tafelblad.
+#[test]
+#[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
+fn elk_ar_beeld_staat_op_het_podium_onder_het_tafelblad() {
+    ar_beelden(true);
+}
+
+/// Dezelfde beelden op het glazen paneel, voor een camera zonder podium.
 #[test]
 #[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
 fn de_eerste_kamer_en_het_kabinet_staan_in_blokken_op_het_paneel() {
+    ar_beelden(false);
+}
+
+fn ar_beelden(podium: bool) {
     const BESTANDEN: [&str; 4] = [
         include_str!("../../../cijfers/repetitie-ps-2027/00-historie.json"),
         include_str!("../../../cijfers/repetitie-ps-2027/10-partijen.json"),
@@ -252,6 +262,11 @@ fn de_eerste_kamer_en_het_kabinet_staan_in_blokken_op_het_paneel() {
     let eigen = std::env::var_os("UITSLAGAVOND_STUDIO").map(std::path::PathBuf::from);
     let tijdelijk = tempfile::tempdir().unwrap();
     podiumpakket(tijdelijk.path());
+    if !podium {
+        let pad = tijdelijk.path().join("studio.json");
+        std::fs::write(&pad, std::fs::read_to_string(&pad).unwrap().replace("\"podium\":true,", "")).unwrap();
+    }
+    let plek = if podium { "podium" } else { "paneel" };
     let map = eigen.as_deref().unwrap_or(tijdelijk.path());
     let mut stand = Stand::default();
     let mut volgnummer = 0;
@@ -272,7 +287,7 @@ fn de_eerste_kamer_en_het_kabinet_staan_in_blokken_op_het_paneel() {
         zonder_venster: true,
         info: false,
         zaal: None,
-        kopie: std::env::temp_dir().join("uitslagavond-proef-blokken"),
+        kopie: std::env::temp_dir().join(format!("uitslagavond-proef-blokken-{plek}")),
         bron: None,
     });
     app.add_plugins((CameraPlugin, ArPlugin { studio: Some(map.into()) }));
@@ -282,6 +297,8 @@ fn de_eerste_kamer_en_het_kabinet_staan_in_blokken_op_het_paneel() {
     let vvd = || String::from("vvd");
     let provincie = gedeeld::onderdeel::Onderdeel::PV27;
     let beelden = [
+        // van een beeld met land naar een zonder: die wissel liet de Renderer op een podiumcamera eens stoppen
+        ("nederland", Arbeeld::Nederland, false),
         ("zaal", Arbeeld::EersteKamerZaal, true),
         ("staven", Arbeeld::EersteKamerStaven, true),
         ("kabinet", Arbeeld::Kabinet, true),
@@ -308,7 +325,7 @@ fn de_eerste_kamer_en_het_kabinet_staan_in_blokken_op_het_paneel() {
         naar_eindbeeld_met_camera(&mut app, &mut tik, 160);
         let b = opname(&mut app);
         if let Ok(bewijs) = std::env::var("UITSLAGAVOND_BEWIJS") {
-            b.save(std::path::Path::new(&bewijs).join(format!("ar-{naam}.png"))).unwrap();
+            b.save(std::path::Path::new(&bewijs).join(format!("ar-{plek}-{naam}.png"))).unwrap();
         }
         if eigen.is_some() {
             continue;
@@ -320,7 +337,16 @@ fn de_eerste_kamer_en_het_kabinet_staan_in_blokken_op_het_paneel() {
         };
         let blokken = [kleur("vvd"), kleur("cda")].map(telt);
         if met_blokken {
-            assert!(blokken.iter().all(|n| *n > 60), "{naam}: VVD en CDA in blokken, {blokken:?}");
+            assert!(blokken.iter().all(|n| *n > 60), "{plek} {naam}: VVD en CDA in blokken, {blokken:?}");
+        }
+        if podium {
+            // dezelfde tafelrand als bij het podium met het land
+            let te_hoog = (0..1920).step_by(4).flat_map(|x| (0..378).step_by(4).map(move |y| (x, y)))
+                .filter(|&(x, y)| b.get_pixel(x, y).0.iter().zip(BLAUW).any(|(a, b)| a.abs_diff(b) > 3)).count();
+            assert_eq!(te_hoog, 0, "{naam}: niets boven het tafelblad");
+            let laag = (0..1920).step_by(4).flat_map(|x| (378..1080).step_by(4).map(move |y| (x, y)))
+                .filter(|&(x, y)| b.get_pixel(x, y).0.iter().zip(BLAUW).any(|(a, b)| a.abs_diff(b) > 3)).count();
+            assert!(laag > 2000, "{naam}: het Podiumbeeld staat er: {laag}");
         }
     }
 }

@@ -2,6 +2,7 @@
 import { diepGelijk } from "../gelijk.ts";
 import { graphicTekst, sjabloonNaam } from "../graphic.ts";
 import { arNaam, gelijkAr, liveAr } from "../regie/ar.ts";
+import { wereldVan } from "../regie/kaart.ts";
 import type { Graphic } from "../typen/Graphic";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
@@ -85,7 +86,8 @@ export function statusVan(p: Preset, s: Stand): PresetStatus {
         stoelIn(s.klaar_stoelbeeld) &&
         kaartIn(s.klaar_kaartbeeld) &&
         (!p.standpunt || p.standpunt === "blijf" || s.camera.klaar_standpunt === p.standpunt),
-      live: kleurt && stoelIn(s.ether_stoelbeeld) && kaartIn(s.ether_kaartbeeld),
+      // het Kaartbeeld blijft bewaard als de camera weg is van de Kaart, maar dan is het niet live
+      live: kleurt && (!p.kaartbeeld || wereldVan(s, s.camera.standpunt) === "Kaart") && stoelIn(s.ether_stoelbeeld) && kaartIn(s.ether_kaartbeeld),
       wasLiveOm: p.laatst_live_ms ?? null,
     };
   }

@@ -1,5 +1,5 @@
-//! Het Podiumbeeld: de Provincie ligt schuin op het hout en de Partijen komen als staven uit de
-//! rand omhoog. Alles blijft onder het tafelblad, zodat je iedereen aan tafel ziet.
+//! Het Podiumbeeld: de voorkant van de tafel is een scherm met de kop en het land, en ervoor staan de Partijen als
+//! staven in één rij op het podium. Alles blijft onder het tafelblad, zodat je iedereen aan tafel ziet.
 //!
 //! De maten staan in `podium.json` in het Studiopakket. De Renderer leest dat bestand opnieuw zodra het
 //! verandert, dus je kunt het verschuiven terwijl het in beeld staat.
@@ -10,51 +10,51 @@ use std::time::SystemTime;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use gedeeld::ar::PARTIJEN_OP_PANEEL;
+use gedeeld::ar::{Arbeeld, PARTIJEN_OP_PANEEL, Paneeltekst, STAVEN_OP_PODIUM};
+
+/// De cel van het tekstbeeld met het getal van de Meerderheid, na die van de staven.
+pub const GRENSCEL: usize = STAVEN_OP_PODIUM;
 use serde::Deserialize;
 
-/// De tekst van de staven staat in twee kolommen onder de kop, met zoveel cellen onder elkaar.
-const RIJEN: usize = PARTIJEN_OP_PANEEL.div_ceil(2);
+/// De tekst van de staven staat in drie kolommen onder de kop, met zoveel cellen onder elkaar.
+const KOLOMMEN: usize = 3;
+const RIJEN: usize = 4;
 /// Welk deel van de hoogte van het tekstbeeld de kop krijgt.
 pub const KOP_DEEL: f32 = 0.2;
 
-/// Hoeken in graden, maten in meter. Links en rechts gelden voor een camera die rechts van het midden
-/// staat; van links gezien staat alles in spiegelbeeld.
+/// Maten in meter, hoeken in graden. Alles staat recht voor de tafel, om haar midden: de voorkant van de tafel is
+/// een scherm met de kop en het land, en op het podium ervoor staat één rij staven, zo breed als dat scherm.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Indeling {
     /// Hoe hoog het hout ligt.
     pub vloer: f32,
-    pub land: Land,
+    pub scherm: Scherm,
     pub staven: Staven,
-    pub kop: Kop,
     /// Hoe donker de schaduw op het hout is.
     pub schaduw: f32,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
-pub struct Land {
-    /// Het midden van het bovenvlak.
+pub struct Scherm {
+    /// Het midden van het scherm, net voor de tafel.
     pub plek: [f32; 3],
-    /// Hoe schuin het ligt: 0 is plat op het hout, 90 rechtop.
-    pub kantel: f32,
-    pub draai: f32,
-    /// Hierbinnen past het land, langs het schuine vlak gemeten.
     pub breedte: f32,
-    pub diepte: f32,
-    /// Hoe licht de zijkant is, ten opzichte van de bovenkant.
-    pub zij: f32,
+    pub hoogte: f32,
+    /// De hoogte van de strook met de kop, bovenaan.
+    pub kop: f32,
+    /// Zoveel blijft er onderaan vrij: daar staan de staven voor.
+    pub onder: f32,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Staven {
-    /// Het midden van de boog waar ze op staan (x, z) en de straal.
-    pub midden: [f32; 2],
-    pub straal: f32,
-    /// Waar op de boog ze staan, de grootste Partij eerst. 0 is recht naar voren, 90 rechts.
-    pub hoeken: [f32; PARTIJEN_OP_PANEEL],
+    /// Hoe ver de rij naar voren staat.
+    pub z: f32,
+    /// Ruimte tussen twee staven, en hoe breed één staaf hooguit is.
+    pub tussen: f32,
     pub breedte: f32,
     pub diepte: f32,
     /// Hoe steil het vlak met logo en zetels staat.
@@ -62,56 +62,27 @@ pub struct Staven {
     /// De hoogte van de grootste Partij; de andere zijn naar verhouding lager, tot `laagst`.
     pub hoogste: f32,
     pub laagst: f32,
-    /// Hoe ver ze naar de camera draaien: 0 is met de boog mee, 1 recht naar de camera.
-    pub naar_camera: f32,
+    /// De hoogte van de grootste als er niets op het scherm staat (de Eerste Kamer in staven).
+    pub alleen: f32,
     pub voor: f32,
     pub zij: f32,
 }
 
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-#[serde(default, deny_unknown_fields)]
-pub struct Kop {
-    /// Het midden van de regel met de naam.
-    pub plek: [f32; 3],
-    pub breedte: f32,
-    /// 90 is rechtop.
-    pub kantel: f32,
-    pub draai: f32,
-}
-
 impl Default for Indeling {
     fn default() -> Self {
-        Self { vloer: 0.151, land: Land::default(), staven: Staven::default(), kop: Kop::default(), schaduw: 0.6 }
+        Self { vloer: 0.151, scherm: Scherm::default(), staven: Staven::default(), schaduw: 0.6 }
     }
 }
 
-impl Default for Land {
+impl Default for Scherm {
     fn default() -> Self {
-        Self { plek: [-0.8, 0.56, 1.36], kantel: 40.0, draai: 20.0, breedte: 1.3, diepte: 1.32, zij: 0.34 }
+        Self { plek: [-0.02, 0.665, 0.85], breedte: 2.3, hoogte: 1.02, kop: 0.21, onder: 0.17 }
     }
 }
 
 impl Default for Staven {
     fn default() -> Self {
-        Self {
-            midden: [0.0, 0.0],
-            straal: 1.97,
-            hoeken: [68.0, 47.0, 34.0, 23.0, 12.0, 1.0],
-            breedte: 0.335,
-            diepte: 0.11,
-            kantel: 57.0,
-            hoogste: 0.72,
-            laagst: 0.14,
-            naar_camera: 0.85,
-            voor: 0.5,
-            zij: 0.3,
-        }
-    }
-}
-
-impl Default for Kop {
-    fn default() -> Self {
-        Self { plek: [0.25, 1.075, 0.846], breedte: 1.8, kantel: 90.0, draai: 0.0 }
+        Self { z: 1.72, tussen: 0.03, breedte: 0.42, diepte: 0.13, kantel: 57.0, hoogste: 0.32, laagst: 0.12, alleen: 0.8, voor: 0.5, zij: 0.3 }
     }
 }
 
@@ -161,29 +132,91 @@ impl Bestand {
     }
 }
 
-impl Land {
-    /// Het schuine vlak waar de bovenkant van het land in ligt; `kant` is -1 in spiegelbeeld.
-    pub fn vlak(&self, kant: f32) -> Transform {
+/// Eén staaf: de regel die hij toont, zijn midden opzij, zijn breedte en zijn hoogte.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Staafplek {
+    pub regel: usize,
+    pub x: f32,
+    pub breedte: f32,
+    pub hoogte: f32,
+}
+
+impl Scherm {
+    /// Het vlak onder de kop: links, onder, breed en hoog, in de studio.
+    fn vak(&self) -> [f32; 4] {
+        let [x, y, _] = self.plek;
+        [x - self.breedte / 2.0, y - self.hoogte / 2.0 + self.onder, self.breedte, self.hoogte - self.kop - self.onder]
+    }
+
+    /// Waar het land en de blokken om heen staan: het midden van het vlak onder de kop.
+    pub fn midden(&self) -> Transform {
+        let [x, y, b, h] = self.vak();
+        Transform::from_xyz(x + b / 2.0, y + h / 2.0, self.plek[2])
+    }
+
+    /// Hoe breed en hoog het land en de blokken mogen zijn.
+    pub fn ruimte(&self) -> Vec2 {
+        let [_, _, b, h] = self.vak();
+        Vec2::new(b * 0.92, h * 0.94)
+    }
+
+    /// De kop: het midden van zijn strook. `verhouding` is hoogte door breedte van het hele tekstbeeld.
+    pub fn kop(&self, verhouding: f32) -> (Transform, Mesh) {
         let [x, y, z] = self.plek;
-        Transform::from_xyz(x * kant, y, z).with_rotation(
-            Quat::from_rotation_y((self.draai * kant).to_radians()) * Quat::from_rotation_x((self.kantel - 90.0).to_radians()),
+        // zo breed dat de strook van het tekstbeeld precies in die van het scherm past, met wat overlap
+        let h = self.kop * 1.9;
+        let b = h / (verhouding * KOP_DEEL);
+        (
+            Transform::from_xyz(x, y + (self.hoogte - self.kop) / 2.0, z + 0.006),
+            stuk([[-b / 2.0, -h / 2.0, 0.0], [b / 2.0, -h / 2.0, 0.0], [b / 2.0, h / 2.0, 0.0], [-b / 2.0, h / 2.0, 0.0]], [0.0, 0.0, 1.0, KOP_DEEL]),
         )
+    }
+
+    /// Het scherm zelf en de vier latten eromheen, als kubus van 0 tot 1.
+    pub fn delen(&self) -> [Transform; 5] {
+        let [x, y, z] = self.plek;
+        let (b, h, d) = (self.breedte, self.hoogte, 0.012);
+        let hoek = Vec3::new(x - b / 2.0, y - h / 2.0, z - 0.012);
+        let deel = |dx: f32, dy: f32, b: f32, h: f32, diep: f32| {
+            Transform::from_translation(hoek + Vec3::new(dx, dy, 0.0)).with_scale(Vec3::new(b, h, diep))
+        };
+        [deel(0.0, 0.0, b, h, d), deel(0.0, h, b, d, 0.02), deel(0.0, -d, b, d, 0.02), deel(-d, -d, d, h + 2.0 * d, 0.02), deel(b, -d, d, h + 2.0 * d, 0.02)]
     }
 }
 
 impl Staven {
-    /// De voet van staaf `i` van `aantal` op het hout, gedraaid naar de camera. Een paar Partijen staan in
-    /// het midden van de boog.
-    pub fn voet(&self, i: usize, aantal: usize, kant: f32, vloer: f32, camera: Vec3) -> Transform {
-        let hoek = self.hoeken[(i + (PARTIJEN_OP_PANEEL - aantal) / 2).min(PARTIJEN_OP_PANEEL - 1)].to_radians();
-        let plek = Vec3::new((self.midden[0] + self.straal * hoek.sin()) * kant, vloer, self.midden[1] + self.straal * hoek.cos());
-        let kijk = (camera.x - plek.x).atan2(camera.z - plek.z);
-        let boog = hoek * kant;
-        Transform::from_translation(plek).with_rotation(Quat::from_rotation_y(boog + (kijk - boog) * self.naar_camera))
+    /// Waar de staven bij dit beeld staan: naast elkaar om het midden van de tafel, de grootste links.
+    pub fn plekken(&self, ar: &Arbeeld, tekst: &Paneeltekst, scherm: &Scherm) -> Vec<Staafplek> {
+        let hooguit = if *ar == Arbeeld::EersteKamerStaven { STAVEN_OP_PODIUM } else { PARTIJEN_OP_PANEEL };
+        let regels: Vec<_> = tekst.regels.iter().enumerate().filter(|(_, r)| r.partij.sleutel != gedeeld::cijfers::OVERIG).take(hooguit).collect();
+        if regels.is_empty() {
+            return Vec::new();
+        }
+        let meeste = regels.iter().map(|(_, r)| r.maat).max().unwrap_or(1).max(1);
+        let hoogste = if *ar == Arbeeld::EersteKamerStaven { self.alleen } else { self.hoogste };
+        let stap = ((scherm.breedte + self.tussen) / regels.len() as f32).min(self.breedte + self.tussen);
+        let links = scherm.plek[0] - stap * (regels.len() - 1) as f32 / 2.0;
+        regels
+            .into_iter()
+            .enumerate()
+            .map(|(i, (regel, r))| Staafplek {
+                regel,
+                x: links + i as f32 * stap,
+                breedte: stap - self.tussen,
+                hoogte: (hoogste * f32::from(r.maat) / f32::from(meeste)).max(self.laagst),
+            })
+            .collect()
     }
 
-    pub fn hoogte(&self, getal: u16, meeste: u16) -> f32 {
-        (self.hoogste * f32::from(getal) / f32::from(meeste.max(1))).max(self.laagst)
+    /// Hoeveel kleiner een maat op de rij is dan op het scherm, om in beeld even groot te zijn.
+    pub fn verkort(&self, scherm: &Scherm, camera: Vec3) -> f32 {
+        ((camera.z - self.z) / (camera.z - scherm.plek[2]).max(0.1)).clamp(0.3, 1.0)
+    }
+
+    /// De voet van een staaf op het hout, recht naar voren zoals de tafel. De plekken zijn die op het scherm; de rij
+    /// schuift zo dat hij er vanaf deze camera precies onder staat, ook als die van opzij kijkt.
+    pub fn voet(&self, staaf: &Staafplek, vloer: f32, scherm: &Scherm, camera: Vec3) -> Transform {
+        Transform::from_xyz(camera.x + (staaf.x - camera.x) * self.verkort(scherm, camera), vloer, self.z)
     }
 
     fn helling(&self) -> f32 {
@@ -192,8 +225,8 @@ impl Staven {
 
     /// Een staaf met een schuine bovenkant. Het midden daarvan is 0 en hij loopt `lang` naar beneden: het
     /// hout dekt af wat eronder zit.
-    pub fn romp(&self, lang: f32) -> Mesh {
-        let (b, d, h) = (self.breedte / 2.0, self.diepte / 2.0, self.helling());
+    pub fn romp(&self, breedte: f32, lang: f32) -> Mesh {
+        let (b, d, h) = (breedte / 2.0, self.diepte / 2.0, self.helling());
         let hoeken = [[-b, -h, d], [b, -h, d], [b, h, -d], [-b, h, -d]];
         let mut m = Vormer::default();
         m.vlak(hoeken, [1.0; 4]);
@@ -207,11 +240,11 @@ impl Staven {
 
     /// Het vlak met logo en zetels van staaf `i`, net boven de bovenkant. Het past zonder uitrekken;
     /// `verhouding` is hoogte door breedte van het hele tekstbeeld.
-    pub fn label(&self, i: usize, verhouding: f32) -> Mesh {
+    pub fn label(&self, breedte: f32, i: usize, verhouding: f32) -> Mesh {
         let [links, boven, rechts, onder] = cel(i);
         let vorm = verhouding * (onder - boven) / (rechts - links);
         let schuin = self.diepte / self.kantel.to_radians().cos();
-        let breed = self.breedte.min(schuin / vorm);
+        let breed = breedte.min(schuin / vorm);
         let (b, langs) = (breed / 2.0, breed * vorm / schuin);
         let (d, h) = (self.diepte / 2.0, self.helling());
         let op = Vec3::new(0.0, d, h).normalize() * 0.002;
@@ -223,23 +256,16 @@ impl Staven {
 /// Waar de tekst van staaf `i` in het tekstbeeld staat: links, boven, rechts en onder, van 0 tot 1.
 pub fn cel(i: usize) -> [f32; 4] {
     let hoog = (1.0 - KOP_DEEL) / RIJEN as f32;
-    let (x, y) = ((i % 2) as f32 * 0.5, KOP_DEEL + (i / 2) as f32 * hoog);
-    [x, y, x + 0.5, y + hoog]
+    let breed = 1.0 / KOLOMMEN as f32;
+    let (x, y) = ((i % KOLOMMEN) as f32 * breed, KOP_DEEL + (i / KOLOMMEN) as f32 * hoog);
+    [x, y, x + breed, y + hoog]
 }
 
-impl Kop {
-    pub fn plek(&self, kant: f32) -> Transform {
-        let [x, y, z] = self.plek;
-        Transform::from_xyz(x * kant, y, z).with_rotation(
-            Quat::from_rotation_y((self.draai * kant).to_radians()) * Quat::from_rotation_x((self.kantel - 90.0).to_radians()),
-        )
-    }
-
-    /// `verhouding` is hoogte door breedte van het hele tekstbeeld.
-    pub fn mesh(&self, verhouding: f32) -> Mesh {
-        let (b, h) = (self.breedte / 2.0, self.breedte * verhouding * KOP_DEEL / 2.0);
-        stuk([[-b, -h, 0.0], [b, -h, 0.0], [b, h, 0.0], [-b, h, 0.0]], [0.0, 0.0, 1.0, KOP_DEEL])
-    }
+/// Het getal boven de streep van de Meerderheid, `h` meter hoog.
+pub fn grens(h: f32, verhouding: f32) -> Mesh {
+    let [links, boven, rechts, onder] = cel(GRENSCEL);
+    let b = h * (rechts - links) / ((onder - boven) * verhouding);
+    stuk([[-b / 2.0, 0.0, 0.0], [b / 2.0, 0.0, 0.0], [b / 2.0, h, 0.0], [-b / 2.0, h, 0.0]], cel(GRENSCEL))
 }
 
 /// Een vlak met een stuk van een beeld erop, vanaf linksonder tegen de klok in.
@@ -287,53 +313,62 @@ impl Vormer {
     }
 }
 
-/// Het land op een schuin vlak met rechte wanden: de dikte loopt langs `op` (in de ruimte van het vlak) in
-/// plaats van loodrecht op het vlak. Dat is een afschuiving, en die past niet in één [`Transform`]: hij komt
-/// terug als twee knopen in elkaar. `schaal` is die van de Kaart in het vlak, `dik` die van haar dikte.
-pub fn schuin(op: Vec3, schaal: f32, dik: f32) -> (Transform, Transform) {
-    // de y en z van de Kaart (dikte en zuid) naar de y en z van het vlak, ontbonden in draaien, rekken, draaien
-    let [a, b, c, d] = [op.y * dik, -schaal, op.z * dik, 0.0];
-    let (e, f, g, h) = ((a + d) / 2.0, (a - d) / 2.0, (c + b) / 2.0, (c - b) / 2.0);
-    let (q, r) = (e.hypot(h), f.hypot(g));
-    let (een, twee) = (g.atan2(f), h.atan2(e));
-    (
-        Transform::from_rotation(Quat::from_rotation_x((twee + een) / 2.0)).with_scale(Vec3::new(schaal, q + r, q - r)),
-        Transform::from_rotation(Quat::from_rotation_x((twee - een) / 2.0)),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn het_schuine_land_heeft_rechte_wanden_en_houdt_zijn_vorm() {
-        let vlak = Land::default().vlak(1.0);
-        let op = vlak.rotation.inverse() * Vec3::Y;
-        let (buiten, binnen) = schuin(op, 0.004, 0.15);
-        let naar = |p: Vec3| vlak.rotation * buiten.transform_point(binnen.transform_point(p));
-        // dikte loopt recht omhoog
-        assert!(naar(Vec3::Y).distance(Vec3::Y * 0.15) < 1e-5, "{}", naar(Vec3::Y));
-        // in het vlak blijft de Kaart even groot, met het zuiden naar voren en omlaag
-        assert!((naar(Vec3::X).length() - 0.004).abs() < 1e-6);
-        let zuid = naar(Vec3::Z);
-        assert!((zuid.length() - 0.004).abs() < 1e-6 && zuid.z > 0.0 && zuid.y < 0.0, "{zuid}");
-        // recht op het vlak is het gewoon een kwartslag, zoals op het glazen paneel
-        let (buiten, binnen) = schuin(Vec3::Z, 0.004, 0.004);
-        for p in [Vec3::X, Vec3::Y, Vec3::Z] {
-            let kwart = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2) * p * 0.004;
-            assert!(buiten.transform_point(binnen.transform_point(p)).distance(kwart) < 1e-6);
-        }
+    fn tekst(maten: &[u16]) -> Paneeltekst {
+        let regels = maten.iter().map(|&n| gedeeld::ar::Paneelregel { partij: Default::default(), getal: n, maat: n, tekst: n.to_string() }).collect();
+        Paneeltekst { regels, ..Default::default() }
     }
 
     #[test]
     fn niets_op_het_podium_komt_boven_het_tafelblad() {
         let i = Indeling::default();
         let tafel = 1.25;
-        let boven = i.land.vlak(1.0).transform_point(Vec3::Y * i.land.diepte / 2.0).y;
-        assert!(boven < tafel, "het land tot {boven}");
-        assert!(i.vloer + i.staven.hoogte(20, 20) + i.staven.helling() < tafel);
-        assert!(i.staven.hoogte(10, 20) * 2.0 == i.staven.hoogte(20, 20), "de helft van de zetels is half zo hoog");
+        assert!(i.scherm.plek[1] + i.scherm.hoogte / 2.0 + 0.012 < tafel);
+        for ar in [Arbeeld::Nederland, Arbeeld::EersteKamerStaven] {
+            for p in i.staven.plekken(&ar, &tekst(&[20, 10, 1]), &i.scherm) {
+                assert!(i.vloer + p.hoogte + i.staven.helling() < tafel);
+            }
+        }
+    }
+
+    #[test]
+    fn alles_staat_om_het_midden_van_de_tafel_en_is_niet_breder_dan_het_scherm() {
+        let i = Indeling::default();
+        let (links, rechts) = (i.scherm.plek[0] - i.scherm.breedte / 2.0, i.scherm.plek[0] + i.scherm.breedte / 2.0);
+        for n in 1..=STAVEN_OP_PODIUM {
+            let p = i.staven.plekken(&Arbeeld::EersteKamerStaven, &tekst(&vec![5; n]), &i.scherm);
+            assert_eq!(p.len(), n);
+            let midden = (p[0].x + p[n - 1].x) / 2.0;
+            assert!((midden - i.scherm.plek[0]).abs() < 1e-5, "{n}: {midden}");
+            assert!(p[0].x - p[0].breedte / 2.0 >= links - 1e-4 && p[n - 1].x + p[n - 1].breedte / 2.0 <= rechts + 1e-4, "{n}");
+        }
+        assert!((i.scherm.midden().translation.x - i.scherm.plek[0]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn de_rij_staat_in_beeld_recht_onder_het_scherm_ook_van_opzij() {
+        let i = Indeling::default();
+        for camera in [Vec3::new(1.364, 1.565, 5.45), Vec3::new(-1.058, 1.496, 4.3)] {
+            let op_scherm = |p: Vec3| camera.x + (p.x - camera.x) * (camera.z - i.scherm.plek[2]) / (camera.z - p.z);
+            let rij = i.staven.plekken(&Arbeeld::Nederland, &tekst(&[9, 8, 7, 6, 5, 4]), &i.scherm);
+            for s in &rij {
+                let p = i.staven.voet(s, i.vloer, &i.scherm, camera).translation;
+                assert!((op_scherm(p) - s.x).abs() < 1e-4);
+            }
+        }
+    }
+
+    #[test]
+    fn de_staven_laten_het_land_op_het_scherm_vrij() {
+        let i = Indeling::default();
+        // gezien vanaf de laagste podiumcamera van het Studiopakket
+        let (oog_y, oog_z) = (1.496, 4.3);
+        let top = i.vloer + i.staven.hoogste + i.staven.helling();
+        let op_scherm = oog_y - (oog_y - top) * (oog_z - i.scherm.plek[2]) / (oog_z - i.staven.z);
+        assert!(op_scherm < i.scherm.vak()[1] + 0.02, "de staaf komt tot {op_scherm}, het land begint op {}", i.scherm.vak()[1]);
     }
 
     #[test]
