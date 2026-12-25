@@ -18,7 +18,7 @@ Use these feature-consistent command groups instead:
 cargo test --locked -p gedeeld -p server
 
 # Renderer unit tests and builds (matches CI Rust-tests step 2 and Renderer-beeld)
-cargo test --locked -p renderer --lib
+cargo test --locked -p renderer
 cargo build --locked -p renderer
 
 # Building both binaries cleanly (two commands, zero double-Bevy compile)
