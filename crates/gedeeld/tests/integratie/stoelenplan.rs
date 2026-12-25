@@ -3,7 +3,7 @@
 use gedeeld::Stoel;
 use gedeeld::stoelenplan::{Controle, Stoelenplan};
 
-const TK2025: &str = include_str!("../../../stoelenplan/tk2025.json");
+const TK2025: &str = include_str!("../../../../stoelenplan/tk2025.json");
 
 fn stoel(vak: u8, rij: u8, nummer: u8) -> Stoel {
     Stoel { vak, rij, nummer }

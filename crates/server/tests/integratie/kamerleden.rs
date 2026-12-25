@@ -20,8 +20,8 @@ use jiff::civil::{Date, date};
 use server::opendata::{OpgehaaldeKamer, kamer_op, lees_pagina};
 use server::{Instellingen, OpenData, Server};
 
-const OP_15_NOV: &str = include_str!("opendata/kamerleden-2026-11-15.json");
-const OP_22_NOV: &str = include_str!("opendata/kamerleden-2026-11-22.json");
+const OP_15_NOV: &str = include_str!("../opendata/kamerleden-2026-11-15.json");
+const OP_22_NOV: &str = include_str!("../opendata/kamerleden-2026-11-22.json");
 const SLEUTEL: &str = "proefsleutel";
 
 /// Voorbeeldfoto: het begin van een JPEG, meer niet.
@@ -184,7 +184,7 @@ fn een_fractie_die_niet_in_de_partijlijst_staat_krijgt_een_tijdelijke_kleur_de_k
         .voer_uit(&Opdracht::LeesInvoer {
             bestand: "uitslag-tk2025.json".into(),
             ontvangen: "12.00".into(),
-            invoer: Invoer::uit_json(include_str!("../../../cijfers/uitslag-tk2025.json")),
+            invoer: Invoer::uit_json(include_str!("../../../../cijfers/uitslag-tk2025.json")),
         }, &H)
         .unwrap();
     let k = kamer(OP_22_NOV, date(2026, 11, 22));

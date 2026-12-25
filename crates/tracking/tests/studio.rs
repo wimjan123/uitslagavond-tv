@@ -31,20 +31,24 @@ fn kijk_naar(k: &Kijk, b: usize, h: usize, los: Option<f64>) -> (Vec<u8>, Vec<f3
 /// Dezelfde studio met een eigen beeld op de wand.
 fn studio_met(k: &Kijk, b: usize, h: usize, los: Option<f64>, wand: impl Fn(DVec3) -> f64) -> (Vec<u8>, Vec<f32>) {
     let (mut grijs, mut diepte) = (Vec::with_capacity(b * h), Vec::with_capacity(b * h));
+    let oorsprong = k.punt(DVec2::new(0.5, 0.5), 1.0, b, h) - k.positie;
+    let dx = (k.punt(DVec2::new(1.5, 0.5), 1.0, b, h) - k.positie) - oorsprong;
+    let dy = (k.punt(DVec2::new(0.5, 1.5), 1.0, b, h) - k.positie) - oorsprong;
+    let inv_z_tafel = 0.0 - k.positie.z;
+    let inv_z_wand = -4.0 - k.positie.z;
     for y in 0..h {
+        let rij = oorsprong + dy * y as f64;
         for x in 0..b {
-            let straal = k.punt(DVec2::new(x as f64 + 0.5, y as f64 + 0.5), 1.0, b, h) - k.positie;
-            let raak = |z: f64| {
-                let t = (z - k.positie.z) / straal.z;
-                (t, k.positie + straal * t)
-            };
-            let (t, p) = raak(0.0);
+            let straal = rij + dx * x as f64;
+            let t = inv_z_tafel / straal.z;
+            let p = k.positie + straal * t;
             if p.y < 0.9 && p.x.abs() < 1.6 {
                 grijs.push(patroon(p.x, p.y) as u8);
                 diepte.push(t as f32);
                 continue;
             }
-            let (t, p) = raak(-4.0);
+            let t = inv_z_wand / straal.z;
+            let p = k.positie + straal * t;
             if (0.0..1.8).contains(&p.x) && p.y > 1.0 {
                 grijs.push(patroon(p.x + los.unwrap_or(0.0), p.y * 1.3 + 40.0) as u8);
                 diepte.push(0.0);
@@ -65,10 +69,18 @@ const PLEK: DVec3 = DVec3::new(0.3, 1.4, 6.0);
 const B: usize = 960;
 const H: usize = 540;
 
+fn kloon_ref(r: &Referentie) -> Referentie {
+    Referentie { beeld: r.beeld.clone(), diepte: r.diepte.clone(), kijk: r.kijk }
+}
+
 fn tracker(opstelling: Opstelling) -> Tracker {
-    let kijk = camera(PLEK, 0.02, -0.03, 0.36);
-    let (grijs, diepte) = kijk_naar(&kijk, 1600, 900, None);
-    Tracker::nieuw(vec![Referentie { beeld: Beeld::nieuw(1600, 900, grijs), diepte, kijk }], opstelling)
+    static STANDAARD: std::sync::OnceLock<Referentie> = std::sync::OnceLock::new();
+    let basis = STANDAARD.get_or_init(|| {
+        let kijk = camera(PLEK, 0.02, -0.03, 0.36);
+        let (grijs, diepte) = kijk_naar(&kijk, 1600, 900, None);
+        Referentie { beeld: Beeld::nieuw(1600, 900, grijs), diepte, kijk }
+    });
+    Tracker::nieuw(vec![kloon_ref(basis)], opstelling)
 }
 
 /// Hoeveel pixels een punt op de tafel verschuift door de fout in de camera.
@@ -173,19 +185,26 @@ fn een_tweede_referentie_die_net_anders_past_zit_de_eerste_niet_in_de_weg() {
 
 #[test]
 fn draait_de_camera_uit_de_ene_referentie_dan_neemt_de_andere_het_zonder_gat_over() {
-    let refs = || vec![referentie(camera(PLEK, 0.02, -0.03, 0.25), DVec3::ZERO), referentie(camera(PLEK, 0.8, -0.03, 0.36), DVec3::ZERO)];
+    let eerste = referentie(camera(PLEK, 0.02, -0.03, 0.25), DVec3::ZERO);
+    let tweede = referentie(camera(PLEK, 0.8, -0.03, 0.36), DVec3::ZERO);
+    let beelden: Vec<(Kijk, Beeld)> = (0..80)
+        .map(|i| {
+            let echt = camera(PLEK, 0.02 + 0.01 * f64::from(i), -0.03, 0.21);
+            (echt, Beeld::nieuw(B, H, kijk_naar(&echt, B, H, None).0))
+        })
+        .collect();
     let volg = |mut t: Tracker| -> Vec<(Status, f64)> {
-        (0..80)
-            .map(|i| {
-                let echt = camera(PLEK, 0.02 + 0.01 * f64::from(i), -0.03, 0.21);
-                let m = t.volg(&Beeld::nieuw(B, H, kijk_naar(&echt, B, H, None).0));
+        beelden
+            .iter()
+            .map(|(echt, beeld)| {
+                let m = t.volg(beeld);
                 let p = echt.punt(DVec2::new(B as f64 / 2.0, H as f64 / 2.0), 8.0, B, H);
                 (m.status, m.kijk.in_beeld(p, B, H).map_or(1e3, |q| (q - DVec2::new(B as f64, H as f64) / 2.0).length()))
             })
             .collect()
     };
-    let samen = volg(Tracker::nieuw(refs(), Opstelling::Statief));
+    let samen = volg(Tracker::nieuw(vec![kloon_ref(&eerste), tweede], Opstelling::Statief));
     assert!(samen.iter().all(|(s, f)| *s == Status::Vast && *f < 0.5), "{samen:?}");
-    let alleen = volg(Tracker::nieuw(refs().into_iter().take(1).collect(), Opstelling::Statief));
+    let alleen = volg(Tracker::nieuw(vec![eerste], Opstelling::Statief));
     assert_ne!(alleen[79].0, Status::Vast, "met alleen de eerste raakt hij de camera kwijt");
 }

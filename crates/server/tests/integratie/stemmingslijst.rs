@@ -14,9 +14,9 @@ use jiff::civil::{Date, date};
 use server::stemmingslijst::{indieners, lees_pagina, punten_op, vraag};
 use server::{Instellingen, OpenData, Server};
 
-const OP_24_NOV: &str = include_str!("opendata/stemmingslijst-2026-11-24.json");
-const OP_12_NOV: &str = include_str!("opendata/stemmingslijst-2026-11-12.json");
-const OP_22_NOV: &str = include_str!("opendata/stemmingslijst-2026-11-22.json");
+const OP_24_NOV: &str = include_str!("../opendata/stemmingslijst-2026-11-24.json");
+const OP_12_NOV: &str = include_str!("../opendata/stemmingslijst-2026-11-12.json");
+const OP_22_NOV: &str = include_str!("../opendata/stemmingslijst-2026-11-22.json");
 const SLEUTEL: &str = "proefsleutel";
 
 fn punten(antwoord: &str, dag: Date) -> Vec<gedeeld::stemmingen::Lijstpunt> {

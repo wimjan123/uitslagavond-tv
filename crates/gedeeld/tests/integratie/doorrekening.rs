@@ -47,10 +47,10 @@ fn reproduceert_de_officiele_ek_uitslagen_2011_tot_en_met_2023() {
     // Voor 2023: LijstAantalGewogenStemmen en LijstAantalZetels, regio Nederland:
     // https://data.overheid.nl/dataset/verkiezingsuitslag-eerste-kamer-20233
     for (jaar, totaal, bestand) in [
-        (2011, 166_072, include_str!("data/ek/2011.json")),
-        (2015, 169_056, include_str!("data/ek/2015.json")),
-        (2019, 173_121, include_str!("data/ek/2019.json")),
-        (2023, 178_970, include_str!("data/ek/2023.json")),
+        (2011, 166_072, include_str!("../data/ek/2011.json")),
+        (2015, 169_056, include_str!("../data/ek/2015.json")),
+        (2019, 173_121, include_str!("../data/ek/2019.json")),
+        (2023, 178_970, include_str!("../data/ek/2023.json")),
     ] {
         let verwacht: OfficieleUitslag = serde_json::from_str(bestand).unwrap();
         assert_eq!(verwacht.stemmen.values().sum::<u64>(), totaal, "{jaar}");
@@ -85,7 +85,7 @@ fn rekent_de_echte_ps_zetels_van_2023_door_met_de_officiele_stemwaarden() {
     // Voorspelling bij stemmen op de eigen EK-Partij, zonder Kiescolleges. Zie onderzoek #46
     // voor overstappers en stemafspraken tussen de PS-verkiezingen en de EK-stemming in mei.
     let mut stand = Stand::default();
-    let invoer = Invoer::uit_json(include_str!("data/ek/ps-2023.json"));
+    let invoer = Invoer::uit_json(include_str!("../data/ek/ps-2023.json"));
     stand
         .voer_uit(
             &Opdracht::LeesInvoer {
@@ -131,7 +131,7 @@ fn een_onvolledige_of_verouderde_bron_kan_de_doorrekening_niet_vullen() {
         uitzendmodus: Uitzendmodus::ProvincialeStaten,
         ..Stand::default()
     };
-    let mut invoer = Invoer::uit_json(include_str!("data/ek/ps-2023.json"));
+    let mut invoer = Invoer::uit_json(include_str!("../data/ek/ps-2023.json"));
     let mut hoger = invoer.sets[0].clone();
     invoer.sets[0].soort = gedeeld::cijfers::Soort::Exitpoll;
     hoger.id = "onvolledig".into();
