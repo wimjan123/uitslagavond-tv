@@ -21,7 +21,7 @@ mod laag;
 mod letters;
 mod stemming;
 mod strook;
-mod vel;
+pub(crate) mod vel;
 mod vrijstaand;
 mod zetelbalk;
 
