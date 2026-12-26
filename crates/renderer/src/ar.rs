@@ -215,6 +215,8 @@ pub struct Trackinguitgang(pub Option<gedeeld::volger::Trackingzender>);
 struct Studiobron {
     map: Option<PathBuf>,
     pakket: Option<pakket::Pakket>,
+    /// De zaal van de Eerste Kamer voor op de wanden.
+    kamer: Option<Handle<Image>>,
     podium: podium::Bestand,
     lader: Option<pakket::Lader>,
     /// Per camerastand van het pakket de plaat, zodra die binnen is.
@@ -271,6 +273,13 @@ fn laad_studio(
         match pakket::lees(&map) {
             Ok(p) => {
                 bron.podium = podium::Bestand::open(&map);
+                bron.kamer = p.eerste_kamer.as_ref().and_then(|k| match pakket::lees_panorama(&map, k) {
+                    Ok(beeld) => Some(beelden.add(beeld)),
+                    Err(e) => {
+                        error!("Studiopakket: {e}");
+                        None
+                    }
+                });
                 bron.lader = Some(pakket::laad(map, &p));
                 bron.platen = vec![None; p.standen.len()];
                 bron.pakket = Some(p);
@@ -806,6 +815,7 @@ fn bouw_ar(
                 buren: &vormen.1,
                 ledwand: stand.studio.as_ref().and_then(|s| s.ledwand),
                 ledvlakken: bron.pakket.as_ref().map_or(&[], |p| &p.ledvlakken),
+                kamer: bron.kamer.clone().zip(bron.pakket.as_ref().and_then(|p| p.eerste_kamer.as_ref()).map(|k| &k.vlakken[..])),
                 schaal,
             },
         );
@@ -1306,7 +1316,7 @@ fn werk_ar_bij(
         let vast = meting.is_some_and(|m| m.status != tracking::Status::Kwijt);
         if zichtbaar {
             let (mut plaat, mut stand_nu, mut eigen) = (None, None, None);
-            let mut op_podium = false;
+            let (mut op_podium, mut groot_scherm) = (false, false);
             if punt.feed.is_some() {
                 plaat = lopend.and_then(|l| l.video.clone());
                 stand_nu = meting.filter(|_| vast).map(gevonden);
@@ -1315,7 +1325,7 @@ fn werk_ar_bij(
                     let maat = s.plek_breedte.unwrap_or(plek.breedte) / plek.breedte;
                     (p, maat, s.plek_voor.map_or(maat, |v| v / plek.voor.max(0.05)))
                 }));
-                op_podium = s.podium;
+                (op_podium, groot_scherm) = (s.podium, s.groot_scherm);
                 let r = draaiing(&punt.stand, s.kanteling);
                 stand_nu = Some((Transform::from_translation(punt.stand.positie.into()).with_rotation(r), punt.stand.beeldhoek));
             }
@@ -1332,6 +1342,7 @@ fn werk_ar_bij(
                     if set.podium.aan != op_podium {
                         (set.podium.aan, set.gebouwd) = (op_podium, None);
                     }
+                    (set.podium.groot_scherm, set.podium.oog) = (groot_scherm, nieuw.translation);
                     let t = &mut set.paneelplek;
                     let (waar, maat, voor) = eigen.unwrap_or((plek.positie, 1.0, 1.0));
                     t.translation = waar.into();
@@ -1339,10 +1350,6 @@ fn werk_ar_bij(
                     let naar = nieuw.translation - t.translation;
                     let hoek = naar.x.atan2(naar.z);
                     t.rotation = Quat::from_rotation_y(hoek - WEGDRAAIEN.copysign(hoek));
-                    if op_podium {
-                        // het land staat op de ledwand: daar vliegt het vandaan
-                        *t = Transform::from_translation(stand.studio.as_ref().and_then(|s| s.ledwand).unwrap_or(podiumset::WAND).positie.into());
-                    }
                     let voet = t.translation;
                     if let Ok((mut q, _)) = delen.get_mut(set.spiegeling) {
                         q.translation = voet + Vec3::new(0.0, 0.003, plek.voor.max(0.05) / 2.0 * voor);
@@ -1470,7 +1477,9 @@ fn werk_ar_bij(
         let inhoud = 1.0 - vloei(set.weg);
         let op_podium = set.podium.aan;
         let (midden, schaal, waar) = if op_podium {
-            kadreer_in(&ar, podiumset::wandvak(&ar))
+            let (plek, vak) = set.podium.landbegin(&ar, stand.studio.as_ref().and_then(|s| s.ledwand), &bron.podium.indeling);
+            set.paneelplek = plek;
+            kadreer_in(&ar, vak)
         } else {
             kadreer(&ar, b, h)
         };
@@ -1583,6 +1592,8 @@ fn werk_ar_bij(
             let leeg = eindkleur(None, false, &stand.stijl.kaart);
             let vol = eindkleur(kleuren.get(&p.provincie).copied(), false, &stand.stijl.kaart);
             let kleur = leeg.mix(&vol, vloei((set.tijd - KLEUR_START - rang * 0.05) / 0.4));
+            // het glas op het podium heeft soms eigen kleuren; onderweg worden het die van de Kaart
+            let kleur = set.podium.landkleur(p.provincie).filter(|_| op_podium).map_or(kleur, |k| LinearRgba::from(srgb(k)).mix(&kleur, ver));
             dek(&p.boven, kleur.into());
             // op de ledwand zijn de grenzen wit
             let wit = if op_podium { 1.0 - ver } else { 0.0 };

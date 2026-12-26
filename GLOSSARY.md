@@ -33,10 +33,10 @@ De glazen plaat op de tafel in de Studio met de Kaart, één Provincie, de Eerst
 _Avoid_: hologram, AR-graphic (het is geen Graphic)
 
 **Podiumbeeld**:
-Dezelfde inhoud als op het AR-paneel, maar dan met de hele Studio. Vóór de tafel staat glas met de cijfers, op de vloer om het podium liggen klokstreepjes die de Zetels of de Provincies tellen, op de Ledwand staat waar het over gaat, op de zijpanelen wie er bovenaan staat en op het grote scherm vooraan de hele lijst. Wat voor de tafel staat, blijft onder het tafelblad, zodat iedereen aan tafel in beeld blijft. Welke camera's hem tonen, staat in het Studiopakket.
+Dezelfde inhoud als op het AR-paneel, maar dan met de hele Studio en één boodschap per beeld. De Ledwand spreekt die uit, het glas vóór de tafel laat haar zien, een poster op de zijpanelen of op het grote scherm vooraan toont de Partij waar het om gaat, en de klokstreepjes op de vloer tellen de Zetels of de Provincies. Wat voor de tafel staat, blijft onder het tafelblad, zodat iedereen aan tafel in beeld blijft. Welke camera's hem tonen, staat in het Studiopakket.
 
 **Volledig beeld**:
-Dezelfde inhoud als op het AR-paneel, maar dan beeldvullend op de Kaart. De Regie wisselt met één knop; het land vliegt dan van de tafel, of bij een Podiumbeeld uit de Ledwand, naar zijn plek op de Kaart, of terug.
+Dezelfde inhoud als op het AR-paneel, maar dan beeldvullend op de Kaart. De Regie wisselt met één knop; het land vliegt dan van de tafel, of bij een Podiumbeeld van het glas of uit de Ledwand, naar zijn plek op de Kaart, of terug.
 _Avoid_: fullscreen, uitvergroten
 
 **Stoel**:

@@ -47,6 +47,9 @@ pub struct Pakketstand {
     /// In plaats van het paneel op de tafel het glas en de streepjes van het Podiumbeeld ([`super::podium`]).
     #[serde(default)]
     pub podium: bool,
+    /// Op deze camera staat het grote scherm vooraan: daar komt de poster, en niet op de zijpanelen.
+    #[serde(default)]
+    pub groot_scherm: bool,
 }
 
 /// Een ledscherm waar de Renderer iets op zet, naast de ledwand achter de tafel.
@@ -70,8 +73,25 @@ pub enum Ledrol {
     Flank,
     /// Een smal zijpaneel: wie er bovenaan staat.
     Poster,
-    /// Het staande scherm vooraan: de hele lijst.
+    /// Het staande scherm vooraan: dezelfde poster, met ruimte voor meer tekst.
     Scherm,
+}
+
+/// Eén beeld dat over alle wanden van de studio doorloopt.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Panorama {
+    pub beeld: String,
+    pub vlakken: Vec<Panoramavlak>,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Panoramavlak {
+    pub positie: [f32; 3],
+    pub draai: f32,
+    pub breedte: f32,
+    pub hoogte: f32,
+    /// Welk deel van het beeld er staat: links, boven, rechts en onder, van 0 tot 1.
+    pub uv: [f32; 4],
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -81,6 +101,9 @@ pub struct Pakket {
     pub standen: Vec<Pakketstand>,
     #[serde(default)]
     pub ledvlakken: Vec<Ledvlak>,
+    /// De zaal van de Eerste Kamer op de wanden, bij beelden over de Eerste Kamer.
+    #[serde(default)]
+    pub eerste_kamer: Option<Panorama>,
     #[serde(default)]
     pub cameras: Vec<Pakketcamera>,
     #[serde(default)]
@@ -124,6 +147,14 @@ impl Lader {
     pub fn binnen(&self) -> Vec<Binnen> {
         self.0.lock().expect("lader").try_iter().collect()
     }
+}
+
+/// Het beeld van een [`Panorama`].
+pub fn lees_panorama(map: &Path, p: &Panorama) -> Result<Image, String> {
+    let beeld = image::open(map.join(&p.beeld)).map_err(|e| format!("{}: {e}", p.beeld))?;
+    let mut beeld = Image::from_dynamic(beeld.to_rgba8().into(), true, RenderAssetUsages::RENDER_WORLD);
+    beeld.sampler = ImageSampler::linear();
+    Ok(beeld)
 }
 
 pub fn lees(map: &Path) -> Result<Pakket, String> {
