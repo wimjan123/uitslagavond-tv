@@ -316,8 +316,8 @@ impl Volging {
         let afstand = (p.schil.plafond_y - y).min(p.schil.voor_z - diepte);
         let weg = zacht((1. - afstand / 0.9).clamp(0., 1.));
         for &i in &z.schil {
-            let ding = &mut frame.things[i];
-            ding.seen = afstand > 0.;
+            let ding = &frame.things[i];
+            // seen blijft aan voor indirecte stralen. fades bepaalt alleen het camerabeeld.
             if weg > 0. {
                 frame.fades.push((ding.id..ding.id + 1, weg));
             }

@@ -67,9 +67,12 @@ fn profiel_bepaalt_aantal_volgorde_dim_en_schil() {
         c.stand.positie = [0., p.schil.plafond_y, 0.];
         let klaar = v.beeld(&z, c, MAAT, &klok(1.2));
         assert!((klaar.frame.lamps[0].power.x - 100. * p.kleurkracht_dimfactor).abs() < 0.001);
-        assert!(klaar.frame.things[0].seen && !klaar.frame.things[1].seen && klaar.frame.things[1].shadow);
+        assert!(klaar.frame.things[0].seen && klaar.frame.things[1].seen && klaar.frame.things[1].shadow);
+        assert_eq!(klaar.frame.fades, vec![(2..3, 1.)]);
+        c.stand.positie[1] -= 0.45;
+        assert!((v.beeld(&z, c, MAAT, &klok(1.25)).frame.fades[0].1 - 0.5).abs() < 0.001);
         c.stand.positie = [0., 2., p.schil.voor_z];
-        assert!(!v.beeld(&z, c, MAAT, &klok(1.3)).frame.things[1].seen);
+        assert_eq!(v.beeld(&z, c, MAAT, &klok(1.3)).frame.fades, vec![(2..3, 1.)]);
         c.stand.positie = [0., 2., 0.];
         c.snede = 1;
         let binnen = v.beeld(&z, c, MAAT, &klok(1.4));
