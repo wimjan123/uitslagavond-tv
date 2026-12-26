@@ -527,6 +527,7 @@ impl Set {
         }
         let mut staat = Landstaat::default();
         staat.plaats(land.into());
+        let mut te_zien = false;
         let alleen = ar.provincie();
         for (p, o) in Onderdeel::PROVINCIES.into_iter().enumerate() {
             let rang = if alleen.is_none() { rangen()[p] as f32 } else { 0.0 };
@@ -540,6 +541,7 @@ impl Set {
                 (Some(t), Some((_, Some(q)))) if q == o => LIFT * vloei((t - 0.7) / (SPRONG_AAN - 0.7)),
                 _ => 0.0,
             };
+            te_zien = true;
             // elk blok groeit uit de plaat naar voren
             staat.hoogte(o, op.max(0.01), (op - 1.0) * DIKTE * 0.4 + omhoog);
             let vol = eindkleur(kleuren.and_then(|k| k.get(&o)).copied(), false, stijl);
@@ -553,7 +555,7 @@ impl Set {
                 staat.groeven(o, kleur * 0.3, 0.5 * op);
             }
         }
-        Some(staat)
+        te_zien.then_some(staat)
     }
 }
 

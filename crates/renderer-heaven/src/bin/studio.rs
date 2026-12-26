@@ -18,13 +18,13 @@ use gedeeld::ar::{Arbeeld, Studio, camerasleutel, studiosleutel};
 use gedeeld::camera::Camerapunt;
 use gedeeld::kaart::Wereld;
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::{GenummerdeStand, Herkomst, Opdracht, Stand, Uitzendmodus};
+use gedeeld::{GenummerdeStand, Herkomst, Opdracht, Rol, Stand, Uitzendmodus};
 use glam::vec2;
 use heaven_asset::{App, Blending};
 use heaven_gpu::Gpu;
-use heaven_render::{Base, Frame, ImageId, Quality, RenderConfig, Renderer, Scene, Settle};
+use heaven_render::{Base, Frame, ImageId, Quality, RenderConfig, Renderer, Settle};
 use renderer_heaven::ar::{Ar, Bron, Studiomoment, Uitzicht};
-use renderer_heaven::kaart::{self, Land, Landstaat, Overvloei};
+use renderer_heaven::kaart::{Kaart, Kaartmiddelen, Kaartmoment, Overvloei};
 use renderer_heaven::klok::Beeldklok;
 use renderer_heaven::layout2d::{Beeld, Beelden, Bestand, Letterkast, lees_bestand};
 
@@ -35,13 +35,17 @@ struct Proef {
     gpu: Gpu,
     r: Renderer,
     ar: Ar,
-    land: Land,
+    middelen: Kaartmiddelen,
+    kaart: Kaart,
     letters: Letterkast,
     beelden: Beelden,
     stand: GenummerdeStand,
     klok: Beeldklok,
     overvloei: Overvloei,
-    laag: ImageId,
+    gevolgd: Option<u64>,
+    /// Het Standpunt dat klaarstaat.
+    volgende: Option<String>,
+    doeken: [ImageId; 2],
     snede: u32,
     tijden: BTreeMap<&'static str, Vec<f32>>,
 }
@@ -82,20 +86,23 @@ impl Proef {
         }
         r.wear_fonts(letters.fonts().clone());
         p.stand = stand;
-        let land = Land::laad(&mut r, &gpu)?;
-        let ar = Ar::open(&mut r, &gpu, Some(pakket), land)?;
-        let laag = r.canvas(&gpu, MAAT)?;
+        let middelen = Kaartmiddelen::laad(&mut r, &gpu)?;
+        let ar = Ar::open(&mut r, &gpu, Some(pakket), middelen.land)?;
+        let doeken = [r.canvas(&gpu, MAAT)?, r.canvas(&gpu, MAAT)?];
         Ok(Self {
             gpu,
             r,
             ar,
-            land,
+            middelen,
+            kaart: Kaart::nieuw(Rol::Ether),
             letters,
             beelden,
             stand: p,
             klok: Beeldklok::default(),
             overvloei: Overvloei::default(),
-            laag,
+            gevolgd: None,
+            volgende: None,
+            doeken,
             snede: 0,
             tijden: BTreeMap::new(),
         })
@@ -114,50 +121,30 @@ impl Proef {
         Ok(Camerapunt { stand: s.stand, snede: self.snede, wereld: s.wereld, provincie: s.provincie, feed })
     }
 
-    /// Eén beeld verder, met onder de studio een eenvoudige Kaart.
+    /// Eén beeld verder, met onder de studio de Kaart.
     fn beeld(&mut self, stap: Duration) -> Result<()> {
         self.klok.stap(stap);
         let punt = self.punt(&self.stand.stand.camera.standpunt.clone())?;
         let wissel = self.overvloei.nu(&self.klok);
+        if self.gevolgd.replace(self.stand.volgnummer) != Some(self.stand.volgnummer) {
+            self.kaart.volg(&self.stand.stand, &self.stand.stand.zaalprofiel);
+        }
+        self.kaart.stap(&Kaartmoment { klok: &self.klok, uitzendtijd: 0.0, punt, wissel });
+        let mut frame = Frame { base: Base::Clear([0.0, 0.0, 0.0, 1.0]), blending: Blending::Light, ..Default::default() };
+        self.kaart.teken(&self.middelen, &mut self.letters, MAAT, 0.0).zet_in(&mut frame, self.doeken[0]);
         let dekking = wissel.dekking(Wereld::Studio, punt.wereld == Wereld::Studio);
         let uitzicht = Uitzicht { bron: Bron::Ether, punt, te_zien: dekking > 0.0, sprong: wissel.sprong(), maat: MAAT };
-        let moment = Studiomoment { stand: &self.stand, klok: &self.klok, beelden: &self.beelden, volgende: None };
+        let volgende = self.volgende.as_ref().map(|l| self.punt(l)).transpose()?;
+        let moment = Studiomoment { stand: &self.stand, klok: &self.klok, beelden: &self.beelden, volgende };
         let studio = self.ar.teken(&mut self.r, &self.gpu, &mut self.letters, &moment, &[uitzicht])?.pop().flatten();
-        let mut frame = Frame { base: Base::Clear([0.0, 0.0, 0.0, 1.0]), blending: Blending::Light, ..Default::default() };
-        let kaart = if punt.wereld == Wereld::Kaart { Some(punt) } else { None };
-        match studio {
-            Some(s) if dekking >= 1.0 && wissel.sprong().is_none() => s.op_het_scherm(&mut frame),
-            studio => {
-                frame.base = Base::Unlit(self.kaart(kaart, wissel.kaart_bij_sprong().0)?);
-                if let Some(s) = studio {
-                    let streek = s.als_laag(self.laag, MAAT, dekking, &mut frame);
-                    frame.words.push(streek);
-                }
-            }
+        if let Some(s) = studio {
+            s.zet_in(&mut frame, self.doeken[1], dekking);
         }
         let (_, tijden) = self.r.draw(&mut self.gpu, &frame)?;
         for t in tijden {
             self.tijden.entry(t.name).or_default().push(t.ms);
         }
         Ok(())
-    }
-
-    /// Alleen de zee en het land, om te zien of het land uit de studio er precies op landt.
-    fn kaart(&self, punt: Option<Camerapunt>, zonder_land: bool) -> Result<Scene> {
-        let punt = punt.map_or_else(|| self.punt(gedeeld::kaart::NEDERLAND), Ok)?;
-        let stijl = &self.stand.stand.stijl.kaart;
-        let mut staat = Landstaat::default();
-        let kleuren = gedeeld::kaartbeeld::Kaartbeeld::default().kleuren(&self.stand.stand.cijfers, stijl).provincies;
-        for o in Onderdeel::PROVINCIES {
-            let kleur = kaart::eindkleur(kleuren.get(&o).copied(), punt.provincie.is_some_and(|p| p != o), stijl);
-            staat.provincie(o, kleur, kaart::randkleur(kleur, stijl), kleur);
-            staat.hoogte(o, 1.0, if punt.provincie == Some(o) { gedeeld::kaart::LIFT } else { 0.0 });
-        }
-        Ok(Scene {
-            camera: kaart::camera(&punt.stand, MAAT[0] as f32 / MAAT[1] as f32),
-            clear: kaart::lineair(stijl.zee).extend(1.0).to_array(),
-            draws: if zonder_land { Vec::new() } else { vec![self.land.teken(&staat)] },
-        })
     }
 
     fn bewaar(&mut self, pad: PathBuf) -> Result<()> {
@@ -315,4 +302,114 @@ fn main() -> Result<()> {
     }
     p.r.close(&p.gpu);
     Ok(())
+}
+
+/// Beeldproeven in een verzonnen studio. Ze hebben de videokaart nodig: `cargo test --bin studio -- --ignored`.
+#[cfg(test)]
+mod proeven {
+    use super::*;
+    use std::sync::Mutex;
+
+    const ROOD: [u8; 3] = [200, 30, 30];
+    const BLAUW: [u8; 3] = [30, 60, 200];
+    static BEURT: Mutex<()> = Mutex::new(());
+
+    /// Een studio met één camera, met links en rechts een vlak: de kleur en de afstand in millimeter.
+    fn pakket(map: &Path, vlakken: [([u8; 3], u16); 2], stand: &serde_json::Value) {
+        let (b, h) = (184, 104);
+        let vlak = |x: u32| vlakken[usize::from(x >= b / 2)];
+        image::RgbImage::from_fn(b, h, |x, _| image::Rgb(vlak(x).0)).save(map.join("1.png")).unwrap();
+        let diepte = image::ImageBuffer::<image::Luma<u16>, _>::from_fn(b, h, |x, _| image::Luma([vlak(x).1]));
+        diepte.save(map.join("1-diepte.png")).unwrap();
+        let mut camera = serde_json::json!({"nummer": 1, "naam": "Proef", "beeld": "1.png", "diepte": "1-diepte.png", "overscan": 1.15});
+        camera.as_object_mut().unwrap().extend(stand.as_object().unwrap().clone());
+        let studio = serde_json::json!({"naam": "Proefstudio", "diepte_stap_m": 0.001,
+            "plek": {"positie": [0.0, 1.0, 0.0], "breedte": 0.8}, "standen": [camera]});
+        fs::write(map.join("studio.json"), studio.to_string()).unwrap();
+    }
+
+    fn proef(vlakken: [([u8; 3], u16); 2], stand: serde_json::Value, doe: impl FnOnce(&mut Proef) -> Result<()>) {
+        let _beurt = BEURT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let map = tempfile::tempdir().unwrap();
+        pakket(map.path(), vlakken, &stand);
+        let cijfers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cijfers/repetitie-ps-2027");
+        let mut p = Proef::open(map.path(), &cijfers).unwrap();
+        p.toon(Arbeeld::Leeg, "studio-1").unwrap();
+        p.wacht_op_pakket().unwrap();
+        doe(&mut p).unwrap();
+        p.r.close(&p.gpu);
+    }
+
+    fn eindbeeld(p: &mut Proef) -> Result<image::RgbaImage> {
+        for _ in 0..16 {
+            p.beeld(Duration::from_millis(200))?;
+        }
+        opname(p)
+    }
+
+    fn opname(p: &mut Proef) -> Result<image::RgbaImage> {
+        image::RgbaImage::from_raw(MAAT[0], MAAT[1], p.r.read(&mut p.gpu)?).context("een heel beeld")
+    }
+
+    /// Hoeveel van de punten in dit vak meer dan `marge` verschillen.
+    fn anders(a: &image::RgbaImage, b: &image::RgbaImage, [x0, y0, x1, y1]: [u32; 4], marge: u8) -> usize {
+        let punten = (x0..x1).step_by(4).flat_map(|x| (y0..y1).step_by(4).map(move |y| (x, y)));
+        punten.filter(|&(x, y)| (0..3).any(|k| a.get_pixel(x, y)[k].abs_diff(b.get_pixel(x, y)[k]) > marge)).count()
+    }
+
+    #[test]
+    #[ignore = "heeft de videokaart nodig"]
+    fn wat_voor_het_paneel_staat_dekt_het_af() {
+        // links een vlak op 2 meter, voor het paneel; rechts een op 10 meter, erachter
+        let stand = serde_json::json!({"stand": {"positie": [0.0, 1.45, 4.0], "draai": 0.0, "helling": 0.0, "beeldhoek": 0.4}});
+        proef([(ROOD, 2000), (BLAUW, 10000)], stand, |p| {
+            let leeg = eindbeeld(p)?;
+            // zonder paneel is het beeld precies dat van het pakket
+            for (x, kleur) in [(800, ROOD), (1120, BLAUW)] {
+                let gezien = leeg.get_pixel(x, 540).0;
+                assert!((0..3).all(|k| gezien[k].abs_diff(kleur[k]) <= 2), "{gezien:?}");
+            }
+            p.toon(Arbeeld::Nederland, "studio-1")?;
+            let vol = eindbeeld(p)?;
+            // het paneel loopt over het midden
+            assert_eq!(anders(&leeg, &vol, [0, 0, 950, 1080], 2), 0, "niets van het paneel over het voorste vlak");
+            let ervoor = anders(&leeg, &vol, [970, 100, 1920, 980], 2);
+            assert!(ervoor > 5000, "het paneel staat voor de achterwand: {ervoor}");
+            Ok(())
+        });
+    }
+
+    /// Bij de sprong neemt de Kaart het land over. Vlak daarvoor staat het op dezelfde plek in dezelfde kleur, dus je ziet
+    /// geen wissel. En terug begint het daar ook.
+    #[test]
+    #[ignore = "heeft de videokaart nodig"]
+    fn het_land_landt_precies_op_dat_van_de_kaart_en_vertrekt_daar_ook() {
+        let camera = serde_json::json!({"positie": [1.36, 1.56, 5.45], "draai": 0.273, "helling": -0.16, "beeldhoek": 0.61});
+        for podium in [false, true] {
+            proef([(BLAUW, 10000); 2], serde_json::json!({"podium": podium, "stand": camera}), |p| {
+                p.toon(Arbeeld::Nederland, "studio-1")?;
+                p.overvloei.volg(&p.stand.stand, Wereld::Studio, &p.klok);
+                let begin = eindbeeld(p)?;
+                let vlieg = |p: &mut Proef, aan, van, beelden: usize| -> Result<image::RgbaImage> {
+                    p.doe(Opdracht::ZetArVolledig { aan })?;
+                    p.snede += 1;
+                    p.overvloei.volg(&p.stand.stand, van, &p.klok);
+                    (0..beelden).try_for_each(|_| p.beeld(BEELD))?;
+                    opname(p)
+                };
+                // het land ligt vanaf 1,2 seconde stil; op 1,18 tekent de studio het nog
+                let geland = vlieg(p, true, Wereld::Studio, 59)?;
+                let kaart = eindbeeld(p)?;
+                let vertrek = vlieg(p, false, Wereld::Kaart, 16)?;
+                let land = [860, 100, 1400, 940];
+                assert!(anders(&begin, &kaart, land, 40) > 1000, "hij begint in de studio");
+                for (naam, beeld) in [("heen", &geland), ("terug", &vertrek)] {
+                    let n = anders(beeld, &kaart, land, 40);
+                    println!("podium {podium}, {naam}: {n} van de punten anders");
+                    assert!(n < 500, "podium {podium}, {naam}: het land verspringt, {n}");
+                }
+                Ok(())
+            });
+        }
+    }
 }

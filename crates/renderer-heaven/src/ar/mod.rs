@@ -10,7 +10,7 @@
 //! 1. [`Ar::open`] één keer, met de map van het Studiopakket.
 //! 2. [`Ar::teken`] elk beeld, nadat de [`Beeldklok`] een stap deed. Per [`Uitzicht`] komt er een [`Studiobeeld`] terug als
 //!    er iets van de studio te zien is. Teken elk beeld dat terugkomt: tekst en vormen gaan er maar één keer in mee.
-//! 3. Zet het met [`Studiobeeld::op_het_scherm`] onderop, of bij een overvloeier met [`Studiobeeld::als_laag`] over de Kaart.
+//! 3. Leg het met [`Studiobeeld::zet_in`] in het [`Frame`], na de Kaart en onder de Graphics.
 //!
 //! Wat er staat en beweegt is een rekensom zonder videokaart ([`set`] geeft een [`opzet`]); alleen dit bestand maakt er
 //! tekeningen voor de engine van.
@@ -42,7 +42,7 @@ use gedeeld::ar::{LEDWAND_PX, Trackingmelding, Trackingstand};
 use gedeeld::camera::Camerapunt;
 use gedeeld::kaart::Wereld;
 use gedeeld::{GenummerdeStand, Uitzendmodus};
-use glam::{Mat4, Vec3, Vec4, vec2};
+use glam::{Mat4, Vec2, Vec3, Vec4, vec2};
 use heaven_asset::{Fill, ImageId, Rect, Stroke};
 use heaven_gpu::Gpu;
 use heaven_render::{Base, Canvas, Frame, MeshId, Plane, Renderer, Scene, ShaderId, Unlit};
@@ -99,26 +99,27 @@ pub struct Studiobeeld {
     /// Wat er vooraf getekend moet worden, in deze volgorde.
     pub canvassen: Vec<Canvas>,
     pub canvasscenes: HashMap<ImageId, Scene>,
+    maat: [u32; 2],
+    /// Bij de sprong ligt de Kaart eronder.
+    doorzichtig: bool,
 }
 
 impl Studiobeeld {
-    /// Zet de studio onderop in dit beeld.
-    pub fn op_het_scherm(self, frame: &mut Frame) {
+    /// Zet de studio in het beeld, over wat er al in `frame` staat. Vult zij het hele beeld, dan komt zij in de plaats van
+    /// wat eronder ligt. Vloeit zij over, of vliegt het land van of naar de Kaart, dan gaat zij eerst naar `doek`: een eigen
+    /// canvas van dit beeld, met dezelfde maat. Meng de streken van het beeld als licht.
+    pub fn zet_in(self, frame: &mut Frame, doek: ImageId, dekking: f32) {
         frame.canvases.extend(self.canvassen);
         frame.canvas_scenes.extend(self.canvasscenes);
-        frame.base = Base::Unlit(self.scene);
-    }
-
-    /// Tekent de studio in `doel`, een canvas zo groot als het beeld. Geeft de streek die haar met deze dekking over een
-    /// beeld van `maat` pixels legt, gemengd als licht.
-    pub fn als_laag(self, doel: ImageId, maat: [u32; 2], dekking: f32, frame: &mut Frame) -> Stroke {
-        frame.canvases.extend(self.canvassen);
-        frame.canvas_scenes.extend(self.canvasscenes);
-        frame.canvases.push(Canvas { image: doel, strokes: Vec::new() });
-        frame.canvas_scenes.insert(doel, self.scene);
-        let heel = |b: f32, h: f32| Rect::new(vec2(0.0, 0.0), vec2(b, h));
-        let fill = Fill::Image { image: doel, part: heel(1.0, 1.0), ink: [1.0, 1.0, 1.0, dekking] };
-        Stroke::Card { rect: heel(maat[0] as f32, maat[1] as f32), radii: [0.0; 4], fill, border: None }
+        if dekking >= 1.0 && !self.doorzichtig {
+            frame.base = Base::Unlit(self.scene);
+            return;
+        }
+        frame.canvases.push(Canvas { image: doek, strokes: Vec::new() });
+        frame.canvas_scenes.insert(doek, self.scene);
+        let rect = Rect::new(Vec2::ZERO, vec2(self.maat[0] as f32, self.maat[1] as f32));
+        let fill = Fill::Image { image: doek, part: Rect::new(Vec2::ZERO, Vec2::ONE), ink: [1.0, 1.0, 1.0, dekking] };
+        frame.words.push(Stroke::Card { rect, radii: [0.0; 4], fill, border: None });
     }
 }
 
@@ -660,7 +661,8 @@ impl Ar {
         draws.extend(o.dingen.iter().filter_map(|d| self.ding(d, &kop, beelden[2], doelen, false)));
         // zonder studiobeeld is alles bij de sprong doorzichtig: daar ligt de Kaart onder
         let clear = if o.scherven.is_some() { [0.0; 4] } else { net::licht(LEEG).extend(1.0).to_array() };
-        Studiobeeld { scene: Scene { camera: o.kijk.projectie(verhouding), clear, draws }, canvassen, canvasscenes }
+        let scene = Scene { camera: o.kijk.projectie(verhouding), clear, draws };
+        Studiobeeld { scene, canvassen, canvasscenes, maat, doorzichtig: o.scherven.is_some() }
     }
 
     /// Eén ding als tekening. `None` als zijn beeld er niet is.
