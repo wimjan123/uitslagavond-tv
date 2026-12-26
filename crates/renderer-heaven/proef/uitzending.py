@@ -1,6 +1,6 @@
 """Speel een korte uitzending: een echte server op een eigen poort, de Ether en het Voorbeeld zonder venster.
 
-    python3 proef/uitzending.py SERVER RENDERER UITMAP tk|ps [--zaal MAP] [--studio MAP]
+    python3 proef/uitzending.py SERVER RENDERER UITMAP tk|ps|rust [--zaal MAP] [--studio MAP]
 
 Van elk moment komen er beelden van beide Monitors in UITMAP, met de tijd per beeld van de Ether en wat de programma's
 in rust gebruiken in rapport.json. De gegevens zijn verzonnen (cijfers/repetitie-ps-2027).
@@ -45,6 +45,9 @@ TK = [
     ("golf", [{"soort": "ZetStoelkleuren", "kleuren": ["#d4202c"] * 75 + ["#0a2cca"] * 75}], 2.5, [0.3, 0.7, 2]),
     ("uit-beeld", [{"soort": "UitBeeld"}], 1.5, [0.2, 1.0]),
 ]
+# Vanuit stilstand: dan staat de videokaart op een lage klok
+RUST = [(f"knip-na-rust-{i}", [{"soort": "KiesStandpunt", "letter": "AD"[i % 2], "knip": True}], 6.0, [0.1, 1])
+        for i in range(1, 7)]
 PS = [
     ("kaart", [{"soort": "ZetKaartKlaar", "standpunt": "kaart-NL", "kaartbeeld": {"modus": "GrootstePartij"}},
                overgang("Overvloeien"), TOON], 3.0, [0.2, 0.5, 2.5]),
@@ -61,6 +64,11 @@ AR = [
 def processortijd(pid):
     velden = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     return (int(velden[11]) + int(velden[12])) / os.sysconf("SC_CLK_TCK")
+
+
+def videokaart(wat):
+    vraag = ["nvidia-smi", f"--query-gpu={wat}", "--format=csv,noheader,nounits"]
+    return subprocess.run(vraag, capture_output=True, text=True).stdout.strip()
 
 
 def draden(pid):
@@ -95,7 +103,7 @@ def main():
     p.add_argument("server", type=Path)
     p.add_argument("renderer", type=Path)
     p.add_argument("uitmap", type=Path)
-    p.add_argument("modus", choices=["tk", "ps"])
+    p.add_argument("modus", choices=["tk", "ps", "rust"])
     p.add_argument("--zaal", type=Path)
     p.add_argument("--studio", type=Path)
     o = p.parse_args()
@@ -174,9 +182,11 @@ def main():
         regel = tijdenlog.read_text().splitlines()[-2]
         nul = time.monotonic() - float(regel.split()[0]) / 1000
 
-        momenten = TK if o.modus == "tk" else PS + (AR if o.studio else [])
+        momenten = {"tk": TK, "rust": RUST, "ps": PS + (AR if o.studio else [])}[o.modus]
         vakken = {}
+        rapport["klok_vooraf_mhz"] = []
         for naam, opdrachten, duur, beelden in momenten:
+            rapport["klok_vooraf_mhz"].append(videokaart("clocks.sm"))
             begin = time.monotonic()
             for x in opdrachten:
                 opdracht(x)
@@ -192,8 +202,7 @@ def main():
         kaart = []
         for _ in range(10):
             time.sleep(0.5)
-            kaart.append(subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
-                                        capture_output=True, text=True).stdout.strip())
+            kaart.append(videokaart("utilization.gpu"))
         duur = time.monotonic() - begin
         na = [processortijd(r.pid) for r in (ether, voorbeeld)]
         vakken["rust"] = (begin - nul, begin + duur - nul)
