@@ -126,6 +126,8 @@ pub struct Verloop {
     pub blijft: f32,
     /// Het Voorbeeld toont meteen het eind.
     pub meteen: bool,
+    /// Het land is onderweg naar de Kaart of terug: dan staat het niet ook nog op het glas.
+    pub vliegt: bool,
 }
 
 impl Podium {
@@ -547,7 +549,8 @@ impl Podium {
         for ((s, plek), e) in self.opstelling.stukken.iter().zip(&nu).zip(&self.stukken) {
             if let Ok((mut t, mut z)) = delen.get_mut(*e) {
                 let op = deel(s.na);
-                z.set_if_neq(zichtbaar(op > 0.0));
+                let weg = v.vliegt && matches!(s.soort, Soort::Land(..));
+                z.set_if_neq(zichtbaar(op > 0.0 && !weg));
                 t.set_if_neq(s.op(*plek, op));
             }
         }

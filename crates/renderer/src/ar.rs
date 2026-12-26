@@ -1656,7 +1656,7 @@ fn werk_ar_bij(
                 set.podium.bouw(&mut commands, meshes, materialen, &mut bestanden, &beelden, stand, &ar, (&bron.podium.indeling, bron.podium.versie));
             }
             let eigen_ledwand = stand.studio.as_ref().is_some_and(|s| s.ledwand_aan) && led.as_ref().is_some_and(|l| !l.getoond.is_empty());
-            let v = Verloop { tijd: set.tijd, dt, omhoog, inhoud, blijft: blijft(0.0, 0.25), meteen: set.bron == Bron::Klaar };
+            let v = Verloop { tijd: set.tijd, dt, omhoog, inhoud, blijft: blijft(0.0, 0.25), meteen: set.bron == Bron::Klaar, vliegt: sprong.is_some() };
             set.podium.beweeg(&mut delen, materialen, &bron.podium.indeling, eigen_ledwand, &v);
         } else {
             set.podium.verberg(&mut delen);
