@@ -136,7 +136,7 @@ pub(crate) fn sleutel(p: &Zaalprofiel, cam: &Camera, nabij: f32, persoon: f32) -
         .or_else(|| l.and_then(|v| v.laag_achter).filter(|[d, _]| plek.y > 0. && achter > *d))
         .map_or_else(|| l.map_or(r.plafond, |v| v.plafond_y), |[_, y]| y);
     plek.z = plek.z.min(max);
-    let licht = 7000. * nabij * (1. - 0.7 * persoon);
+    let licht = 3000. * nabij * (1. - 0.3 * persoon);
     Some(spot(plek, (doel - plek).normalize_or(Vec3::NEG_Z), Vec3::new(1., 0.95, 0.88) * licht / (4. * PI), 0.75, 0.6))
 }
 
