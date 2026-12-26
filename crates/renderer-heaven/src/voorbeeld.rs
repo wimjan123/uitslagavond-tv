@@ -44,6 +44,12 @@ const KWALITEIT: u8 = 82;
 const DRUK: Duration = Duration::from_secs(2);
 const RUST_KIJKT: Duration = Duration::from_millis(100);
 
+/// Zo lang na het laatste nieuws van de server beweegt ook de achtergrond nog vloeiend. Daarna gaat wat eindeloos draait
+/// (de zee, de Glasplaten) nog [`KALM_PER_S`] keer per seconde verder: elk beeld is weer een JPEG. Animaties, camera's en
+/// video blijven op volle snelheid.
+const KALM_NA: Duration = Duration::from_secs(5);
+const KALM_PER_S: f64 = 12.0;
+
 /// Tekent en verstuurt tot het programma stopt.
 pub fn draai(i: &Instelling, tempo: f64) -> Result<()> {
     let mut v = Voorbeeld::open(i)?;
@@ -166,7 +172,7 @@ impl Voorbeeld {
         if kant.uit.kaart().1.readbacks.available() < hier.len() {
             return Ok(true);
         }
-        let uitzendtijd = uitzendtijd(&self.ontvangst, nu);
+        let uitzendtijd = self.rust.uitzendtijd(uitzendtijd(&self.ontvangst, nu), nu);
         let tijdstip = |n: usize| Tijdstip { klok: &self.klok, uitzendtijd, punt: punten[n] };
         let Kant { uit, zaal, middelen } = kant;
         let mut uitzichten = Vec::new();
@@ -216,6 +222,7 @@ impl Voorbeeld {
 
 /// Wanneer er gerekend moet worden: elk beeld zolang er iets beweegt, en anders bijna nooit.
 struct Rust {
+    nieuws: Instant,
     druk_tot: Instant,
     volgende: Instant,
     punten: [Option<Camerapunt>; 3],
@@ -223,7 +230,7 @@ struct Rust {
 
 impl Rust {
     fn nieuw(nu: Instant) -> Self {
-        Self { druk_tot: nu + DRUK, volgende: nu, punten: [None; 3] }
+        Self { nieuws: nu, druk_tot: nu + DRUK, volgende: nu, punten: [None; 3] }
     }
 
     fn druk(&mut self, nu: Instant) {
@@ -233,6 +240,7 @@ impl Rust {
     /// `anders`: er kwam iets nieuws binnen. Geeft of de beelden nu uitgerekend moeten worden.
     fn kijk(&mut self, nu: Instant, anders: bool, punten: [Option<Camerapunt>; 3]) -> bool {
         if std::mem::replace(&mut self.punten, punten) != punten || anders {
+            self.nieuws = nu;
             self.druk(nu);
         }
         if nu >= self.druk_tot && nu < self.volgende {
@@ -240,6 +248,12 @@ impl Rust {
         }
         self.volgende = nu + RUST_KIJKT;
         true
+    }
+
+    /// De tijd voor wat eindeloos beweegt.
+    fn uitzendtijd(&self, echt: f64, nu: Instant) -> f64 {
+        let kalm = nu.saturating_duration_since(self.nieuws) >= KALM_NA;
+        if kalm { (echt * KALM_PER_S).floor() / KALM_PER_S } else { echt }
     }
 }
 
@@ -412,6 +426,20 @@ mod tests {
         assert!(beurten(&mut r, 5000) <= 10);
         assert!(r.kijk(op(6001), true, geen));
         assert_eq!(beurten(&mut r, 6010), 60);
+    }
+
+    #[test]
+    fn de_achtergrond_gaat_pas_rustiger_lopen_als_er_een_tijd_niets_kwam() {
+        let begin = Instant::now();
+        let mut r = Rust::nieuw(begin);
+        let anders = |r: &Rust, na: Duration| {
+            let tijden: Vec<_> = (0..60).map(|i| r.uitzendtijd(1000.0 + f64::from(i) / 60.0, begin + na)).collect();
+            tijden.windows(2).filter(|w| w[0] != w[1]).count()
+        };
+        assert_eq!(anders(&r, Duration::ZERO), 59);
+        assert!(anders(&r, KALM_NA) <= 12);
+        r.kijk(begin + KALM_NA, true, [None; 3]);
+        assert_eq!(anders(&r, KALM_NA), 59);
     }
 
     #[test]

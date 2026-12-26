@@ -63,6 +63,15 @@ def processortijd(pid):
     return (int(velden[11]) + int(velden[12])) / os.sysconf("SC_CLK_TCK")
 
 
+def draden(pid):
+    uit = {}
+    for draad in Path(f"/proc/{pid}/task").iterdir():
+        naam, velden = draad.joinpath("stat").read_text().split("(", 1)[1].rsplit(")", 1)
+        velden = velden.split()
+        uit[f"{naam}-{draad.name}"] = (int(velden[11]) + int(velden[12])) / os.sysconf("SC_CLK_TCK")
+    return uit
+
+
 def verdeel(ms):
     ms = sorted(ms)
     rang = lambda q: ms[min(len(ms) - 1, int(len(ms) * q))]
@@ -177,7 +186,8 @@ def main():
                     (o.uitmap / f"{naam}-{t}-{monitor}.jpg").write_bytes(vraag(f"/api/zaalbeeld?monitor={monitor}"))
             time.sleep(max(0, begin + duur - time.monotonic()))
             vakken[naam] = (begin - nul, time.monotonic() - nul)
-        time.sleep(3.5)
+        time.sleep(6)
+        eerst = draden(voorbeeld.pid)
         voor, begin = [processortijd(r.pid) for r in (ether, voorbeeld)], time.monotonic()
         kaart = []
         for _ in range(10):
@@ -190,6 +200,8 @@ def main():
         rapport["processor_in_rust_procent"] = {
             n: round(100 * (b - a) / duur, 1) for n, a, b in zip(["ether", "voorbeeld"], voor, na)}
         rapport["videokaart_hele_pc_procent"] = kaart
+        dan = {n.rsplit("-", 1)[0]: round(100 * (t - eerst.get(n, 0)) / duur, 1) for n, t in draden(voorbeeld.pid).items()}
+        rapport["voorbeeld_per_draad_procent"] = {n: p for n, p in dan.items() if p >= 0.5}
         apps = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
                               capture_output=True, text=True).stdout.splitlines()
         rapport["videogeheugen_mb"] = {
