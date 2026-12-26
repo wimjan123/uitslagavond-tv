@@ -43,6 +43,8 @@ struct Zaal : ILook
         }
         s.color = lerp(basis, dot(basis, float3(0.2126,0.7152,0.0722)), grijs);
         s.glow = straling * dim;
+        // Een bies onder het zitvlak vangt alleen het licht van de Zaal.
+        if (bekleding > 0) s.glow *= smoothstep(0.19, 0.29, spot.at.z - spot.origin.z);
         // Een verzonken spot straalt vooral naar beneden. Bij strijklicht is alleen de rand zichtbaar.
         if (spotlens > 0 && spot.near)
             s.glow *= lerp(0.008, 1.0, smoothstep(0.12, 0.65, -spot.view.z));
