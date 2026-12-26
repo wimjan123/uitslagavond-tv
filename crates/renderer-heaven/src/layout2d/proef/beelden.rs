@@ -77,7 +77,7 @@ fn beweging_in_beeld() {
         }
         let mut b = Beeldbuis::ether();
         b.volg(&stand, 0.0);
-        for t in [0.15, 0.4, 0.8] {
+        for t in [0.05, 0.15, 0.4, 0.8] {
             let streken = b.op(t);
             bewaar(&format!("beweging-{naam}-{t:.2}s"), &streken, &b.kast);
         }
