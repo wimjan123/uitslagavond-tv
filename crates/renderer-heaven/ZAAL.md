@@ -1,14 +1,15 @@
 # Beeldproef van de Zaal
 
-De proef tekent de 3D-laag van de Tweede Kamer op 1920 × 1080. De uitslagen en de Persoonskaart zijn proefgegevens.
-De 2D-laag, foto, HDMI en het venster komen later. Het pakket van de Eerste Kamer ontbrak. De tests gebruiken daar
-het proefprofiel met 75 Stoelen, ook voor de volgorde over de U-boog. Het echte beeld daarvan is nog onbekend.
+**Niet vrijgeven.** De eerste tijdproef en de beeldproef halen de grenzen nog niet. Bij de herstelronde
+zijn de Zalen van de Tweede Kamer en Eerste Kamer op 1920 × 1080 bekeken. De tijdproef is niet herhaald.
+De uitslagen en Persoonskaart zijn proefgegevens. De 2D-laag, foto, HDMI en het venster komen later.
 
 ## Van Stand naar beeld
 
 * Open één `app::Uitgang` per uitvoer met `Uitgang::open(map, maat, methode)`. Dit levert ook de vaste `Zaal`.
-  De 191 lichtbronnen worden 138 lampen. Brede vlakken met een begrensde bundel bestaan uit meerdere spots.
-  Naburige gelijkgerichte spots met gelijke kleur delen een lamp. De bundeling en breedte zijn benaderingen.
+  De 191 lichtbronnen van de Tweede Kamer worden 147 lampen. In de Eerste Kamer worden het er 127 uit 99 bronnen.
+  Brede vlakken met een begrensde bundel bestaan uit meerdere spots.
+  Naburige gelijkgerichte spots met gelijke kleur delen buiten de rij langs de wand een lamp. De bundeling en breedte zijn benaderingen.
 * Geef elke uitgang één `Beeldklok`. Roep voor elk beeld eenmaal `stap` aan, bij een opname met 20 ms.
   Geef elke nieuwe Stand aan `zaal::Volging::volg(profiel, stand, rol, &klok)`.
   Voor de server doet `volging::Ontvangst::ontvang(volger, profiel, rol, &klok)` dit. De camerabuffer volgt
@@ -51,8 +52,11 @@ do
 done
 ```
 
-De bron bevat de vlakke Zaalexport (`zaal.glb`), het profiel (`zaal.json`) en `licht.json`. Voor de hier geteste
-export zonder eigen profiel is `--profiel zaal/tweede-kamer.json` meegegeven. De omzetter controleert de 150 namen.
+De bron bevat de vlakke Zaalexport (`zaal.glb`), het profiel (`zaal.json`) en `licht.json`. Voor de Tweede Kamer
+zonder eigen profiel is `--profiel zaal/tweede-kamer.json` meegegeven. De omzetter controleert de namen van alle
+Stoelen en bepaalt voor elke Stoel met een wapen het scherpstelpunt uit de vorm. Pak bestaande exporten opnieuw in.
+Gebruik voor de Eerste Kamer het eigen profiel, met 75 Stoelen. Neem daarvoor de reeksen `A`, `kleurgolf`,
+`opbouw`, `rit`, `knip`, `persoon` en `coalitie` op. In deze Zaal staat 38 in het middenpad.
 De engine comprimeert de vormen en texturen. Er is geen vooraf berekende belichting. Bouw en meet op een gedeelde
 machine volgens de lokale afspraken, met exclusieve toegang tot de GPU tijdens het tekenen.
 
@@ -79,7 +83,86 @@ zijn voor het kijken. De tijdproef schrijft geen beeldbestanden en gebruikt stee
   de totale kleursprong blijft. Dit meet het midden van de rugleuning. Naden en randen vragen afzonderlijke
   inspectie. De 5% is een meetdefinitie, geen norm voor goedkeuring.
 
-## Uitkomst op 26 december 2026
+## Herstelronde
+
+We hebben de twee echte Zalen opnieuw ingepakt. De kleuren, de camera en de animaties gebruiken dezelfde
+Stand en dezelfde stappen van 20 ms. Dit zijn gerichte beeldproeven met de eigen ruisonderdrukking van de
+engine. De tijdgrenzen zijn in deze ronde niet opnieuw getoetst.
+
+### Tweede Kamer
+
+Per rij vergelijken we dezelfde uitsnede vóór en na het herstel. Helderheid is het gemiddelde van de drie
+sRGB-kanalen op de schaal 0 tot 255. Een telling of een percentiel beschrijft alleen de genoemde uitsnede.
+
+| Beeld | Meting | Eerst | Nu |
+| --- | --- | ---: | ---: |
+| Rit 197 naar 198 | Gemiddeld absoluut verschil over het hele beeld | 19,41 | 4,10 |
+| Rit 198 naar 260 | Helderheid midden van de Stoelen | 119 naar 81 | 121 naar 116 |
+| Rit 430 t/m 580 | Pixels boven 185 links in 16 opnamen om de tien beelden | 19.881 | 0 |
+| Persoonskaart 100 | Horizontale contraststappen boven 15 rond het wapen | 37 | 1.621 |
+| Knip 50 t/m 75 | Pixels boven 180 onder het balkon per beeld | 22,46 | 0 |
+| Knip 25 naar 40 | Helderheid hele beeld | 84,94 naar 77,02 | 85,37 naar 77,35 |
+| Kleurgolf 125 | Deel van het beeld onder 16 | 49,93% | 41,38% |
+| Opbouw 100 | Van de laatste 90 Stoelen onder 16 naast het wapen | 90 | 8 |
+| Persoonskaart 24 | Helderheid hout | 181 | 138 |
+| Persoonskaart 100 | Mediane helderheid opdruk | 212 | 106 |
+| Knip 70 | Pixels boven 100 op de wapenlaag | 451 | 648 |
+| Kleurgolf 125 | 99,9e percentiel van het zwakste kanaal rond witte wapens | 128 | 206 |
+| Opbouw 100 | Onderste kwartiel van de helderheid onder de Stoelen | 27 | 8 |
+| Kleurgolf 125 | Rode pixels onder de bies, rood boven 45 en meer dan tweemaal groen | 16 | 2 |
+| Kleurgolf 125 | 98e percentiel op de zuil | 72 | 32 |
+| Knip 75 | Helderheid in de lichtplek op de wand | 51 | 30 |
+| Coalitie 125 | 97e percentiel boven en onder in 76 | 204 en 131 | 215 en 214 |
+
+* De Schil blijft licht weerkaatsen wanneer de camera erbuiten komt. Het studioverloop vangt de passage
+  door het plafond op. De witte vlek verdween al bij herstel van de lichtweg. Messing is als oorzaak
+  niet aangetoond. De zuil liep door het plafond. De omzetter snijdt driehoeken nu op de grens.
+* Met bijna uitgeschakelde spots onder de tribune mat dezelfde plek op de wand 12. Met de afzonderlijke
+  spots blijft de wand verlicht en verdelen de lichtplekken zich gelijkmatiger. De wand blijft korrelig.
+* Het profiel blijft de lampen dimmen. De lege Stoelen houden hun wachtkleur. Het Opbouwlicht versterkt
+  de kleur van het tapijt en laat de schaduw staan. Die gloed is daardoor zwakker in de donkerste hoeken.
+  Op de bies zijn nog enkele gekleurde punten te zien.
+* De werkelijke positie van het wapen bepaalt de scherpstelling. Het wapen mengt met het leer volgens
+  de dekking van de textuur en wordt dichtbij een donkere afdruk. De afzonderlijke tellingen bevatten
+  ook de invloed van de nieuwe lichtsterkte en scherpte.
+
+### Eerste Kamer
+
+De proef omvat de 75 Stoelen, de groene banken, de galerij en de meerderheid van 38. De lijn liet eerst
+252 van 252 pixels tussen de cijfers boven 185 uitkomen, nu zijn het er nul. Beide cijfers blijven vrij
+van de tafel. Bij de rit schakelde een Stoel achter de camera het studioverloop uit. In de bovenste
+160 rijen tussen kolom 480 en 1440 ging de helderheid bij beeld 296 naar 297 van 104,36 naar 27,60.
+Na het herstel gaat ze van 29,25 naar 27,60.
+
+### Open punten
+
+* De eerste beelden na de knip missen detail in beide Zalen. De camera loopt 40 ms achter, hooguit
+  twee beelden bij 50 Hz. Zelfs beeld 27 heeft in de Tweede Kamer nog een helderheid van 81,06.
+  De engine voert bij de knip zelf een extra trace uit en begint daarna opnieuw met de geschiedenis van
+  het zichtbare beeld. Voorbereiden vraagt een afzonderlijke geschiedenis per camera die zonder presentatie
+  kan worden bijgewerkt en bij de knip direct kan worden gekozen. Ook moet de nieuwe camera op tijd bekend zijn.
+* In de Eerste Kamer hangen lampen ver onder het plafond. Ze verdwijnen bij het passeren van de Schil
+  midden in beeld. Het gemiddelde absolute verschil tussen beelden 317 en 318 is 9,64.
+  Geleidelijk gebruik van `Frame.fades` bracht dit op 5,38 en gaf zichtbare stippen op het glas. Die proef is
+  afgewezen. Hier is een vloeiende overgang nodig die het camerabeeld met en zonder de lamp mengt,
+  terwijl de lichtberekening in beide gevallen gelijk blijft.
+* Het herstel van de verlichting en de wapens verandert de meetwaarden op de rugleuningen. Onderstaande
+  vergelijking gebruikt dezelfde meetvlakken en drempel van 5%. De bijdrage van elke wijziging afzonderlijk
+  aan de toename van de restkleur is onbekend. Herhaal deze proef na de wijziging van de beeldgeschiedenis
+  in de engine. Controleer dan ook de kalibratie van de Partijkleuren.
+
+| Kleurgolf | Gemiddelde absolute kanaalfout | P95 | Max | Stoelen met restkleur | Maximaal aantal beelden | Verschil in rust |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tweede Kamer vóór herstel | 3,08 | 8 | 11 | 14 van 150 | 2 | 0,346 |
+| Tweede Kamer na herstel | 5,81 | 17 | 22 | 42 van 150 | 12 | 0,356 |
+| Eerste Kamer | 4,81 | 13,5 | 23 | 5 van 75 | 5 | 0,329 |
+
+De langste nasleep zit bij Stoelindex 43 in de Tweede Kamer en index 44 in de Eerste Kamer.
+Bij de eerste zijn bij de wissel van rood naar oranje rode stippen langs de naad te zien.
+De meetwaarde is een projectie op de kleurverandering. Ook een langzame verandering in het licht
+kan daarin meetellen.
+
+## Eerste meting op 26 december 2026, vóór de herstelronde
 
 **Niet vrijgeven voor de volgende fase.** De kleur van de vorige verdeling blijft bij DLSS Ray Reconstruction te
 lang zichtbaar. De eigen ruisonderdrukking van de engine beperkt dit, maar de naden en randen blijven onrustig.
