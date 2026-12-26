@@ -26,7 +26,8 @@ struct Scherm {
     gpu: Gpu,
     r: Renderer,
     m: Kaartmiddelen,
-    doek: ImageId,
+    /// Pas als er iets over moet vloeien of onscherp is.
+    doek: Option<ImageId>,
     letters: Letterkast,
     /// Hoeveel geheugen er in gebruik was zonder de Kaart, in bytes.
     zonder: u64,
@@ -43,8 +44,14 @@ impl Scherm {
         r.draw(&mut gpu, &Frame { base: Base::Clear(ONDER), ..Default::default() })?;
         let zonder = gpu.memory();
         let m = Kaartmiddelen::laad(&mut r, &gpu)?;
-        let doek = r.canvas(&gpu, MAAT)?;
-        Ok(Self { gpu, r, m, doek, letters, zonder })
+        Ok(Self { gpu, r, m, doek: None, letters, zonder })
+    }
+
+    fn doek(&mut self) -> Result<ImageId> {
+        if self.doek.is_none() {
+            self.doek = Some(self.r.canvas(&self.gpu, MAAT)?);
+        }
+        Ok(self.doek.unwrap())
     }
 
     fn beeld(&mut self, frame: &Frame, naam: &str) -> Result<RgbImage> {
@@ -55,14 +62,19 @@ impl Scherm {
     }
 
     /// De Kaart van de proef over een egale kleur.
-    fn frame(&mut self, p: &Proef, onscherp_px: f32) -> Frame {
+    fn frame(&mut self, p: &Proef, onscherp_px: f32) -> Result<Frame> {
         let mut f = Frame { base: Base::Clear(ONDER), blending: Blending::Light, ..Default::default() };
-        p.kaart.teken(&self.m, &mut self.letters, MAAT, onscherp_px).zet_in(&mut f, self.doek);
-        f
+        let uit = p.kaart.teken(&self.m, &mut self.letters, MAAT, onscherp_px);
+        if uit.vraagt_doek() {
+            uit.zet_in(&mut f, Some(self.doek()?));
+        } else {
+            uit.zet_in(&mut f, None);
+        }
+        Ok(f)
     }
 
     fn toon(&mut self, p: &Proef, naam: &str) -> Result<RgbImage> {
-        let f = self.frame(p, 0.0);
+        let f = self.frame(p, 0.0)?;
         self.beeld(&f, naam)
     }
 
@@ -204,17 +216,18 @@ fn de_overvloeier_springt_nergens_en_zaal_donker_maakt_de_kaart_onscherp() -> Re
     let direct = s.toon(&p, "overgang-direct.png")?;
     // hetzelfde beeld via het doek is op de pixel gelijk: aan het eind van de overvloeier springt er niets
     let heel = Rect::new(glam::Vec2::ZERO, glam::vec2(1920.0, 1080.0));
-    let mut f = s.frame(&p, 0.0);
+    let mut f = s.frame(&p, 0.0)?;
+    let doek = s.doek()?;
     let Base::Unlit(scene) = std::mem::replace(&mut f.base, Base::Clear(ONDER)) else { panic!("geen losse scène") };
-    f.canvases.push(heaven_render::Canvas { image: s.doek, strokes: vec![] });
-    f.canvas_scenes.insert(s.doek, scene);
-    f.words.push(Stroke::Card { rect: heel, radii: [0.0; 4], fill: Fill::image(s.doek), border: None });
+    f.canvases.push(heaven_render::Canvas { image: doek, strokes: vec![] });
+    f.canvas_scenes.insert(doek, scene);
+    f.words.push(Stroke::Card { rect: heel, radii: [0.0; 4], fill: Fill::image(doek), border: None });
     let via_doek = s.beeld(&f, "overgang-via-doek.png")?;
     let grootste = direct.iter().zip(via_doek.iter()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
     assert!(grootste <= 1, "het doek verschilt {grootste}");
 
     // onscherp: even licht als geheel, maar zonder scherpe randen
-    let f = s.frame(&p, 40.0);
+    let f = s.frame(&p, 40.0)?;
     let vaag = s.beeld(&f, "kaart-onscherp.png")?;
     let gemiddeld = |b: &RgbImage| b.iter().map(|&c| f32::from(c)).sum::<f32>() / b.len() as f32;
     assert!((gemiddeld(&vaag) - gemiddeld(&direct)).abs() < 3.0);
@@ -245,7 +258,7 @@ fn de_videowand_toont_de_kaart_de_zetelbalk_en_de_meerderheid() -> Result<()> {
         }
         let moment = Moment { klok: &klok, uitzendtijd: 0.0, breedte: 1920, beelden: &beelden, glasplaten: None, opbouw: None };
         let mut f = Frame { blending: Blending::Light, ..Default::default() };
-        wand.zet_in(&mut f, &s.m, &mut s.letters, &moment, MAAT, s.doek);
+        wand.zet_in(&mut f, &s.m, &mut s.letters, &moment, MAAT, None);
         s.beeld(&f, naam)
     };
     let nl = bekijk(&mut s, &stand, NEDERLAND, "videowand-kaart-nederland.png")?;
@@ -266,53 +279,77 @@ fn de_videowand_toont_de_kaart_de_zetelbalk_en_de_meerderheid() -> Result<()> {
     s.sluit()
 }
 
-/// Het hele rondje op uitzendtempo: de tijd op de videokaart volgens de engine zelf, en het extra geheugen. Met
-/// `UITSLAGAVOND_KAARTRIT` slaat hij elk vierde beeld op.
+/// Het hele rondje op uitzendtempo: de tijd op de videokaart volgens de engine zelf, en het extra geheugen. Eerst zonder
+/// doek, en dan onscherp via het doek.
 #[test]
 #[ignore = "heeft een videokaart nodig"]
 fn een_rit_blijft_binnen_de_tijd_en_het_geheugen() -> Result<()> {
     let mut s = Scherm::open()?;
-    let uit = std::env::var_os("UITSLAGAVOND_KAARTRIT").map(PathBuf::from);
-    let stand = kaart::repetitie();
     let (nl, ut) = (kaartpunt(NEDERLAND, 0), kaartpunt("kaart-PV26", 0));
-    let mut p = Proef::nieuw(Rol::Ether, &stand, nl);
-    let (mut gpu_ms, mut cpu_ms) = (Vec::new(), Vec::new());
-    for i in 250..770 {
-        let begin = std::time::Instant::now();
+    let mut p = Proef::nieuw(Rol::Ether, &kaart::repetitie(), nl);
+    let mut fouten = Vec::new();
+    for (naam, onscherp_px, beelden) in [("de rit", 0.0, 250..770), ("onscherp", 40.0, 300..400)] {
+        let (mut gpu_ms, mut cpu_ms) = (Vec::new(), Vec::new());
+        let mut passen = std::collections::BTreeMap::<_, Vec<f32>>::new();
+        for (nr, i) in beelden.enumerate() {
+            let begin = std::time::Instant::now();
+            p.camera(kaart::rit(i, nl, ut));
+            p.stappen(1);
+            let f = s.frame(&p, onscherp_px)?;
+            cpu_ms.push(begin.elapsed().as_secs_f32() * 1000.0);
+            let (_, tijden) = s.r.draw(&mut s.gpu, &f)?;
+            // de engine meldt de tijden een paar beelden later
+            if nr >= 10 {
+                gpu_ms.push(tijden.iter().map(|t| t.ms).sum::<f32>());
+                tijden.iter().for_each(|t| passen.entry(t.name).or_default().push(t.ms));
+            }
+        }
+        let deel = |v: &mut Vec<f32>, d: f32| {
+            v.sort_by(f32::total_cmp);
+            v[((v.len() - 1) as f32 * d) as usize]
+        };
+        let [p50, p99, max] = [0.5, 0.99, 1.0].map(|d| deel(&mut gpu_ms, d));
+        println!("{naam}: videokaart p50 {p50:.2} p99 {p99:.2} max {max:.2} ms, processor p99 {:.2} ms", deel(&mut cpu_ms, 0.99));
+        for (pas, v) in &mut passen {
+            println!("  {pas}: p50 {:.2} ms", deel(v, 0.5));
+        }
+        let extra = (s.gpu.memory() as f64 - s.zonder as f64) / 1e6;
+        println!("  extra geheugen {extra:.1} MB");
+        if p99 >= 3.0 {
+            fouten.push(format!("{naam}: {p99:.2} ms"));
+        }
+        if extra >= 80.0 {
+            fouten.push(format!("{naam}: {extra:.1} MB"));
+        }
+    }
+    for (naam, _, bytes) in s.gpu.holds().into_iter().filter(|h| h.2 > 1_000_000) {
+        println!("  {naam}: {:.1} MB", bytes as f64 / 1e6);
+    }
+    s.sluit()?;
+    assert!(fouten.is_empty(), "over de grens: {fouten:?}");
+    Ok(())
+}
+
+/// Elk zestiende beeld van de rit, om na te kijken. Slaat alleen op met `UITSLAGAVOND_BEWIJS`.
+#[test]
+#[ignore = "heeft een videokaart nodig"]
+fn de_beelden_van_de_rit() -> Result<()> {
+    let mut s = Scherm::open()?;
+    let stand = kaart::repetitie();
+    let mut leeg = stand.clone();
+    leeg.cijfers.sets.clear();
+    let (nl, ut) = (kaartpunt(NEDERLAND, 0), kaartpunt("kaart-PV26", 0));
+    let mut p = Proef::nieuw(Rol::Ether, &leeg, nl);
+    for i in 0..770 {
+        if i == 25 {
+            p.volg(&stand);
+        }
         p.camera(kaart::rit(i, nl, ut));
         p.stappen(1);
-        // de laatste beelden via het doek, zoals bij een overvloeier
-        let f = s.frame(&p, if i >= 750 { 40.0 } else { 0.0 });
-        cpu_ms.push(begin.elapsed().as_secs_f32() * 1000.0);
-        let (_, tijden) = s.r.draw(&mut s.gpu, &f)?;
-        if i >= 260 {
-            gpu_ms.push(tijden.iter().map(|t| t.ms).sum::<f32>());
-        }
-        if let Some(map) = uit.as_ref().filter(|_| i % 4 == 0) {
-            std::fs::create_dir_all(map)?;
-            als_beeld(s.r.read(&mut s.gpu)?).save(map.join(format!("{i:04}.png")))?;
+        if i % 16 == 0 {
+            s.toon(&p, &format!("rit-{i:04}.png"))?;
         }
     }
-    let deel = |v: &mut Vec<f32>, d: f32| {
-        v.sort_by(f32::total_cmp);
-        v[((v.len() - 1) as f32 * d) as usize]
-    };
-    let doek = gpu_ms.split_off(490);
-    println!(
-        "videokaart: p50 {:.2} p99 {:.2} max {:.2} ms",
-        deel(&mut gpu_ms, 0.5),
-        deel(&mut gpu_ms, 0.99),
-        deel(&mut gpu_ms, 1.0)
-    );
-    println!("via het doek, onscherp: hoogste {:.2} ms", deel(&mut doek.clone(), 1.0));
-    println!("processor: p50 {:.2} p99 {:.2} ms", deel(&mut cpu_ms, 0.5), deel(&mut cpu_ms, 0.99));
-    for (naam, _, bytes) in s.gpu.holds().into_iter().filter(|h| h.2 > 500_000) {
-        println!("{naam}: {:.1} MB", bytes as f64 / 1e6);
-    }
-    let extra = (s.gpu.memory() as f64 - s.zonder as f64) / 1e6;
-    println!("extra geheugen: {extra:.1} MB");
-    assert!(deel(&mut gpu_ms, 0.99) < 3.0, "te traag");
-    assert!(extra < 80.0, "te veel geheugen: {extra:.1} MB");
     s.sluit()
 }
 
@@ -337,7 +374,7 @@ fn de_echte_zaal_vloeit_over_in_de_kaart() -> Result<()> {
     let mut opname = |p: &mut Proef, uit: &mut crate::app::Uitgang, naam: &str| -> Result<RgbImage> {
         let mut b = volging.beeld(&zaal, a, MAAT, &p.klok);
         b.frame.blending = Blending::Light;
-        p.kaart.teken(&m, &mut p.letters, MAAT, 0.0).zet_in(&mut b.frame, doek);
+        p.kaart.teken(&m, &mut p.letters, MAAT, 0.0).zet_in(&mut b.frame, Some(doek));
         if matches!(b.frame.base, Base::Unlit(_)) {
             uit.ander_beeld(&b.frame)?;
         } else {

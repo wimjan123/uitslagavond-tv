@@ -142,16 +142,22 @@ impl Kaart {
 }
 
 impl Kaartuitvoer {
+    /// Of dit beeld een doek nodig heeft: bij een overvloeier, en achter Zaal donker. Een doek kost 12 MB op 1080p; maak het
+    /// bij het begin van de overvloeier en geef het daarna terug.
+    pub fn vraagt_doek(&self) -> bool {
+        self.dekking > 0.0 && (self.dekking < 1.0 || self.onscherp > 0.0)
+    }
+
     /// Zet de Kaart in het beeld, over wat er al in `frame` staat. Vult zij het hele beeld, dan komt zij in de plaats van
     /// de Zaal. Vloeit zij over of is zij onscherp, dan gaat zij eerst naar `doek`: een eigen canvas van dit beeld, met
-    /// dezelfde maat. Daar mag in dit beeld verder niets op komen.
-    pub fn zet_in(self, frame: &mut Frame, doek: ImageId) {
+    /// dezelfde maat, waar in dit beeld verder niets op komt. Alleen dan is het nodig ([`Kaartuitvoer::vraagt_doek`]);
+    /// ontbreekt het toch, dan staat de Kaart er meteen scherp en helemaal.
+    pub fn zet_in(self, frame: &mut Frame, doek: Option<ImageId>) {
+        let vraagt_doek = self.vraagt_doek();
         if self.dekking <= 0.0 {
             return;
         }
-        if self.dekking >= 1.0 && self.onscherp <= 0.0 {
-            frame.base = Base::Unlit(self.scene);
-        } else {
+        if let Some(doek) = doek.filter(|_| vraagt_doek) {
             let rect = Rect::new(Vec2::ZERO, Vec2::new(self.maat[0] as f32, self.maat[1] as f32));
             frame.canvases.push(Canvas { image: doek, strokes: Vec::new() });
             frame.canvas_scenes.insert(doek, self.scene);
@@ -168,6 +174,8 @@ impl Kaartuitvoer {
                     Fill::Image { image: doek, part: Rect::new(Vec2::ZERO, Vec2::ONE), ink: [1.0, 1.0, 1.0, self.dekking] };
                 Stroke::Card { rect, radii: [0.0; 4], fill, border: None }
             });
+        } else {
+            frame.base = Base::Unlit(self.scene);
         }
         frame.words.extend(self.streken);
     }
