@@ -24,7 +24,7 @@ WORTEL = Path(__file__).resolve().parents[3]
 KAMER = {"d66": 26, "vvd": 22, "pro": 20, "pvv": 26, "cda": 18, "ja21": 9, "fvd": 7, "bbb": 4, "sp": 3, "denk": 3,
          "pvdd": 3, "sgp": 3, "cu": 3, "50plus": 2, "volt": 1}
 TITEL = {"sjabloon": "Titelkaart", "kop": "Voorbeeldgegevens", "regel": "Een proef"}
-VERDELING = {"sjabloon": "Zetelverdeling", "set": "proef"}
+VERDELING = {"sjabloon": "Zetelverdeling", "set": "proef", "namen": True, "zetels": True}
 
 
 def klaar(graphic):
@@ -133,13 +133,19 @@ def main():
         zetels = {k: v for k, v in KAMER.items() if k in bekend}
         (invoer / "90-proef.json").write_text(json.dumps({"sets": [
             {"id": "proef", "soort": "uitslag", "label": "Voorbeeldgegevens", "zetels": zetels}]}))
-        start("server", [o.server, "--adres", adres, "--map", werk / "data", "--dashboard", werk, "--invoer", invoer,
-                         "--zonder-open-data", *zaal, *studio])
-        for _ in range(100):
-            with contextlib.suppress(OSError):
-                if json.loads(vraag("/api/stand"))["stand"]["cijfers"]["sets"]:
-                    break
-            time.sleep(0.1)
+        serveropties = [o.server, "--adres", adres, "--map", werk / "data", "--dashboard", werk, "--invoer", invoer,
+                         "--zonder-open-data", *zaal, *studio]
+        server = start("server", serveropties)
+
+        def wacht_op_server():
+            for _ in range(100):
+                with contextlib.suppress(OSError):
+                    if json.loads(vraag("/api/stand"))["stand"]["cijfers"]["sets"]:
+                        return
+                time.sleep(0.1)
+            raise SystemExit("de server start niet; zie server.log")
+
+        wacht_op_server()
         if o.modus == "ps":
             opdracht({"soort": "ZetUitzendmodus", "modus": "ProvincialeStaten"})
             zaal = []  # het zaalpakket is van de Tweede Kamer
@@ -189,6 +195,20 @@ def main():
         rapport["videogeheugen_mb"] = {
             n: next((int(a.split(",")[1]) for a in apps if a.split(",")[0] == str(r.pid)), None)
             for n, r in (("ether", ether), ("voorbeeld", voorbeeld))}
+        # de server valt om en start opnieuw: de Renderers houden hun beeld vast en verbinden vanzelf
+        begin = time.monotonic()
+        server.kill()
+        server.wait()
+        time.sleep(1.5)
+        start("server-herstart", serveropties)
+        wacht_op_server()
+        time.sleep(2.5)
+        opdracht(klaar(TITEL | {"regel": "Na de herstart"}))
+        opdracht(TOON)
+        time.sleep(2)
+        for monitor in ["ether", "voorbeeld"]:
+            (o.uitmap / f"herstart-{monitor}.jpg").write_bytes(vraag(f"/api/zaalbeeld?monitor={monitor}"))
+        vakken["herstart"] = (begin - nul, time.monotonic() - nul)
         ether.send_signal(signal.SIGTERM)
         ether.wait()
         for naam, (van, tot) in vakken.items():
