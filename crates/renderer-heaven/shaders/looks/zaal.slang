@@ -25,7 +25,7 @@ struct Zaal : ILook
     float dim; // 1
     float4 lijn; // 0 0 0 0
     float3 accent; // 0 0 0
-    float2 cijfer; // 0 0
+    float3 cijfer; // 0 0 1
     float4 treden; // 0 1 0 0
     float3 opbouw; // 0 0 0
     float3 titel; // 0 0 0
@@ -69,11 +69,12 @@ struct Zaal : ILook
                 {
                     float t = saturate(dot(p-lijn.xy,aslijn) / dot(aslijn,aslijn));
                     float d = length(p - lijn.xy - t*aslijn);
-                    s.glow += accent * (1-smoothstep(0.04,0.1,d) + 0.12*(1-smoothstep(0,0.9,d)));
+                    float ruimte = getal.given() ? smoothstep(0.86, 1.05, length(p-cijfer.xy)/cijfer.z) : 1;
+                    s.glow += ruimte * accent * (1-smoothstep(0.04,0.1,d) + 0.12*(1-smoothstep(0,0.9,d)));
                     if (getal.given())
                     {
-                        float2 maat = float2(3.9,-1.95);
-                        float2 uv = (p-cijfer)/maat + 0.5;
+                        float2 maat = float2(3.9,-1.95)*cijfer.z;
+                        float2 uv = (p-cijfer.xy)/maat + 0.5;
                         if (all(uv > 0) && all(uv < 1)) s.glow += accent * getal.sample(uv,dx/maat,dy/maat).r;
                     }
                 }

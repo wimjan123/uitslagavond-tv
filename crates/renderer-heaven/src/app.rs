@@ -131,7 +131,19 @@ impl Uitgang {
                 m.textures.insert("voeten".into(), "voeten".into());
                 if let Some(plek) = p.meerderheidsgetal {
                     m.textures.insert("getal".into(), "/getal".into());
-                    m.values.insert("cijfer".into(), assen(plek).truncate().to_array().to_vec());
+                    // In een middenpad staan de cijfers tussen twee tafels op de lijn.
+                    // Reserveer daar ruimte naar rato van de afstand tot het beginpunt.
+                    let mut midden = assen(plek).truncate();
+                    let mut schaal = 1.;
+                    if let [a, .., b] = p.meerderheidslijn.as_slice() {
+                        let van = assen(*a).truncate();
+                        let naar = assen(*b).truncate();
+                        if (midden - van).dot(midden - naar) < 0. {
+                            schaal = (midden.distance(van) / 1.65).min(1.);
+                            midden += (midden - van) * (1. - schaal) * 0.75;
+                        }
+                    }
+                    m.values.insert("cijfer".into(), midden.extend(schaal).to_array().to_vec());
                 }
                 if let Some(t) = &p.vloertreden {
                     m.values.insert("treden".into(), vec![t.vanaf, t.diepte, t.hoogte, t.aantal as f32]);
