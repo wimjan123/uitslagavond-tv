@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/gedeeld", "crates/server", "crates/renderer", "crates/tracking"]
+# eigen werkruimte, zolang heaven-engine niet openbaar is
+exclude = ["crates/renderer-heaven"]
 
 [workspace.package]
 version = "0.1.0"

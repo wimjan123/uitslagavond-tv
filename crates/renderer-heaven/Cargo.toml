@@ -1,0 +1,31 @@
+[package]
+name = "renderer-heaven"
+description = "De Renderer op heaven-engine: van Stand en tijd naar beeld, als gewone gegevens"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Een eigen werkruimte: heaven-engine is nog niet openbaar, dus de werkruimte in de wortel moet
+# zonder deze crate bouwen.
+[workspace]
+
+[dependencies]
+gedeeld = { path = "../gedeeld" }
+heaven-asset = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
+# dezelfde versie als in heaven-engine
+glam = "0.34"
+bytemuck = { version = "1", features = ["derive"] }
+# logo's, foto's en de vrijstaande portretten
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"
+
+[profile.dev]
+opt-level = 1
+debug = false
+
+[profile.dev.package."*"]
+opt-level = 3
