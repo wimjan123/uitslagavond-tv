@@ -28,7 +28,7 @@ pub type Beelden = HashMap<String, Beeld>;
 
 /// Hoe een tekst eruitziet.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Letter {
+pub(crate) struct Letter {
     pub nummer: FontId,
     pub grootte: f32,
     pub inkt: Ink,
@@ -53,11 +53,11 @@ impl Letter {
 /// Een rij teksten op één basislijn.
 pub(super) type Stukken<'s> = &'s [(&'s str, Letter)];
 
-pub(super) fn inkt(k: Kleur, dekking: f32) -> Ink {
+pub(crate) fn inkt(k: Kleur, dekking: f32) -> Ink {
     [f32::from(k.r) / 255.0, f32::from(k.g) / 255.0, f32::from(k.b) / 255.0, dekking]
 }
 
-pub(super) fn met_dekking(k: Ink, dekking: f32) -> Ink {
+pub(crate) fn met_dekking(k: Ink, dekking: f32) -> Ink {
     [k[0], k[1], k[2], dekking]
 }
 
@@ -69,7 +69,7 @@ pub(super) fn deel(procent: u8) -> f32 {
 pub(super) const WIT: Ink = [1.0; 4];
 
 /// Een vak op `x`, `y` van `breed` bij `hoog`.
-pub(super) fn vak(x: f32, y: f32, breed: f32, hoog: f32) -> Rect {
+pub(crate) fn vak(x: f32, y: f32, breed: f32, hoog: f32) -> Rect {
     Rect::new(vec2(x, y), vec2(x + breed, y + hoog))
 }
 
@@ -82,7 +82,7 @@ pub(super) fn plaats(ruimte: f32, maat: f32, uitlijning: Uitlijning) -> f32 {
     }
 }
 
-pub(super) struct Vel<'a> {
+pub(crate) struct Vel<'a> {
     kast: &'a mut Letterkast,
     beelden: &'a Beelden,
     pub glasplaten: Option<PassId>,
@@ -253,7 +253,7 @@ impl<'a> Vel<'a> {
 
 /// Van het 1080p-ontwerp naar een beeld dat `schaal` keer zo groot is. Randen, regels en verschuivingen komen op hele
 /// pixels, zodat lijnen en letters scherp blijven, ook als een Blok beweegt.
-pub(super) fn op_pixels(streken: &mut [Stroke], schaal: f32) {
+pub(crate) fn op_pixels(streken: &mut [Stroke], schaal: f32) {
     let rond = |v: Vec2| (v * schaal).round();
     let vak = |r: &mut Rect| *r = Rect::new(rond(r.low), rond(r.high));
     for s in streken {

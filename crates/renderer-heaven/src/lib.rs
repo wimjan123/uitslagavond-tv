@@ -2,7 +2,9 @@
 //! [`zaal`] maakt het 3D-beeld en [`layout2d`] de streken. Alleen [`app`] gebruikt de GPU.
 
 pub mod app;
+pub mod ar;
 pub mod camera;
+pub mod kaart;
 pub mod kleurgolf;
 pub mod klok;
 pub mod layout2d;

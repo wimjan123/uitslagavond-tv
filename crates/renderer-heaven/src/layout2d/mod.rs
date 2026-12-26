@@ -21,7 +21,7 @@ mod laag;
 mod letters;
 mod stemming;
 mod strook;
-mod vel;
+pub(crate) mod vel;
 mod vrijstaand;
 mod zetelbalk;
 
@@ -41,6 +41,7 @@ use laag::{Fase, Overgang, Vertoning};
 use strook::{Meeloop, Strooktijd};
 use vel::{Vel, op_pixels, vak};
 
+pub(crate) use blokken::leesbaar_op;
 pub use bestanden::{Bestand, OnbekendBestand, lees_bestand, nodige_bestanden};
 pub use glasplaten::{Glas, Plaat};
 pub use laag::{Laag, OnbekendSjabloon, Wens, Wereldbeeld, wens_van};
