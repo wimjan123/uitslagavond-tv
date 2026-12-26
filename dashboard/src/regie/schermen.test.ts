@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { Preset } from "../typen/Preset";
 import type { Studio } from "../typen/Studio";
 import { schermVanPad, toetsWerktIn, zichtbareSchermen } from "./schermen.ts";
 
@@ -32,4 +33,12 @@ test("AR is er alleen in Provinciale Staten met een studio, en kent dezelfde toe
   assert.deepEqual(namen({ uitzendmodus: "TweedeKamer", studio }), ["uitzending", "redactie", "voorbereiden"]);
   assert.equal(toetsWerktIn("ar", "WisselVolledig"), true);
   assert.equal(toetsWerktIn("ar", { soort: "Standpunt", toets: "A", knip: false }), false);
+});
+
+test("een cijfertoets werkt alleen voor een favoriet die op dat scherm staat", () => {
+  const presets = [{ nummer: 4, graphic: { sjabloon: "Zetelverdeling" } }, { nummer: 5, ar: { soort: "Kabinet" } }] as unknown as Preset[];
+  const werkt = (scherm: Parameters<typeof toetsWerktIn>[0]) => [4, 5].map((nummer) => toetsWerktIn(scherm, { soort: "Preset", nummer }, presets));
+  assert.deepEqual(werkt("ar"), [false, true]);
+  assert.deepEqual(werkt("uitzending"), [true, false]);
+  assert.deepEqual(werkt("voorbereiden"), [true, true]);
 });

@@ -98,6 +98,11 @@ export function statusVan(p: Preset, s: Stand): PresetStatus {
   };
 }
 
+/** Favorieten staan op het scherm waar ze bij horen: beelden in de studio op AR, al het andere op Uitzending. */
+export function hoortBij(kant: "uitzending" | "ar", p: Preset): boolean {
+  return !!p.ar === (kant === "ar");
+}
+
 export function filterPresets(lijst: Preset[], groep: Groep | null, opTablet: boolean): Preset[] {
   return lijst.filter((p) => (groep === null || groepVanPreset(p) === groep) && (!opTablet || p.op_tablet));
 }
