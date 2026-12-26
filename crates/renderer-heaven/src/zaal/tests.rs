@@ -124,6 +124,9 @@ fn u_boog_en_labels_delen_dezelfde_opbouw() {
     let t = &klok(1. + o.opbouw.begin(0) + o.opbouw.lengte(0) * 0.4);
     assert_eq!(o.opbouw.stappen[0], s.stoelkleuren[p.stoelvolgorde[0]]);
     let b = v.beeld(&z, punt(&p), MAAT, t);
+    let wacht = b.stoelen[p.stoelvolgorde[74]];
+    assert_eq!(wacht.kleur, lineair(p.materialen.opbouwkleur.unwrap_or(p.materialen.basiskleur)));
+    assert!(wacht.straling.length() > 0.);
     assert_eq!(b.vloer.voeten.len(), 38);
     assert!(b.vloer.opbouw.length() > 0.);
     s.kleurovergang.vorm = Overgangsvorm::Golf;

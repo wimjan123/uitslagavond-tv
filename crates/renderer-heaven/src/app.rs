@@ -89,6 +89,32 @@ pub struct Uitgang {
     licht: Option<[f32; 3]>,
 }
 
+// In een middenpad staan de cijfers tussen twee tafels op de lijn.
+// Reserveer daar ruimte naar rato van de afstand tot het beginpunt.
+fn plaats_getal(plek: [f32; 3], lijn: &[[f32; 3]]) -> Vec3 {
+    let mut midden = assen(plek).truncate();
+    let mut schaal = 1.;
+    if let [a, .., b] = lijn {
+        let van = assen(*a).truncate();
+        let naar = assen(*b).truncate();
+        if (midden - van).dot(midden - naar) < 0. {
+            schaal = (midden.distance(van) / 1.65).min(1.);
+            midden += (midden - van) * (1. - schaal) * 0.75;
+        }
+    }
+    midden.extend(schaal)
+}
+
+#[test]
+fn getal_past_in_het_middenpad_en_blijft_voor_de_boog_op_ware_grootte() {
+    let lijn = [[0., 0., 3.3], [0., 0., -3.1]];
+    let plek = plaats_getal([0., 0., 2.4], &lijn);
+    assert!(plek.y - plek.z > -2.7 && plek.y + plek.z < -1.4);
+    let p = gedeeld::zaalprofiel::standaard();
+    let plek = p.meerderheidsgetal.unwrap();
+    assert_eq!(plaats_getal(plek, &p.meerderheidslijn), assen(plek).with_z(1.));
+}
+
 const MASKER: usize = 512;
 fn voetlicht(voeten: &[Vec2]) -> Vec<u8> {
     let mut px = vec![0u8; MASKER * MASKER * 4];
@@ -132,19 +158,8 @@ impl Uitgang {
                 m.textures.insert("voeten".into(), "voeten".into());
                 if let Some(plek) = p.meerderheidsgetal {
                     m.textures.insert("getal".into(), "/getal".into());
-                    // In een middenpad staan de cijfers tussen twee tafels op de lijn.
-                    // Reserveer daar ruimte naar rato van de afstand tot het beginpunt.
-                    let mut midden = assen(plek).truncate();
-                    let mut schaal = 1.;
-                    if let [a, .., b] = p.meerderheidslijn.as_slice() {
-                        let van = assen(*a).truncate();
-                        let naar = assen(*b).truncate();
-                        if (midden - van).dot(midden - naar) < 0. {
-                            schaal = (midden.distance(van) / 1.65).min(1.);
-                            midden += (midden - van) * (1. - schaal) * 0.75;
-                        }
-                    }
-                    m.values.insert("cijfer".into(), midden.extend(schaal).to_array().to_vec());
+                    let cijfer = plaats_getal(plek, &p.meerderheidslijn);
+                    m.values.insert("cijfer".into(), cijfer.to_array().to_vec());
                 }
                 if let Some(t) = &p.vloertreden {
                     m.values.insert("treden".into(), vec![t.vanaf, t.diepte, t.hoogte, t.aantal as f32]);
