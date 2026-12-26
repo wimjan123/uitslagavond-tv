@@ -218,7 +218,8 @@ fn teken_tegels(vel: &mut Vel, kanten: [(&Vec<Fractielabel>, u16); 2], l: Letter
     // en of er een naam over twee regels loopt.
     let tegel = ((kolom - 24.0 * (TEGELS_PER_RIJ - 1.0)) / TEGELS_PER_RIJ).floor();
     let ruimte = tegel - 24.0;
-    let met_naam = |f: &&Fractielabel| f.logo.is_none();
+    // ook van een Fractie waarvan het logo nog niet binnen is
+    let met_naam = |f: &&Fractielabel| vel.beeld(f.logo.as_deref()).is_none();
     let namen: Vec<&str> = kanten.iter().flat_map(|(f, _)| f.iter()).filter(met_naam).map(|f| f.kort.as_str()).collect();
     let l = tegelletter(vel, &namen, l, ruimte);
     let regels = if namen.iter().all(|n| vel.breed(n, l) <= ruimte) { 1.0 } else { 2.0 };

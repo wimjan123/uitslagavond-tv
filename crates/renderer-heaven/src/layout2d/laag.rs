@@ -11,6 +11,8 @@
 //! Een [`Laag`] is gewone gegevens: hij onthoudt alleen momenten, en [`super::teken`] rekent daaruit uit hoe alles er op
 //! een ander moment bij staat.
 
+use std::borrow::Cow;
+
 use gedeeld::Stand;
 use gedeeld::cijfers::Cijfers;
 use gedeeld::sjabloon::{Achtergrond, IngevuldBlok, Inhoud, Invulling, Sjabloon, Stijl};
@@ -108,7 +110,7 @@ impl Blokstand {
                     && Overgang::van(&oud, &self.nu) == Overgang::Wisselen
                     && moment < sinds + f64::from(wissel) =>
             {
-                let f = ((moment - sinds) as f32 / wissel).max(0.0);
+                let f = (moment - sinds) as f32 / wissel;
                 if f < 0.5 { (getoond, sinds) } else { (oud, moment - f64::from((1.0 - f) * wissel)) }
             }
             _ => (oud, moment),
@@ -181,14 +183,13 @@ impl Vertoning {
         self.tijden.eruit_klaar(self.blokken.len())
     }
 
-    /// Springt de tijd terug tot voor deze Graphic, dan is wat stond gewoon te zien en wat wegging weg.
     pub fn fase(&self, moment: f64) -> Fase {
         if let Some(weg) = self.weg {
             let t = (moment - weg) as f32;
-            return if (0.0..self.eruit_klaar()).contains(&t) { Fase::Eruit(t) } else { Fase::Weg };
+            return if t < self.eruit_klaar() { Fase::Eruit(t) } else { Fase::Weg };
         }
         match self.begin {
-            Some(begin) if moment >= self.sinds => {
+            Some(begin) => {
                 let t = (moment - begin) as f32;
                 if t < 0.0 {
                     Fase::Wacht
@@ -198,7 +199,7 @@ impl Vertoning {
                     Fase::Staat
                 }
             }
-            _ => Fase::Staat,
+            None => Fase::Staat,
         }
     }
 
@@ -225,7 +226,7 @@ struct Helling {
 
 impl Helling {
     fn op(&self, moment: f64, duur: f32) -> f32 {
-        let stap = ((moment - self.sinds) as f32 / duur).max(0.0);
+        let stap = (moment - self.sinds) as f32 / duur;
         if self.doel > self.van { (self.van + stap).min(self.doel) } else { (self.van - stap).max(self.doel) }
     }
 }
@@ -300,6 +301,7 @@ impl Laag {
         let vul_in = |w: &Wens, sjabloon: &Sjabloon, stijl: &Stijl| {
             sjabloon.vul_in_voor(&w.invulling, w.cijfers.as_ref().unwrap_or(cijfers), stijl, profiel)
         };
+        self.spring_terug(moment);
         let vorig = self.getoond.replace(wens.clone());
         if self.voorbeeld || vorig.is_none() {
             // Het Voorbeeld volgt ook een nieuwe Stijl en nieuwe cijfers bij dezelfde Graphic.
@@ -348,6 +350,39 @@ impl Laag {
         if doel != self.onscherp.doel {
             self.onscherp = Helling { van: self.onscherp.op(moment, ONSCHERP_S), doel, sinds: moment };
         }
+    }
+
+    /// De tijd sprong terug naar `moment`: wat daarna begon, is klaar. Wat kwam staat er, wat wegging is weg en Bijwerken
+    /// is af. [`super::teken`] tekent het ook zonder deze aanroep zo, maar speelt alles nog eens af als de tijd er weer
+    /// langskomt.
+    pub fn spring_terug(&mut self, moment: f64) {
+        self.vertoningen.retain(|v| v.weg.is_none_or(|weg| weg <= moment));
+        for v in &mut self.vertoningen {
+            if v.sinds > moment {
+                (v.sinds, v.begin) = (moment, None);
+            }
+            for blok in &mut v.blokken {
+                blok.vorig.take_if(|(_, sinds)| *sinds > moment);
+            }
+        }
+        if self.onscherp.sinds > moment {
+            self.onscherp = Helling { van: self.onscherp.doel, doel: self.onscherp.doel, sinds: moment };
+        }
+    }
+
+    /// De laag zoals zij op `moment` is: zonder iets dat pas later begint. Alle bewegingen rekenen hierop en zien dus
+    /// nooit een begin in de toekomst.
+    pub(super) fn op(&self, moment: f64) -> Cow<'_, Self> {
+        let later = |v: &Vertoning| {
+            let blokken = v.blokken.iter().filter_map(|b| b.vorig.as_ref()).map(|(_, sinds)| *sinds);
+            blokken.chain(v.weg).chain([v.sinds]).any(|sinds| sinds > moment)
+        };
+        if self.onscherp.sinds <= moment && !self.vertoningen.iter().any(later) {
+            return Cow::Borrowed(self);
+        }
+        let mut laag = self.clone();
+        laag.spring_terug(moment);
+        Cow::Owned(laag)
     }
 
     /// 1 als er een Graphic op Zaal donker staat of komt. Bij een wissel tussen twee van zulke Graphics blijft de Zaal

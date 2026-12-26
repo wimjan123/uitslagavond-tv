@@ -52,7 +52,8 @@ const ONTWERPBREEDTE: f32 = 1920.0;
 /// Eén beeld van de uitzending, en wat er dan is om mee te tekenen.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment<'a> {
-    /// De uitzendtijd in seconden: dezelfde tijd geeft op de Ether en de Reserve hetzelfde beeld.
+    /// De uitzendtijd in seconden: dezelfde tijd geeft op de Ether en de Reserve hetzelfde beeld. Springt hij terug, roep
+    /// dan [`Laag::spring_terug`] aan.
     pub nu: f64,
     /// Hoe breed het beeld is, in pixels.
     pub breedte: u32,
@@ -83,6 +84,7 @@ pub struct Graphicbeeld {
 
 /// Tekent de laag op dit moment.
 pub fn teken(laag: &Laag, letters: &mut Letterkast, moment: &Moment) -> Graphicbeeld {
+    let laag = laag.op(moment.nu);
     let mut vel = Vel::nieuw(letters, moment.beelden, moment.glasplaten);
     for v in &laag.vertoningen {
         teken_vertoning(&mut vel, v, moment, laag.voorbeeld);
@@ -177,7 +179,7 @@ fn teken_vertoning(vel: &mut Vel, v: &Vertoning, m: &Moment, voorbeeld: bool) {
             puls: groot,
             // in Staat loopt de tijd van Erin door: de kolommen groeien langer dan de Blokken
             groei: match (v.begin, v.weg) {
-                (Some(begin), None) if m.nu >= v.sinds => (m.nu - begin) as f32 / v.tijden.rek,
+                (Some(begin), None) => (m.nu - begin) as f32 / v.tijden.rek,
                 _ => f32::INFINITY,
             },
             strook,

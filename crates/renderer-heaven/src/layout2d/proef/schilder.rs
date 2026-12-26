@@ -1,11 +1,11 @@
 //! Een klein schilderprogramma op de processor, alleen voor de proeven: vlakken, verlopen, beelden, letters en groepen,
 //! gemengd als licht zoals de Renderer dat doet.
 
-use glam::{Affine2, Vec2, vec2};
+use glam::{Affine2, Vec2, Vec4, vec2};
 use heaven_asset::{Clip, Fill, Fonts, Ink, Rect, Stroke};
 use image::{Rgb, RgbImage};
 
-use super::super::Letterkast;
+use super::super::{Glas, Letterkast};
 use super::gegevens::PORTRET;
 
 fn licht(c: f32) -> f32 {
@@ -121,11 +121,33 @@ impl Doek {
                         self.stip(at.x as i32 + x, at.y as i32 + y, *ink, d, g);
                     }
                 }
-                Stroke::Own { rect, .. } => self.vlak(*rect, [0.0; 4], g, |_, _| [0.5, 0.7, 1.0, 0.08]),
+                Stroke::Own { rect, data, .. } => {
+                    let glas: Glas = bytemuck::pod_read_unaligned(data);
+                    self.vlak(*rect, [0.0; 4], g, |p, _| platen(&glas, (p - rect.middle()) / rect.size()));
+                }
                 s => panic!("onverwachte streek: {s:?}"),
             }
         }
     }
+}
+
+/// De Glasplaten zonder onscherpte: een vulling met de glans en een rand, waar de straal van het oog een plaat raakt.
+/// `uv` loopt van -0,5 tot 0,5.
+fn platen(glas: &Glas, uv: Vec2) -> Ink {
+    let straal = (uv * vec2(glas.maat[2], glas.maat[3])).extend(1500.0);
+    let bij = |v: [f32; 4]| straal.dot(Vec4::from(v).truncate());
+    let mut dekking = 0.0;
+    for p in &glas.platen {
+        let t = p.normaal[3] / bij(p.normaal);
+        let op_plaat = vec2(p.u_as[3] + t * bij(p.u_as), p.v_as[3] + t * bij(p.v_as));
+        let buiten = (op_plaat.abs() - vec2(p.maat_waas_glans[0], p.maat_waas_glans[1])).max_element();
+        if t > 0.0 && buiten < 0.0 {
+            let a = if buiten > -3.0 { 0.6 } else { 0.05 + p.maat_waas_glans[3] };
+            dekking += a * (1.0 - dekking);
+        }
+    }
+    let [r, g, b, _] = glas.kleur.map(|c| f32::from(scherm(c)) / 255.0);
+    [r, g, b, dekking * glas.stand[0]]
 }
 
 fn vulling(fill: &Fill, r: Rect, p: Vec2) -> Ink {

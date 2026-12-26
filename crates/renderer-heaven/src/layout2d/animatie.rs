@@ -119,7 +119,7 @@ impl Toestand {
 
     /// Of het Blok helemaal niet te zien is.
     pub fn onzichtbaar(&self) -> bool {
-        self.dekking <= 0.0 || self.breedte <= 0.0 || self.hoogte <= 0.0 || self.schaal <= 0.0
+        self.dekking <= 0.0 || self.breedte <= 0.0 || self.hoogte.max(self.lijn) <= 0.0 || self.schaal <= 0.0
     }
 }
 
