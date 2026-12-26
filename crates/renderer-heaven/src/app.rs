@@ -14,7 +14,7 @@ use heaven_asset::{
 };
 use heaven_bake::Store;
 use heaven_gpu::Gpu;
-use heaven_render::{Base, Frame, MaterialId, Plane, RenderConfig, Renderer, Settle, ShapeId, Thing};
+use heaven_render::{Base, Frame, MaterialId, Plane, RenderConfig, Renderer, Settle, ShapeId, Thing, Timing};
 use serde::Deserialize;
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Instant};
 
@@ -136,19 +136,37 @@ fn voetlicht(voeten: &[Vec2]) -> Vec<u8> {
 }
 
 impl Uitgang {
-    pub fn open(map: &Path, maat: [u32; 2], methode: Settle) -> Result<(Self, Zaal)> {
+    /// Zonder Zaal: voor Graphics over een kleur of een afbeelding, en voor een andere wereld ([`Self::ander_beeld`]).
+    pub fn zonder_zaal(maat: [u32; 2], methode: Settle) -> Result<Self> {
         let mut gpu = Gpu::new(None)?;
         let config = RenderConfig::new(maat, methode).with_extra_shaders(Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders"));
-        let mut r = Renderer::with_config(&mut gpu, config)?;
+        let mut renderer = Renderer::with_config(&mut gpu, config)?;
+        let voeten = renderer.plane(&gpu, [MASKER as u32; 2], Plane::Rgba8Srgb)?;
+        renderer.name_image("voeten", voeten)?;
+        Ok(Self {
+            pakket_s: 0.,
+            renderer,
+            gpu,
+            bewaard: Default::default(),
+            bekleding: vec![],
+            afwerking: vec![],
+            vorig: vec![],
+            voeten,
+            vloer: Default::default(),
+            licht: None,
+        })
+    }
+
+    pub fn open(map: &Path, maat: [u32; 2], methode: Settle) -> Result<(Self, Zaal)> {
+        let mut uit = Self::zonder_zaal(maat, methode)?;
+        let (r, gpu) = (&mut uit.renderer, &mut uit.gpu);
         let start = Instant::now();
         let p = Zaalprofiel::laad(map)?;
         let pakket = Pakket::lees(map)?;
         let store = Store::new(map);
         for t in &pakket.texturen {
-            r.texture(&mut gpu, t, 4096, || store.texture(t))?;
+            r.texture(gpu, t, 4096, || store.texture(t))?;
         }
-        let voeten = r.plane(&gpu, [MASKER as u32; 2], Plane::Rgba8Srgb)?;
-        r.name_image("voeten", voeten)?;
         let mut standaard = BTreeMap::new();
         let mut afwerking = vec![];
         for (naam, m) in &pakket.materialen {
@@ -193,7 +211,7 @@ impl Uitgang {
                     .iter()
                     .map(|d| standaard.get(&d.material).copied().context("onbekend materiaal"))
                     .collect::<Result<_>>()?;
-                let vorm = r.shape(&mut gpu, &o.vorm, &data, ids)?;
+                let vorm = r.shape(gpu, &o.vorm, &data, ids)?;
                 vormen.insert(o.vorm.clone(), (vorm, mesh));
             }
             let (vorm, mesh) = &vormen[&o.vorm];
@@ -265,21 +283,9 @@ impl Uitgang {
             });
         }
         ensure!(aanwezig.iter().all(|v| *v), "bekleding ontbreekt op een Stoel");
-        Ok((
-            Self {
-                pakket_s: start.elapsed().as_secs_f64(),
-                renderer: r,
-                gpu,
-                bewaard: Default::default(),
-                bekleding,
-                afwerking,
-                vorig: vec![],
-                voeten,
-                vloer: Default::default(),
-                licht: None,
-            },
-            zaal,
-        ))
+        (uit.bekleding, uit.afwerking) = (bekleding, afwerking);
+        uit.pakket_s = start.elapsed().as_secs_f64();
+        Ok((uit, zaal))
     }
 
     fn schilder(&mut self, beeld: &Beeld) -> Result<()> {
@@ -344,23 +350,27 @@ impl Uitgang {
         );
         Ok(())
     }
-    pub fn teken(&mut self, b: &mut Beeld, rust: bool) -> Result<()> {
+    /// De videokaart, voor wat andere delen erop zetten: beelden, lettertypes en shaders.
+    pub fn kaart(&mut self) -> (&mut Gpu, &mut Renderer) {
+        (&mut self.gpu, &mut self.renderer)
+    }
+    /// Geeft de tijden die de videokaart nam voor een eerder beeld, per onderdeel.
+    pub fn teken(&mut self, b: &mut Beeld, rust: bool) -> Result<Vec<Timing>> {
         let maat = self.renderer.size();
         b.frame.base = self.bewaard.kies(maat, rust && !b.frame.cut);
         let trace = matches!(b.frame.base, Base::Trace);
         if trace {
             self.schilder(b)?;
         }
-        self.renderer.draw(&mut self.gpu, &b.frame)?;
+        let (_, tijden) = self.renderer.draw(&mut self.gpu, &b.frame)?;
         if trace {
             self.bewaard.0 = Some(maat);
         }
-        Ok(())
+        Ok(tijden)
     }
-    pub fn ander_beeld(&mut self, frame: &Frame) -> Result<()> {
+    pub fn ander_beeld(&mut self, frame: &Frame) -> Result<Vec<Timing>> {
         ensure!(matches!(frame.base, Base::Clear(_) | Base::Unlit(_)), "gebruik teken voor een Zaal");
-        self.renderer.draw(&mut self.gpu, frame)?;
-        Ok(())
+        Ok(self.renderer.draw(&mut self.gpu, frame)?.1)
     }
     pub fn wacht(&self) {
         self.renderer.wait(&self.gpu);

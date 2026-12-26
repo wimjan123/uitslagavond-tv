@@ -26,7 +26,7 @@ mod vrijstaand;
 mod zetelbalk;
 
 #[cfg(test)]
-mod proef;
+pub(crate) mod proef;
 
 use gedeeld::sjabloon::{IngevuldBlok, Inhoud};
 use glam::{Vec2, vec2};

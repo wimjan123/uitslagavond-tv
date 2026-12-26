@@ -51,6 +51,12 @@ impl Doek {
         Self { maat, pixels: pixels.collect() }
     }
 
+    /// Een doek in één kleur van het scherm.
+    pub fn effen(maat: [u32; 2], kleur: Ink) -> Self {
+        let [r, g, b, _] = kleur.map(licht);
+        Self { maat, pixels: vec![[r, g, b]; (maat[0] * maat[1]) as usize] }
+    }
+
     pub fn beeld(&self) -> RgbImage {
         RgbImage::from_fn(self.maat[0], self.maat[1], |x, y| Rgb(self.pixels[(y * self.maat[0] + x) as usize].map(scherm)))
     }

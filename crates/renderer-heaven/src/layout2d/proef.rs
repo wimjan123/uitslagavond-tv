@@ -3,8 +3,8 @@
 mod beelden;
 mod beweging;
 mod blokken;
-mod gegevens;
-mod schilder;
+pub(crate) mod gegevens;
+pub(crate) mod schilder;
 mod sjablonen;
 mod snelheid;
 

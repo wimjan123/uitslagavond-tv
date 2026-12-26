@@ -13,6 +13,7 @@ use renderer_heaven::{
     app::{Uitgang, pak},
     camera::{assen, projecteer},
     klok::Beeldklok,
+    opname::{Draaiboek, Opname},
     zaal::{Beeld, Volging, Zaal},
 };
 use serde_json::json;
@@ -229,6 +230,32 @@ fn meet(uit: &mut Uitgang, z: &Zaal, proef: &mut Proef, map: &Path, modus: &str,
     Ok(())
 }
 
+/// De Graphics uit een draaiboek ([`Draaiboek`]): alleen het laatste beeld (`stil`) of allemaal (`reeks`).
+fn graphics(modus: &str, boek: &Path, bestanden: &Path, uitmap: &Path, zaal: Option<&Path>) -> Result<()> {
+    let boek: Draaiboek = serde_json::from_slice(&fs::read(boek)?)?;
+    fs::create_dir_all(uitmap)?;
+    ensure!(uitmap.read_dir()?.next().is_none(), "uitvoermap al gebruikt");
+    let mut opname = Opname::open(zaal.map(Into::into), bestanden.into(), MAAT, Settle::Own(Quality::Quality))?;
+    let mut ms = vec![];
+    let bewaar = |opname: &mut Opname, naam: String| -> Result<()> {
+        let rgba = opname.lees()?;
+        Ok(image::save_buffer(uitmap.join(naam), &rgba, MAAT[0], MAAT[1], image::ColorType::Rgba8)?)
+    };
+    opname.speel(&boek, |opname, i, tijden| {
+        ms.extend(tijden.iter().filter(|t| t.name == "words").map(|t| t.ms));
+        if modus == "reeks" { bewaar(opname, format!("{i:04}.png")) } else { Ok(()) }
+    })?;
+    if modus == "stil" {
+        bewaar(&mut opname, "stil.png".into())?;
+    }
+    opname.sluit();
+    ms.sort_by(f32::total_cmp);
+    if let Some(max) = ms.last() {
+        println!("{}", json!({"beelden":ms.len(),"p50_ms_2d":ms[ms.len()/2],"p99_ms_2d":ms[ms.len()*99/100],"max_ms_2d":max}));
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     heaven_asset::configure(App::new("uitslagavond-tv", "Uitslagavond"));
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -251,6 +278,13 @@ fn main() -> Result<()> {
             uit.sluit();
             resultaat
         }
-        _ => bail!("gebruik: renderer-heaven pak MAP | (stil|reeks|meet) MAP PROEF UITMAP"),
+        [soort, modus, boek, bestanden, uitmap, zaal @ ..]
+            if soort == "graphic" && matches!(modus.as_str(), "stil" | "reeks") && zaal.len() <= 1 =>
+        {
+            graphics(modus, Path::new(boek), Path::new(bestanden), Path::new(uitmap), zaal.first().map(Path::new))
+        }
+        _ => bail!(
+            "gebruik: renderer-heaven pak MAP | (stil|reeks|meet) MAP PROEF UITMAP | graphic (stil|reeks) DRAAIBOEK BESTANDEN UITMAP [ZAAL]"
+        ),
     }
 }
