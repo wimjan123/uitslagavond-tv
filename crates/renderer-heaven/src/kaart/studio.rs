@@ -107,16 +107,17 @@ impl Masker {
         for ring in ringen {
             for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
                 let (a, b) = (pixel(*a), pixel(*b));
-                for y in a.y.min(b.y).round() as usize..a.y.max(b.y).round() as usize {
+                let rijen = a.y.min(b.y).round() as usize..a.y.max(b.y).round() as usize;
+                for (y, lijn) in rijen.clone().zip(&mut lijnen[rijen]) {
                     let x = a.x + (b.x - a.x) * (y as f32 + 0.5 - a.y) / (b.y - a.y);
-                    lijnen[y].push(x.round() as usize);
+                    lijn.push(x.round() as usize);
                 }
             }
         }
         let mut masker = GrayImage::new(pixels.x, pixels.y);
         for (rij, sneden) in masker.chunks_mut(pixels.x as usize).zip(&mut lijnen) {
             sneden.sort_unstable();
-            for paar in sneden.chunks_exact(2) {
+            for paar in sneden.as_chunks::<2>().0 {
                 rij[paar[0]..paar[1]].fill(255);
             }
         }

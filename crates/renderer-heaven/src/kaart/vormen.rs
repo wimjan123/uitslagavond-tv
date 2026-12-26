@@ -45,7 +45,7 @@ pub(super) fn lees() -> Vec<Vorm> {
                 normalen: Vec::with_capacity(punten),
                 driehoeken: Vec::with_capacity(hoeken),
             };
-            for p in b.neem(punten * 10).chunks_exact(10) {
+            for p in b.neem(punten * 10).as_chunks::<10>().0 {
                 let i = |k: usize| i16::from_le_bytes([p[k], p[k + 1]]);
                 let n = |k: usize| f32::from(p[k] as i8) / 127.0;
                 let y = if i(4) < VOET { 0.0 } else { DIKTE + f32::from(i(4)) / 1000.0 };
@@ -53,7 +53,7 @@ pub(super) fn lees() -> Vec<Vorm> {
                 v.punten.push([f32::from(i(0)) * EENHEID, y, -f32::from(i(2)) * EENHEID]);
                 v.normalen.push([n(6), n(8), -n(7)]);
             }
-            v.driehoeken.extend(b.neem(hoeken * 2).chunks_exact(2).map(|h| u32::from(u16::from_le_bytes([h[0], h[1]]))));
+            v.driehoeken.extend(b.neem(hoeken * 2).as_chunks().0.iter().map(|h| u32::from(u16::from_le_bytes(*h))));
             v
         })
         .collect()

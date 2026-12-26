@@ -139,7 +139,8 @@ pub(super) fn vul_aan(
     let mut resterend: Vec<_> = Onderdeel::PROVINCIES
         .iter()
         .enumerate()
-        .filter_map(|(i, p)| Some((i, &nieuw.get(p)?.0)).filter(|_| !oud.contains_key(p)))
+        .filter(|(_, p)| !oud.contains_key(p))
+        .filter_map(|(i, p)| Some((i, &nieuw.get(p)?.0)))
         .collect();
     while let Some(&(_, partij)) = resterend.first() {
         if laatste.is_some_and(|vorige| vorige != partij) {

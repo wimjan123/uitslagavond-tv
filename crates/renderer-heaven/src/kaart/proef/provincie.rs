@@ -15,10 +15,6 @@ pub(super) fn zetelbalk(set: &str) -> Graphic {
     Graphic::Zetelbalk { set: set.into(), grootste: None, cijfers: None, restzetel_voetnoot: false, kabinetsteller: false }
 }
 
-pub(super) fn uitslag_per_partij() -> Graphic {
-    Graphic::UitslagPerPartij { set: "ps2027-PV26".into(), grootste: None, cijfers: None, restzetel_voetnoot: false }
-}
-
 fn partij_uitgelicht() -> Graphic {
     Graphic::PartijUitgelicht { set: "ps2027-PV26".into(), partij: "glpvda".into(), cijfers: None, zonder_verloopgrafiek: false }
 }
@@ -73,7 +69,10 @@ fn de_provincie_haar_label_en_de_legenda_staan_vrij_van_elke_graphic() {
         }
         if let Some((_, legenda)) = t.legenda {
             assert!(!legenda.raakt(&label, 0), "{naam}: de legenda raakt het label");
-            assert!(bezet.iter().all(|b| !legenda.raakt(b, 0)), "{naam}: legenda {legenda:?} raakt een Blok");
+            // de server houdt de camera al vrij van de legenda: zij staat precies waar hij haar verwacht
+            assert!(bezet.contains(&legenda), "{naam}: legenda {legenda:?} niet in {bezet:?}");
+            let andere = bezet.iter().filter(|b| **b != legenda);
+            assert!(andere.into_iter().all(|b| !legenda.raakt(b, 0)), "{naam}: legenda {legenda:?} raakt een Blok");
         }
     }
 }

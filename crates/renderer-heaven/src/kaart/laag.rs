@@ -482,8 +482,8 @@ impl Kaart {
             staat.hoogte(p, 1.0, self.lift[i]);
             staat.groeven(p, kleur * GROEF_DONKER, GROEF_DEKKING * self.lift[i] / LIFT);
         }
-        for i in 0..gemeenten().len() {
-            staat.gemeente(i, self.kleur_nu[i]);
+        for (i, kleur) in self.kleur_nu.iter().take(gemeenten().len()).enumerate() {
+            staat.gemeente(i, *kleur);
         }
         let ver = eindkleur(None, true, stijl);
         staat.buren(ver, randkleur(ver, stijl), BUREN_DEKKING * vloei(self.buren), -BUREN_LAGER);

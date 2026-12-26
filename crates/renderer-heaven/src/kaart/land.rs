@@ -246,11 +246,18 @@ mod tests {
         // het bovenvlak staat op 1: de partijkleur komt er precies uit
         assert!(punten.iter().filter(|p| p.vlak & 0xffff < 341).all(|p| p.licht == 1.0));
         // één driehoek hoort bij één vlak
-        assert!(driehoeken.chunks_exact(3).all(|d| d.iter().all(|i| punten[*i as usize].vlak == punten[d[0] as usize].vlak)));
+        assert!(
+            driehoeken
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .all(|d| d.iter().all(|i| punten[*i as usize].vlak == punten[d[0] as usize].vlak))
+        );
         // de groeven liggen boven het land, en komen dus na het land
-        let groef = |d: &[u32]| punten[d[0] as usize].vlak & 0xffff >= 341 && (punten[d[0] as usize].vlak & 0xffff) % 3 == 1;
-        let eerste = driehoeken.chunks_exact(3).position(|d| groef(d) && punten[d[0] as usize].plek[1] > DIKTE).unwrap();
-        assert!(driehoeken.chunks_exact(3).skip(eerste).all(groef));
+        let groef = |d: &[u32; 3]| punten[d[0] as usize].vlak & 0xffff >= 341 && (punten[d[0] as usize].vlak & 0xffff) % 3 == 1;
+        let eerste =
+            driehoeken.as_chunks::<3>().0.iter().position(|d| groef(d) && punten[d[0] as usize].plek[1] > DIKTE).unwrap();
+        assert!(driehoeken.as_chunks::<3>().0.iter().skip(eerste).all(groef));
     }
 
     #[test]
