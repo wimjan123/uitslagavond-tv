@@ -119,9 +119,9 @@ fn overal_onscherp(px: f32, beeldhoek: f32, maat: [u32; 2]) -> Lens {
 
 /// De Zaal legt haar studioverloop over het beeld met de getallen van het scherm; Graphics mengen als licht, en een beeld
 /// mengt maar op één manier. Dit past de dekking aan, zodat een middelgrijs eronder precies even donker wordt en de rest
-/// bijna.
+/// bijna: hooguit 0,02 op de schaal van 0 tot 1.
 fn als_licht(streek: &mut Stroke) {
-    const MIDDEN: f32 = 0.35;
+    const MIDDEN: f32 = 0.5;
     let licht = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
     let Stroke::Card { fill: Fill::Gradient(verloop), .. } = streek else { return };
     for (_, inkt) in &mut verloop.stops {

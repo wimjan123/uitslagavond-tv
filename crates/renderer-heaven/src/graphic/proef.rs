@@ -8,6 +8,7 @@
 //!         cargo test -- --ignored bewijsbeelden
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use gedeeld::sjabloon::*;
@@ -20,7 +21,7 @@ use super::*;
 use crate::layout2d::Glas;
 use crate::layout2d::proef::gegevens::{Proefstand, blokken, elke_graphic, titelkaart, zetelverdeling};
 use crate::layout2d::proef::schilder::Doek;
-use crate::opname::{BEELD, Opname};
+use crate::opname::{BEELD, Draaiboek, Opname, Stap};
 
 const MAAT: [u32; 2] = [1920, 1080];
 const GRIJS: [f32; 4] = [0.30, 0.34, 0.42, 1.0];
@@ -67,11 +68,13 @@ impl Bank {
         image::DynamicImage::ImageRgba8(rgba).to_rgb8()
     }
 
-    /// Het eindbeeld van deze Stand, als elke animatie voorbij is.
+    /// Het eindbeeld van deze Stand, als elke animatie voorbij is. Wat er stond, gaat eerst weg.
     fn eindbeeld(&mut self, stand: &Stand) -> RgbImage {
         let o = self.opname();
-        o.volg(stand).unwrap();
-        o.klok.stap(BEELD * 1500);
+        for s in [&Stand::default(), stand] {
+            o.volg(s).unwrap();
+            o.klok.stap(BEELD * 1500);
+        }
         self.beeld()
     }
 }
@@ -103,7 +106,12 @@ fn eigen(blokken: Vec<Blok>, achtergrond: Achtergrond) -> Stand {
         kleurovergang: None,
     };
     p.doe(Opdracht::ZetSjabloon { sjabloon });
-    p.toon(Graphic::Eigen { id: "eigen-proef".into(), velden: Default::default(), set: None, partij: None, cijfers: None })
+    let eigen = Graphic::Eigen { id: "eigen-proef".into(), velden: Default::default(), set: None, partij: None, cijfers: None };
+    let mut stand = p.toon(eigen);
+    // elke Proefstand telt opnieuw, en met hetzelfde nummer zou dit Bijwerken zijn in plaats van een nieuwe Toon
+    static TOON: AtomicU64 = AtomicU64::new(100);
+    stand.ether.as_mut().unwrap().getoond = TOON.fetch_add(1, Ordering::Relaxed);
+    stand
 }
 
 fn blok(plek: Plek, soort: Bloksoort, kleur: &str, erin: Erin) -> Blok {
@@ -268,11 +276,6 @@ fn een_portret_staat_vrij_en_een_logo_houdt_zijn_kleur() {
     bank.leg("fotos/open-data/k1", &portret);
     let tel = |b: &RgbImage, k: [u8; 3]| b.pixels().filter(|p| (0..3).all(|i| p.0[i].abs_diff(k[i]) <= 3)).count();
 
-    let uitgelicht =
-        Graphic::PartijUitgelicht { set: "tk2025".into(), partij: "d66".into(), cijfers: None, zonder_verloopgrafiek: false };
-    let logo = tel(&bank.eindbeeld(&p.toon(uitgelicht)), [255, 0, 255]);
-    assert!(logo > 2000, "het logo: {logo}");
-
     let persoon = Graphic::Persoonskaart {
         wie: gedeeld::persoonskaart::Wie::Kamerlid { id: "k1".into() },
         regel: String::new(),
@@ -280,8 +283,9 @@ fn een_portret_staat_vrij_en_een_logo_houdt_zijn_kleur() {
         gegevens: None,
     };
     let beeld = bank.eindbeeld(&p.toon(persoon));
-    let (hoofd, wit) = (tel(&beeld, [255, 0, 200]), tel(&beeld, [250, 250, 250]));
-    assert!(hoofd > 10_000 && wit < 500, "het portret: {hoofd}, wat er wit bleef: {wit}");
+    let (logo, hoofd, wit) = (tel(&beeld, [255, 0, 255]), tel(&beeld, [255, 0, 200]), tel(&beeld, [250, 250, 250]));
+    println!("logo {logo}, portret {hoofd}, wit {wit}");
+    assert!(logo > 2000 && hoofd > 10_000 && wit < 500);
 }
 
 fn platen(dekking: u8, vervaag_rechts: u8) -> Stand {
@@ -355,6 +359,28 @@ fn graphics_met_glasplaten_blijven_onder_1_2_ms() {
         alle.push(op(99));
     }
     assert!(alle.iter().all(|p99| *p99 < 1.2), "{alle:?}");
+}
+
+/// Hoe lang een groot beeld de lus die tekent ophoudt; uitpakken en verkleinen gebeurt ernaast.
+#[test]
+#[ignore = "meet tijd: alleen zinvol zonder ander werk"]
+fn een_afbeelding_overnemen_houdt_het_tekenen_nauwelijks_op() {
+    let mut bank = Bank::nieuw();
+    bank.beeld();
+    for (naam, b, h) in [("logo.png", 1024, 512), ("vol.png", 1920, 1080), ("groot.png", 3840, 2160)] {
+        bank.leg(naam, &RgbaImage::from_pixel(b, h, Rgba([20, 40, 90, 255])));
+        let o = bank.opname();
+        o.bestanden.vraag([naam.to_string()]);
+        let mut langste = 0.0f64;
+        while !o.bestanden.beelden.contains_key(naam) {
+            let begin = std::time::Instant::now();
+            o.teken().unwrap();
+            langste = langste.max(begin.elapsed().as_secs_f64() * 1000.0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        println!("{b} bij {h}: langste beeld {langste:.2} ms");
+        assert!(langste < 20.0, "een beeld van de uitzending gemist");
+    }
 }
 
 /// De gemiddelde helderheid, het gemiddelde verschil tussen buren op een regel, en de gemiddelde kleurigheid.
@@ -438,6 +464,10 @@ fn bewijsbeelden() {
             o.teken().unwrap();
         }
         bank.beeld().save(uit.join(format!("{naam}.png"))).unwrap();
+        // hetzelfde in beweging: `renderer-heaven graphic reeks <dit bestand> <bestanden> <uitmap> [zaal]`
+        let stappen = vec![Stap { op_s: 0.0, stand: Stand::default() }, Stap { op_s: 0.1, stand }];
+        let boek = serde_json::to_vec(&Draaiboek { duur_s: 2.0, stappen }).unwrap();
+        std::fs::write(uit.join(format!("{naam}.json")), boek).unwrap();
     }
 }
 
@@ -520,7 +550,7 @@ fn het_studioverloop_ziet_er_als_licht_gemengd_bijna_hetzelfde_uit() {
         for zaal in [0.05, 0.2, 0.35, 0.5, 0.7] {
             let was = zaal * (1.0 - a) + kleur * a;
             let wordt = scherm(licht(zaal) * (1.0 - nieuw) + licht(kleur) * nieuw);
-            assert!((was - wordt).abs() < 0.04, "zaal {zaal}, dekking {a}: {was} en {wordt}");
+            assert!((was - wordt).abs() < 0.02, "zaal {zaal}, dekking {a}: {was} en {wordt}");
         }
     }
 }
