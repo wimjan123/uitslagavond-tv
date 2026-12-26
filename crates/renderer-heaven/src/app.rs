@@ -33,6 +33,7 @@ struct Onderdeel {
     schaal: [f32; 3],
     schil: bool,
     stoel: Option<usize>,
+    wapen: Option<[f32; 3]>,
 }
 impl Pakket {
     fn lees(map: &Path) -> Result<Self> {
@@ -145,7 +146,13 @@ impl Uitgang {
             }
             standaard.insert(naam.clone(), id);
         }
-        let mut zaal = Zaal { profiel: Arc::clone(&p), lampen: licht::bundel(&pakket.lampen), dingen: vec![], schil: vec![] };
+        let mut zaal = Zaal {
+            scherp: p.stoelen.iter().map(|s| assen(s.positie)).collect(),
+            profiel: Arc::clone(&p),
+            lampen: licht::bundel(&pakket.lampen),
+            dingen: vec![],
+            schil: vec![],
+        };
         let mut vormen: BTreeMap<String, (ShapeId, Mesh)> = BTreeMap::new();
         let mut bekleding = vec![];
         let mut aanwezig = vec![false; p.stoelaantal];
@@ -193,6 +200,9 @@ impl Uitgang {
                 Quat::from_xyzw(x, -z, y, w).normalize(),
                 assen(o.positie),
             );
+            if let (Some(i), Some(wapen)) = (o.stoel, o.wapen) {
+                zaal.scherp[i] = place.transform_point3(assen(wapen));
+            }
             let i = zaal.dingen.len();
             if o.schil {
                 zaal.schil.push(i);

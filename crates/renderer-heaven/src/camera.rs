@@ -133,7 +133,7 @@ pub fn projecteer(cam: &Camera, maat: [u32; 2], p: Vec3) -> Option<(Vec2, f32)> 
     (v.y > 0.01).then(|| (half + Vec2::new(v.x, -v.z) * half.x / (v.y * (cam.width * 0.5).tan()), v.y))
 }
 
-pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, hoek: f32, stoel: Option<(usize, f32)>) -> f32 {
+pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, scherp: &[Vec3], hoek: f32, stoel: Option<(usize, f32)>) -> f32 {
     if cam.eye.z >= profiel.schil.plafond_y {
         return 0.;
     }
@@ -143,8 +143,8 @@ pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, hoek: f32, stoel: Op
     }
     let mut midden = vec![];
     let mut doel = None;
-    for (i, s) in profiel.stoelen.iter().enumerate() {
-        let v = cam.turn.inverse() * (assen(s.positie) - Vec3::Z * 0.2 - cam.eye);
+    for (i, s) in scherp.iter().enumerate() {
+        let v = cam.turn.inverse() * (*s - cam.eye);
         if v.y <= 0.3 {
             continue;
         }
@@ -169,7 +169,7 @@ pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, hoek: f32, stoel: Op
         (None, Some(m)) => (m, 0.),
         (None, None) => return 0.,
     };
-    cam.lens = Some(Lens { focus, fstop: (0.25 - 0.11 * persoon) / sterkte });
+    cam.lens = Some(Lens { focus, fstop: (0.25 + 0.15 * persoon) / sterkte });
     sterkte
 }
 
@@ -197,8 +197,8 @@ pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2]) -> Option<S
     let mut stops = vec![];
     let mut rij = |y, a| stops.push((y, [11. / 255., 15. / 255., 26. / 255., a]));
     for (t, a) in [(0., 0.9), (0.24, 0.85), (0.46, 0.72), (0.65, 0.5), (0.81, 0.24), (0.93, 0.07), (1., 0.)] {
-        let dekking = overgang * (1. - crate::kleurgolf::zacht(((t - 0.46) / 0.54).clamp(0.,1.)));
-        rij(t * boven, dekking + (1. - dekking)*sterkte*a)
+        let dekking = overgang * (1. - crate::kleurgolf::zacht(((t - 0.46) / 0.54).clamp(0., 1.)));
+        rij(t * boven, dekking + (1. - dekking) * sterkte * a)
     }
     for (t, a) in [(0., 0.), (0.18, 0.3), (0.45, 0.62), (0.75, 0.8), (1., 0.88)] {
         rij(onder + (1. - onder) * t, a * sterkte)

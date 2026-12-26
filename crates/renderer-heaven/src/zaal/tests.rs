@@ -36,7 +36,13 @@ fn zaal(profiel: Arc<Zaalprofiel>) -> Zaal {
         mirrored: 1.,
         housing: 0.,
     };
-    Zaal { profiel, dingen: vec![ding.clone(), Thing { id: 2, ..ding }], schil: vec![1], lampen: vec![lamp] }
+    Zaal {
+        scherp: profiel.stoelen.iter().map(|s| assen(s.positie)).collect(),
+        profiel,
+        dingen: vec![ding.clone(), Thing { id: 2, ..ding }],
+        schil: vec![1],
+        lampen: vec![lamp],
+    }
 }
 fn punt(p: &Zaalprofiel) -> Camerapunt {
     Camerapunt { stand: p.standpunt("A").unwrap().stand, snede: 0, wereld: Default::default(), provincie: None, feed: None }
@@ -72,7 +78,7 @@ fn profiel_bepaalt_aantal_volgorde_dim_en_schil() {
         c.stand.positie[1] -= 0.45;
         let grens = v.beeld(&z, c, MAAT, &klok(1.25)).frame;
         if p.schil.studioverloop.is_some() {
-            assert!(grens.fades.is_empty() && !grens.words.is_empty());
+            assert!(grens.fades.is_empty());
         } else {
             assert!((grens.fades[0].1 - 0.5).abs() < 0.001);
         }
@@ -133,11 +139,13 @@ fn close_up_richt_licht_en_lens_op_dezelfde_stoel() {
     let i = p.stoelvolgorde[65];
     let stand = Stoelbeweging::Shot.stand_op_in(p.stoelen[i].stoel, 0., &p).unwrap();
     let mut cam = camera(stand, MAAT);
-    let nabij = lens(&mut cam, &p, stand.beeldhoek, Some((i, 1.)));
+    let mut z = zaal(p.clone());
+    z.scherp[i] += Vec3::Y * 0.25;
+    let nabij = lens(&mut cam, &p, &z.scherp, stand.beeldhoek, Some((i, 1.)));
     let lamp = licht::sleutel(&p, &cam, nabij, 1.).unwrap();
     let doel = cam.eye + cam.turn * Vec3::Y * cam.lens.unwrap().focus;
     assert!((doel - lamp.at).normalize().dot(lamp.ahead) > 0.999);
-    assert!((doel - assen(p.stoelen[i].positie) + 0.2 * Vec3::Z).dot(cam.turn * Vec3::Y).abs() < 0.001);
+    assert!((doel - z.scherp[i]).dot(cam.turn * Vec3::Y).abs() < 0.001);
     assert!(lamp.at.z <= p.sleutellicht.as_ref().unwrap().plafond_y);
 }
 

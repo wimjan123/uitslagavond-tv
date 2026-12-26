@@ -21,6 +21,7 @@ pub struct Zaal {
     pub profiel: Arc<Zaalprofiel>,
     pub dingen: Vec<Thing>,
     pub schil: Vec<usize>,
+    pub scherp: Vec<Vec3>,
     pub lampen: Vec<Lamp>,
 }
 
@@ -298,7 +299,7 @@ impl Volging {
         let mut cam = camera(punt.stand, maat);
         let sterkte = self.persoon.op(nu);
         let persoon = self.uitgelicht.filter(|_| sterkte > 0.);
-        let nabij = lens(&mut cam, p, punt.stand.beeldhoek, persoon.map(|v| (v.0, sterkte)));
+        let nabij = lens(&mut cam, p, &z.scherp, punt.stand.beeldhoek, persoon.map(|v| (v.0, sterkte)));
         self.laatste_nabij = nabij;
         let dim = self.dim.op(nu) * (1. - 0.7 * nabij);
         let mut frame = Frame {

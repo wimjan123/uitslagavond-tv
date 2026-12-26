@@ -206,6 +206,14 @@ class Pakket:
         )
         return naam
 
+    def wapen(self, i):
+        # Het profiel geeft de Stoelpositie, het model de werkelijke rugleuning.
+        for deel in self.g["meshes"][i]["primitives"]:
+            if self.g["materials"][deel["material"]]["name"] == self.profiel["materialen"].get("stoelwapen"):
+                p = self.lees(deel["attributes"]["POSITION"])
+                return ((p.min(0) + p.max(0)) / 2).tolist()
+        return None
+
     def onderdelen(self):
         s = self.profiel["schil"]
         stoelen = {
@@ -230,6 +238,7 @@ class Pakket:
                     yield {
                         "vorm": vorm,
                         "schil": deel or naam.startswith(tuple(s.get("naamvoorvoegsels", []))),
+                        "wapen": self.wapen(i) if naam in stoelen else None,
                         "stoel": stoelen.pop(naam, None),
                         "positie": n.get("translation", [0] * 3),
                         "draai": n.get("rotation", [0, 0, 0, 1]),
