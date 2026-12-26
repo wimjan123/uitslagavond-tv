@@ -19,7 +19,11 @@ def schrijf(pad, soort, kop, **velden):
     for naam, veld in velden.items():
         data.extend(bytes(-len(data) % 64))
         breed = veld.shape[1] if veld.ndim == 2 else 1
-        soortveld = {np.dtype("uint8"): "u8", np.dtype("<u4"): "u32", np.dtype("<f4"): "f32"}[veld.dtype]
+        soortveld = {
+            np.dtype("uint8"): "u8",
+            np.dtype("<u4"): "u32",
+            np.dtype("<f4"): "f32",
+        }[veld.dtype]
         tabel[naam] = {
             "at": len(data),
             "count": len(veld),
@@ -42,6 +46,52 @@ def lineair(hexkleur):
 
 def assen(punten):
     return np.stack((punten[:, 0], -punten[:, 2], punten[:, 1]), axis=1)
+
+
+def splits(p, normaal, uv, driehoeken, grens, schil):
+    """Snijd ook driehoeken die door het plafond of de voorwand steken."""
+    binnen = (p[:, 1] < grens["plafond_y"]) & (p[:, 2] < grens["voor_z"])
+    heel = binnen[driehoeken].all(1)
+    buiten = (p[driehoeken, 1] >= grens["plafond_y"]).all(1) | (p[driehoeken, 2] >= grens["voor_z"]).all(1)
+    delen = [driehoeken[buiten if schil else heel]]
+    extra = []
+    for d in driehoeken[~(heel | buiten)]:
+        rest = list(np.column_stack((p[d], normaal[d], uv[d])))
+        vlakken = []
+        for asnr, limiet in [(1, grens["plafond_y"]), (2, grens["voor_z"])]:
+            laag, hoog = [], []
+            for i, b in enumerate(rest):
+                a = rest[i - 1]
+                if min(a[asnr], b[asnr]) < limiet < max(a[asnr], b[asnr]):
+                    snede = a + (b - a) * ((limiet - a[asnr]) / (b[asnr] - a[asnr]))
+                    snede[asnr] = limiet
+                    laag.append(snede)
+                    hoog.append(snede)
+                if b[asnr] <= limiet:
+                    laag.append(b)
+                if b[asnr] >= limiet:
+                    hoog.append(b)
+            vlakken.append(hoog)
+            rest = laag
+        for vlak in vlakken if schil else [rest]:
+            if len(vlak) < 3:
+                continue
+            start = len(p) + len(extra)
+            extra.extend(vlak)
+            delen.append(
+                np.array(
+                    [[start, start + i - 1, start + i] for i in range(2, len(vlak))],
+                    dtype="<u4",
+                )
+            )
+    if extra:
+        nieuw = np.asarray(extra, dtype="<f4")
+        p = np.vstack((p, nieuw[:, :3]))
+        richting = nieuw[:, 3:6]
+        richting /= np.maximum(np.linalg.norm(richting, axis=1, keepdims=True), 1e-8)
+        normaal = np.vstack((normaal, richting))
+        uv = np.vstack((uv, nieuw[:, 6:]))
+    return p, normaal, uv, np.concatenate(delen)
 
 
 class Pakket:
@@ -107,7 +157,12 @@ class Pakket:
         kleur = np.array(p.get("baseColorFactor", [1] * 4)[:3], float)
         ext = m.get("extensions", {})
         if "KHR_materials_transmission" in ext:
-            return {"kind": "clear", "clear": True, "two_sided": True, "values": {"tint": kleur.tolist()}}
+            return {
+                "kind": "clear",
+                "clear": True,
+                "two_sided": True,
+                "values": {"tint": kleur.tolist()},
+            }
         regels = mat.get("afwerking", {})
         passend = (k for k in regels if k.endswith("*") and naam.startswith(k[:-1]))
         a = regels.get(naam, regels.get(max(passend, key=len, default=""), {}))
@@ -121,9 +176,7 @@ class Pakket:
             ruw, metaal, glans = mat["ruwheid"], 0, mat["glans"]
         elif tint:
             k = lineair(tint["kleur"])
-            kleur = k * (
-                tint["factor"] if tint.get("factor") is not None else (kleur @ luma) / max(k @ luma, 1e-6)
-            )
+            kleur = k * (tint["factor"] if tint.get("factor") is not None else (kleur @ luma) / max(k @ luma, 1e-6))
         grijs = kleur @ luma
         kleur = (grijs + (kleur - grijs) * a.get("verzadiging", 1)) * a.get("kleur", [1] * 3)
         t, w = {}, {}
@@ -146,9 +199,9 @@ class Pakket:
         if "normalTexture" in m:
             kaart(m["normalTexture"], "relief", "normaal")
             w["diepte"] = [m["normalTexture"].get("scale", 1) * a.get("relief", 1)]
-        licht = np.array(m.get("emissiveFactor", [0] * 3)) * ext.get(
-            "KHR_materials_emissive_strength", {}
-        ).get("emissiveStrength", 1)
+        licht = np.array(m.get("emissiveFactor", [0] * 3)) * ext.get("KHR_materials_emissive_strength", {}).get(
+            "emissiveStrength", 1
+        )
         licht = mat.get("emissie", {}).get(naam, (licht * mat.get("emissiefactor", {}).get(naam, 1)).tolist())
         w.update(
             kleur=kleur.tolist(),
@@ -164,7 +217,13 @@ class Pakket:
         if m.get("alphaMode") in ("BLEND", "MASK") and "albedo" in t:
             t["alpha"] = t["albedo"]
             clip = m.get("alphaCutoff", 0.5)
-        return {"kind": "zaal", "two_sided": True, "values": w, "textures": t, "clip": clip}
+        return {
+            "kind": "zaal",
+            "two_sided": True,
+            "values": w,
+            "textures": t,
+            "clip": clip,
+        }
 
     def vorm(self, i, schil=None):
         mesh = self.g["meshes"][i]
@@ -179,23 +238,26 @@ class Pakket:
             a = q["attributes"]
             p = self.lees(a["POSITION"])
             d = self.lees(q["indices"]).reshape(-1, 3)
+            normaal = self.lees(a["NORMAL"])
+            uv = self.lees(a["TEXCOORD_0"]) if "TEXCOORD_0" in a else np.zeros((len(p), 2), "<f4")
             if schil is not None:
-                s = self.profiel["schil"]
-                buiten = (p[:, 1] >= s["plafond_y"]) | (p[:, 2] >= s["voor_z"])
-                d = d[buiten[d].all(axis=1) == schil]
+                p, normaal, uv, d = splits(p, normaal, uv, d, self.profiel["schil"], schil)
             if not d.size:
                 continue
             # Alleen gebruikte punten meenemen. Het ruwe HEAV-formaat draait de winding om.
             indices, lokaal = np.unique(d[:, [0, 2, 1]].ravel(), return_inverse=True)
             velden["points"].append(assen(p[indices]))
-            velden["normals"].append(assen(self.lees(a["NORMAL"])[indices]))
-            velden["uv0"].append(
-                self.lees(a["TEXCOORD_0"])[indices]
-                if "TEXCOORD_0" in a
-                else np.zeros((len(indices), 2), "<f4")
-            )
+            velden["normals"].append(assen(normaal[indices]))
+            velden["uv0"].append(uv[indices])
             velden["indices"].append((lokaal + basis).astype("<u4"))
-            delen.append({"material": materiaal, "first": eerste, "count": d.size, "casts_shadow": True})
+            delen.append(
+                {
+                    "material": materiaal,
+                    "first": eerste,
+                    "count": d.size,
+                    "casts_shadow": True,
+                }
+            )
             basis += len(indices)
             eerste += d.size
         if not delen:
@@ -218,10 +280,7 @@ class Pakket:
 
     def onderdelen(self):
         s = self.profiel["schil"]
-        stoelen = {
-            "Stoel_{vak}_{rij}_{nummer}".format(**x["stoel"]): i
-            for i, x in enumerate(self.profiel["stoelen"])
-        }
+        stoelen = {"Stoel_{vak}_{rij}_{nummer}".format(**x["stoel"]): i for i, x in enumerate(self.profiel["stoelen"])}
         vormen = {}
         for n in self.g["nodes"]:
             if "children" in n or "matrix" in n:
