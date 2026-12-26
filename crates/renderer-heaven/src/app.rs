@@ -67,6 +67,7 @@ struct Bekleding {
     index: usize,
     id: MaterialId,
     factor: f32,
+    wapen: bool,
 }
 struct Afwerking {
     id: MaterialId,
@@ -188,7 +189,10 @@ impl Uitgang {
                 if let Some(index) = o.stoel {
                     ensure!(index < p.stoelaantal, "Stoel buiten profiel");
                     let m = &p.materialen;
-                    let factor = if m.is_bekleding(naam) {
+                    let wapen = m.stoelwapen.as_ref() == Some(naam);
+                    let factor = if wapen {
+                        1.
+                    } else if m.is_bekleding(naam) {
                         aanwezig[index] = true;
                         1.
                     } else if m.bies.as_ref() == Some(naam) {
@@ -199,8 +203,23 @@ impl Uitgang {
                         0.
                     };
                     if factor > 0. {
-                        id = r.material(pakket.materialen[naam].clone());
-                        bekleding.push(Bekleding { index, id, factor });
+                        // De losse wapenlaag heeft eigen UV's. Meng de inkt met het
+                        // actuele leer, ook op de halfdoorzichtige rand van een lijn.
+                        let materiaal = if wapen {
+                            let mut leer = mesh
+                                .parts
+                                .iter()
+                                .find(|d| m.is_bekleding(&d.material))
+                                .map(|d| pakket.materialen[&d.material].clone())
+                                .context("Stoelwapen zonder bekleding")?;
+                            let inkt = pakket.materialen[naam].textures.get("albedo").context("Stoelwapen zonder textuur")?;
+                            leer.textures.insert("wapen".into(), inkt.clone());
+                            leer
+                        } else {
+                            pakket.materialen[naam].clone()
+                        };
+                        id = r.material(materiaal);
+                        bekleding.push(Bekleding { index, id, factor, wapen });
                     }
                 }
                 materials.push(id);

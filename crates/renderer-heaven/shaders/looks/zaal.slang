@@ -9,6 +9,7 @@ struct Zaal : ILook
     Tex metaal;
     Tex getal;
     Tex voeten;
+    Tex wapen;
     float4 albedo_uv; // 1 1 0 0
     float4 relief_uv; // 1 1 0 0
     float4 ruwheid_uv; // 1 1 0 0
@@ -53,6 +54,12 @@ struct Zaal : ILook
         {
             s.color = 0.075;
             s.glow = 0;
+        }
+        if (wapen.given() && spot.near)
+        {
+            float dekking = spot.read(wapen).a;
+            s.color = lerp(s.color, float3(0.8,0.8,0.78), dekking);
+            s.glow = lerp(s.glow, float3(0.22,0.22,0.21), dekking);
         }
         if (voeten.given() && spot.near)
         {
