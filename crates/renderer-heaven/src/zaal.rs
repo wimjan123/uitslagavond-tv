@@ -314,7 +314,11 @@ impl Volging {
         // De schil is volledig weg als de camera het plafond of de voorwand bereikt.
         let [_, y, diepte] = punt.stand.positie;
         let afstand = (p.schil.plafond_y - y).min(p.schil.voor_z - diepte);
-        let weg = zacht((1. - afstand / 0.9).clamp(0., 1.));
+        let weg = if p.schil.studioverloop.is_some() && y >= p.schil.plafond_y - 0.9 {
+            if afstand > 0. { 0. } else { 1. }
+        } else {
+            zacht((1. - afstand / 0.9).clamp(0., 1.))
+        };
         for &i in &z.schil {
             let ding = &frame.things[i];
             // seen blijft aan voor indirecte stralen. fades bepaalt alleen het camerabeeld.

@@ -70,7 +70,12 @@ fn profiel_bepaalt_aantal_volgorde_dim_en_schil() {
         assert!(klaar.frame.things[0].seen && klaar.frame.things[1].seen && klaar.frame.things[1].shadow);
         assert_eq!(klaar.frame.fades, vec![(2..3, 1.)]);
         c.stand.positie[1] -= 0.45;
-        assert!((v.beeld(&z, c, MAAT, &klok(1.25)).frame.fades[0].1 - 0.5).abs() < 0.001);
+        let grens = v.beeld(&z, c, MAAT, &klok(1.25)).frame;
+        if p.schil.studioverloop.is_some() {
+            assert!(grens.fades.is_empty() && !grens.words.is_empty());
+        } else {
+            assert!((grens.fades[0].1 - 0.5).abs() < 0.001);
+        }
         c.stand.positie = [0., 2., p.schil.voor_z];
         assert_eq!(v.beeld(&z, c, MAAT, &klok(1.3)).frame.fades, vec![(2..3, 1.)]);
         c.stand.positie = [0., 2., 0.];

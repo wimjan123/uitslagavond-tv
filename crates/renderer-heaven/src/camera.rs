@@ -176,7 +176,12 @@ pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, hoek: f32, stoel: Op
 pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2]) -> Option<Stroke> {
     let [van, tot] = p.schil.studioverloop?;
     let sterkte = crate::kleurgolf::zacht(((cam.eye.z - van) / (tot - van)).clamp(0., 1.));
-    if sterkte <= 0. {
+    // De bovenrand van de studio neemt het plafond al vóór de passage over.
+    // Laat daarna geleidelijk weer de tribune door het normale verloop heen zien.
+    let grens = p.schil.plafond_y;
+    let overgang = crate::kleurgolf::zacht(((cam.eye.z - grens + 1.) / 0.9).clamp(0., 1.))
+        * (1. - crate::kleurgolf::zacht(((cam.eye.z - grens - 0.15) / (tot - grens).max(0.1)).clamp(0., 1.)));
+    if sterkte <= 0. && overgang <= 0. {
         return None;
     }
     let mut boven = 1f32;
@@ -190,12 +195,13 @@ pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2]) -> Option<S
         }
     }
     let mut stops = vec![];
-    let mut rij = |y, a| stops.push((y, [11. / 255., 15. / 255., 26. / 255., a * sterkte]));
+    let mut rij = |y, a| stops.push((y, [11. / 255., 15. / 255., 26. / 255., a]));
     for (t, a) in [(0., 0.9), (0.24, 0.85), (0.46, 0.72), (0.65, 0.5), (0.81, 0.24), (0.93, 0.07), (1., 0.)] {
-        rij(t * boven, a)
+        let dekking = overgang * (1. - crate::kleurgolf::zacht(((t - 0.46) / 0.54).clamp(0.,1.)));
+        rij(t * boven, dekking + (1. - dekking)*sterkte*a)
     }
     for (t, a) in [(0., 0.), (0.18, 0.3), (0.45, 0.62), (0.75, 0.8), (1., 0.88)] {
-        rij(onder + (1. - onder) * t, a)
+        rij(onder + (1. - onder) * t, a * sterkte)
     }
     Some(Stroke::Card {
         rect: Rect::new(Vec2::ZERO, Vec2::from_array(maat.map(|x| x as f32))),
