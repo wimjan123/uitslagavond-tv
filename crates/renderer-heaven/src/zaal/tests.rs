@@ -215,3 +215,12 @@ fn de_titelkaart_dimt_de_zaal_en_zet_spot_en_vloerlicht_aan() {
     assert!(na.vloer.titel.z > 0.);
     assert_eq!(na.frame.lamps.last().unwrap().at, assen(p.titellicht.as_ref().unwrap().spot));
 }
+
+#[test]
+fn een_stoel_achter_de_camera_onderbreekt_het_studioverloop_niet() {
+    let mut p = standaard();
+    let cam = camera(punt(&p).stand, MAAT);
+    let achter = cam.eye - cam.turn * Vec3::Y;
+    Arc::make_mut(&mut p).stoelen[0].positie = [achter.x, achter.z, -achter.y];
+    assert!(verloop(&cam, &p, MAAT, 0.).is_some());
+}

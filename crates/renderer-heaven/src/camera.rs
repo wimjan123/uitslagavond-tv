@@ -188,11 +188,17 @@ pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2], lijn: f32) 
     let mut onder = 0f32;
     for s in &p.stoelen {
         for dz in [0., p.stoelhoogte.unwrap_or(0.8)] {
-            let (plek, _) = projecteer(cam, maat, assen(s.positie) - Vec3::Z * dz)?;
+            // Een rug achter de camera mag het hele verloop niet uitzetten.
+            let Some((plek, _)) = projecteer(cam, maat, assen(s.positie) - Vec3::Z * dz) else {
+                continue;
+            };
             let y = plek.y / maat[1] as f32;
             boven = boven.min((y - 0.005).max(0.));
             onder = onder.max((y + 0.005).min(1.));
         }
+    }
+    if boven > onder {
+        return None;
     }
     // Laat het verloop tijdens de groei van de lijn onder de cijfers zakken.
     if let Some(plek) = p.meerderheidsgetal
