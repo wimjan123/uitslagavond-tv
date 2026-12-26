@@ -1,8 +1,11 @@
-//! De Renderer op heaven-engine: een pure functie van de Stand en de tijd naar gewone gegevens.
-//!
-//! [`layout2d`] maakt van een Graphic een lijst [`heaven_asset::Stroke`]s. Niets hier heeft een videokaart, een
-//! venster of een klok nodig: wie tekent, geeft de tijd en de maten mee.
+//! De Stand, de camera en de klok van de uitgang bepalen alle beeldgegevens.
+//! [`zaal`] maakt het 3D-beeld en [`layout2d`] de streken. Alleen [`app`] gebruikt de GPU.
 
+pub mod app;
+pub mod camera;
 pub mod kleurgolf;
 pub mod klok;
 pub mod layout2d;
+mod licht;
+pub mod volging;
+pub mod zaal;
