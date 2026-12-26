@@ -21,6 +21,7 @@ struct Zaal : ILook
     float metaaldeel; // 0
     float diepte; // 1
     float contrast; // 1
+    float nabij; // 0
     float bekleding; // 0
     float grijs; // 0
     float dim; // 1
@@ -58,8 +59,8 @@ struct Zaal : ILook
         if (wapen.given() && spot.near)
         {
             float dekking = spot.read(wapen).a;
-            s.color = lerp(s.color, float3(0.8,0.8,0.78), dekking);
-            s.glow = lerp(s.glow, float3(0.22,0.22,0.21), dekking);
+            s.color = lerp(s.color, lerp(float3(0.8,0.8,0.78), s.color * 0.62, nabij), dekking);
+            s.glow = lerp(s.glow, lerp(float3(0.22,0.22,0.21), s.glow * 0.62, nabij), dekking);
         }
         if (voeten.given() && spot.near)
         {

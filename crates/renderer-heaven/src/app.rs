@@ -272,10 +272,14 @@ impl Uitgang {
         let r = &mut self.renderer;
         for b in &self.bekleding {
             let leer = beeld.stoelen[b.index];
-            if self.vorig.get(b.index) == Some(&leer) {
+            let zelfde_inkt = !b.wapen || self.licht.is_some_and(|l| l[2] == beeld.nabij);
+            if zelfde_inkt && self.vorig.get(b.index) == Some(&leer) {
                 continue;
             }
             let mut m = r.painted(b.id).clone();
+            if b.wapen {
+                m.values.insert("nabij".into(), vec![beeld.nabij]);
+            }
             m.values.insert("bekleding".into(), vec![1.]);
             m.values.insert("kleur".into(), (leer.kleur * b.factor).to_array().to_vec());
             m.values.insert("straling".into(), (leer.straling * b.factor).to_array().to_vec());
