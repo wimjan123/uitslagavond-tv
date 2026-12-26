@@ -197,7 +197,7 @@ pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2]) -> Option<S
     let mut stops = vec![];
     let mut rij = |y, a| stops.push((y, [11. / 255., 15. / 255., 26. / 255., a]));
     for (t, a) in [(0., 0.9), (0.24, 0.85), (0.46, 0.72), (0.65, 0.5), (0.81, 0.24), (0.93, 0.07), (1., 0.)] {
-        let dekking = overgang * (1. - crate::kleurgolf::zacht(((t - 0.46) / 0.54).clamp(0., 1.)));
+        let dekking = overgang * (1. - crate::kleurgolf::zacht(((t - 0.46_f32) / 0.54).clamp(0., 1.)));
         rij(t * boven, dekking + (1. - dekking) * sterkte * a)
     }
     for (t, a) in [(0., 0.), (0.18, 0.3), (0.45, 0.62), (0.75, 0.8), (1., 0.88)] {
