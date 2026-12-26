@@ -1,6 +1,8 @@
 //! Eén uitgang die de Stand van de server volgt (ADR 0001): de Ether, de Reserve, de Videowand, of het beeld van het
 //! Voorbeeld voor een opname. Met of zonder venster; de lus die beelden vraagt bepaalt het tempo.
 
+use std::fs::File;
+use std::io::{LineWriter, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -146,6 +148,27 @@ impl Mislukt {
     }
 }
 
+/// Schrijft van elk beeld een regel in het bestand van `UITSLAGAVOND_TIJDEN`: milliseconden sinds de start, tot het beeld
+/// naar de videokaart was, wat de videokaart aan een beeld kort hiervoor rekende, en wat er te tekenen was.
+struct Tijden {
+    begin: Instant,
+    uit: LineWriter<File>,
+}
+
+impl Tijden {
+    fn uit_omgeving() -> Result<Option<Self>> {
+        let Some(pad) = std::env::var_os("UITSLAGAVOND_TIJDEN") else { return Ok(None) };
+        Ok(Some(Self { begin: Instant::now(), uit: LineWriter::new(File::create(pad)?) }))
+    }
+
+    fn schrijf(&mut self, nu: Instant, werk: Werk, videokaart: &[Timing]) -> Result<()> {
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        let kaart: f32 = videokaart.iter().map(|t| t.ms).sum();
+        writeln!(self.uit, "{:.2} {:.2} {kaart:.2} {werk:?}", ms(nu - self.begin), ms(nu.elapsed()))?;
+        Ok(())
+    }
+}
+
 /// Eén uitgang in de tijd.
 pub struct Uitzending {
     rol: Rol,
@@ -158,6 +181,7 @@ pub struct Uitzending {
     samen: Samensteller,
     getekend: Getekend,
     mislukt: Mislukt,
+    tijden: Option<Tijden>,
     /// Reken elk beeld helemaal door, ook als de Zaal stilstaat. Voor een meting.
     pub altijd_alles: bool,
 }
@@ -180,6 +204,7 @@ impl Uitzending {
             samen,
             getekend: Getekend::default(),
             mislukt: Mislukt::default(),
+            tijden: Tijden::uit_omgeving()?,
             altijd_alles: false,
         })
     }
@@ -211,11 +236,15 @@ impl Uitzending {
             self.kant.middelen.bestanden.volg(stand);
             self.samen.volg(stand, &self.klok);
         }
-        let tijden = self.teken(nu);
-        self.mislukt.vang(tijden)
+        let uitkomst = self.teken(nu);
+        let Some((werk, videokaart)) = self.mislukt.vang(uitkomst)? else { return Ok(None) };
+        if let Some(tijden) = &mut self.tijden {
+            tijden.schrijf(nu, werk, &videokaart)?;
+        }
+        Ok(Some(videokaart))
     }
 
-    fn teken(&mut self, nu: Instant) -> Result<Vec<Timing>> {
+    fn teken(&mut self, nu: Instant) -> Result<(Werk, Vec<Timing>)> {
         let (gpu, renderer) = self.kant.uit.kaart();
         self.kant.middelen.bestanden.ontvang(gpu, renderer);
         let uitzendtijd = uitzendtijd(&self.ontvangst, nu);
@@ -225,9 +254,9 @@ impl Uitzending {
             beeld.met_info(self.inforegel(), &self.kant.middelen);
         }
         if self.altijd_alles {
-            return beeld.teken(&mut self.kant.uit, Werk::Alles);
+            return Ok((Werk::Alles, beeld.teken(&mut self.kant.uit, Werk::Alles)?));
         }
-        Ok(self.kant.teken(&mut self.getekend, beeld, true)?.1)
+        self.kant.teken(&mut self.getekend, beeld, true)
     }
 
     fn inforegel(&self) -> String {
