@@ -252,6 +252,8 @@ impl Samensteller {
             (Some(zaal), Some(punt)) if zaal_te_zien => {
                 let mut beeld = self.zaal.beeld(zaal, punt, maat, nu.klok);
                 graphic::pas_zaal_aan(&graphic.wereld, &mut beeld.frame, maat);
+                // Hier komen `frame.next`, de camera die klaarstaat, en `frame.leaving`, de lampen die zacht verdwijnen,
+                // zodra de engine ze heeft. Neem ze dan ook op in `Zaalafdruk`: zij laten de Zaal doorrekenen.
                 Samengesteld::Zaal(beeld)
             }
             _ => leeg(self.leeg),

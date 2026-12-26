@@ -159,7 +159,9 @@ impl Kaartuitvoer {
         }
         if let Some(doek) = doek.filter(|_| vraagt_doek) {
             let rect = Rect::new(Vec2::ZERO, Vec2::new(self.maat[0] as f32, self.maat[1] as f32));
-            frame.canvases.push(Canvas { image: doek, strokes: Vec::new() });
+            // achter Zaal donker zijn ook de namen en de legenda onscherp
+            let (erin, eroverheen) = if self.onscherp > 0.0 { (self.streken, Vec::new()) } else { (Vec::new(), self.streken) };
+            frame.canvases.push(Canvas { image: doek, strokes: erin });
             frame.canvas_scenes.insert(doek, self.scene);
             if self.dekking >= 1.0 {
                 // de Kaart ligt er helemaal overheen: de Zaal hoeft niet mee te rekenen
@@ -174,10 +176,11 @@ impl Kaartuitvoer {
                     Fill::Image { image: doek, part: Rect::new(Vec2::ZERO, Vec2::ONE), ink: [1.0, 1.0, 1.0, self.dekking] };
                 Stroke::Card { rect, radii: [0.0; 4], fill, border: None }
             });
+            frame.words.extend(eroverheen);
         } else {
             frame.base = Base::Unlit(self.scene);
+            frame.words.extend(self.streken);
         }
-        frame.words.extend(self.streken);
     }
 }
 

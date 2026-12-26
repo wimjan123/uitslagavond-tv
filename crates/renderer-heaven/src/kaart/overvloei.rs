@@ -40,6 +40,9 @@ impl Overvloei {
             let duur = (f32::from(c.overvloei_nu_ms.unwrap_or(c.overvloei_ms)) / 1000.0).max(0.15);
             self.begin = Some(klok.nu());
             self.wissel = Wissel { resterend: duur, duur, van: wereld, naar: (naar != wereld).then_some(naar), sprong: c.sprong };
+        } else if c.knip && c.sinds > c.overvloei_sinds {
+            // een Cut na het begin van de overvloeier: meteen het nieuwe beeld
+            self.begin = None;
         }
     }
 
@@ -184,6 +187,22 @@ mod tests {
         assert_eq!(o.nu(&klok).doek(), None);
         klok.stap(Duration::from_millis(400));
         assert_eq!(o.nu(&klok).wereldwissel(), None);
+    }
+
+    #[test]
+    fn een_cut_breekt_een_overvloeier_af_en_een_rit_niet() {
+        let (mut o, mut klok, mut s) = (Overvloei::default(), Beeldklok::default(), Stand::default());
+        o.volg(&s, Wereld::Zaal, &klok);
+        (s.camera.overvloei_sinds, s.camera.sinds, s.camera.knip) = (5, 5, true);
+        o.volg(&s, Wereld::Zaal, &klok);
+        klok.stap(Duration::from_millis(100));
+        assert!(o.nu(&klok).doek().is_some());
+        (s.camera.sinds, s.camera.knip) = (6, false);
+        o.volg(&s, Wereld::Zaal, &klok);
+        assert!(o.nu(&klok).doek().is_some());
+        (s.camera.sinds, s.camera.knip) = (7, true);
+        o.volg(&s, Wereld::Zaal, &klok);
+        assert_eq!(o.nu(&klok).doek(), None);
     }
 
     #[test]
