@@ -6,24 +6,27 @@
 //!
 //! 1. Laad één keer de [`Middelen`].
 //! 2. Geef elke nieuwe Stand aan [`Samensteller::volg`], na de stap van de [`Beeldklok`].
-//! 3. Maak elk beeld met [`Samensteller::beeld`], en vraag [`Getekend::kies`] wat er te tekenen is.
-//! 4. Teken het met [`Samengesteld::teken`].
+//! 3. Roep elk beeld [`Samensteller::stap`] aan, dan [`Middelen::studios`] met wat eruit komt van alle beelden op deze
+//!    uitgang, en dan [`Samensteller::beeld`].
+//! 4. Vraag [`Getekend::kies`] wat er te tekenen is, en teken het met [`Samengesteld::teken`].
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use gedeeld::ar::Trackingmelding;
 use gedeeld::camera::{Camerapunt, Standpunt};
 use gedeeld::kaart::Wereld;
 use gedeeld::sjabloon::LETTER_GEWOON;
-use gedeeld::{Rol, Stand};
+use gedeeld::{GenummerdeStand, Rol, Stand};
 use glam::Vec2;
 use heaven_asset::{Fill, Ink, Rect, Stroke};
 use heaven_render::{Base, Blending, Canvas, Frame, ImageId, Lamp, PassId, Scene, Timing};
 
 use crate::app::Uitgang;
+use crate::ar::{self, Ar, Studiobeeld, Studiomoment, Uitzicht};
 use crate::bestanden::{Bestanden, Bron};
-use crate::graphic::{self, Beeldmoment};
-use crate::kaart::{Kaart, Kaartmiddelen, Kaartmoment, Overvloei};
+use crate::graphic::{self, Beeldmoment, Graphicdeel};
+use crate::kaart::{Kaart, Kaartmiddelen, Kaartmoment, Overvloei, Wissel};
 use crate::klok::Beeldklok;
 use crate::layout2d::{Laag, Moment};
 use crate::videowand::Videowand;
@@ -37,10 +40,12 @@ pub struct Middelen {
     pub bestanden: Bestanden,
     glasplaten: PassId,
     kaart: Kaartmiddelen,
-    /// Zo groot als het beeld, voor een Kaart die overvloeit of onscherp is.
-    doek: ImageId,
+    studio: Option<Ar>,
+    /// Zo groot als het beeld, voor een Kaart en een studio die overvloeien. Ze staan er altijd, zodat een overvloeier
+    /// midden in de uitzending niets hoeft te maken.
+    kaartdoek: ImageId,
+    studiodoek: Option<ImageId>,
     maat: [u32; 2],
-    // PR-U4: hier komt de studio (`Ar`), met een eigen doek zo groot als het beeld.
 }
 
 impl Middelen {
@@ -51,9 +56,40 @@ impl Middelen {
             bestanden: Bestanden::new(kopie, bron),
             glasplaten: graphic::laad_glasplaten(gpu, r)?,
             kaart: Kaartmiddelen::laad(r, gpu)?,
-            doek: r.canvas(gpu, maat)?,
+            studio: None,
+            kaartdoek: r.canvas(gpu, maat)?,
+            studiodoek: None,
             maat,
         })
+    }
+
+    /// Voor een uitgang die ook de studio toont. Zonder Studiopakket staat het AR-paneel in een lege ruimte.
+    pub fn laad_studio(&mut self, uit: &mut Uitgang, pakket: Option<&Path>) -> Result<()> {
+        let (gpu, r) = uit.kaart();
+        self.studio = Some(Ar::open(r, gpu, pakket, self.kaart.land)?);
+        self.studiodoek = Some(r.canvas(gpu, self.maat)?);
+        Ok(())
+    }
+
+    /// De studio van elk uitzicht op deze uitgang. Teken elk beeld waar iets voor terugkomt: tekst en vormen gaan er maar
+    /// één keer in mee.
+    pub fn studios(
+        &mut self,
+        uit: &mut Uitgang,
+        stand: Option<&GenummerdeStand>,
+        klok: &Beeldklok,
+        volgende: Option<Camerapunt>,
+        uitzichten: &[Uitzicht],
+    ) -> Result<Vec<Option<Studiobeeld>>> {
+        let (Some(ar), Some(stand)) = (&mut self.studio, stand) else { return Ok(vec![None; uitzichten.len()]) };
+        let (gpu, r) = uit.kaart();
+        let moment = Studiomoment { stand, klok, beelden: &self.bestanden.beelden, volgende };
+        ar.teken(r, gpu, &mut self.bestanden.kast, &moment, uitzichten)
+    }
+
+    /// Hoe goed de tracking de camera in de Ether volgt, als de server dat nog niet weet.
+    pub fn trackingmelding(&mut self) -> Option<Option<Trackingmelding>> {
+        self.studio.as_mut()?.melding()
     }
 }
 
@@ -82,6 +118,16 @@ pub struct Samensteller {
     zaalpunt: Option<Camerapunt>,
     /// Een Graphic die pas in beeld mag als het land geland is.
     wacht: Option<Box<Stand>>,
+    /// Wat [`Samensteller::stap`] voor dit beeld uitrekende.
+    nu: Option<Beeldstap>,
+}
+
+struct Beeldstap {
+    punt: Camerapunt,
+    wissel: Wissel,
+    graphic: Graphicdeel,
+    /// Hoe dekkend de studio over de Kaart en de Zaal ligt.
+    studio: f32,
 }
 
 impl Samensteller {
@@ -97,6 +143,7 @@ impl Samensteller {
             punt: None,
             zaalpunt: None,
             wacht: None,
+            nu: None,
         }
     }
 
@@ -126,9 +173,8 @@ impl Samensteller {
         }
     }
 
-    /// Het beeld van dit moment.
-    pub fn beeld(&mut self, nu: &Tijdstip, middelen: &mut Middelen, zaal: Option<&Zaal>) -> Samengesteld {
-        let maat = middelen.maat;
+    /// Eén beeld verder. Geeft wat dit beeld van de studio ziet, voor [`Middelen::studios`]; de Videowand ziet haar nooit.
+    pub fn stap(&mut self, nu: &Tijdstip, middelen: &mut Middelen, zaal: Option<&Zaal>) -> Option<Uitzicht> {
         self.punt = nu.punt.or(self.punt);
         let punt = self.punt.unwrap_or_else(|| Camerapunt {
             stand: zaal.and_then(|z| z.profiel.standpunt("A")).map_or_else(|| Standpunt::vaste()[0].stand, |a| a.stand),
@@ -144,6 +190,44 @@ impl Samensteller {
         let kaartmoment = Kaartmoment { klok: nu.klok, uitzendtijd: nu.uitzendtijd, punt, wissel };
         if let Some(wand) = &mut self.wand {
             wand.stap(&kaartmoment);
+            return None;
+        }
+        self.kaart.stap(&kaartmoment);
+        if !wissel.graphic_wacht()
+            && let Some(stand) = self.wacht.take()
+        {
+            self.volg_graphic(&stand, nu.klok);
+        }
+        let moment = Beeldmoment {
+            klok: nu.klok,
+            uitzendtijd: nu.uitzendtijd,
+            maat: middelen.maat,
+            opbouw: self.zaal.opbouw(),
+            glasplaten: middelen.glasplaten,
+        };
+        let graphic = graphic::teken(&self.laag, &mut middelen.bestanden, &moment);
+        let studio = wissel.dekking(Wereld::Studio, punt.wereld == Wereld::Studio);
+        let uitzicht = Uitzicht {
+            bron: if self.rol == Rol::Voorbeeld { ar::Bron::Klaar } else { ar::Bron::Ether },
+            punt,
+            te_zien: studio > 0.0 && !graphic.bedekt,
+            sprong: wissel.sprong(),
+            maat: middelen.maat,
+        };
+        self.nu = Some(Beeldstap { punt, wissel, graphic, studio });
+        Some(uitzicht)
+    }
+
+    /// Het beeld van de laatste [`Samensteller::stap`], met de studio die erbij hoort.
+    pub fn beeld(
+        &mut self,
+        nu: &Tijdstip,
+        middelen: &mut Middelen,
+        zaal: Option<&Zaal>,
+        studio: Option<Studiobeeld>,
+    ) -> Samengesteld {
+        let maat = middelen.maat;
+        if let Some(wand) = &self.wand {
             let m = Moment {
                 klok: nu.klok,
                 uitzendtijd: nu.uitzendtijd,
@@ -153,41 +237,34 @@ impl Samensteller {
                 opbouw: None,
             };
             let mut frame = Frame { blending: Blending::Light, ..Default::default() };
-            wand.zet_in(&mut frame, &middelen.kaart, &mut middelen.bestanden.kast, &m, maat, middelen.doek);
+            let doek = Some(middelen.kaartdoek);
+            wand.zet_in(&mut frame, &middelen.kaart, &mut middelen.bestanden.kast, &m, maat, doek);
             return Samengesteld::Ander(frame);
         }
+        let leeg = |inkt| Samengesteld::Ander(Frame { base: Base::Clear(inkt), blending: Blending::Light, ..Default::default() });
+        let Some(Beeldstap { punt, wissel, graphic, studio: studiodekking }) = self.nu.take() else { return leeg(self.leeg) };
 
-        if !wissel.graphic_wacht()
-            && let Some(stand) = self.wacht.take()
-        {
-            self.volg_graphic(&stand, nu.klok);
-        }
-        self.kaart.stap(&kaartmoment);
-        let moment = Beeldmoment {
-            klok: nu.klok,
-            uitzendtijd: nu.uitzendtijd,
-            maat,
-            opbouw: self.zaal.opbouw(),
-            glasplaten: middelen.glasplaten,
-        };
-        let deel = graphic::teken(&self.laag, &mut middelen.bestanden, &moment);
-
-        let zaal_te_zien = !deel.bedekt && self.kaart.dekking() < 1.0 && wissel.zaal_te_zien(punt.wereld);
+        // Wat onder iets ligt dat het hele beeld vult, hoeft niet mee te rekenen.
+        let studio_dekt = studio.as_ref().is_some_and(|s| !s.vraagt_doek(studiodekking));
+        let kaart_te_zien = !graphic.bedekt && !studio_dekt;
+        let zaal_te_zien = kaart_te_zien && self.kaart.dekking() < 1.0 && wissel.zaal_te_zien(punt.wereld);
         let mut beeld = match (zaal, self.zaalpunt) {
-            (Some(zaal), Some(punt)) if zaal_te_zien => Samengesteld::Zaal(self.zaal.beeld(zaal, punt, maat, nu.klok)),
-            _ => Samengesteld::Ander(Frame { base: Base::Clear(self.leeg), ..Default::default() }),
+            (Some(zaal), Some(punt)) if zaal_te_zien => {
+                let mut beeld = self.zaal.beeld(zaal, punt, maat, nu.klok);
+                graphic::pas_zaal_aan(&graphic.wereld, &mut beeld.frame, maat);
+                Samengesteld::Zaal(beeld)
+            }
+            _ => leeg(self.leeg),
         };
-        let is_zaal = matches!(beeld, Samengesteld::Zaal(_));
         let frame = beeld.frame_mut();
-        if is_zaal {
-            graphic::pas_zaal_aan(&deel.wereld, frame, maat);
+        if kaart_te_zien {
+            let kaart = self.kaart.teken(&middelen.kaart, &mut middelen.bestanden.kast, maat, graphic.wereld.onscherp_px);
+            kaart.zet_in(frame, Some(middelen.kaartdoek));
         }
-        if !deel.bedekt {
-            let onscherp = deel.wereld.onscherp_px;
-            self.kaart.teken(&middelen.kaart, &mut middelen.bestanden.kast, maat, onscherp).zet_in(frame, middelen.doek);
-            // PR-U4: hier komt de studio over de Kaart, met `wissel.dekking(Wereld::Studio, ..)` en `wissel.sprong()`.
+        if let Some(studio) = studio.filter(|_| !graphic.bedekt) {
+            studio.zet_in(frame, middelen.studiodoek, studiodekking);
         }
-        deel.over(frame);
+        graphic.over(frame);
         if let Some(inkt) = wissel.doek().filter(|_| self.rol != Rol::Voorbeeld) {
             let rect = Rect::new(Vec2::ZERO, Vec2::from_array(maat.map(|m| m as f32)));
             frame.words.push(Stroke::Card { rect, radii: [0.0; 4], fill: Fill::Ink(inkt), border: None });
@@ -260,7 +337,7 @@ pub struct Getekend {
     gelijk: u32,
     /// Het vorige beeld was zonder de Zaal: zij heeft geen beeld van net hiervoor.
     zonder_zaal: bool,
-    /// Een knip in een beeld dat niet getekend is, geldt voor het volgende.
+    /// Het vorige beeld is mislukt: begin met een knip.
     knip: bool,
     overig: Option<Overig>,
 }
@@ -371,11 +448,6 @@ impl Getekend {
             (true, false) => Werk::ZaalBlijft,
             (false, _) => Werk::Alles,
         }
-    }
-
-    /// Voor een uitgang waar nu geen plek is voor een nieuw beeld.
-    pub fn sla_over(&mut self, b: &Samengesteld) {
-        self.knip |= b.frame().cut;
     }
 
     /// Het tekenen mislukte: het volgende beeld begint opnieuw.

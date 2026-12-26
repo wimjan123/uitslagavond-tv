@@ -90,8 +90,8 @@ impl Voorbeeld {
     fn open(i: &Instelling) -> Result<Self> {
         let volger = i.volg();
         let mut kanten = Vec::new();
-        for _ in 0..if i.zaal.is_some() { 2 } else { 1 } {
-            let mut kant = Kant::open(i, None)?;
+        for n in HOOFD..=if i.zaal.is_some() { ZAAL } else { HOOFD } {
+            let mut kant = Kant::open(i, None, n == HOOFD)?;
             let (gpu, renderer) = kant.uit.kaart();
             renderer.readbacks = Readbacks::new(gpu, KLEIN, TERUGWEG)?;
             kanten.push(Leeskant { kant, onderweg: VecDeque::new() });
@@ -144,38 +144,54 @@ impl Voorbeeld {
         if !self.rust.kijk(nu, anders, punten) {
             return Ok(());
         }
-        let wand_mee = self.wand.beurt(nu);
-        for (n, punt) in punten.into_iter().enumerate() {
-            if BEELDEN[n].0 != Rol::Videowand || wand_mee {
-                let uitkomst = self.teken(n, punt, nu);
-                if self.mislukt.vang(uitkomst)?.unwrap_or(true) {
-                    self.rust.druk(nu);
-                }
+        let mee = [true, true, self.wand.beurt(nu)];
+        for kant in 0..self.kanten.len() {
+            let hier: Vec<usize> = (0..BEELDEN.len()).filter(|n| mee[*n] && self.kant_van(*n, &punten) == kant).collect();
+            let uitkomst = self.teken(kant, &hier, &punten, nu);
+            if self.mislukt.vang(uitkomst)?.unwrap_or(true) {
+                self.rust.druk(nu);
             }
         }
         Ok(())
     }
 
-    /// Tekent dit beeld als er iets aan veranderde. Geeft of er nog werk aan is.
-    fn teken(&mut self, n: usize, punt: Option<Camerapunt>, nu: Instant) -> Result<bool> {
-        let b = &mut self.beelden[n];
-        let in_zaal = b.rol == Rol::Voorbeeld && punt.is_none_or(|p| p.wereld == Wereld::Zaal);
-        let kant = if in_zaal && self.kanten.len() > ZAAL { ZAAL } else { HOOFD };
+    fn kant_van(&self, n: usize, punten: &[Option<Camerapunt>; 3]) -> usize {
+        let in_zaal = BEELDEN[n].0 == Rol::Voorbeeld && punten[n].is_none_or(|p| p.wereld == Wereld::Zaal);
+        if in_zaal && self.kanten.len() > ZAAL { ZAAL } else { HOOFD }
+    }
+
+    /// Tekent van deze beelden, allemaal op deze kant, wat er veranderde. Geeft of er nog werk aan is.
+    fn teken(&mut self, kant: usize, hier: &[usize], punten: &[Option<Camerapunt>; 3], nu: Instant) -> Result<bool> {
         let Leeskant { kant, onderweg } = &mut self.kanten[kant];
-        let tijdstip = Tijdstip { klok: &self.klok, uitzendtijd: uitzendtijd(&self.ontvangst, nu), punt };
-        let mut beeld = b.samen.beeld(&tijdstip, &mut kant.middelen, kant.zaal.as_ref());
-        if kant.uit.kaart().1.readbacks.available() == 0 {
-            b.getekend.sla_over(&beeld);
+        if kant.uit.kaart().1.readbacks.available() < hier.len() {
             return Ok(true);
         }
-        beeld.frame_mut().readbacks = vec![None];
-        let (werk, _) = kant.teken(&mut b.getekend, beeld, false)?;
-        if werk == Werk::Niets {
-            return Ok(false);
+        let uitzendtijd = uitzendtijd(&self.ontvangst, nu);
+        let tijdstip = |n: usize| Tijdstip { klok: &self.klok, uitzendtijd, punt: punten[n] };
+        let Kant { uit, zaal, middelen } = kant;
+        let mut uitzichten = Vec::new();
+        for &n in hier {
+            uitzichten.push(self.beelden[n].samen.stap(&tijdstip(n), middelen, zaal.as_ref()));
         }
-        b.nummer += 1;
-        onderweg.push_back((n, b.nummer));
-        Ok(true)
+        let te_zien: Vec<_> = uitzichten.iter().flatten().copied().collect();
+        let volgende = punten[BEELDEN.iter().position(|b| b.0 == Rol::Voorbeeld).unwrap_or(0)];
+        let mut studios = middelen.studios(uit, self.ontvangst.huidig.as_ref(), &self.klok, volgende, &te_zien)?.into_iter();
+        if let Some(melding) = middelen.trackingmelding() {
+            self.volger.trackingzender().stuur(melding);
+        }
+        let mut werk_te_doen = false;
+        for (&n, uitzicht) in hier.iter().zip(&uitzichten) {
+            let b = &mut self.beelden[n];
+            let studio = uitzicht.and_then(|_| studios.next()).flatten();
+            let mut beeld = b.samen.beeld(&tijdstip(n), &mut kant.middelen, kant.zaal.as_ref(), studio);
+            beeld.frame_mut().readbacks = vec![None];
+            if kant.teken(&mut b.getekend, beeld, false)?.0 != Werk::Niets {
+                b.nummer += 1;
+                onderweg.push_back((n, b.nummer));
+                werk_te_doen = true;
+            }
+        }
+        Ok(werk_te_doen)
     }
 
     /// Geeft door wat er van de videokaart terug is, zonder te wachten.

@@ -63,7 +63,7 @@ pub struct Kant {
 }
 
 impl Kant {
-    pub fn open(i: &Instelling, scherm: Option<RawDisplayHandle>) -> Result<Self> {
+    pub fn open(i: &Instelling, scherm: Option<RawDisplayHandle>, met_studio: bool) -> Result<Self> {
         let mut uit = Uitgang::voor_scherm(scherm, i.maat, METHODE)?;
         // de Videowand toont nooit de Zaal
         let zaal = match i.zaal.as_ref().filter(|_| i.rol != Rol::Videowand) {
@@ -75,7 +75,10 @@ impl Kant {
             }
             None => None,
         };
-        let middelen = Middelen::laad(&mut uit, i.maat, i.kopie.clone(), Some(i.bron()))?;
+        let mut middelen = Middelen::laad(&mut uit, i.maat, i.kopie.clone(), Some(i.bron()))?;
+        if met_studio && i.rol != Rol::Videowand {
+            middelen.laad_studio(&mut uit, i.studio.as_deref())?;
+        }
         let mut kant = Self { uit, zaal, middelen };
         kant.warm()?;
         Ok(kant)
@@ -96,7 +99,8 @@ impl Kant {
         let mut samen = Samensteller::nieuw(Rol::Ether);
         samen.volg(&self.lege_stand(), &klok);
         let nu = Tijdstip { klok: &klok, uitzendtijd: 0.0, punt: None };
-        match samen.beeld(&nu, &mut self.middelen, self.zaal.as_ref()) {
+        samen.stap(&nu, &mut self.middelen, self.zaal.as_ref());
+        match samen.beeld(&nu, &mut self.middelen, self.zaal.as_ref(), None) {
             Samengesteld::Zaal(mut beeld) => self.uit.warm(&mut beeld),
             Samengesteld::Ander(frame) => self.uit.ander_beeld(&frame).map(|_| ()),
         }
@@ -190,7 +194,7 @@ impl Uitzending {
     pub fn open(i: &Instelling, scherm: Option<RawDisplayHandle>) -> Result<Self> {
         // de Stand komt binnen terwijl de Zaal laadt
         let volger = i.volg();
-        let kant = Kant::open(i, scherm)?;
+        let kant = Kant::open(i, scherm, true)?;
         let mut samen = Samensteller::nieuw(i.rol);
         samen.volg(&kant.lege_stand(), &Beeldklok::default());
         Ok(Self {
@@ -249,7 +253,16 @@ impl Uitzending {
         self.kant.middelen.bestanden.ontvang(gpu, renderer);
         let uitzendtijd = uitzendtijd(&self.ontvangst, nu);
         let tijdstip = Tijdstip { klok: &self.klok, uitzendtijd, punt: self.ontvangst.punt(self.rol, nu) };
-        let mut beeld = self.samen.beeld(&tijdstip, &mut self.kant.middelen, self.kant.zaal.as_ref());
+        let Kant { uit, zaal, middelen } = &mut self.kant;
+        let uitzicht = self.samen.stap(&tijdstip, middelen, zaal.as_ref());
+        // de camera die klaarstaat, heeft bij Take zijn beeld al op de videokaart
+        let volgende = self.ontvangst.punt(Rol::Voorbeeld, nu);
+        let stand = self.ontvangst.huidig.as_ref();
+        let studio = middelen.studios(uit, stand, &self.klok, volgende, uitzicht.as_slice())?.pop().flatten();
+        if let Some(melding) = middelen.trackingmelding() {
+            self.volger.trackingzender().stuur(melding);
+        }
+        let mut beeld = self.samen.beeld(&tijdstip, middelen, zaal.as_ref(), studio);
         if self.info {
             beeld.met_info(self.inforegel(), &self.kant.middelen);
         }

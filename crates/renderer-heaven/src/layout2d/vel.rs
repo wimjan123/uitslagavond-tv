@@ -57,7 +57,7 @@ pub(crate) fn inkt(k: Kleur, dekking: f32) -> Ink {
     [f32::from(k.r) / 255.0, f32::from(k.g) / 255.0, f32::from(k.b) / 255.0, dekking]
 }
 
-pub(super) fn met_dekking(k: Ink, dekking: f32) -> Ink {
+pub(crate) fn met_dekking(k: Ink, dekking: f32) -> Ink {
     [k[0], k[1], k[2], dekking]
 }
 

@@ -62,7 +62,7 @@ pub(super) fn is_licht(k: Kleur) -> bool {
 }
 
 /// Wit of donker: wat leesbaar is op deze kleur.
-pub(super) fn leesbaar_op(k: Kleur) -> Ink {
+pub(crate) fn leesbaar_op(k: Kleur) -> Ink {
     if is_licht(k) { inkt(Kleur { r: 0x0d, g: 0x12, b: 0x20 }, 1.0) } else { WIT }
 }
 

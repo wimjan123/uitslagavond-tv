@@ -1,8 +1,10 @@
 //! De Stand, de camera en de klok van de uitgang bepalen alle beeldgegevens.
-//! [`zaal`] en [`kaart`] maken het 3D-beeld, [`layout2d`] de streken, en [`samenstelling`] maakt er één beeld van. Alleen
-//! [`app`], [`bestanden`], [`opname`], [`scherm`] en [`voorbeeld`] gebruiken de GPU.
+//! [`zaal`], [`kaart`] en [`ar`] maken het 3D-beeld, [`layout2d`] de streken, en [`samenstelling`] maakt er één beeld van.
+//! Een [`uitzending`] volgt de server en tekent dat, in een venster ([`scherm`]) of zonder ([`opname`]). [`voorbeeld`] doet
+//! dat voor de drie kleine beelden van het dashboard. Alleen [`app`] en wat iets op de videokaart laadt gebruiken de GPU.
 
 pub mod app;
+pub mod ar;
 pub mod bestanden;
 pub mod camera;
 pub mod graphic;

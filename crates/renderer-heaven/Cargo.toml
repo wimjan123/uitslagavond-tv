@@ -28,6 +28,7 @@ raw-window-handle = "0.6"
 # de kleine beelden van het Voorbeeld, 60 per seconde: een stuk sneller dan die van `image`
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 gedeeld = { path = "../gedeeld", features = ["volger"] }
+tracking = { path = "../tracking" }
 heaven-asset = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
 heaven-render = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
 heaven-gpu = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
@@ -41,6 +42,9 @@ bytemuck = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 thiserror = "2"
 serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [profile.dev]
 opt-level = 1

@@ -91,7 +91,8 @@ impl Opname {
             uitzendtijd: UITZENDTIJD + f64::from(self.klok.nu().sinds(Beeldklok::default().nu())),
             punt: self.stand.as_ref().and_then(|s| zonder_camera(s, Rol::Ether)),
         };
-        let mut samengesteld = self.samen.beeld(&nu, &mut self.middelen, self.zaal.as_ref());
+        self.samen.stap(&nu, &mut self.middelen, self.zaal.as_ref());
+        let mut samengesteld = self.samen.beeld(&nu, &mut self.middelen, self.zaal.as_ref(), None);
         let standpunt = match &samengesteld {
             Samengesteld::Zaal(_) => self.stand.as_ref().map(|s| s.camera.standpunt.clone()),
             Samengesteld::Ander(_) => None,

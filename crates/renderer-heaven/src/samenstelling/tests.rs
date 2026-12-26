@@ -122,13 +122,10 @@ fn na_een_beeld_zonder_zaal_is_een_andere_zaal_een_knip_en_dezelfde_niet() {
 }
 
 #[test]
-fn een_knip_in_een_overgeslagen_beeld_komt_in_het_volgende() {
+fn na_een_mislukt_beeld_begint_alles_opnieuw() {
     let mut p = Proef::nieuw();
     p.tot_rust();
-    p.snede += 1;
-    let b = p.beeld();
-    p.getekend.sla_over(&b);
-    assert_eq!(p.kies(), (Werk::Alles, true));
     p.getekend.vergeet();
-    assert_eq!(p.kies(), (Werk::Alles, true), "na een mislukt beeld begint alles opnieuw");
+    assert_eq!(p.kies(), (Werk::Alles, true));
+    assert_eq!(p.kies(), (Werk::Alles, false));
 }
