@@ -362,6 +362,10 @@ impl Uitgang {
         self.renderer.draw(&mut self.gpu, frame)?;
         Ok(())
     }
+    /// De renderer en de videokaart, voor wat andere werelden laden (de Kaart, de studio) en voor hun doeken.
+    pub fn middelen(&mut self) -> (&mut Renderer, &mut Gpu) {
+        (&mut self.renderer, &mut self.gpu)
+    }
     pub fn wacht(&self) {
         self.renderer.wait(&self.gpu);
     }
