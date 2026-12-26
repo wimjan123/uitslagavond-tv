@@ -304,6 +304,7 @@ impl Volging {
         let nabij = lens(&mut cam, p, &z.scherp, punt.stand.beeldhoek, persoon.map(|v| (v.0, sterkte)));
         self.laatste_nabij = nabij;
         let dim = self.dim.op(nu) * (1. - 0.7 * nabij);
+        let vloer = self.vloer(p, cam, nu);
         let mut frame = Frame {
             camera: cam,
             seconds: nu.sinds(Beeldklok::default().nu()),
@@ -311,7 +312,7 @@ impl Volging {
             things: z.dingen.clone(),
             lamps: z.lampen.clone(),
             finish: Finish { exposure: 0.68, curve: Curve::Film, bloom: 0.04, ..Default::default() },
-            words: verloop(&cam, p, maat).into_iter().collect(),
+            words: verloop(&cam, p, maat, self.lijn).into_iter().collect(),
             ..Default::default()
         };
         // De schil is volledig weg als de camera het plafond of de voorwand bereikt.
@@ -350,7 +351,6 @@ impl Volging {
                 }
             }
         }
-        let vloer = self.vloer(p, cam, nu);
         self.vorig = Some((cam, punt.snede, nu));
         Beeld { frame, stoelen, vloer, dim, neutraal: self.neutraal.op(nu), nabij }
     }

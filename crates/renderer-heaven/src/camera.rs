@@ -173,7 +173,7 @@ pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, scherp: &[Vec3], hoe
     sterkte
 }
 
-pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2]) -> Option<Stroke> {
+pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2], lijn: f32) -> Option<Stroke> {
     let [van, tot] = p.schil.studioverloop?;
     let sterkte = crate::kleurgolf::zacht(((cam.eye.z - van) / (tot - van)).clamp(0., 1.));
     // De bovenrand van de studio neemt het plafond al vóór de passage over.
@@ -193,6 +193,12 @@ pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2]) -> Option<S
             boven = boven.min((y - 0.005).max(0.));
             onder = onder.max((y + 0.005).min(1.));
         }
+    }
+    // Laat het verloop tijdens de groei van de lijn onder de cijfers zakken.
+    if let Some(plek) = p.meerderheidsgetal
+        && let Some((xy, _)) = projecteer(cam, maat, assen(plek) - Vec3::Y)
+    {
+        onder += (xy.y / maat[1] as f32 - onder).clamp(0., 1. - onder) * lijn;
     }
     let mut stops = vec![];
     let mut rij = |y, a| stops.push((y, [11. / 255., 15. / 255., 26. / 255., a]));
