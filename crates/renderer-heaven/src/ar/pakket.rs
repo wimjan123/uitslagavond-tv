@@ -177,8 +177,19 @@ pub fn laad(map: PathBuf, pakket: &Pakket) -> Receiver<(usize, Plaat)> {
     ontvang
 }
 
+/// Alles waar de tracking van deze camera mee vergelijkt. Weigert een camera die niet kan lopen.
+pub fn lees_referenties(map: &Path, pakket: &Pakket, c: &Pakketcamera) -> Result<Vec<tracking::Referentie>, String> {
+    if !(1.0..=1000.0).contains(&c.fps) {
+        return Err(format!("{} beelden per seconde kan niet", c.fps));
+    }
+    if c.referenties.is_empty() {
+        return Err("geen referenties".into());
+    }
+    c.referenties.iter().map(|naam| lees_referentie(map, pakket, naam)).collect()
+}
+
 /// Het beeld waar de tracking mee vergelijkt, met de camera en de afstanden erbij.
-pub fn lees_referentie(map: &Path, pakket: &Pakket, naam: &str) -> Result<tracking::Referentie, String> {
+fn lees_referentie(map: &Path, pakket: &Pakket, naam: &str) -> Result<tracking::Referentie, String> {
     use tracking::glam::{DMat3, DVec3};
     let r = pakket.referenties.iter().find(|r| r.naam == naam).ok_or_else(|| format!("geen referentie {naam}"))?;
     let open = |naam: &str| image::open(map.join(naam)).map_err(|e| format!("{naam}: {e}"));

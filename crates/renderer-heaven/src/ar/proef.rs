@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use gedeeld::ar::{Arbeeld, Studio};
+use gedeeld::ar::{Arbeeld, Studio, Trackingstand};
 use gedeeld::camera::Camerapunt;
 use gedeeld::kaart::Wereld;
 use gedeeld::onderdeel::Onderdeel;
@@ -10,12 +10,14 @@ use gedeeld::{Herkomst, Opdracht, Stand, Uitzendmodus};
 use glam::{Vec2, Vec3};
 use heaven_asset::ImageId;
 
+use super::feed::proef::{hangende_feed, wacht_tot};
 use super::net::Net;
 use super::opzet::{Achter, Nieuw, Opzet, Soort, Vlakbeeld};
 use super::pakket::{self, Pakket};
 use super::podium::Indeling;
 use super::ruimte::Kijk;
 use super::set::{Bron, Invoer, Middelen, Set};
+use super::{Lopend, Videovlakken, gewenste_platen, te_tonen};
 use crate::layout2d::{Beeld, Beelden, Letterkast};
 
 const BEELD: f32 = 0.02;
@@ -290,5 +292,60 @@ fn tekst_en_vormen_gaan_alleen_naar_de_kaart_als_er_iets_verandert() {
         // een nieuwe Stand met dezelfde cijfers ook niet
         p.doe(Opdracht::ZetArKlaar { ar: Arbeeld::Nederland, standpunt: None });
         assert_eq!(p.beeld(None).1, Nieuw::default(), "{camera}");
+    }
+}
+
+#[test]
+fn een_camera_zonder_nieuw_beeld_is_kwijt_en_neemt_het_paneel_mee() {
+    let map = tempfile::tempdir().unwrap();
+    let mut feed = hangende_feed(map.path());
+    let mut eerste = None;
+    wacht_tot("het eerste beeld", || {
+        eerste = feed.nieuwste();
+        eerste.is_some()
+    });
+    let vast = tracking::Meting { status: tracking::Status::Vast, punten: 200, ..eerste.unwrap().meting };
+    let vlakken = Videovlakken { helder: ImageId(0), kleur: ImageId(1) };
+    let mut l = Lopend { feed, vlakken, meting: Some(vast), ongebruikt: 0.0 };
+    l.verval();
+    assert_eq!(l.melding().unwrap().stand, Trackingstand::Vast, "een beeld later is hij er nog");
+    let mut p = Proef::nieuw(Bron::Ether);
+    p.toon(Arbeeld::Nederland, "camera-1");
+    p.gevonden = l.gevonden();
+    assert_eq!(landen(&p.na(2.0)), 1);
+    std::thread::sleep(std::time::Duration::from_millis(550));
+    l.verval();
+    assert_eq!(l.melding().map(|m| (m.stand, m.punten)), Some((Trackingstand::Kwijt, 0)));
+    p.gevonden = l.gevonden();
+    let (o, _) = p.beeld(None);
+    assert!(o.dingen.is_empty(), "het paneel is weg");
+    assert_eq!(o.achter, Some(Achter::Camera(1)), "het laatste beeld blijft staan");
+}
+
+#[test]
+fn een_camera_zonder_beeld_laat_staan_wat_live_is() {
+    let p = Proef::nieuw(Bron::Ether);
+    let punt = |letter: &str| {
+        let s = p.stand.standpunt(letter).unwrap();
+        let feed = gedeeld::ar::camera_van_sleutel(letter);
+        Camerapunt { stand: s.stand, snede: 0, wereld: s.wereld, provincie: s.provincie, feed }
+    };
+    let (podium, tafel, camera) = (punt("studio-1"), punt("studio-2"), punt("camera-1"));
+    let (geen, wel) = (|a| a != Achter::Camera(1), |_| true);
+    assert_eq!(te_tonen(Some(&p.pakket), camera, Some(tafel), &geen), tafel);
+    assert_eq!(te_tonen(Some(&p.pakket), camera, Some(tafel), &wel), camera);
+    assert_eq!(te_tonen(Some(&p.pakket), camera, None, &geen), camera, "er was nog niets");
+    // de studio vloeit weg naar de Kaart: haar beeld gaat voor wat klaarstaat, en er staan er nooit meer dan twee
+    assert_eq!(gewenste_platen(&p.pakket, &[tafel, podium, tafel]), [1, 0]);
+    assert_eq!(gewenste_platen(&p.pakket, &[camera, tafel, podium]), [1, 0]);
+}
+
+#[test]
+fn een_camera_met_een_onmogelijk_tempo_wordt_geweigerd() {
+    let mut p = Proef::nieuw(Bron::Ether);
+    for fps in [0.0, -25.0, f64::NAN, f64::INFINITY] {
+        p.pakket.cameras[0].fps = fps;
+        let fout = pakket::lees_referenties(p._map.path(), &p.pakket, &p.pakket.cameras[0]).err().unwrap();
+        assert!(fout.contains("beelden per seconde"), "{fout}");
     }
 }
