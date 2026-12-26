@@ -7,7 +7,7 @@ import { sjabloonNaam } from "../graphic";
 import { ArSchets } from "../presets/ArSchets";
 import { Kaartplaatje } from "../presets/Kaartplaatje";
 import { PresetBeeld } from "../presets/PresetBeeld";
-import { presetInhoud, presetTitel, statusVan } from "../presets/presets";
+import { hoortBij, presetInhoud, presetTitel, statusVan } from "../presets/presets";
 import { Schets } from "../presets/Schets";
 import { biedHerstel } from "../regie/herstel";
 import { alsFavoriet, favorietVan, keuzesVoor, metCijfers, onderwerpen, partijenBij, zoekKeuzes } from "../regie/keuzes";
@@ -32,7 +32,9 @@ const onthouden: { tab: Tab; onderwerp: Onderwerp | null; partij: string | null 
 export function Kiezer({ kant, stand, opVoorbereiden }: { kant: Kant; stand: Stand; opVoorbereiden: () => void }) {
   const regie = useRegie();
   const kaart = useSvgkaart(regie.sleutel);
-  const [tab, setTab] = useState<Tab>(onthouden.tab);
+  const favorieten = stand.presets.filter((p) => hoortBij(kant, p));
+  // zonder favorieten op dit scherm begin je bij de beelden zelf
+  const [tab, setTab] = useState<Tab>(onthouden.tab === "favorieten" && favorieten.length === 0 ? "uitslagen" : onthouden.tab);
   const [zoek, setZoek] = useState("");
   const zoekvak = useRef<HTMLInputElement>(null);
   const zoekt = zoek.trim().length > 0;
@@ -74,9 +76,9 @@ export function Kiezer({ kant, stand, opVoorbereiden }: { kant: Kant; stand: Sta
         </label>
       </div>
       {zoekt ? (
-        <Zoekresultaat kant={kant} stand={stand} kaart={kaart} tekst={zoek} opKies={() => zoekvak.current?.blur()} />
+        <Zoekresultaat kant={kant} favorieten={favorieten} stand={stand} kaart={kaart} tekst={zoek} opKies={() => zoekvak.current?.blur()} />
       ) : tab === "favorieten" ? (
-        <Favorieten stand={stand} kaart={kaart} opVoorbereiden={opVoorbereiden} />
+        <Favorieten kant={kant} favorieten={favorieten} stand={stand} kaart={kaart} opVoorbereiden={opVoorbereiden} />
       ) : tab === "uitslagen" ? (
         <Uitslagen kant={kant} stand={stand} kaart={kaart} />
       ) : (
@@ -261,25 +263,25 @@ function Presetkaart({ preset: p, stand, kaart, opKies }: { preset: Preset; stan
   );
 }
 
-function Favorieten({ stand, kaart, opVoorbereiden }: { stand: Stand; kaart: Svgkaart | null; opVoorbereiden: () => void }) {
-  if (stand.presets.length === 0) {
+function Favorieten({ kant, favorieten, stand, kaart, opVoorbereiden }: { kant: Kant; favorieten: Preset[]; stand: Stand; kaart: Svgkaart | null; opVoorbereiden: () => void }) {
+  if (favorieten.length === 0) {
     return (
       <div className="uz-leeg">
-        <p>Nog geen favorieten. Klik bij Uitslagen op het sterretje van een beeld.</p>
+        <p>Nog geen favorieten{kant === "ar" && " voor AR"}. Klik bij Uitslagen op het sterretje van een beeld.</p>
         <button type="button" className="knop" onClick={opVoorbereiden}>Of maak ze in Voorbereiden</button>
       </div>
     );
   }
   return (
     <div className="kz-vak">
-      <Rooster>{stand.presets.map((p) => <Presetkaart key={p.nummer} preset={p} stand={stand} kaart={kaart} />)}</Rooster>
+      <Rooster>{favorieten.map((p) => <Presetkaart key={p.nummer} preset={p} stand={stand} kaart={kaart} />)}</Rooster>
     </div>
   );
 }
 
-function Zoekresultaat({ kant, stand, kaart, tekst, opKies }: { kant: Kant; stand: Stand; kaart: Svgkaart | null; tekst: string; opKies: () => void }) {
+function Zoekresultaat({ kant, favorieten, stand, kaart, tekst, opKies }: { kant: Kant; favorieten: Preset[]; stand: Stand; kaart: Svgkaart | null; tekst: string; opKies: () => void }) {
   const woorden = tekst.toLowerCase().split(/\s+/).filter(Boolean);
-  const presets = stand.presets.filter((p) => {
+  const presets = favorieten.filter((p) => {
     const bron = `${presetTitel(p, stand)} ${presetOnder(p, stand) ?? ""}`.toLowerCase();
     return woorden.every((w) => bron.includes(w));
   });

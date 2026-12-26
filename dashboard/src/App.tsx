@@ -128,7 +128,7 @@ function DeckShell() {
         altKey: e.altKey,
         doel: doelVan(e.target),
       });
-      if (!actie || !toetsWerktIn(scherm, actie)) return;
+      if (!actie || !toetsWerktIn(scherm, actie, regie.stand?.stand.presets)) return;
       e.preventDefault();
       if (!e.repeat) voerUit(regie, actie);
     };

@@ -1,6 +1,8 @@
 // De schermen van het dashboard: Uitzending en AR voor de regie, Redactie voor de cijfers en
 // Voorbereiden met al het gereedschap. Elk scherm heeft een eigen adres, zodat een laptop er
 // altijd mee opent. Er zijn geen rollen: iedereen kan overal heen.
+import { hoortBij } from "../presets/presets.ts";
+import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
 import type { Actie } from "./toetsen.ts";
 
@@ -27,10 +29,16 @@ export function schermVanPad(pad: string): Scherm | null {
 
 /**
  * Of een sneltoets in dit scherm werkt. Uitzending en AR kennen alleen toetsen die er als knop staan: een
- * verkeerde letter mag de camera van Live niet verplaatsen. In Redactie werkt er geen enkele.
+ * verkeerde letter mag de camera van Live niet verplaatsen. Een cijfer werkt alleen voor een favoriet die op dat
+ * scherm staat. In Redactie werkt er geen enkele.
  */
-export function toetsWerktIn(scherm: Scherm, actie: Actie): boolean {
+export function toetsWerktIn(scherm: Scherm, actie: Actie, presets: Preset[] = []): boolean {
   if (scherm === "voorbereiden") return true;
   if (scherm === "redactie") return false;
-  return typeof actie === "object" ? actie.soort === "Preset" : ["Toon", "UitBeeld", "Bijwerken", "Herstel", "WisselVolledig"].includes(actie);
+  if (typeof actie === "object") {
+    if (actie.soort !== "Preset") return false;
+    const preset = presets.find((p) => p.nummer === actie.nummer);
+    return !preset || hoortBij(scherm, preset);
+  }
+  return ["Toon", "UitBeeld", "Bijwerken", "Herstel", "WisselVolledig"].includes(actie);
 }
