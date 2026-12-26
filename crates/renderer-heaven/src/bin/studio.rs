@@ -281,6 +281,14 @@ fn camera(p: &mut Proef, uit: &Path, nummer: &str) -> Result<()> {
     let na_start = &geheugen[20..];
     let (laag, hoog) = (na_start.iter().min().unwrap(), na_start.iter().max().unwrap());
     println!("camera {nummer}: geheugen tussen {:.2} en {:.2} MiB", *laag as f64 / 1048576.0, *hoog as f64 / 1048576.0);
+    let (mib, eind) = (|b: u64| b as f64 / 1048576.0, geheugen[geheugen.len() - 1]);
+    let wissels: Vec<_> = geheugen
+        .windows(2)
+        .enumerate()
+        .filter(|(_, w)| w[0] != w[1])
+        .map(|(i, w)| (i + 1, format!("{:.2}", mib(w[1]))))
+        .collect();
+    println!("camera {nummer}: begin {:.2}, eind {:.2} MiB; anders vanaf beeld {wissels:?}", mib(geheugen[0]), mib(eind));
     println!("camera {nummer}: tracking {meldingen:?}");
     p.meld_tijden(&format!("camera {nummer}"));
     Ok(())

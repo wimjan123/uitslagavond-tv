@@ -32,6 +32,7 @@ mod vormen;
 mod proef;
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
@@ -549,8 +550,8 @@ impl Ar {
         for d in &opzet.dingen {
             if matches!(d.soort, Soort::Vlakken(_) | Soort::Glas(_) | Soort::Spiegeling) {
                 let n = (d.rijen.len() as u32).next_power_of_two();
-                if !self.vlakken.contains_key(&n) {
-                    self.vlakken.insert(n, maak(r, gpu, &Net::vlakken(n))?);
+                if let Entry::Vacant(leeg) = self.vlakken.entry(n) {
+                    leeg.insert(maak(r, gpu, &Net::vlakken(n))?);
                 }
             }
         }
