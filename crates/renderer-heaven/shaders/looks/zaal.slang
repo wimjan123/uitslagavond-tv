@@ -15,6 +15,7 @@ struct Zaal : ILook
     float3 kleur; // 1 1 1
     float3 straling; // 0 0 0
     float glans; // 0.5
+    float spotlens; // 0
     float ruw; // 0.6
     float metaaldeel; // 0
     float diepte; // 1
@@ -40,6 +41,9 @@ struct Zaal : ILook
         }
         s.color = lerp(basis, dot(basis, float3(0.2126,0.7152,0.0722)), grijs);
         s.glow = straling * dim;
+        // Een verzonken spot straalt vooral naar beneden. Bij strijklicht is alleen de rand zichtbaar.
+        if (spotlens > 0 && spot.near)
+            s.glow *= lerp(0.008, 1.0, smoothstep(0.12, 0.65, -spot.view.z));
         s.rough = ruw * (ruwheid.given() ? lees(ruwheid, spot, ruwheid_uv).r : 1);
         s.metal = metaaldeel * (metaal.given() ? lees(metaal, spot, ruwheid_uv).r : 1);
         s.specular = glans;

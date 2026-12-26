@@ -158,6 +158,8 @@ class Pakket:
             straling=licht,
             contrast=[a.get("contrast", 1)],
         )
+        if naam in ("spot", "tribune_spotlens", "spot_licht"):
+            w["spotlens"] = [1]
         clip = 0
         if m.get("alphaMode") in ("BLEND", "MASK") and "albedo" in t:
             t["alpha"] = t["albedo"]
