@@ -60,7 +60,7 @@ struct Zaal : ILook
         {
             float dekking = spot.read(wapen).a;
             s.color = lerp(s.color, lerp(float3(0.8,0.8,0.78), s.color * 0.62, nabij), dekking);
-            s.glow = lerp(s.glow, lerp(float3(0.22,0.22,0.21), s.glow * 0.62, nabij), dekking);
+            s.glow = lerp(s.glow, lerp(float3(1.35,1.35,1.3), s.glow * 0.62, nabij), dekking);
         }
         if (voeten.given() && spot.near)
         {
