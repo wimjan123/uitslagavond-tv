@@ -72,8 +72,7 @@ mod tests {
         const BEELD: f32 = 16.0 / 9.0;
         let studio = Kijk { plek: Vec3::new(2.1, 1.7, 6.5), draai: Quat::from_rotation_y(0.31), hoek: 0.257 };
         // ook een groter paneel, zoals op het podium
-        let paneel =
-            Houding { plek: Vec3::new(-0.44, 1.25, 0.1), draai: Quat::from_rotation_y(0.05), maat: Vec3::splat(2.2) };
+        let paneel = Houding { plek: Vec3::new(-0.44, 1.25, 0.1), draai: Quat::from_rotation_y(0.05), maat: Vec3::splat(2.2) };
         // een camera die nog op zijn beginwaarde staat, geeft geen onzin
         let begin = Kijk { plek: Vec3::ZERO, draai: Quat::IDENTITY, hoek: 0.257 };
         let (knoop, plek) = vlucht(0.5, begin, Houding::NUL, studio, Vec3::ZERO, Vec3::ZERO, 0.01);

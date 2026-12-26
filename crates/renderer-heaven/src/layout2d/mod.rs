@@ -41,8 +41,8 @@ use laag::{Fase, Overgang, Vertoning};
 use strook::{Meeloop, Strooktijd};
 use vel::{Vel, op_pixels, vak};
 
-pub(crate) use blokken::leesbaar_op;
 pub use bestanden::{Bestand, OnbekendBestand, lees_bestand, nodige_bestanden};
+pub(crate) use blokken::leesbaar_op;
 pub use glasplaten::{Glas, Plaat};
 pub use laag::{Laag, OnbekendSjabloon, Wens, Wereldbeeld, wens_van};
 pub use letters::{GeenLettertype, Letterkast};

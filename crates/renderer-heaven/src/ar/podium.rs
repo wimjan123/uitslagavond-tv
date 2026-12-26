@@ -169,7 +169,15 @@ pub fn staafplekken(staven: &[Staaf], met_rest: bool) -> Vec<Staafplek> {
     staven
         .iter()
         .enumerate()
-        .map(|(i, s)| Staafplek { x: links + vak * i as f32, vak, breed: (vak * 0.70).min(170.0), voet, hoog: f32::from(s.zetels) * per_zetel, logo: [y, r], maat })
+        .map(|(i, s)| Staafplek {
+            x: links + vak * i as f32,
+            vak,
+            breed: (vak * 0.70).min(170.0),
+            voet,
+            hoog: f32::from(s.zetels) * per_zetel,
+            logo: [y, r],
+            maat,
+        })
         .collect()
 }
 /// Welk deel van het glas de staven krijgen als er nog kleinere Partijen naast staan.
@@ -359,11 +367,17 @@ pub fn opstelling(p: &Podiumbeeld, i: &Indeling) -> (Opstelling, usize) {
             for (n, (v, st)) in staafplekken(staven, !rest.is_empty()).into_iter().zip(staven).enumerate() {
                 let grens = meter(0.0, v.logo[0] - v.logo[1]).y;
                 if n == 0 {
-                    uit.stroken.push(Strook { vak: [-b, 0.0, if rest.is_empty() { b } else { meter(B * DEEL_STAVEN, 0.0).x }, grens], staaf: None });
+                    uit.stroken.push(Strook {
+                        vak: [-b, 0.0, if rest.is_empty() { b } else { meter(B * DEEL_STAVEN, 0.0).x }, grens],
+                        staaf: None,
+                    });
                 }
                 let top = meter(0.0, v.voet - v.hoog).y;
                 let (links, rechts) = (meter(v.x - v.vak / 2.0, 0.0).x, meter(v.x + v.vak / 2.0, 0.0).x);
-                uit.stroken.push(Strook { vak: [links.max(-b), top.max(grens), rechts, (top + v.maat * 1.05 / PPM).min(h)], staaf: Some(s.len()) });
+                uit.stroken.push(Strook {
+                    vak: [links.max(-b), top.max(grens), rechts, (top + v.maat * 1.05 / PPM).min(h)],
+                    staaf: Some(s.len()),
+                });
                 // de staaf loopt door tot achter het logo
                 let vlak = [v.x - v.breed / 2.0, v.voet - v.hoog, v.breed, v.hoog + v.logo[1]];
                 s.push(blok(vlak, DIEP, st.partij.kleur.parse().unwrap_or(GRIJS), 0.15 + n as f32 * 0.07, Groeit::Omhoog));
@@ -380,7 +394,13 @@ pub fn opstelling(p: &Podiumbeeld, i: &Indeling) -> (Opstelling, usize) {
             let mut van = 0;
             for (n, (partij, zetels)) in delen.iter().enumerate() {
                 let kleur = partij.as_ref().map_or(OVERIG, |p| p.kleur.parse().unwrap_or(GRIJS));
-                s.push(Stuk { soort: Soort::Wig(van, van + zetels, alle), plek, kleur, na: 0.1 + n as f32 * 0.09, groeit: Groeit::Heel });
+                s.push(Stuk {
+                    soort: Soort::Wig(van, van + zetels, alle),
+                    plek,
+                    kleur,
+                    na: 0.1 + n as f32 * 0.09,
+                    groeit: Groeit::Heel,
+                });
                 van += zetels;
             }
         }
@@ -389,7 +409,13 @@ pub fn opstelling(p: &Podiumbeeld, i: &Indeling) -> (Opstelling, usize) {
             let mut van = 0;
             for (n, r) in partijen.iter().enumerate() {
                 let (x0, x1) = (op_balk(van, *zetels, *drempel), op_balk(van + r.getal, *zetels, *drempel));
-                s.push(blok([x0 + 3.0, y, (x1 - x0 - 6.0).max(2.0), hoog], DIEP, r.partij.kleur.parse().unwrap_or(GRIJS), 0.15 + n as f32 * 0.2, Groeit::Opzij));
+                s.push(blok(
+                    [x0 + 3.0, y, (x1 - x0 - 6.0).max(2.0), hoog],
+                    DIEP,
+                    r.partij.kleur.parse().unwrap_or(GRIJS),
+                    0.15 + n as f32 * 0.2,
+                    Groeit::Opzij,
+                ));
                 van += r.getal;
             }
             let x = op_balk(*drempel, *zetels, *drempel);
@@ -493,7 +519,11 @@ mod tests {
         // de podiumcamera's van het Studiopakket, en een tafelblad van 1,25 meter
         for oog in [Vec3::new(1.364, 1.565, 5.45), Vec3::new(-1.058, 1.496, 4.3), Vec3::new(-1.43, 1.44, 6.49)] {
             let top = i.vloer + i.glas.hoogte;
-            assert!(op_de_tafelrand(oog, Vec3::new(0.0, top, i.glas.z)) < 1.25, "{oog}: {}", op_de_tafelrand(oog, Vec3::new(0.0, top, i.glas.z)));
+            assert!(
+                op_de_tafelrand(oog, Vec3::new(0.0, top, i.glas.z)) < 1.25,
+                "{oog}: {}",
+                op_de_tafelrand(oog, Vec3::new(0.0, top, i.glas.z))
+            );
         }
     }
 
@@ -501,15 +531,24 @@ mod tests {
     fn elke_vorm_en_elke_tekst_blijft_op_het_glas() {
         let i = Indeling::default();
         let land: Land = Onderdeel::PROVINCIES.map(|o| (o, WIT)).to_vec();
-        let regels = |v: &[u16]| v.iter().map(|&getal| gedeeld::ar::Paneelregel { partij: Partij::default(), getal, tekst: getal.to_string() }).collect::<Vec<_>>();
-        let mut borden: Vec<Bord> = (1..=gedeeld::podiumbeeld::STAVEN).map(|n| Bord::Staven { staven: staven(n), rest: Vec::new() }).collect();
+        let regels = |v: &[u16]| {
+            v.iter()
+                .map(|&getal| gedeeld::ar::Paneelregel { partij: Partij::default(), getal, tekst: getal.to_string() })
+                .collect::<Vec<_>>()
+        };
+        let mut borden: Vec<Bord> =
+            (1..=gedeeld::podiumbeeld::STAVEN).map(|n| Bord::Staven { staven: staven(n), rest: Vec::new() }).collect();
         borden.push(Bord::Staven { staven: staven(6), rest: staven(12) });
         borden.push(Bord::Wiggen(vec![(None, 17), (None, 13), (None, 45)]));
         borden.push(Bord::Balk { partijen: regels(&[10, 6, 5]), zetels: 21, drempel: 38 });
         borden.push(Bord::Balk { partijen: regels(&[17, 13, 10, 6]), zetels: 46, drempel: 38 });
         for v in [&[12][..], &[7, 5], &[6, 6], &[5, 4, 3], &[4, 4, 4], &[4, 4, 2, 2], &[6, 3, 2, 1]] {
             for gelijk in [0, 2] {
-                borden.push(Bord::Winnaars { land: land.clone(), partijen: v.iter().map(|n| (Partij::default(), *n)).collect(), gelijk });
+                borden.push(Bord::Winnaars {
+                    land: land.clone(),
+                    partijen: v.iter().map(|n| (Partij::default(), *n)).collect(),
+                    gelijk,
+                });
             }
         }
         borden.push(Bord::Kaart { land, tekst: Kaarttekst::Totaal(3) });
@@ -527,7 +566,10 @@ mod tests {
                     _ => &[Vec3::NEG_X, Vec3::X, Vec3::Y, Vec3::Z],
                 };
                 for p in hoeken.iter().map(|p| s.plek.punt(*p)) {
-                    assert!(p.x.abs() <= BREED / 2.0 + 1e-3 && (-1e-3..=HOOG + 1e-3).contains(&p.y) && p.z < TEKST_Z, "{bord:?}: {p}");
+                    assert!(
+                        p.x.abs() <= BREED / 2.0 + 1e-3 && (-1e-3..=HOOG + 1e-3).contains(&p.y) && p.z < TEKST_Z,
+                        "{bord:?}: {p}"
+                    );
                 }
             }
             for s in &o.stroken {
@@ -586,7 +628,12 @@ mod tests {
         let schrijf = |t: &str, s: u64| {
             let pad = map.path().join("podium.json");
             std::fs::write(&pad, t).unwrap();
-            std::fs::File::options().write(true).open(pad).unwrap().set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s)).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(pad)
+                .unwrap()
+                .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s))
+                .unwrap();
         };
         schrijf(r#"{"glas": {"z": 1.7}}"#, 1);
         let mut b = Bestand::open(map.path());

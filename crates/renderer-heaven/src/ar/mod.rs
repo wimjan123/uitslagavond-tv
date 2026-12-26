@@ -31,7 +31,6 @@ mod vormen;
 #[cfg(test)]
 mod proef;
 
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -105,16 +104,22 @@ pub struct Studiobeeld {
 }
 
 impl Studiobeeld {
+    /// Of dit beeld een doek nodig heeft: als de studio overvloeit, of als het land van of naar de Kaart vliegt.
+    pub fn vraagt_doek(&self, dekking: f32) -> bool {
+        dekking < 1.0 || self.doorzichtig
+    }
+
     /// Zet de studio in het beeld, over wat er al in `frame` staat. Vult zij het hele beeld, dan komt zij in de plaats van
-    /// wat eronder ligt. Vloeit zij over, of vliegt het land van of naar de Kaart, dan gaat zij eerst naar `doek`: een eigen
-    /// canvas van dit beeld, met dezelfde maat. Meng de streken van het beeld als licht.
-    pub fn zet_in(self, frame: &mut Frame, doek: ImageId, dekking: f32) {
+    /// wat eronder ligt. Anders gaat zij eerst naar `doek`: een eigen canvas van dit beeld, met dezelfde maat
+    /// ([`Studiobeeld::vraagt_doek`]). Meng de streken van het beeld als licht.
+    pub fn zet_in(self, frame: &mut Frame, doek: Option<ImageId>, dekking: f32) {
+        let doek = doek.filter(|_| self.vraagt_doek(dekking));
         frame.canvases.extend(self.canvassen);
         frame.canvas_scenes.extend(self.canvasscenes);
-        if dekking >= 1.0 && !self.doorzichtig {
+        let Some(doek) = doek else {
             frame.base = Base::Unlit(self.scene);
             return;
-        }
+        };
         frame.canvases.push(Canvas { image: doek, strokes: Vec::new() });
         frame.canvas_scenes.insert(doek, self.scene);
         let rect = Rect::new(Vec2::ZERO, vec2(self.maat[0] as f32, self.maat[1] as f32));
@@ -443,7 +448,10 @@ impl Ar {
                     let maat = [feed::BREEDTE as u32, feed::HOOGTE as u32];
                     let vlakken = match self.vrije_vlakken.pop() {
                         Some(v) => v,
-                        None => Videovlakken { helder: r.plane(gpu, maat, Plane::R8)?, kleur: r.plane(gpu, maat.map(|m| m / 2), Plane::Rg8)? },
+                        None => Videovlakken {
+                            helder: r.plane(gpu, maat, Plane::R8)?,
+                            kleur: r.plane(gpu, maat.map(|m| m / 2), Plane::Rg8)?,
+                        },
                     };
                     self.feeds.push(Lopend { feed, vlakken, meting: None, ongebruikt: 0.0 });
                 }

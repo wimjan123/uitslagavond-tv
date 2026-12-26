@@ -54,7 +54,8 @@ impl Proef {
     fn open(pakket: &Path, cijfers: &Path) -> Result<Self> {
         let mut gpu = Gpu::new(None)?;
         let shaders = Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders");
-        let mut r = Renderer::with_config(&mut gpu, RenderConfig::new(MAAT, Settle::Own(Quality::Quality)).with_extra_shaders(shaders))?;
+        let mut r =
+            Renderer::with_config(&mut gpu, RenderConfig::new(MAAT, Settle::Own(Quality::Quality)).with_extra_shaders(shaders))?;
         let mut letters = Letterkast::ingebouwd();
         let mut beelden = Beelden::new();
         let mut stand = Stand::default();
@@ -131,14 +132,14 @@ impl Proef {
         }
         self.kaart.stap(&Kaartmoment { klok: &self.klok, uitzendtijd: 0.0, punt, wissel });
         let mut frame = Frame { base: Base::Clear([0.0, 0.0, 0.0, 1.0]), blending: Blending::Light, ..Default::default() };
-        self.kaart.teken(&self.middelen, &mut self.letters, MAAT, 0.0).zet_in(&mut frame, self.doeken[0]);
+        self.kaart.teken(&self.middelen, &mut self.letters, MAAT, 0.0).zet_in(&mut frame, Some(self.doeken[0]));
         let dekking = wissel.dekking(Wereld::Studio, punt.wereld == Wereld::Studio);
         let uitzicht = Uitzicht { bron: Bron::Ether, punt, te_zien: dekking > 0.0, sprong: wissel.sprong(), maat: MAAT };
         let volgende = self.volgende.as_ref().map(|l| self.punt(l)).transpose()?;
         let moment = Studiomoment { stand: &self.stand, klok: &self.klok, beelden: &self.beelden, volgende };
         let studio = self.ar.teken(&mut self.r, &self.gpu, &mut self.letters, &moment, &[uitzicht])?.pop().flatten();
         if let Some(s) = studio {
-            s.zet_in(&mut frame, self.doeken[1], dekking);
+            s.zet_in(&mut frame, Some(self.doeken[1]), dekking);
         }
         let (_, tijden) = self.r.draw(&mut self.gpu, &frame)?;
         for t in tijden {
@@ -182,7 +183,7 @@ impl Proef {
 
 fn doe(p: &mut GenummerdeStand, stand: &mut Stand, o: Opdracht) -> Result<()> {
     p.volgnummer += 1;
-    let h = Herkomst { door: "Proef".into(), volgnummer: p.volgnummer, tijd_ms: 0 };
+    let h = Herkomst { door: "Proef", volgnummer: p.volgnummer, tijd_ms: 0 };
     stand.voer_uit(&o, &h).map(|_| ()).map_err(|e| anyhow::anyhow!("{o:?}: {e}"))
 }
 
@@ -260,7 +261,11 @@ fn camera(p: &mut Proef, uit: &Path, nummer: &str) -> Result<()> {
         p.beeld(BEELD)?;
         std::thread::sleep(BEELD);
     }
-    println!("camera {nummer}: uitgepakt op {:?}, eerste beeld na {:.1} s", p.ar.uitpakker(nummer), begin.elapsed().as_secs_f32());
+    println!(
+        "camera {nummer}: uitgepakt op {:?}, eerste beeld na {:.1} s",
+        p.ar.uitpakker(nummer),
+        begin.elapsed().as_secs_f32()
+    );
     p.tijden.clear();
     let (mut geheugen, mut meldingen) = (Vec::new(), Vec::new());
     let start = Instant::now();
@@ -284,7 +289,9 @@ fn camera(p: &mut Proef, uit: &Path, nummer: &str) -> Result<()> {
 fn main() -> Result<()> {
     heaven_asset::configure(App::new("uitslagavond-tv", "Uitslagavond"));
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [modus, pakket, cijfers, uitmap, rest @ ..] = args.as_slice() else { bail!("gebruik: studio MODUS PAKKET CIJFERS UITMAP ...") };
+    let [modus, pakket, cijfers, uitmap, rest @ ..] = args.as_slice() else {
+        bail!("gebruik: studio MODUS PAKKET CIJFERS UITMAP ...")
+    };
     let uit = Path::new(uitmap);
     fs::create_dir_all(uit)?;
     let begin = Instant::now();
@@ -321,7 +328,8 @@ mod proeven {
         image::RgbImage::from_fn(b, h, |x, _| image::Rgb(vlak(x).0)).save(map.join("1.png")).unwrap();
         let diepte = image::ImageBuffer::<image::Luma<u16>, _>::from_fn(b, h, |x, _| image::Luma([vlak(x).1]));
         diepte.save(map.join("1-diepte.png")).unwrap();
-        let mut camera = serde_json::json!({"nummer": 1, "naam": "Proef", "beeld": "1.png", "diepte": "1-diepte.png", "overscan": 1.15});
+        let mut camera =
+            serde_json::json!({"nummer": 1, "naam": "Proef", "beeld": "1.png", "diepte": "1-diepte.png", "overscan": 1.15});
         camera.as_object_mut().unwrap().extend(stand.as_object().unwrap().clone());
         let studio = serde_json::json!({"naam": "Proefstudio", "diepte_stap_m": 0.001,
             "plek": {"positie": [0.0, 1.0, 0.0], "breedte": 0.8}, "standen": [camera]});

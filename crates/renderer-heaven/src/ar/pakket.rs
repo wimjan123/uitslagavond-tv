@@ -109,8 +109,7 @@ pub struct Pakket {
 impl Pakket {
     /// De camerastand waar deze camera staat: een camera in de studio gaat niet van zijn plek.
     pub fn bij(&self, stand: &Camerastand) -> Option<(usize, &Pakketstand)> {
-        let afstand =
-            |s: &Pakketstand| Vec3::from(s.stand.positie).distance_squared(Vec3::from(stand.positie));
+        let afstand = |s: &Pakketstand| Vec3::from(s.stand.positie).distance_squared(Vec3::from(stand.positie));
         self.standen.iter().enumerate().min_by(|a, b| afstand(a.1).total_cmp(&afstand(b.1)))
     }
 }
@@ -195,7 +194,9 @@ pub fn lees_referentie(map: &Path, pakket: &Pakket, naam: &str) -> Result<tracki
         diepte: diepte.into_raw().into_iter().map(|d| f32::from(d) * pakket.diepte_stap_m).collect(),
         kijk: tracking::Kijk {
             positie: DVec3::new(x, y, z),
-            draaiing: DMat3::from_rotation_y(s.draai.into()) * DMat3::from_rotation_x(s.helling.into()) * DMat3::from_rotation_z(r.kanteling.into()),
+            draaiing: DMat3::from_rotation_y(s.draai.into())
+                * DMat3::from_rotation_x(s.helling.into())
+                * DMat3::from_rotation_z(r.kanteling.into()),
             half: (f64::from(s.beeldhoek) / 2.0).tan(),
         },
     })

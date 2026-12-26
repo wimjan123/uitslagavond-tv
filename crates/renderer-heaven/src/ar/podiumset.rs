@@ -123,7 +123,13 @@ pub struct Podiumstaat {
 impl Podiumstaat {
     /// Zet neer wat bij de laatste cijfers hoort. Geeft of er iets anders in beeld komt.
     pub fn bouw(&mut self, stand: &Stand, ar: &Arbeeld, middelen: &Middelen, (indeling, versie): (&Indeling, u32)) -> bool {
-        let nieuw = Getoond { beeld: stand.podiumbeeld(ar), ar: ar.clone(), stijl: stand.stijl.clone(), middelen: middelen.clone(), versie };
+        let nieuw = Getoond {
+            beeld: stand.podiumbeeld(ar),
+            ar: ar.clone(),
+            stijl: stand.stijl.clone(),
+            middelen: middelen.clone(),
+            versie,
+        };
         if self.getoond.as_ref() == Some(&nieuw) {
             return false;
         }
@@ -166,7 +172,8 @@ impl Podiumstaat {
         self.kaart_voor = Some(self.oog);
         let eigen = g.ar.provincie()?;
         let (midden, schaal, waar) = kadreer_in(&g.ar, wandvak(eigen, self.oog));
-        let land = Houding { plek: waar.extend(0.0) - rechtop() * (midden * schaal), draai: rechtop(), maat: Vec3::splat(schaal) };
+        let land =
+            Houding { plek: waar.extend(0.0) - rechtop() * (midden * schaal), draai: rechtop(), maat: Vec3::splat(schaal) };
         // tussen de Provincies zit een kier voor het reliëf op de Kaart. Plat op de wand is dat een witte grens: hetzelfde
         // land in het wit, naar alle kanten iets verschoven
         let kanten = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| Quat::from_rotation_y(i as f32 * FRAC_PI_4) * Vec3::X * GRENS_KM);
@@ -197,10 +204,7 @@ impl Podiumstaat {
         let op_glas = self.getoond.as_ref().filter(|g| g.ar == *ar).and_then(|g| podium::landvak(&g.beeld.bord));
         match (op_glas, ar.provincie()) {
             (Some(vak), _) => (indeling.glas.plek(indeling.vloer), vak),
-            (_, o) => (
-                Houding::op(ledwand.unwrap_or(WAND).positie),
-                o.map_or([0.0, -0.13, 2.7, 1.62], |o| wandvak(o, self.oog)),
-            ),
+            (_, o) => (Houding::op(ledwand.unwrap_or(WAND).positie), o.map_or([0.0, -0.13, 2.7, 1.62], |o| wandvak(o, self.oog))),
         }
     }
 
@@ -225,7 +229,14 @@ impl Podiumstaat {
     }
 
     /// Zet alles op zijn plek voor dit beeld.
-    pub fn beweeg(&mut self, pakket: Option<&Pakket>, ledwand: Option<Ledwand>, indeling: &Indeling, eigen_ledwand: bool, v: &Verloop) -> Podiumdeel {
+    pub fn beweeg(
+        &mut self,
+        pakket: Option<&Pakket>,
+        ledwand: Option<Ledwand>,
+        indeling: &Indeling,
+        eigen_ledwand: bool,
+        v: &Verloop,
+    ) -> Podiumdeel {
         self.sinds = if v.meteen { GROEI } else { self.sinds + v.dt };
         let mut uit = Podiumdeel::default();
         let Some(g) = &self.getoond else { return uit };
@@ -239,7 +250,8 @@ impl Podiumstaat {
             uit.wanden.push(Ding { soort: Soort::Vlakken(Vlakbeeld::Kamer), rijen: rijen.collect(), gespiegeld: false });
         }
         let opzij = g.beeld.poster.as_ref().is_some_and(|p| p.opzij);
-        let wand = ledwand.map(|w| Ledvlak { rol: Ledrol::Wand, positie: w.positie, draai: 0.0, breedte: w.breedte, hoogte: w.hoogte });
+        let wand =
+            ledwand.map(|w| Ledvlak { rol: Ledrol::Wand, positie: w.positie, draai: 0.0, breedte: w.breedte, hoogte: w.hoogte });
         let schermen = wand.iter().chain(pakket.map_or(&[][..], |p| &p.ledvlakken)).filter(|l| match l.rol {
             // staat het paneel op de tafel, dan zegt dat al waar het over gaat; en de Regie kan de ledwand ook zelf de Eerste
             // Kamer laten tonen
@@ -274,7 +286,8 @@ impl Podiumstaat {
         let deel = |na: f32| if v.meteen { 1.0 } else { uitloop((v.tijd - na) / GROEI) * v.inhoud * v.blijft * v.omhoog };
         if staat_er {
             uit.glas = Some(glas);
-            let schaduw = Houding::op([0.0, 0.003, 0.05]).vorm() * plat() * Affine3A::from_scale(Vec3::new(podium::BREED * 1.12, 0.5, 1.0));
+            let schaduw =
+                Houding::op([0.0, 0.003, 0.05]).vorm() * plat() * Affine3A::from_scale(Vec3::new(podium::BREED * 1.12, 0.5, 1.0));
             uit.vloer.push(Rij::nieuw(glas * schaduw, Vec4::new(0.0, 0.0, 0.0, 0.6 * hoog)));
         }
         for (i, (s, plek)) in self.opstelling.stukken.iter().zip(&nu).enumerate() {
@@ -316,7 +329,8 @@ impl Podiumstaat {
                 }
             };
             let [x0, y0, x1, y1] = s.vak;
-            let vlak = Houding::op([(x0 + x1) / 2.0, (y0 + y1) / 2.0 + y, podium::TEKST_Z]).groot(Vec3::new(x1 - x0, y1 - y0, 1.0));
+            let vlak =
+                Houding::op([(x0 + x1) / 2.0, (y0 + y1) / 2.0 + y, podium::TEKST_Z]).groot(Vec3::new(x1 - x0, y1 - y0, 1.0));
             uit.tekst.push(Rij::nieuw(glas * vlak.vorm(), Vec4::splat(f)).met_uv(bord::uv_glas(s.vak)));
         }
         uit

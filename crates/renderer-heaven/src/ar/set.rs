@@ -383,7 +383,8 @@ impl Set {
         let voet = omhoog * blijft(0.0, 0.2);
         let mut vloer = podium.vloer;
         if !op_podium {
-            let schaduw = hier * Houding::op([0.0, 0.004, 0.02]).vorm() * plat() * Affine3A::from_scale(Vec3::new(b * 1.35, 0.42, 1.0));
+            let schaduw =
+                hier * Houding::op([0.0, 0.004, 0.02]).vorm() * plat() * Affine3A::from_scale(Vec3::new(b * 1.35, 0.42, 1.0));
             vloer.push(Rij::nieuw(schaduw, Vec4::new(0.0, 0.0, 0.0, 0.55 * voet)));
         }
         d.push(vlakken(Vlakbeeld::Vlek, vloer, false));
@@ -391,7 +392,9 @@ impl Set {
             let diep = plek.voor.max(0.05) * self.voor;
             let maat = Vec3::new(b * 1.5 * self.paneelplek.maat.x, diep, 1.0);
             // de voet van het paneel is de bovenkant van het vlak
-            let blad = Houding::op(self.paneelplek.plek + Vec3::new(0.0, 0.003, diep / 2.0)).vorm() * plat() * Affine3A::from_scale(maat);
+            let blad = Houding::op(self.paneelplek.plek + Vec3::new(0.0, 0.003, diep / 2.0)).vorm()
+                * plat()
+                * Affine3A::from_scale(maat);
             d.push(Ding { soort: Soort::Spiegeling, rijen: vec![Rij::nieuw(blad, Vec4::splat(voet))], gespiegeld: false });
             opzet.tafel = Some(self.paneelplek.plek.y);
         }
@@ -413,8 +416,11 @@ impl Set {
             let (tint, vorm) = if op_podium {
                 let glas = Vec3::from(PODIUMGLAS);
                 let mengsel = (als_scherm(k.achtergrond).lerp(glas, 0.75), PODIUMTINT);
-                let vorm = Houding::op([0.0, super::podium::HOOG / 2.0, 0.0])
-                    .groot(Vec3::new(super::podium::BREED, super::podium::HOOG, 1.0));
+                let vorm = Houding::op([0.0, super::podium::HOOG / 2.0, 0.0]).groot(Vec3::new(
+                    super::podium::BREED,
+                    super::podium::HOOG,
+                    1.0,
+                ));
                 (als_licht(mengsel.0).extend(mengsel.1), podium.glas.map(|g| g * vorm.vorm()))
             } else {
                 let vorm = Houding::op([0.0, h / 2.0, -0.004]).groot(Vec3::new(b, h, 1.0));
@@ -453,7 +459,8 @@ impl Set {
             }
         }
         if i.punt.feed.is_none() {
-            let anders = (gewijzigd || !self.podium.toont(ar, i.indeling.1)) && self.podium.bouw(stand, ar, i.middelen, i.indeling);
+            let anders =
+                (gewijzigd || !self.podium.toont(ar, i.indeling.1)) && self.podium.bouw(stand, ar, i.middelen, i.indeling);
             nieuw.wandkaart = self.podium.wandkaart();
             // de tekst ligt over de kaart op de ledwand, dus die gaat mee
             if anders || nieuw.wandkaart.is_some() {
@@ -465,7 +472,9 @@ impl Set {
         if std::mem::replace(&mut self.net_van, van) != van {
             let latten = std::iter::repeat_with(net::lat).take(4);
             let mut net = Net::default();
-            for (rij, vorm) in latten.chain(std::iter::repeat_with(net::kubus).take(paneel)).chain(self.podium.vormen()).enumerate() {
+            for (rij, vorm) in
+                latten.chain(std::iter::repeat_with(net::kubus).take(paneel)).chain(self.podium.vormen()).enumerate()
+            {
                 net.erbij(&vorm, rij as u32);
             }
             if net != self.net {
@@ -482,7 +491,9 @@ impl Set {
     /// De vier latten om het glas, en de blokken bij een beeld zonder land.
     fn blokrijen(&self, hier: Affine3A, b: f32, h: f32, op_podium: bool, dekking: f32, inhoud: f32) -> (Vec<Rij>, Vec<Rij>) {
         const DIK: f32 = 0.006;
-        let lat = |maat: Vec3, voet: Vec3, vol: f32| Rij::nieuw(hier * Houding::op(voet).groot(maat).vorm(), op_kleur(LIJST, vol * dekking));
+        let lat = |maat: Vec3, voet: Vec3, vol: f32| {
+            Rij::nieuw(hier * Houding::op(voet).groot(maat).vorm(), op_kleur(LIJST, vol * dekking))
+        };
         let lijst = vec![
             lat(Vec3::new(b, DIK, 0.016), Vec3::new(0.0, h - DIK / 2.0, 0.0), 0.95),
             lat(Vec3::new(b, DIK, 0.016), Vec3::ZERO, 0.55),

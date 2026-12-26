@@ -83,7 +83,7 @@ impl Proef {
 
     fn doe(&mut self, o: Opdracht) {
         self.versie += 1;
-        self.stand.voer_uit(&o, &Herkomst { door: "Proef".into(), volgnummer: self.versie, tijd_ms: 0 }).unwrap();
+        self.stand.voer_uit(&o, &Herkomst { door: "Proef", volgnummer: self.versie, tijd_ms: 0 }).unwrap();
     }
 
     fn toon(&mut self, ar: Arbeeld, camera: &str) {

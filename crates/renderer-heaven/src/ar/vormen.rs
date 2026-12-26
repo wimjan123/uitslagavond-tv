@@ -130,8 +130,7 @@ impl Vormen {
     /// Schuin tegen het glas, met de onderkant op de tafel.
     fn op_het_glas(self, b: f32) -> Self {
         let diep = self.lijst.first().map_or(0.0, |v| v.maat.y);
-        let vlak =
-            Houding::op([0.0, 0.012, ZAAL_VOOR * b]).gedraaid(Quat::from_rotation_x((ZAAL_KANTEL - 90.0).to_radians()));
+        let vlak = Houding::op([0.0, 0.012, ZAAL_VOOR * b]).gedraaid(Quat::from_rotation_x((ZAAL_KANTEL - 90.0).to_radians()));
         Self { vlak: vlak.vorm() * Affine3A::from_translation(Vec3::Y * (diep / 2.0)), ..self }
     }
 }
@@ -188,10 +187,13 @@ mod tests {
     use super::*;
 
     fn hoeken(v: &Vormen) -> Vec<Vec3> {
-        v.lijst.iter().flat_map(|f| {
-            let t = v.vlak * f.plek(1.0).vorm();
-            [Vec3::ZERO, Vec3::ONE, Vec3::X, Vec3::Y, Vec3::Z].map(|p| t.transform_point3(p))
-        }).collect()
+        v.lijst
+            .iter()
+            .flat_map(|f| {
+                let t = v.vlak * f.plek(1.0).vorm();
+                [Vec3::ZERO, Vec3::ONE, Vec3::X, Vec3::Y, Vec3::Z].map(|p| t.transform_point3(p))
+            })
+            .collect()
     }
 
     #[test]
@@ -217,11 +219,16 @@ mod tests {
 
     #[test]
     fn de_balk_van_het_kabinet_haalt_de_streep_pas_bij_een_meerderheid() {
-        let partij = |sleutel: &str| gedeeld::cijfers::Partij { sleutel: sleutel.into(), kleur: "#ff0000".into(), ..Default::default() };
+        let partij =
+            |sleutel: &str| gedeeld::cijfers::Partij { sleutel: sleutel.into(), kleur: "#ff0000".into(), ..Default::default() };
         let regel = |getal: u16| gedeeld::ar::Paneelregel { partij: partij("p"), getal, tekst: getal.to_string() };
         for (a, b) in [(20, 17), (20, 18)] {
             let zetels = a + b;
-            let tekst = Paneeltekst { regels: vec![regel(a), regel(b)], balk: Some(Paneelbalk { zetels, drempel: 38, alle: 75 }), ..Default::default() };
+            let tekst = Paneeltekst {
+                regels: vec![regel(a), regel(b)],
+                balk: Some(Paneelbalk { zetels, drempel: 38, alle: 75 }),
+                ..Default::default()
+            };
             let v = vormen(&Arbeeld::Kabinet, &tekst, &[], &Stijl::default(), 0.8);
             let laatste = v.lijst[v.lijst.len() - 2];
             let streep = v.lijst.last().unwrap();

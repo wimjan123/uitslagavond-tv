@@ -14,8 +14,8 @@ use glam::Vec2;
 use heaven_asset::{Border, Fill, Gradient, Ink, Mix, Place, Rect, Stroke};
 
 use super::podium::{self, B, BALK, BOOG, BREED, DEEL_STAVEN, H, HOOG, KAART, PPM};
-use crate::layout2d::vel::{Beeld, Vel, inkt, met_dekking, vak};
 use crate::layout2d::leesbaar_op;
+use crate::layout2d::vel::{Beeld, Vel, inkt, met_dekking, vak};
 
 /// De ledwand met de achterwand links en rechts ervan, in meters.
 pub const WAND_M: Vec2 = Vec2::new(6.0, 2.035);
@@ -206,7 +206,16 @@ impl Tekenaar<'_, '_> {
             Bord::Leeg => {}
             Bord::Staven { staven, rest } => {
                 for (v, s) in podium::staafplekken(staven, !rest.is_empty()).into_iter().zip(staven) {
-                    self.t(&s.zetels.to_string(), v.x, v.voet - v.hoog - v.maat * 0.50, v.maat, v.vak * 1.05, Kant::Midden, wit, true);
+                    self.t(
+                        &s.zetels.to_string(),
+                        v.x,
+                        v.voet - v.hoog - v.maat * 0.50,
+                        v.maat,
+                        v.vak * 1.05,
+                        Kant::Midden,
+                        wit,
+                        true,
+                    );
                     self.logo(&s.partij, v.x, v.logo[0], v.logo[1]);
                 }
                 if !rest.is_empty() {
@@ -215,7 +224,8 @@ impl Tekenaar<'_, '_> {
             }
             Bord::Verschil { verlies, winst } => {
                 // zonder verliezers of zonder winnaars krijgt de andere kant het hele glas
-                let kanten = [("Verlies", verlies, VERLIESVLAK), ("Winst", winst, WINSTVLAK)].into_iter().filter(|k| !k.1.is_empty());
+                let kanten =
+                    [("Verlies", verlies, VERLIESVLAK), ("Winst", winst, WINSTVLAK)].into_iter().filter(|k| !k.1.is_empty());
                 // binnen de rand van het glas, want de tekst staat er een paar centimeter voor
                 const RAND: f32 = 22.0;
                 let breed = if verlies.is_empty() || winst.is_empty() { B - 2.0 * RAND } else { B / 2.0 - RAND };
@@ -256,8 +266,18 @@ impl Tekenaar<'_, '_> {
                     let strokes = std::mem::replace(&mut self.vel.streken, buiten);
                     self.vel.streken.push(Stroke::Group { place: clip, strokes });
                 }
-                self.rij(&[(&zetels.to_string(), 214.0, wit), ("zetels", 122.0, wit)], eind.max(links + 640.0), y - 112.0, Kant::Rechts);
-                self.rij(&[(&drempel.to_string(), 176.0, accent), ("nodig", 122.0, accent)], streep + 11.0, y + hoog + 112.0, Kant::Rechts);
+                self.rij(
+                    &[(&zetels.to_string(), 214.0, wit), ("zetels", 122.0, wit)],
+                    eind.max(links + 640.0),
+                    y - 112.0,
+                    Kant::Rechts,
+                );
+                self.rij(
+                    &[(&drempel.to_string(), 176.0, accent), ("nodig", 122.0, accent)],
+                    streep + 11.0,
+                    y + hoog + 112.0,
+                    Kant::Rechts,
+                );
                 self.t("Eerste Kamer", links, y + hoog + 122.0, 122.0, 900.0, Kant::Links, hoofd, true);
             }
             Bord::Winnaars { partijen, gelijk, .. } => {
@@ -267,7 +287,16 @@ impl Tekenaar<'_, '_> {
                 }
                 if *gelijk > 0 {
                     let [x, y, b, h] = podium::strook(vak);
-                    self.t(&format!("{gelijk} keer gelijk"), x + b / 2.0, y + h / 2.0, 78.0, b * 0.92, Kant::Midden, leesbaar_op(GELIJK), true);
+                    self.t(
+                        &format!("{gelijk} keer gelijk"),
+                        x + b / 2.0,
+                        y + h / 2.0,
+                        78.0,
+                        b * 0.92,
+                        Kant::Midden,
+                        leesbaar_op(GELIJK),
+                        true,
+                    );
                 }
             }
             Bord::Kaart { tekst, .. } => self.kaarttekst(tekst),
@@ -356,7 +385,16 @@ impl Tekenaar<'_, '_> {
         self.logo(p, links + 150.0 * k, midden, 150.0 * k);
         self.t(&getal, links + 344.0 * k + breed / 2.0, midden, maat, breed * 1.3, Kant::Midden, kleur, true);
         if hoog {
-            self.t(if n == 1 { "provincie" } else { "provincies" }, cx, cy + 172.0 * k, 132.0 * k, b * 0.94, Kant::Midden, kleur, true);
+            self.t(
+                if n == 1 { "provincie" } else { "provincies" },
+                cx,
+                cy + 172.0 * k,
+                132.0 * k,
+                b * 0.94,
+                Kant::Midden,
+                kleur,
+                true,
+            );
         }
     }
 
@@ -379,7 +417,16 @@ impl Tekenaar<'_, '_> {
                     self.lijn(knik, Vec2::new(TX - 40.0, knik.y), 8.0, wit);
                     self.rond([punt.x - 16.0, punt.y - 16.0, 32.0, 32.0], wit);
                     self.t(&gedeeld::ar::provincienaam(o), TX, y - 82.0 * k, 140.0 * k, B - TX - 40.0, Kant::Links, wit, true);
-                    self.t(&format!("{n} {}", if n == 1 { "zetel" } else { "zetels" }), TX, y + 72.0 * k, 200.0 * k, B - TX - 40.0, Kant::Links, srgb(*kleur), true);
+                    self.t(
+                        &format!("{n} {}", if n == 1 { "zetel" } else { "zetels" }),
+                        TX,
+                        y + 72.0 * k,
+                        200.0 * k,
+                        B - TX - 40.0,
+                        Kant::Links,
+                        srgb(*kleur),
+                        true,
+                    );
                 }
             }
             Kaarttekst::Som(0, sinds) => {
@@ -388,14 +435,35 @@ impl Tekenaar<'_, '_> {
             }
             Kaarttekst::Som(som, sinds) => {
                 let kleur = srgb(if *som > 0 { WINST } else { VERLIES });
-                self.pijl(*som, Regel { x: 900.0, y: 195.0, maat: 400.0, ruimte: B - 940.0, kant: Kant::Links, kleur, vet: true });
+                self.pijl(
+                    *som,
+                    Regel { x: 900.0, y: 195.0, maat: 400.0, ruimte: B - 940.0, kant: Kant::Links, kleur, vet: true },
+                );
                 let zetels = if som.abs() == 1 { "zetel" } else { "zetels" };
-                self.t(&format!("{zetels} {}", if *som > 0 { "erbij" } else { "kwijt" }), 900.0, 450.0, 176.0, B - 940.0, Kant::Links, wit, true);
+                self.t(
+                    &format!("{zetels} {}", if *som > 0 { "erbij" } else { "kwijt" }),
+                    900.0,
+                    450.0,
+                    176.0,
+                    B - 940.0,
+                    Kant::Links,
+                    wit,
+                    true,
+                );
                 self.t(sinds, 900.0, 620.0, 120.0, B - 940.0, Kant::Links, hoofd, false);
             }
             Kaarttekst::Totaal(n) => {
                 self.t(&n.to_string(), 900.0, 230.0, 400.0, B - 940.0, Kant::Links, wit, true);
-                self.t(if *n == 1 { "Statenzetel" } else { "Statenzetels" }, 900.0, 500.0, 176.0, B - 940.0, Kant::Links, wit, true);
+                self.t(
+                    if *n == 1 { "Statenzetel" } else { "Statenzetels" },
+                    900.0,
+                    500.0,
+                    176.0,
+                    B - 940.0,
+                    Kant::Links,
+                    wit,
+                    true,
+                );
             }
             Kaarttekst::Namen { kop, namen } => {
                 let stap = (540.0 / namen.len().max(1) as f32).min(132.0);
@@ -455,7 +523,19 @@ impl Tekenaar<'_, '_> {
                 let (links, rechts) = (toen.len() as f32 * maat * 0.58, nu.len() as f32 * maat * groei * 0.58);
                 let x = m - (links + b * 0.18 + rechts) / 2.0;
                 self.t(&toen, x, y, maat, links * 1.2, Kant::Links, letters, true);
-                self.schrijf_met(PIJL, "", Regel { x: x + links + b * 0.09, y, maat: b * 0.24, ruimte: b * 0.3, kant: Kant::Midden, kleur: letters, vet: true });
+                self.schrijf_met(
+                    PIJL,
+                    "",
+                    Regel {
+                        x: x + links + b * 0.09,
+                        y,
+                        maat: b * 0.24,
+                        ruimte: b * 0.3,
+                        kant: Kant::Midden,
+                        kleur: letters,
+                        vet: true,
+                    },
+                );
                 self.t(&nu, x + links + b * 0.18, y, maat * groei, rechts * 1.2, Kant::Links, letters, true);
                 self.t("zetels", m, woord, b * woordmaat, ruimte, Kant::Midden, letters, true);
             }
@@ -473,7 +553,16 @@ impl Tekenaar<'_, '_> {
                     let y = zichtbaar * (i as f32 + 0.5);
                     let straal = (zichtbaar * 0.30).min(b * 0.23);
                     self.logo(&r.partij, b * 0.30, y - zichtbaar * 0.10, straal);
-                    self.t(&r.getal.to_string(), b * 0.73, y - zichtbaar * 0.10, straal * 2.1, b * 0.5, Kant::Midden, letters, true);
+                    self.t(
+                        &r.getal.to_string(),
+                        b * 0.73,
+                        y - zichtbaar * 0.10,
+                        straal * 2.1,
+                        b * 0.5,
+                        Kant::Midden,
+                        letters,
+                        true,
+                    );
                     self.t(naam, m, y + zichtbaar * 0.30, (zichtbaar * 0.17).min(b * 0.20), ruimte, Kant::Midden, letters, true);
                 }
             }

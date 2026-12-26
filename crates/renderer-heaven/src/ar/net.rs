@@ -88,7 +88,11 @@ impl Net {
         let mut uit = Self::default();
         for rij in 0..aantal {
             let hoeken = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
-            uit.punten.extend(hoeken.map(|[x, y]: [f32; 2]| Punt { plek: [x - 0.5, 0.5 - y, 0.0], rij, licht: [x, y, 0.0, 0.0] }));
+            uit.punten.extend(hoeken.map(|[x, y]: [f32; 2]| Punt {
+                plek: [x - 0.5, 0.5 - y, 0.0],
+                rij,
+                licht: [x, y, 0.0, 0.0],
+            }));
             uit.driehoeken.extend([0, 1, 2, 0, 2, 3].map(|i| rij * 4 + i));
         }
         uit

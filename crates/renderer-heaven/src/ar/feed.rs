@@ -75,7 +75,8 @@ impl Feed {
         let (stuur, ontvang) = sync_channel(2);
         let (terug, leeg) = channel();
         let (stop, uitpakker) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU8::new(0)));
-        let mut lezer = Lezer { video: video.to_path_buf(), fps, stuur, leeg, gestopt: stop.clone(), uitpakker: uitpakker.clone() };
+        let mut lezer =
+            Lezer { video: video.to_path_buf(), fps, stuur, leeg, gestopt: stop.clone(), uitpakker: uitpakker.clone() };
         std::thread::Builder::new()
             .name(format!("camera-{nummer}"))
             .spawn(move || {
