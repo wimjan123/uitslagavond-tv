@@ -230,8 +230,8 @@ pub fn elke_inhoud() -> Vec<IngevuldBlok> {
             Inhoud::Programmalogo { logo: None, tekst: "Uitslagavond in heel Nederland".into(), letter: vet(), dekking: 80 },
         ),
         blok(800, 800, Inhoud::Afbeelding { bestand: "logos/a.png".into(), dekking: 90 }),
-        blok(1500, 130, kaartjes(true)),
-        blok(1500, 130, kaartjes(false)),
+        IngevuldBlok { kleur: vlakkleur, ..blok(1500, 130, kaartjes(true)) },
+        IngevuldBlok { kleur: vlakkleur, ..blok(1500, 130, kaartjes(false)) },
         blok(
             1500,
             130,
@@ -504,4 +504,33 @@ fn een_beeld_past_in_zijn_vak_of_vult_het_zonder_vervorming() {
     assert_eq!((id, r.low.y, r.size().y), (ImageId(1), 200.0, 480.0));
     assert!((part.high.y - 0.8).abs() < 0.01 && part.low.y == 0.0, "{part:?}");
     assert!(verhouding(r, part, [480.0, 600.0]));
+}
+
+#[test]
+fn een_fractie_waarvan_het_logo_nog_niet_binnen_is_past_met_haar_naam_in_haar_tegel() {
+    let lang = |f: Fractielabel| Fractielabel {
+        kort: if f.kort == "D66" { f.kort } else { "Partijvoordedierenendeboeren".into() },
+        logo: Some("logos/nog-niet-binnen.png".into()),
+        ..f
+    };
+    let inhoud = Inhoud::Fractielijst {
+        voor: fracties(5).into_iter().map(lang).collect(),
+        tegen: Vec::new(),
+        aantal_voor: 25,
+        aantal_tegen: 0,
+        letter: LETTER_CIJFERS.into(),
+        tekstletter: LETTER_TEKST.into(),
+        grootte: 40,
+        onder_balk: false,
+        tekstkleur: GRIJS,
+    };
+    let beelden = beelden();
+    let mut kast = Letterkast::ingebouwd();
+    let m = Moment { nu: 0.0, breedte: 1920, beelden: &beelden, glasplaten: None, opbouw: None };
+    let streken = teken_blokken(&[blok(1600, 500, inhoud)], &mut kast, &m);
+    // een tegel is (1600 - 48) / 2 breed, gedeeld door drie met twee keer 24 ertussen, min 12 aan elke kant
+    let ruimte = 218.0;
+    for (tekst, l) in teksten(&streken, &mut kast.fonts().clone()) {
+        assert!(l.vak.size().x <= ruimte, "{tekst:?} is {} breed", l.vak.size().x);
+    }
 }

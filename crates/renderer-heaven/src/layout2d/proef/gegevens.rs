@@ -9,7 +9,7 @@ use gedeeld::sjabloon::{IngevuldBlok, Stijl};
 use gedeeld::stemmingen::{AfwijkendeStem, GetikteFractie, Lijstpunt, Stem, Stemgedrag};
 use gedeeld::{Graphic, Herkomst, Indeling, Opdracht, Stand};
 use glam::vec2;
-use heaven_asset::ImageId;
+use heaven_asset::{ImageId, PassId};
 
 use super::super::{Beeld, Beelden, Laag, Letterkast, Moment, Zaalopbouw, teken};
 
@@ -291,6 +291,9 @@ pub fn beelden() -> Beelden {
     [("fotos/open-data/k1".to_string(), portret), ("logos/a.png".to_string(), logo)].into()
 }
 
+/// De shader voor de Glasplaten.
+pub const GLASPLATEN: PassId = PassId(3);
+
 /// Een Ether met zijn lettertypes en beelden, waarin de tijd naar wens loopt.
 pub struct Beeldbuis {
     pub laag: Laag,
@@ -312,7 +315,7 @@ impl Beeldbuis {
     }
 
     pub fn moment(&self, t: f64) -> Moment<'_> {
-        Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: None, opbouw: None }
+        Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: Some(GLASPLATEN), opbouw: None }
     }
 
     pub fn op(&mut self, t: f64) -> Vec<heaven_asset::Stroke> {
@@ -320,7 +323,7 @@ impl Beeldbuis {
     }
 
     pub fn met_opbouw(&mut self, t: f64, opbouw: Option<Zaalopbouw>) -> Vec<heaven_asset::Stroke> {
-        let m = Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: None, opbouw };
+        let m = Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: Some(GLASPLATEN), opbouw };
         teken(&self.laag, &mut self.kast, &m).streken
     }
 }

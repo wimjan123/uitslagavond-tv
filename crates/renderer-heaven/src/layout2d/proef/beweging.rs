@@ -4,14 +4,14 @@ use std::collections::BTreeMap;
 
 use gedeeld::sjabloon::*;
 use gedeeld::{Graphic, Opdracht, Stand};
-use glam::Mat2;
-use heaven_asset::Stroke;
+use glam::{Affine2, Mat2};
+use heaven_asset::{Rect, Stroke};
 
 use super::super::animatie::Tijden;
 use super::super::glasplaten::Glas;
 use super::super::{Laag, Moment, Wens, Wereldbeeld, Zaalopbouw, teken, teken_blokken};
 use super::blokken::elke_inhoud;
-use super::gegevens::{BEGIN, Beeldbuis, Proefstand, stijl_in, titelkaart, zetelverdeling};
+use super::gegevens::{BEGIN, Beeldbuis, GLASPLATEN, Proefstand, stijl_in, titelkaart, zetelverdeling};
 use super::{los, teksten, vind};
 use crate::kleurgolf::Opbouw;
 
@@ -54,7 +54,7 @@ impl Beeldbuis {
     }
 
     fn wereld(&mut self, t: f64) -> Wereldbeeld {
-        let m = Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: None, opbouw: None };
+        let m = Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: Some(GLASPLATEN), opbouw: None };
         teken(&self.laag, &mut self.kast, &m).wereld
     }
 }
@@ -108,6 +108,113 @@ fn elke_animatie_begint_en_eindigt_goed_en_het_eindbeeld_is_dat_zonder_animatie(
             let half = b.op(10.0 + weg * 0.5);
             assert!(!half.is_empty() && half != los_getekend, "{eruit:?}: onderweg");
             assert_eq!(b.op(10.0 + weg), [], "{eruit:?}: weg");
+        }
+    }
+}
+
+/// Hoe dekkend de eerste streek is en welk deel ervan na het knippen in beeld is. `None`: er is niets te zien.
+fn zichtbaar(streken: &[Stroke]) -> Option<(f32, Rect)> {
+    fn zoek(s: &Stroke, turn: Affine2, share: f32, knip: Rect) -> Option<(f32, Rect)> {
+        let in_beeld = |r: Rect| Rect::new(turn.transform_point2(r.low), turn.transform_point2(r.high));
+        match s {
+            Stroke::Group { place, strokes } => {
+                let turn = turn * place.turn;
+                let knip = place.clip.map_or(knip, |c| {
+                    Rect::new(turn.transform_point2(c.rect.low), turn.transform_point2(c.rect.high)).within(&knip)
+                });
+                zoek(&strokes[0], turn, share * place.share, knip)
+            }
+            Stroke::Card { rect, .. } => Some((share, in_beeld(*rect).within(&knip))),
+            Stroke::Write { at, em, .. } => {
+                Some((share, in_beeld(Rect::new(*at - glam::vec2(0.0, *em), *at + *em)).within(&knip)))
+            }
+            s => panic!("{s:?}"),
+        }
+    }
+    let alles = Rect::new(glam::Vec2::splat(-1e6), glam::Vec2::splat(1e6));
+    let gevonden = zoek(streken.first()?, Affine2::IDENTITY, 1.0, alles)?;
+    (gevonden.0 > 0.0 && gevonden.1.size().min_element() > 0.0).then_some(gevonden)
+}
+
+/// Loopt met 50 beelden per seconde door een beweging die in `beeld` op 0 niets toont en op `duur` alles. Verandert per
+/// beeld nooit te veel: de dekking, de maat (alleen van een Vlak) en de plek. Verdwijnen en verschijnen gaan via de
+/// dekking, behalve als de animatie juist de maat vanaf nul laat groeien.
+fn loopt_vloeiend(naam: &str, duur: f64, vlak: bool, via_maat: bool, mut beeld: impl FnMut(f64) -> Vec<Stroke>) {
+    const STAP: f32 = 0.35;
+    let vol = zichtbaar(&beeld(duur)).unwrap_or_else(|| panic!("{naam}: geen eindbeeld")).1.size();
+    // vier keer een andere plek tussen de beelden
+    for begin in [0.0, 0.005, 0.010, 0.015] {
+        let mut vorige: Option<(f32, Rect)> = None;
+        let mut i = 0;
+        while begin + f64::from(i) * 0.02 <= duur + 0.04 {
+            let t = begin + f64::from(i) * 0.02;
+            let nu = zichtbaar(&beeld(t));
+            match (vorige, nu) {
+                (Some((a, van)), Some((b, naar))) => {
+                    assert!(b >= a - 1e-4 && b - a <= STAP, "{naam} op {t:.3}: dekking {a} naar {b}");
+                    let groei = (naar.size() - van.size()) / vol;
+                    let past = groei.min_element() >= -0.01 && groei.max_element() <= STAP;
+                    assert!(!vlak || past, "{naam} op {t:.3}: maat {:?} naar {:?}", van.size(), naar.size());
+                    let schuif = (naar.low - van.low).abs().max_element();
+                    assert!(schuif <= 50.0, "{naam} op {t:.3}: schuift {schuif} pixels in een beeld");
+                }
+                (None, Some((dekking, r))) => {
+                    let maat = (r.size() / vol).min_element();
+                    let zacht = if via_maat { maat <= STAP } else { dekking <= STAP };
+                    assert!(zacht, "{naam} op {t:.3}: ineens in beeld met dekking {dekking} en maat {maat}");
+                }
+                (Some(_), None) => panic!("{naam} op {t:.3}: onderweg ineens weg"),
+                (None, None) => {}
+            }
+            vorige = nu;
+            i += 1;
+        }
+        assert!(vorige.is_some_and(|(dekking, _)| dekking == 1.0), "{naam}: eindigt niet in het eindbeeld");
+    }
+}
+
+#[test]
+fn elke_animatie_verloopt_beeld_voor_beeld_zonder_sprong() {
+    let tijden = Tijden::new(&Beweging::default(), 100, 100);
+    let los_blok = |erin, eruit, soort: usize| sjabloon(vec![drie_soorten(erin, eruit).blokken.remove(soort)], Achtergrond::Zaal);
+    for (soort, naam) in ["Vlak", "Tekst", "Getal"].into_iter().enumerate() {
+        for erin in Erin::ALLE {
+            let mut b = Beeldbuis::ether();
+            b.toon(Some(wens(&los_blok(erin, Eruit::Vervagen, soort), 1, 1, "Kop", 41)), 0.0);
+            let klaar = f64::from(tijden.erin_klaar(&[animatie(erin, Eruit::Vervagen, 0)]));
+            loopt_vloeiend(&format!("{naam} {erin:?}"), klaar, soort == 0, erin == Erin::Opbouwen, |t| b.op(t));
+        }
+        for eruit in Eruit::ALLE {
+            let mut b = Beeldbuis::ether();
+            b.toon(Some(wens(&los_blok(Erin::Geen, eruit, soort), 1, 1, "Kop", 41)), 0.0);
+            b.toon(None, 10.0);
+            // achterstevoren is weggaan een beweging naar het eindbeeld
+            let weg = f64::from(tijden.eruit_klaar(1));
+            let beeld = |t: f64| b.op(10.0 + (weg - t).max(0.0));
+            loopt_vloeiend(&format!("{naam} {eruit:?}"), weg, soort == 0, eruit == Eruit::Inklappen, beeld);
+        }
+    }
+}
+
+#[test]
+fn openen_en_sluiten_tonen_de_lijn_zolang_het_vlak_dicht_is() {
+    let sj = sjabloon(vec![drie_soorten(Erin::OpenenVanuitLijn, Eruit::SluitenNaarLijn).blokken.remove(0)], Achtergrond::Zaal);
+    let (mut komt, mut gaat) = (Beeldbuis::ether(), Beeldbuis::ether());
+    komt.toon(Some(wens(&sj, 1, 1, "", 0)), 0.0);
+    gaat.toon(Some(wens(&sj, 1, 1, "", 0)), 0.0);
+    gaat.toon(None, 10.0);
+    let lijn = Beweging::default().lijn;
+    // de lijn verschijnt voor het vlak opengaat, en verdwijnt nadat het dicht is
+    let weg = f64::from(Tijden::new(&Beweging::default(), 100, 100).eruit_klaar(1));
+    let dicht = weg * f64::from(lijn.vlak_dicht_pct) / 100.0;
+    let opent = f64::from(lijn.verschijnt_ms) / 1000.0;
+    for i in 1..20 {
+        let f = f64::from(i) / 20.0;
+        for (streken, verwacht) in [(komt.op(opent * f), f), (gaat.op(10.0 + dicht + (weg - dicht) * f), 1.0 - f)] {
+            let (dekking, r) = zichtbaar(&streken).expect("de lijn");
+            assert_eq!(r.size(), glam::vec2(1300.0, f32::from(lijn.dikte_px)));
+            assert!((r.middle().y - 510.0).abs() <= 1.0, "midden in het vlak: {r:?}");
+            assert!((f64::from(dekking) - verwacht).abs() < 0.01, "dekking {dekking} in plaats van {verwacht}");
         }
     }
 }
@@ -333,14 +440,91 @@ fn wat_nog_op_zijn_beurt_wacht_is_bij_een_nieuwe_toon_nooit_te_zien() {
     assert_eq!(gezien.into_iter().collect::<Vec<_>>(), ["Drie", "Een"]);
 }
 
+/// Een Graphic met alles wat een eigen klok heeft: Zaal donker, Glasplaten, een naambalk om een kop, en een Getal.
+fn alles_met_een_klok() -> Sjabloon {
+    let platen = Blok {
+        plek: plek(0, 0, 1900, 700),
+        soort: Bloksoort::Glasplaten { dekking: 40, vervaag_rechts: 0 },
+        kleur: Kleurkeuze::Stijl(Stijlkleur::Accent),
+        animatie: animatie(Erin::Vervagen, Eruit::Vervagen, 100),
+    };
+    let getal = drie_soorten(Erin::Optellen, Eruit::Vervagen).blokken.remove(2);
+    // de achtergrond is het eerste Blok; `naambalk` telt zonder
+    let balk = naambalk(plek(96, 744, 1728, 210), vec![2]);
+    let kop = kop(plek(140, 768, 1640, 104), Tekstbron::Veld("kop".into()), 92);
+    sjabloon(vec![platen, balk, kop, getal], Achtergrond::ZaalDonker)
+}
+
+/// Alles wat de laag op dit moment tekent en van de wereld vraagt.
+fn beeld(b: &mut Beeldbuis, t: f64) -> (Vec<Stroke>, Wereldbeeld) {
+    (b.op(t), b.wereld(t))
+}
+
+/// Een Renderer die op dit moment start met deze Graphic: meteen het eindbeeld.
+fn vers(w: &Option<Wens>, t: f64) -> Beeldbuis {
+    let mut b = Beeldbuis { laag: Laag::ether(), ..Beeldbuis::ether() };
+    b.toon(w.clone(), t);
+    b
+}
+
+/// Wat er achter elkaar gebeurt: Toon, Bijwerken, nog eens Bijwerken midden in de wissel, een nieuwe Toon, Bijwerken en
+/// Uit beeld.
+fn verloop() -> Vec<(f64, Option<Wens>)> {
+    let sj = alles_met_een_klok();
+    let w = |toon, versie, kop, getal| Some(wens(&sj, toon, versie, kop, getal));
+    vec![
+        (100.0, w(1, 1, "Een", 1)),
+        (110.0, w(1, 2, "Een veel langere kop", 20)),
+        (110.1, w(1, 3, "Kort", 30)),
+        (120.0, w(2, 4, "Nieuw", 40)),
+        (130.0, w(2, 5, "Nieuw en langer", 50)),
+        (140.0, None),
+    ]
+}
+
+/// Springt de uitzendtijd terug tot voor een Toon of Bijwerken, dan is wat toen begon klaar: hetzelfde beeld als van een
+/// Renderer die nu start.
 #[test]
-fn springt_de_tijd_terug_dan_blijft_de_graphic_staan() {
-    let sj = sjabloon(vec![tekstblok(Erin::Vervagen, Eruit::Vervagen)], Achtergrond::Zaal);
-    let mut b = Beeldbuis::ether();
-    b.toon(Some(wens(&sj, 1, 1, "Een", 0)), 100.0);
-    b.toon(Some(wens(&sj, 2, 2, "Twee", 0)), 200.0);
-    let namen: Vec<_> = b.teksten(50.0).into_iter().map(|(t, l)| (t, l.inkt[3])).collect();
-    assert_eq!(namen, [("Twee".to_string(), 1.0)]);
+fn springt_de_tijd_terug_dan_staat_alles_in_zijn_eindbeeld() {
+    let verloop = verloop();
+    for n in 1..=verloop.len() {
+        let mut b = Beeldbuis::ether();
+        for (t, w) in &verloop[..n] {
+            b.toon(w.clone(), *t);
+        }
+        let laatste = &verloop[n - 1].1;
+        for terug in [50.0, 99.9] {
+            assert_eq!(beeld(&mut b, terug), beeld(&mut vers(laatste, terug), terug), "na stap {n} terug naar {terug}");
+        }
+        // en ook tot tussen twee stappen, als de vorige al klaar is
+        if n >= 4 {
+            let terug = verloop[n - 1].0 - 4.0;
+            assert_eq!(beeld(&mut b, terug), beeld(&mut vers(laatste, terug), terug), "na stap {n} terug naar {terug}");
+        }
+    }
+}
+
+#[test]
+fn na_een_sprong_terug_gaat_alles_vanaf_dat_moment_gewoon_verder() {
+    let sj = alles_met_een_klok();
+    let verloop = verloop();
+    let nieuw =
+        [Some(wens(&sj, 1, 9, "Later", 90)), Some(wens(&sj, 2, 9, "Later", 90)), Some(wens(&sj, 9, 9, "Later", 90)), None];
+    for n in 1..verloop.len() {
+        for volgende in &nieuw {
+            let mut b = Beeldbuis::ether();
+            for (t, w) in &verloop[..n] {
+                b.toon(w.clone(), *t);
+            }
+            let mut start = vers(&verloop[n - 1].1, 50.0);
+            for b in [&mut b, &mut start] {
+                b.toon(volgende.clone(), 51.0);
+            }
+            for t in [51.0, 51.1, 51.25, 51.4, 51.8, 53.0, 60.0] {
+                assert_eq!(beeld(&mut b, t), beeld(&mut start, t), "na stap {n} op {t}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -504,10 +688,10 @@ fn glasplaten_komen_tuimelend_op_hun_plek_en_draaien_op_de_uitzendtijd() {
     let sj = sjabloon(vec![blok], Achtergrond::Zaal);
     let mut b = Beeldbuis::ether();
     let glas = |b: &Beeldbuis, t: f64| -> Option<Glas> {
-        let m = Moment { glasplaten: Some(heaven_asset::PassId(3)), ..b.moment(t) };
+        let m = b.moment(t);
         fn zoek(s: &[Stroke]) -> Option<Glas> {
             s.iter().find_map(|s| match s {
-                Stroke::Own { data, pass, .. } if pass.0 == 3 => Some(bytemuck::pod_read_unaligned(data)),
+                Stroke::Own { data, pass, .. } if *pass == GLASPLATEN => Some(bytemuck::pod_read_unaligned(data)),
                 Stroke::Group { strokes, .. } => zoek(strokes),
                 _ => None,
             })
