@@ -258,8 +258,8 @@ impl Videowand {
         self.kaart.stap(m);
     }
 
-    /// Zet het hele beeld van de wand in `frame`: de Kaart, de zetelbalk en de knoppen of tegels. `doek` is een eigen
-    /// canvas zo groot als het beeld.
+    /// Zet het hele beeld van de wand in `frame`: de Kaart, de zetelbalk en de knoppen of tegels. `doek` is alleen
+    /// nodig als een Graphic op Zaal donker staat ([`Kaartuitvoer::zet_in`](crate::kaart::Kaartuitvoer::zet_in)).
     pub fn zet_in(
         &self,
         frame: &mut Frame,
@@ -267,7 +267,7 @@ impl Videowand {
         letters: &mut Letterkast,
         moment: &Moment,
         maat: [u32; 2],
-        doek: ImageId,
+        doek: Option<ImageId>,
     ) {
         let balk = layout2d::teken(&self.zetelbalk, letters, &Moment { breedte: maat[0], ..*moment });
         frame.base = Base::Clear(LEEG);
