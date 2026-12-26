@@ -6,7 +6,7 @@ use gedeeld::doorrekening::DOORREKENING;
 use gedeeld::duiding::Duidingsoort;
 use gedeeld::kaart::Wereld;
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::podiumbeeld::{Bord, Kaarttekst, Posterinhoud, STIL, WACHT};
+use gedeeld::podiumbeeld::{Bord, GELIJK, Kaarttekst, Posterinhoud, STIL, WACHT};
 use gedeeld::sjabloon::Inhoud;
 use gedeeld::{Graphic, Herkomst, Kaartmodus, Opdracht, Stand, Uitzendmodus, Weigering};
 
@@ -197,6 +197,7 @@ fn het_podiumbeeld_telt_overal_dezelfde_zetels() {
 
     let v = beeld(Arbeeld::ProvincieVerschil { provincie });
     let Bord::Verschil { verlies, winst } = &v.bord else { panic!() };
+    assert_eq!(v.zeker, "Noord-Holland, voorlopig");
     assert!(verlies.iter().all(|s| s.verschil < Some(0)) && winst.iter().all(|s| s.verschil > Some(0)));
     let hoort: i32 = p.0.cijfers.winst_en_verlies(&set.id).unwrap().iter().map(|r| r.verschil).filter(|v| *v < 0).sum();
     assert_eq!(verlies.iter().filter_map(|s| s.verschil).sum::<i32>(), hoort, "ook wie alles verloor");
@@ -218,9 +219,19 @@ fn het_podiumbeeld_van_het_land_zegt_wat_er_op_de_kaart_staat() {
     let p = Proef::vol();
     let bbb = || String::from("bbb");
     let n = p.0.podiumbeeld(&Arbeeld::Nederland);
-    let Bord::Winnaars { land, partijen } = &n.bord else { panic!() };
-    assert_eq!((partijen.iter().map(|w| w.1).sum::<u16>(), land.len(), n.ring.iter().flatten().count()), (12, 12, 12));
-    assert_eq!(n.titel, format!("{} het vaakst de grootste", partijen[0].0.kort));
+    let Bord::Winnaars { land, partijen, gelijk: 2 } = &n.bord else { panic!() };
+    assert_eq!((partijen.iter().map(|w| w.1).sum::<u16>(), land.len(), n.ring.iter().flatten().count()), (10, 12, 12));
+    // in Zeeland en Limburg hebben BBB en PRO evenveel Zetels: daar is niemand de grootste
+    let namen: Vec<_> = partijen.iter().map(|(p, n)| (p.kort.as_str(), *n)).collect();
+    assert_eq!(namen, [("BBB", 5), ("PRO", 5)]);
+    assert_eq!(n.titel, "Grootste partij per provincie");
+    assert!(matches!(n.poster.unwrap().inhoud, Posterinhoud::Gelijk(r, w) if r.len() == 2 && w == "provincies"));
+    let gelijk: Vec<_> = land.iter().filter(|l| l.1 == GELIJK).map(|l| l.0).collect();
+    assert_eq!(gelijk, [Onderdeel::PV29, Onderdeel::PV31]);
+    let zeeland = p.0.podiumbeeld(&Arbeeld::Provincie { provincie: Onderdeel::PV29 });
+    let Posterinhoud::Gelijk(regels, _) = zeeland.poster.unwrap().inhoud else { panic!() };
+    assert_eq!((zeeland.titel.as_str(), regels.len(), zeeland.wandkleur), ("Nek aan nek in Zeeland", 2, Some(GELIJK)));
+    assert_eq!(regels[0].getal, regels[1].getal);
 
     let sterk = p.0.podiumbeeld(&Arbeeld::Partijsterkte { partij: bbb() });
     let Bord::Kaart { land, tekst: Kaarttekst::Aanwijzen(top, _) } = &sterk.bord else { panic!("{:?}", sterk.bord) };

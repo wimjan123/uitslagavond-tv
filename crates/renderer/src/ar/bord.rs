@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::ui::UiTransform;
 use gedeeld::Kleur;
 use gedeeld::cijfers::Partij;
-use gedeeld::podiumbeeld::{Bord, Kaarttekst, Podiumbeeld, Poster, Posterinhoud, Staaf, VERLIES, WINST, met_teken};
+use gedeeld::podiumbeeld::{Bord, GELIJK, Kaarttekst, Podiumbeeld, Poster, Posterinhoud, Staaf, VERLIES, WINST, met_teken};
 use gedeeld::sjabloon::{GRIJS, LETTER_VET, Stijl};
 
 use super::podium::{self, B, BALK, BOOG, BREED, DEEL_STAVEN, H, HOOG, KAART, PPM};
@@ -308,10 +308,14 @@ impl Tekenaar<'_, '_, '_> {
                 self.rij(&[(&drempel.to_string(), 176.0, accent), ("nodig", 122.0, accent)], streep + 11.0, y + hoog + 112.0, Kant::Rechts);
                 self.t("Eerste Kamer", links, y + hoog + 122.0, 122.0, 900.0, Kant::Links, hoofd, true);
             }
-            Bord::Winnaars { partijen, .. } => {
-                let (plekken, _) = podium::tegels(&partijen.iter().map(|p| p.1).collect::<Vec<_>>());
+            Bord::Winnaars { partijen, gelijk, .. } => {
+                let (plekken, vak) = podium::tegels(&partijen.iter().map(|p| p.1).collect::<Vec<_>>(), *gelijk > 0);
                 for (plek, (partij, n)) in plekken.into_iter().zip(partijen) {
                     self.tegel(partij, *n, plek);
+                }
+                if *gelijk > 0 {
+                    let [x, y, b, h] = podium::strook(vak);
+                    self.t(&format!("{gelijk} keer gelijk"), x + b / 2.0, y + h / 2.0, 78.0, b * 0.92, Kant::Midden, leesbaar_op(GELIJK), true);
                 }
             }
             Bord::Kaart { tekst, .. } => self.kaarttekst(tekst),
@@ -510,6 +514,24 @@ impl Tekenaar<'_, '_, '_> {
                 self.schrijf_met(PIJL, "", Regel { x: x + links + b * 0.09, y, maat: b * 0.24, ruimte: b * 0.3, kant: Kant::Midden, kleur: letters, vet: true });
                 self.t(&nu, x + links + b * 0.18, y, maat * groei, rechts * 1.2, Kant::Links, letters, true);
                 self.t("zetels", m, woord, b * woordmaat, ruimte, Kant::Midden, letters, true);
+            }
+            Posterinhoud::Gelijk(regels, naam) => {
+                // even grote delen, elk in de kleur van de Partij; van het grote scherm valt onderaan een stuk buiten beeld
+                let hoog = h / regels.len().max(1) as f32;
+                let zichtbaar = if groot { h * 0.90 } else { h } / regels.len().max(1) as f32;
+                for (i, r) in regels.iter().enumerate() {
+                    let kleur: Kleur = r.partij.kleur.parse().unwrap_or(GRIJS);
+                    let laatste = i + 1 == regels.len();
+                    self.vlak([0.0, zichtbaar * i as f32, b, if laatste { h } else { hoog }], srgb(kleur));
+                }
+                for (i, r) in regels.iter().enumerate() {
+                    let letters = leesbaar_op(r.partij.kleur.parse().unwrap_or(GRIJS));
+                    let y = zichtbaar * (i as f32 + 0.5);
+                    let straal = (zichtbaar * 0.30).min(b * 0.23);
+                    self.logo(&r.partij, b * 0.30, y - zichtbaar * 0.10, straal);
+                    self.t(&r.getal.to_string(), b * 0.73, y - zichtbaar * 0.10, straal * 2.1, b * 0.5, Kant::Midden, letters, true);
+                    self.t(naam, m, y + zichtbaar * 0.30, (zichtbaar * 0.17).min(b * 0.20), ruimte, Kant::Midden, letters, true);
+                }
             }
             Posterinhoud::Lijst(regels) => {
                 let stap = (h * 0.68 / regels.len().max(1) as f32).min(h * 0.22);

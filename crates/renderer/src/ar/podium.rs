@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use gedeeld::Kleur;
 use gedeeld::kaart::{DIKTE, indeling, naar_kaart};
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::podiumbeeld::{Bord, Kaarttekst, Land, Podiumbeeld, STIL, Staaf, WACHT};
+use gedeeld::podiumbeeld::{Bord, GELIJK, Kaarttekst, Land, Podiumbeeld, STIL, Staaf, WACHT};
 use gedeeld::sjabloon::GRIJS;
 use serde::Deserialize;
 
@@ -187,8 +187,9 @@ pub fn op_balk(zetels: u16, som: u16, drempel: u16) -> f32 {
 }
 
 /// De tegels bij "Grootste partij" (links, boven, breed, hoog) en het vak van de kaart (het midden, breed, hoog). De
-/// grootste Partij staat links van de kaart en de andere rechts onder elkaar.
-pub fn tegels(partijen: &[u16]) -> (Vec<[f32; 4]>, [f32; 4]) {
+/// grootste Partij staat links van de kaart en de andere rechts onder elkaar. Staat het ergens gelijk, dan komt dat
+/// onder de kaart op [`strook`].
+pub fn tegels(partijen: &[u16], met_strook: bool) -> (Vec<[f32; 4]>, [f32; 4]) {
     let gelijk = partijen.len() > 2 && partijen[0] == partijen[1];
     let links = if gelijk { 2 } else { 1 }.min(partijen.len());
     let breed = match partijen {
@@ -196,13 +197,19 @@ pub fn tegels(partijen: &[u16]) -> (Vec<[f32; 4]>, [f32; 4]) {
         [a, b, ..] if a == b => 674.0,
         _ => 760.0,
     };
-    let kaart = [if partijen.len() == 1 { 1540.0 } else { 40.0 + breed + 330.0 }, H / 2.0, 620.0, 672.0];
+    let x = if partijen.len() == 1 { 1540.0 } else { 40.0 + breed + 330.0 };
+    let kaart = if met_strook { [x, 300.0, 620.0, 550.0] } else { [x, H / 2.0, 620.0, 672.0] };
     let kolom = |n: usize, x: f32, b: f32| {
         let hoog = (640.0 - 24.0 * (n.max(1) as f32 - 1.0)) / n.max(1) as f32;
         (0..n).map(move |i| [x, 40.0 + i as f32 * (hoog + 24.0), b, hoog])
     };
     let rechts = 1348.0 - breed;
     (kolom(links, 40.0, breed).chain(kolom(partijen.len() - links, B - 40.0 - rechts, rechts)).collect(), kaart)
+}
+
+/// De strook onder de kaart: links, boven, breed en hoog.
+pub fn strook([x, ..]: [f32; 4]) -> [f32; 4] {
+    [x - 300.0, 588.0, 600.0, 92.0]
 }
 
 /// Het vak van de kaart als er tekst naast staat: het midden, de breedte en de hoogte.
@@ -219,7 +226,7 @@ pub fn kaartvak(tekst: &Kaarttekst) -> [f32; 4] {
 /// Het vak van de kaart op het glas, in meters: daar vliegt het land vandaan naar volledig beeld.
 pub fn landvak(bord: &Bord) -> Option<[f32; 4]> {
     let [x, y, b, h] = match bord {
-        Bord::Winnaars { partijen, .. } => tegels(&partijen.iter().map(|p| p.1).collect::<Vec<_>>()).1,
+        Bord::Winnaars { partijen, gelijk, .. } => tegels(&partijen.iter().map(|p| p.1).collect::<Vec<_>>(), *gelijk > 0).1,
         Bord::Kaart { tekst, .. } => kaartvak(tekst),
         _ => return None,
     };
@@ -397,8 +404,11 @@ pub fn opstelling(p: &Podiumbeeld, i: &Indeling) -> (Opstelling, usize) {
             let x = op_balk(*drempel, *zetels, *drempel);
             s.push(blok([x - 11.0, y - 30.0, 22.0, hoog + 60.0], DIEP + 0.004, GRENS, 0.8, Groeit::Omhoog));
         }
-        Bord::Winnaars { land, partijen } => {
-            let (plekken, vak) = tegels(&partijen.iter().map(|p| p.1).collect::<Vec<_>>());
+        Bord::Winnaars { land, partijen, gelijk } => {
+            let (plekken, vak) = tegels(&partijen.iter().map(|p| p.1).collect::<Vec<_>>(), *gelijk > 0);
+            if *gelijk > 0 {
+                s.push(blok(strook(vak), 0.012, GELIJK, 0.6, Groeit::Opzij));
+            }
             for (n, (plek, (partij, _))) in plekken.into_iter().zip(partijen).enumerate() {
                 s.push(blok(plek, TEGELDIEP, partij.kleur.parse().unwrap_or(GRIJS), 0.1 + n as f32 * 0.2, Groeit::Omhoog));
             }
@@ -580,7 +590,9 @@ mod tests {
         borden.push(Bord::Balk { partijen: regels(&[10, 6, 5]), zetels: 21, drempel: 38 });
         borden.push(Bord::Balk { partijen: regels(&[17, 13, 10, 6]), zetels: 46, drempel: 38 });
         for v in [&[12][..], &[7, 5], &[6, 6], &[5, 4, 3], &[4, 4, 4], &[4, 4, 2, 2], &[6, 3, 2, 1]] {
-            borden.push(Bord::Winnaars { land: land.clone(), partijen: v.iter().map(|n| (Partij::default(), *n)).collect() });
+            for gelijk in [0, 2] {
+                borden.push(Bord::Winnaars { land: land.clone(), partijen: v.iter().map(|n| (Partij::default(), *n)).collect(), gelijk });
+            }
         }
         borden.push(Bord::Kaart { land, tekst: Kaarttekst::Totaal(3) });
         for bord in borden {
@@ -610,7 +622,9 @@ mod tests {
     #[test]
     fn de_kaart_en_de_tegels_van_de_winnaars_raken_elkaar_niet() {
         for v in [&[7, 5][..], &[6, 6], &[5, 4, 3], &[4, 4, 2, 2], &[6, 3, 2, 1]] {
-            let (t, [x, y, b, h]) = tegels(v);
+            let (_, vak) = tegels(v, true);
+            assert!(vak[1] + vak[3] / 2.0 <= strook(vak)[1], "de kaart staat boven de strook");
+            let (t, [x, y, b, h]) = tegels(v, false);
             assert_eq!(t.len(), v.len());
             // het land zelf is smaller dan zijn vak
             let (_, schaal) = passend([x, y, b, h]);

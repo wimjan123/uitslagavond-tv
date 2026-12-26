@@ -375,7 +375,7 @@ impl Podium {
         if self.getoond.as_ref() == Some(&nieuw) {
             return;
         }
-        self.kleur_kaart(materialen, stand, ar);
+        self.kleur_kaart(materialen, ar.provincie(), nieuw.0.wandkleur);
         self.kaart_voor = Vec3::ZERO;
         let kaart = ar.provincie().is_some().then(|| self.kaart.beeld.clone());
         Tekenaar { commands, bestanden, beelden, stijl: &stand.stijl, s: self.s, wortel: self.beeld }.alles(&nieuw.0, kaart);
@@ -438,17 +438,11 @@ impl Podium {
         self.getoond = Some(nieuw);
     }
 
-    /// Bij één Provincie: het land op de ledwand, met de Provincie in de kleur van haar grootste Partij.
-    fn kleur_kaart(&self, materialen: &mut Assets<StandardMaterial>, stand: &Stand, ar: &Arbeeld) {
-        let (Some(eigen), Some(kaartbeeld)) = (ar.provincie(), ar.kaartbeeld()) else { return };
-        let kleur = match ar {
-            // bij winst en verlies gaat het niet om de grootste
-            Arbeeld::ProvincieVerschil { .. } => Some(stand.stijl.kleuren.hoofd),
-            _ => kaartbeeld.kleuren(&stand.cijfers, &stand.stijl.kaart).provincies.get(&eigen).copied(),
-        };
+    /// Bij één Provincie: het land op de ledwand, met die Provincie in haar kleur.
+    fn kleur_kaart(&self, materialen: &mut Assets<StandardMaterial>, eigen: Option<Onderdeel>, kleur: Option<Kleur>) {
         for (p, boven) in &self.kaart.provincies {
             if let Some(mut m) = materialen.get_mut(boven) {
-                m.base_color = srgb(kleur.filter(|_| *p == eigen).unwrap_or(LAND));
+                m.base_color = srgb(kleur.filter(|_| Some(*p) == eigen).unwrap_or(LAND));
             }
         }
     }

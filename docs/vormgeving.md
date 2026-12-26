@@ -192,6 +192,7 @@ Op een podiumcamera ([studiopakket.md](studiopakket.md#podiumbeeld)) heeft een k
 
 - **Eén boodschap per beeld.** De titel op de ledwand spreekt die uit in een paar gewone woorden; het glas laat haar zien. `Stand::podiumbeeld` (`crates/gedeeld/src/podiumbeeld.rs`) maakt de titel uit de cijfers en houdt rekening met een gelijke stand.
 - **Elk getal heeft zijn betekenis erbij**: een woord, een logo of een plek op de kaart. Geen losse vormpjes of bolletjes om te tellen.
+- **Bij een gelijke stand is niemand de grootste.** De titel zegt "Nek aan nek", de poster is verdeeld tussen iedereen die bovenaan staat, en zo'n Provincie telt op de kaart als "gelijk".
 - **"Groeit" en niet "wint"** bij meer Zetels, want "wint in 7 provincies" leest als "is daar de grootste".
 
 | Beeld | Glas | Titel, bijvoorbeeld |
@@ -201,7 +202,7 @@ Op een podiumcamera ([studiopakket.md](studiopakket.md#podiumbeeld)) heeft een k
 | Eerste Kamer | Een halve cirkel met de Partijen vanaf 5 Zetels, de rest is "Overig" | PRO grootste in Eerste Kamer |
 | Eerste Kamer in staven | Alle Partijen als staven | dezelfde |
 | Kabinet | Een balk die vult tot de streep bij 38; wat ontbreekt is gestreept | Kabinet mist 17 zetels |
-| Grootste partij | De kaart met per Partij een tegel | BBB het vaakst de grootste |
+| Grootste partij | De kaart met per Partij een tegel | BBB het vaakst de grootste, of Grootste partij per provincie |
 | Binnen | De kaart met de namen van de kortste groep | 8 van 12 provincies binnen |
 | Partijsterkte | De kaart met een lijn naar de sterkste Provincies | Hier is BBB het sterkst |
 | Partijverschil | De kaart met één groot getal | BBB verliest overal |
