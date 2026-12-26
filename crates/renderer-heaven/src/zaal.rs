@@ -311,8 +311,16 @@ impl Volging {
             words: verloop(&cam, p, maat).into_iter().collect(),
             ..Default::default()
         };
-        for i in &z.schil {
-            frame.things[*i].seen = !p.schil.bevat(punt.stand.positie);
+        // De schil is volledig weg als de camera het plafond of de voorwand bereikt.
+        let [_, y, diepte] = punt.stand.positie;
+        let afstand = (p.schil.plafond_y - y).min(p.schil.voor_z - diepte);
+        let weg = zacht((1. - afstand / 0.9).clamp(0., 1.));
+        for &i in &z.schil {
+            let ding = &mut frame.things[i];
+            ding.seen = afstand > 0.;
+            if weg > 0. {
+                frame.fades.push((ding.id..ding.id + 1, weg));
+            }
         }
         for l in &mut frame.lamps {
             l.power *= dim;
