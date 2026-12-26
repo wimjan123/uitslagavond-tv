@@ -212,7 +212,9 @@ impl Volging {
     fn leer(&self, p: &Zaalprofiel, nu: Beeldtijd, nabij: f32) -> Vec<Leer> {
         let t = nu.sinds(self.begin.unwrap_or(nu)).max(0.);
         let gewoon = Leer { kleur: lineair(p.materialen.basiskleur), straling: lineair(p.materialen.basiskleur) * 0.14 };
-        let wacht = Leer { kleur: lineair(p.materialen.opbouwkleur.unwrap_or(gedeeld::sjabloon::GRIJS)), ..Default::default() };
+        // Houd ook in de schaduw de wachtkleur van het profiel zichtbaar.
+        let basis = lineair(p.materialen.opbouwkleur.unwrap_or(p.materialen.basiskleur));
+        let wacht = Leer { kleur: basis, straling: basis * 0.72 };
         self.naar
             .iter()
             .enumerate()
