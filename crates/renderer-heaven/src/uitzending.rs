@@ -62,8 +62,27 @@ pub struct Kant {
     pub middelen: Middelen,
 }
 
+/// Duurt openen langer dan zoveel seconden, zonder het lezen van de Zaal, dan zijn er shaders gebouwd die nog niet
+/// bewaard waren.
+const SHADERS_GEBOUWD: f64 = 3.0;
+
 impl Kant {
+    /// Na een update bouwt de engine eerst shaders, wat tientallen seconden kan duren. Zij bewaart die pas bij het sluiten,
+    /// en een Renderer die omvalt of gestopt wordt, sluit niet. Daarom gaat de uitgang dan meteen een keer dicht en weer
+    /// open: zo staat hij er de volgende keer snel, ook als dat midden in de uitzending is.
     pub fn open(i: &Instelling, scherm: Option<RawDisplayHandle>, met_studio: bool) -> Result<Self> {
+        let begin = Instant::now();
+        let kant = Self::laad(i, scherm, met_studio)?;
+        let bouwen = begin.elapsed().as_secs_f64() - kant.uit.pakket_s;
+        if bouwen < SHADERS_GEBOUWD {
+            return Ok(kant);
+        }
+        eprintln!("INFO shaders gebouwd en bewaard in {bouwen:.1} s");
+        kant.uit.sluit();
+        Self::laad(i, scherm, met_studio)
+    }
+
+    fn laad(i: &Instelling, scherm: Option<RawDisplayHandle>, met_studio: bool) -> Result<Self> {
         let mut uit = Uitgang::voor_scherm(scherm, i.maat, METHODE)?;
         // de Videowand toont nooit de Zaal
         let zaal = match i.zaal.as_ref().filter(|_| i.rol != Rol::Videowand) {
@@ -100,9 +119,16 @@ impl Kant {
         samen.volg(&self.lege_stand(), &klok);
         let nu = Tijdstip { klok: &klok, uitzendtijd: 0.0, punt: None };
         samen.stap(&nu, &mut self.middelen, self.zaal.as_ref());
-        match samen.beeld(&nu, &mut self.middelen, self.zaal.as_ref(), None) {
+        let mut beeld = samen.beeld(&nu, &mut self.middelen, self.zaal.as_ref(), None);
+        // met tekst, zodat ook die shaders er zijn
+        beeld.met_info("-".into(), &self.middelen);
+        match beeld {
             Samengesteld::Zaal(mut beeld) => self.uit.warm(&mut beeld),
-            Samengesteld::Ander(frame) => self.uit.ander_beeld(&frame).map(|_| ()),
+            Samengesteld::Ander(frame) => {
+                self.uit.ander_beeld(&frame)?;
+                self.uit.wacht();
+                Ok(())
+            }
         }
     }
 
