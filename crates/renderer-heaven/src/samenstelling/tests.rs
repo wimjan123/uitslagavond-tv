@@ -93,8 +93,7 @@ fn elke_verandering_aan_de_zaal_zelf_rekent_opnieuw() {
     p.snede += 1;
     assert_eq!(p.kies(), (Werk::Alles, true), "een knip, ook naar dezelfde plek");
     p.tot_rust();
-    let mut s = Stand::default();
-    s.stoelkleuren = vec!["#d4202c".parse().unwrap(); 150];
+    let s = Stand { stoelkleuren: vec!["#d4202c".parse().unwrap(); 150], ..Stand::default() };
     p.volging.volg(&p.zaal.profiel, &s, Rol::Ether, &p.klok);
     p.kies();
     assert_eq!(p.kies(), (Werk::Alles, false), "de Stoelen");

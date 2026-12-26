@@ -44,11 +44,7 @@ impl FromStr for Beeldformaat {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let fout = || format!("{s:?} is geen Beeldformaat; schrijf het als 1080p50 of 720p59.94");
-        let (hoogte, hz) = s
-            .to_ascii_lowercase()
-            .split_once('p')
-            .map(|(h, f)| (h.to_owned(), f.to_owned()))
-            .ok_or_else(fout)?;
+        let (hoogte, hz) = s.to_ascii_lowercase().split_once('p').map(|(h, f)| (h.to_owned(), f.to_owned())).ok_or_else(fout)?;
         let hoogte: u32 = hoogte.parse().map_err(|_| fout())?;
         if !HOOGTES.contains(&hoogte) {
             return Err(format!("{s:?}: de hoogte moet een van {HOOGTES:?} zijn"));
@@ -57,11 +53,7 @@ impl FromStr for Beeldformaat {
         if !(hz > 0.0 && hz <= 240.0) {
             return Err(fout());
         }
-        Ok(Beeldformaat {
-            breedte: hoogte * 16 / 9,
-            hoogte,
-            millihertz: (hz * 1000.0).round() as u32,
-        })
+        Ok(Beeldformaat { breedte: hoogte * 16 / 9, hoogte, millihertz: (hz * 1000.0).round() as u32 })
     }
 }
 
@@ -123,24 +115,14 @@ pub struct Monitorgegevens<'a> {
 /// Meldt het systeem geen hoofdscherm, dan is de eerste monitor het hoofdscherm.
 pub fn kies_monitor(keuze: &Monitorkeuze, monitors: &[Monitorgegevens]) -> Option<usize> {
     match keuze {
-        Monitorkeuze::Hoofdscherm => monitors
-            .iter()
-            .position(|m| m.hoofdscherm)
-            .or((!monitors.is_empty()).then_some(0)),
+        Monitorkeuze::Hoofdscherm => monitors.iter().position(|m| m.hoofdscherm).or((!monitors.is_empty()).then_some(0)),
         Monitorkeuze::Nummer(n) => (*n < monitors.len()).then_some(*n),
-        Monitorkeuze::Naam(naam) => monitors
-            .iter()
-            .position(|m| m.naam.is_some_and(|m| m.eq_ignore_ascii_case(naam))),
+        Monitorkeuze::Naam(naam) => monitors.iter().position(|m| m.naam.is_some_and(|m| m.eq_ignore_ascii_case(naam))),
     }
 }
 
 /// Waarin het scherm afwijkt van het Beeldformaat, als zinnen voor het logboek.
-pub fn afwijkingen(
-    formaat: Beeldformaat,
-    breedte: u32,
-    hoogte: u32,
-    millihertz: Option<u32>,
-) -> Vec<String> {
+pub fn afwijkingen(formaat: Beeldformaat, breedte: u32, hoogte: u32, millihertz: Option<u32>) -> Vec<String> {
     let mut a = Vec::new();
     if (breedte, hoogte) != (formaat.breedte, formaat.hoogte) {
         a.push(format!(
@@ -149,10 +131,9 @@ pub fn afwijkingen(
         ));
     }
     match millihertz {
-        None => a.push(format!(
-            "het scherm meldt geen verversing; controleer {} Hz in de scherminstellingen",
-            hz(formaat.millihertz)
-        )),
+        None => {
+            a.push(format!("het scherm meldt geen verversing; controleer {} Hz in de scherminstellingen", hz(formaat.millihertz)))
+        }
         Some(m) if m.abs_diff(formaat.millihertz) > SPELING_MILLIHERTZ => a.push(format!(
             "het scherm ververst op {} Hz, het Beeldformaat {formaat} vraagt {} Hz",
             hz(m),
@@ -446,48 +427,16 @@ mod tests {
 
     #[test]
     fn beeldformaat_uit_de_korte_naam() {
-        assert_eq!(
-            f("1080p50"),
-            Beeldformaat {
-                breedte: 1920,
-                hoogte: 1080,
-                millihertz: 50_000
-            }
-        );
-        assert_eq!(
-            f("720p59.94"),
-            Beeldformaat {
-                breedte: 1280,
-                hoogte: 720,
-                millihertz: 59_940
-            }
-        );
-        assert_eq!(
-            f("2160p25"),
-            Beeldformaat {
-                breedte: 3840,
-                hoogte: 2160,
-                millihertz: 25_000
-            }
-        );
+        assert_eq!(f("1080p50"), Beeldformaat { breedte: 1920, hoogte: 1080, millihertz: 50_000 });
+        assert_eq!(f("720p59.94"), Beeldformaat { breedte: 1280, hoogte: 720, millihertz: 59_940 });
+        assert_eq!(f("2160p25"), Beeldformaat { breedte: 3840, hoogte: 2160, millihertz: 25_000 });
         assert_eq!(f("1080P50"), f("1080p50"));
     }
 
     #[test]
     fn beeldformaat_weigert_wat_geen_16_bij_9_of_geen_verversing_is() {
-        for fout in [
-            "1080",
-            "1080i50",
-            "1000p50",
-            "1080p",
-            "1080p0",
-            "1080pvijftig",
-            "p50",
-        ] {
-            assert!(
-                fout.parse::<Beeldformaat>().is_err(),
-                "{fout} hoort fout te zijn"
-            );
+        for fout in ["1080", "1080i50", "1000p50", "1080p", "1080p0", "1080pvijftig", "p50"] {
+            assert!(fout.parse::<Beeldformaat>().is_err(), "{fout} hoort fout te zijn");
         }
     }
 
@@ -501,27 +450,15 @@ mod tests {
     fn monitorkeuze_uit_tekst() {
         assert_eq!("hoofdscherm".parse(), Ok(Monitorkeuze::Hoofdscherm));
         assert_eq!("1".parse(), Ok(Monitorkeuze::Nummer(1)));
-        assert_eq!(
-            "HDMI-A-1".parse(),
-            Ok(Monitorkeuze::Naam("HDMI-A-1".into()))
-        );
+        assert_eq!("HDMI-A-1".parse(), Ok(Monitorkeuze::Naam("HDMI-A-1".into())));
         assert!("".parse::<Monitorkeuze>().is_err());
     }
 
     fn monitors() -> Vec<Monitorgegevens<'static>> {
         vec![
-            Monitorgegevens {
-                naam: Some("DP-1"),
-                hoofdscherm: true,
-            },
-            Monitorgegevens {
-                naam: Some("HDMI-A-1"),
-                hoofdscherm: false,
-            },
-            Monitorgegevens {
-                naam: None,
-                hoofdscherm: false,
-            },
+            Monitorgegevens { naam: Some("DP-1"), hoofdscherm: true },
+            Monitorgegevens { naam: Some("HDMI-A-1"), hoofdscherm: false },
+            Monitorgegevens { naam: None, hoofdscherm: false },
         ]
     }
 
@@ -530,28 +467,16 @@ mod tests {
         let m = monitors();
         assert_eq!(kies_monitor(&Monitorkeuze::Hoofdscherm, &m), Some(0));
         assert_eq!(kies_monitor(&Monitorkeuze::Nummer(2), &m), Some(2));
-        assert_eq!(
-            kies_monitor(&Monitorkeuze::Naam("hdmi-a-1".into()), &m),
-            Some(1)
-        );
+        assert_eq!(kies_monitor(&Monitorkeuze::Naam("hdmi-a-1".into()), &m), Some(1));
     }
 
     #[test]
     fn kies_monitor_die_er_niet_is() {
         let m = monitors();
         assert_eq!(kies_monitor(&Monitorkeuze::Nummer(3), &m), None);
-        assert_eq!(
-            kies_monitor(&Monitorkeuze::Naam("HDMI-A-2".into()), &m),
-            None
-        );
-        let zonder_hoofdscherm = [Monitorgegevens {
-            naam: None,
-            hoofdscherm: false,
-        }];
-        assert_eq!(
-            kies_monitor(&Monitorkeuze::Hoofdscherm, &zonder_hoofdscherm),
-            Some(0)
-        );
+        assert_eq!(kies_monitor(&Monitorkeuze::Naam("HDMI-A-2".into()), &m), None);
+        let zonder_hoofdscherm = [Monitorgegevens { naam: None, hoofdscherm: false }];
+        assert_eq!(kies_monitor(&Monitorkeuze::Hoofdscherm, &zonder_hoofdscherm), Some(0));
     }
 
     #[test]
@@ -569,15 +494,9 @@ mod tests {
 
         let a = afwijkingen(f("1080p50"), 3840, 2160, Some(50_000));
         assert_eq!(a.len(), 1);
-        assert!(
-            a[0].contains("3840x2160") && a[0].contains("1920x1080"),
-            "{a:?}"
-        );
+        assert!(a[0].contains("3840x2160") && a[0].contains("1920x1080"), "{a:?}");
 
-        assert_eq!(
-            afwijkingen(f("1080p59.94"), 1920, 1080, Some(60_000)).len(),
-            1
-        );
+        assert_eq!(afwijkingen(f("1080p59.94"), 1920, 1080, Some(60_000)).len(), 1);
         assert_eq!(afwijkingen(f("1080p50"), 1920, 1080, None).len(), 1);
     }
 

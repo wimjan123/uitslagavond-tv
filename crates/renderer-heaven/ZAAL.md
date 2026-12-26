@@ -52,6 +52,19 @@ do
 done
 ```
 
+Speel daarna een korte uitzending: een echte server op een vrije poort met een eigen, tijdelijke map, de Ether en het
+Voorbeeld zonder venster, en Take, Fade, Cut, Kleurgolf en Opbouw (`tk`) of de Kaart en de studio (`ps`). In de uitvoermap
+komen beelden van beide Monitors en `rapport.json` met de tijd per beeld en het verbruik in rust. Bouw de server en de
+Renderer uit dezelfde commit, anders weigert de server hem.
+
+```sh
+python3 crates/renderer-heaven/proef/uitzending.py "$SERVER" "$CARGO_TARGET_DIR/release/uitslagavond-renderer" \
+    "$UIT/uitzending" tk --zaal "$PAK"
+```
+
+Met `UITSLAGAVOND_TIJDEN=<bestand>` schrijft elke uitgang van elk beeld een regel: milliseconden sinds de start, de tijd
+tot het beeld naar de videokaart was, de rekentijd van de videokaart, en wat er te tekenen was.
+
 De bron bevat de vlakke Zaalexport (`zaal.glb`), het profiel (`zaal.json`) en `licht.json`. Voor de Tweede Kamer
 zonder eigen profiel is `--profiel zaal/tweede-kamer.json` meegegeven. De omzetter controleert de namen van alle
 Stoelen en bepaalt voor elke Stoel met een wapen het scherpstelpunt uit de vorm. Pak bestaande exporten opnieuw in.

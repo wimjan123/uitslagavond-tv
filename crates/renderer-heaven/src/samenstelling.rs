@@ -421,9 +421,10 @@ fn zelfde_scene(a: &Scene, b: &Scene) -> bool {
     a.camera == b.camera
         && a.clear == b.clear
         && a.draws.len() == b.draws.len()
-        && a.draws.iter().zip(&b.draws).all(|(a, b)| {
-            (a.shader, a.mesh, a.images) == (b.shader, b.mesh, b.images) && a.data == b.data
-        })
+        && a.draws
+            .iter()
+            .zip(&b.draws)
+            .all(|(a, b)| (a.shader, a.mesh, a.images) == (b.shader, b.mesh, b.images) && a.data == b.data)
 }
 
 impl Getekend {
