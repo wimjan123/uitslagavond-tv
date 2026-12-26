@@ -43,7 +43,7 @@ impl Bank {
         let _ = std::fs::remove_dir_all(&map);
         std::fs::create_dir_all(&map).unwrap();
         let mut opname = Opname::open(zaal, map.clone(), MAAT, Settle::Own(Quality::Quality)).unwrap();
-        opname.leeg = GRIJS;
+        opname.leeg(GRIJS);
         Self { opname: Some(opname), map, _beurt: beurt }
     }
 
@@ -149,10 +149,10 @@ fn elk_vast_sjabloon_staat_op_de_kaart_zoals_zijn_streken_zeggen() {
         let nu = Beeldmoment { klok: &o.klok, uitzendtijd: 0.0, maat: MAAT, opbouw: None, glasplaten: PassId(0) };
         let mut laag = Laag::voorbeeld();
         laag.volg(&stand, &stand.zaalprofiel, &o.klok).unwrap();
-        let deel = teken(&laag, &mut o.bestanden, &nu);
+        let deel = teken(&laag, &mut o.middelen.bestanden, &nu);
         assert!(!deel.streken.iter().any(|s| matches!(s, Stroke::Own { .. })), "{naam}: het schilderprogramma kent geen waas");
         let mut doek = Doek::effen(MAAT, GRIJS);
-        doek.teken(&deel.streken, &o.bestanden.kast);
+        doek.teken(&deel.streken, &o.middelen.bestanden.kast);
         let berekend = doek.beeld();
         let (verschil, plek) = vakverschil(&kaart, &berekend);
         println!("{naam:36} {verschil:5.1} op {plek:?}");
@@ -198,7 +198,7 @@ fn tekst_met_trema_en_accent_blijft_scherp_tijdens_het_invliegen() {
     let stand = eigen(vec![blok(plek(400, 450, 1200, 120), tekst, "#ffffff", Erin::VanLinks)], Achtergrond::Zaal);
     let mut bank = Bank::nieuw();
     let o = bank.opname();
-    o.leeg = [0.0, 0.0, 0.0, 1.0];
+    o.leeg([0.0, 0.0, 0.0, 1.0]);
     o.volg(&Stand::default()).unwrap();
     o.volg(&stand).unwrap();
     let mut beelden = Vec::new();
@@ -370,9 +370,9 @@ fn een_afbeelding_overnemen_houdt_het_tekenen_nauwelijks_op() {
     for (naam, b, h) in [("logo.png", 1024, 512), ("vol.png", 1920, 1080), ("groot.png", 3840, 2160)] {
         bank.leg(naam, &RgbaImage::from_pixel(b, h, Rgba([20, 40, 90, 255])));
         let o = bank.opname();
-        o.bestanden.vraag([naam.to_string()]);
+        o.middelen.bestanden.vraag([naam.to_string()]);
         let mut langste = 0.0f64;
-        while !o.bestanden.beelden.contains_key(naam) {
+        while !o.middelen.bestanden.beelden.contains_key(naam) {
             let begin = std::time::Instant::now();
             o.teken().unwrap();
             langste = langste.max(begin.elapsed().as_secs_f64() * 1000.0);

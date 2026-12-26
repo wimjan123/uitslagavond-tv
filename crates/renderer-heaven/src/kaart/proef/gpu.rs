@@ -330,7 +330,7 @@ fn de_echte_zaal_vloeit_over_in_de_kaart() -> Result<()> {
     let mut volging = crate::zaal::Volging::default();
     volging.volg(&zaal.profiel, &stand, Rol::Ether, &p.klok);
     let voor = uit.geheugen();
-    let (r, gpu) = uit.middelen();
+    let (gpu, r) = uit.kaart();
     r.wear_fonts(p.letters.fonts().clone());
     let m = Kaartmiddelen::laad(r, gpu)?;
     let doek = r.canvas(gpu, MAAT)?;

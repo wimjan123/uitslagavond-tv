@@ -13,7 +13,8 @@ use heaven_asset::{
     pack::{Material, Mesh},
 };
 use heaven_bake::Store;
-use heaven_gpu::Gpu;
+use heaven_gpu::{Gpu, Next, Swapchain};
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use heaven_render::{Base, Frame, MaterialId, Plane, RenderConfig, Renderer, Settle, ShapeId, Thing, Timing};
 use serde::Deserialize;
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Instant};
@@ -138,7 +139,12 @@ fn voetlicht(voeten: &[Vec2]) -> Vec<u8> {
 impl Uitgang {
     /// Zonder Zaal: voor Graphics over een kleur of een afbeelding, en voor een andere wereld ([`Self::ander_beeld`]).
     pub fn zonder_zaal(maat: [u32; 2], methode: Settle) -> Result<Self> {
-        let mut gpu = Gpu::new(None)?;
+        Self::voor_scherm(None, maat, methode)
+    }
+
+    /// Zoals [`Self::zonder_zaal`], met `scherm` om in een venster te kunnen tekenen.
+    pub fn voor_scherm(scherm: Option<RawDisplayHandle>, maat: [u32; 2], methode: Settle) -> Result<Self> {
+        let mut gpu = Gpu::new(scherm)?;
         let config = RenderConfig::new(maat, methode).with_extra_shaders(Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders"));
         let mut renderer = Renderer::with_config(&mut gpu, config)?;
         let voeten = renderer.plane(&gpu, [MASKER as u32; 2], Plane::Rgba8Srgb)?;
@@ -159,7 +165,13 @@ impl Uitgang {
 
     pub fn open(map: &Path, maat: [u32; 2], methode: Settle) -> Result<(Self, Zaal)> {
         let mut uit = Self::zonder_zaal(maat, methode)?;
-        let (r, gpu) = (&mut uit.renderer, &mut uit.gpu);
+        let zaal = uit.laad_zaal(map)?;
+        Ok((uit, zaal))
+    }
+
+    /// Zet de Zaal uit deze map op de videokaart. Eén Zaal per uitgang.
+    pub fn laad_zaal(&mut self, map: &Path) -> Result<Zaal> {
+        let (r, gpu) = (&mut self.renderer, &mut self.gpu);
         let start = Instant::now();
         let p = Zaalprofiel::laad(map)?;
         let pakket = Pakket::lees(map)?;
@@ -283,9 +295,9 @@ impl Uitgang {
             });
         }
         ensure!(aanwezig.iter().all(|v| *v), "bekleding ontbreekt op een Stoel");
-        (uit.bekleding, uit.afwerking) = (bekleding, afwerking);
-        uit.pakket_s = start.elapsed().as_secs_f64();
-        Ok((uit, zaal))
+        (self.bekleding, self.afwerking) = (bekleding, afwerking);
+        self.pakket_s = start.elapsed().as_secs_f64();
+        Ok(zaal)
     }
 
     fn schilder(&mut self, beeld: &Beeld) -> Result<()> {
@@ -332,6 +344,24 @@ impl Uitgang {
         Ok(())
     }
 
+    /// Een venster om in te tekenen, op de verversing van het scherm.
+    ///
+    /// # Safety
+    /// Het venster moet langer bestaan dan wat hier uitkomt.
+    pub unsafe fn venster(&self, scherm: RawDisplayHandle, venster: RawWindowHandle, maat: [u32; 2]) -> Result<Swapchain> {
+        // SAFETY: de aanroeper houdt het venster open.
+        unsafe { Swapchain::new(&self.gpu, scherm, venster, maat, true) }
+    }
+
+    /// Zet het laatste beeld in het venster, met behoud van de verhouding. `false`: het venster is veranderd en vraagt om
+    /// [`Swapchain::resize`].
+    pub fn toon(&mut self, venster: &Swapchain, plek: &Next) -> Result<bool> {
+        let (cmd, _) = self.gpu.begin()?;
+        venster.put_fit(&cmd, plek, self.renderer.picture());
+        self.gpu.submit(Some(plek.given), Some(plek.drawn))?;
+        venster.show(&self.gpu, plek)
+    }
+
     pub fn formaat(&mut self, maat: [u32; 2]) -> Result<()> {
         self.bewaard = Bewaard::default();
         self.renderer.resize(&mut self.gpu, maat)
@@ -354,6 +384,9 @@ impl Uitgang {
     pub fn kaart(&mut self) -> (&mut Gpu, &mut Renderer) {
         (&mut self.gpu, &mut self.renderer)
     }
+    pub fn gpu(&self) -> &Gpu {
+        &self.gpu
+    }
     /// Geeft de tijden die de videokaart nam voor een eerder beeld, per onderdeel.
     pub fn teken(&mut self, b: &mut Beeld, rust: bool) -> Result<Vec<Timing>> {
         let maat = self.renderer.size();
@@ -371,10 +404,6 @@ impl Uitgang {
     pub fn ander_beeld(&mut self, frame: &Frame) -> Result<Vec<Timing>> {
         ensure!(matches!(frame.base, Base::Clear(_) | Base::Unlit(_)), "gebruik teken voor een Zaal");
         Ok(self.renderer.draw(&mut self.gpu, frame)?.1)
-    }
-    /// De renderer en de videokaart, voor wat andere werelden laden (de Kaart, de studio) en voor hun doeken.
-    pub fn middelen(&mut self) -> (&mut Renderer, &mut Gpu) {
-        (&mut self.renderer, &mut self.gpu)
     }
     pub fn wacht(&self) {
         self.renderer.wait(&self.gpu);

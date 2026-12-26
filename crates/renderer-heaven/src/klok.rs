@@ -1,6 +1,6 @@
 //! De klok waar alles op beweegt dat begint en eindigt: Graphics, Bijwerken en de Opbouw in de Zaal.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// De tijd van één uitgang (Ether, Reserve, Voorbeeld of een opname), in beelden. Hij loopt alleen vooruit.
 ///
@@ -33,6 +33,21 @@ impl Beeldklok {
     }
 }
 
+/// Langer duurt één beeld niet op de [`Beeldklok`]: na een hapering gaat elke animatie verder waar zij was, in plaats van
+/// een stuk over te slaan.
+pub const LANGSTE_STAP: Duration = Duration::from_millis(250);
+
+/// Hoe lang het vorige beeld van een scherm duurde, voor [`Beeldklok::stap`].
+#[derive(Debug, Default)]
+pub struct Beeldduur(Option<Instant>);
+
+impl Beeldduur {
+    /// Roep één keer per beeld aan.
+    pub fn tot(&mut self, nu: Instant) -> Duration {
+        self.0.replace(nu).map_or(Duration::ZERO, |vorig| nu.saturating_duration_since(vorig).min(LANGSTE_STAP))
+    }
+}
+
 /// Een moment op een [`Beeldklok`], om te onthouden wanneer iets begon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Beeldtijd(Duration);
@@ -47,4 +62,14 @@ impl Beeldtijd {
     pub(crate) fn na(self, seconden: f32) -> Beeldtijd {
         Beeldtijd(self.0 + Duration::from_secs_f32(seconden.max(0.0)))
     }
+}
+
+#[test]
+fn na_een_hapering_gaat_een_animatie_verder_waar_zij_was() {
+    let (mut duur, begin) = (Beeldduur::default(), Instant::now());
+    let ms = Duration::from_millis;
+    assert_eq!(duur.tot(begin), ms(0));
+    assert_eq!(duur.tot(begin + ms(20)), ms(20));
+    assert_eq!(duur.tot(begin + ms(3020)), LANGSTE_STAP);
+    assert_eq!(duur.tot(begin + ms(3040)), ms(20));
 }

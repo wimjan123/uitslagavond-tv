@@ -92,16 +92,21 @@ impl Graphicdeel {
     /// Over het beeld van [`crate::zaal::Volging::beeld`], dat zo onscherp, grijs en donker wordt als [`Wereldbeeld`]
     /// vraagt.
     pub fn over_zaal(self, frame: &mut Frame, maat: [u32; 2]) {
-        let w = self.wereld;
-        if w.onscherp_px > 0.0 {
-            frame.camera.lens = Some(overal_onscherp(w.onscherp_px, frame.camera.width, maat));
-        }
-        frame.finish.saturation *= w.verzadiging;
-        frame.finish.exposure *= w.stops.exp2();
-        if frame.blending == Blending::Screen {
-            frame.words.iter_mut().for_each(als_licht);
-        }
+        pas_zaal_aan(&self.wereld, frame, maat);
         self.over(frame);
+    }
+}
+
+/// Maakt het beeld van de Zaal zo onscherp, grijs en donker als de Graphic vraagt, en klaar om er iets overheen te leggen.
+pub(crate) fn pas_zaal_aan(w: &Wereldbeeld, frame: &mut Frame, maat: [u32; 2]) {
+    if w.onscherp_px > 0.0 {
+        frame.camera.lens = Some(overal_onscherp(w.onscherp_px, frame.camera.width, maat));
+    }
+    frame.finish.saturation *= w.verzadiging;
+    frame.finish.exposure *= w.stops.exp2();
+    if frame.blending == Blending::Screen {
+        frame.words.iter_mut().for_each(als_licht);
+        frame.blending = Blending::Light;
     }
 }
 

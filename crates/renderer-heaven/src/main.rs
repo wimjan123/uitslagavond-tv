@@ -1,290 +1,231 @@
-//! Beeldproef en meting op een vaste beeldklok van 50 Hz, zonder venster.
-use anyhow::{Context, Result, bail, ensure};
-use gedeeld::{
-    Graphic, GraphicInBeeld, Kleur, Rol, Stand,
-    camera::{Camerapunt, Camerastand, Stoelbeweging},
-    persoonskaart::Wie,
-    sjabloon::{Kleurovergang, Opbouwwijze, Overgangsvorm},
-    zaalprofiel::Zaalprofiel,
-};
+//! De Renderer: tekent één beeld en volgt de Stand van de server (ADR 0001).
+//!
+//!     uitslagavond-renderer --rol ether --server 127.0.0.1:7400 --sleutel <sleutel>
+//!     uitslagavond-renderer --rol ether --zaal <map> --zonder-venster --beeld ether.png
+//!     uitslagavond-renderer --rol ether --zaal <map> --zonder-venster --meet 600
+//!
+//!     uitslagavond-renderer --rol voorbeeld --zaal <map> --server 127.0.0.1:7400
+//!     uitslagavond-renderer --rol ether --volledig-scherm --monitor HDMI-A-1 --beeldformaat 1080p50
+//!
+//! Zonder venster tekent hij in een beeld in het geheugen; met `--beeld` slaat hij dat op zodra de Stand binnen is en stopt
+//! dan. Met `--reeks <map>` slaat hij een reeks beelden op, zoals een camera-overgang (zie `scripts/camera-reeks.sh`). Met
+//! `--meet` meet hij de tijd per beeld. De map van `--zaal` is een zaalpakket dat met `renderer-heaven pak` is ingepakt;
+//! zonder `--zaal` is er geen Zaal in beeld. De rol Voorbeeld draait altijd zonder venster en stuurt kleine beelden naar het
+//! dashboard. De rol Videowand tekent het eigen beeld van de Videowand en stuurt elke tik als Opdracht:
+//!
+//!     uitslagavond-renderer --rol videowand --volledig-scherm --monitor HDMI-A-2
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use anyhow::Result;
+use clap::{Parser, ValueEnum};
+use gedeeld::Rol;
 use heaven_asset::App;
-use heaven_render::{Base, Frame, Quality, Settle};
-use renderer_heaven::{
-    app::{Uitgang, pak},
-    camera::{assen, projecteer},
-    klok::Beeldklok,
-    opname::{Draaiboek, Opname},
-    zaal::{Beeld, Volging, Zaal},
-};
-use serde_json::json;
-use std::{fs, path::Path, sync::Arc, time::Instant};
+use renderer_heaven::bestanden::standaard_kopie;
+use renderer_heaven::opname::{self, Reeks, in_tempo};
+use renderer_heaven::scherm::{self, Beeldformaat, Monitorkeuze, Schermkeuze};
+use renderer_heaven::uitzending::{Instelling, Uitzending, foutcode};
+use renderer_heaven::voorbeeld;
+
+/// Het beeld zonder venster: 1080p, 50 per seconde.
 const MAAT: [u32; 2] = [1920, 1080];
-const START: usize = 25;
-const KLEUREN: [&str; 5] = ["#d4202c", "#00ae41", "#0a2cca", "#ff7a00", "#95c11f"];
+const TEMPO: f64 = 50.0;
 
-fn verdeling(p: &Zaalprofiel, stap: usize) -> Vec<Kleur> {
-    let mut kleuren = vec![gedeeld::sjabloon::GRIJS; p.stoelaantal];
-    for (r, &i) in p.stoelvolgorde.iter().enumerate() {
-        kleuren[i] = KLEUREN[(r * 5 / p.stoelaantal + stap) % 5].parse().unwrap();
-    }
-    kleuren
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum RolKeuze {
+    Ether,
+    Reserve,
+    Voorbeeld,
+    Videowand,
 }
 
-fn toon(s: &mut Stand, graphic: Graphic) {
-    s.ether = Some(GraphicInBeeld {
-        id: 1,
-        versie: 1,
-        graphic,
-        standpunt: None,
-        getoond: 1,
-        sinds_ms: 0,
-        getoond_door: String::new(),
-        stijl: s.stijl.clone(),
-        sjabloon: None,
-    });
+#[derive(Debug, Parser)]
+#[command(name = "uitslagavond-renderer", version = gedeeld::VERSIE, about = "De Renderer van uitslagavond-tv")]
+struct Opties {
+    /// Welk beeld deze Renderer tekent.
+    #[arg(long, value_enum)]
+    rol: RolKeuze,
+    /// Adres van de server.
+    #[arg(long, env = "UITSLAGAVOND_SERVER", default_value = "127.0.0.1:7400")]
+    server: String,
+    /// De gedeelde sleutel van de server.
+    #[arg(long, env = "UITSLAGAVOND_SLEUTEL", hide_env_values = true)]
+    sleutel: String,
+    /// Teken zonder venster, in een beeld in het geheugen. De rol Voorbeeld doet dat altijd.
+    #[arg(long)]
+    zonder_venster: bool,
+    /// Sla het beeld op als PNG zodra de Stand binnen is, en stop dan (alleen zonder venster).
+    #[arg(long)]
+    beeld: Option<PathBuf>,
+    /// Wacht met opslaan tot de Stand minstens dit volgnummer heeft.
+    #[arg(long, default_value_t = 0)]
+    volgnummer: u64,
+    /// Toon rol, volgnummer en verbinding in de hoek (voor proeven, niet voor de Ether).
+    #[arg(long)]
+    info: bool,
+    /// Map met de Zaal uit `zaal/maak.sh`.
+    #[arg(long, env = "UITSLAGAVOND_ZAAL")]
+    zaal: Option<PathBuf>,
+    /// Map met het Studiopakket voor AR, hetzelfde als bij de server.
+    #[arg(long, env = "UITSLAGAVOND_STUDIO")]
+    studio: Option<PathBuf>,
+    /// Meet zoveel seconden de tijd per beeld (zonder venster) en stop dan met een rapport.
+    #[arg(long, requires = "zonder_venster", conflicts_with = "beeld")]
+    meet: Option<u64>,
+    /// Sla een reeks beelden op in deze map, zoals een camera-overgang (alleen zonder venster):
+    /// vanaf de Stand met `--volgnummer` elke `--reeks-elke-ms`, `--reeks-seconden` lang.
+    #[arg(long, requires = "zonder_venster", conflicts_with_all = ["beeld", "meet"])]
+    reeks: Option<PathBuf>,
+    #[arg(long, default_value_t = 100, requires = "reeks")]
+    reeks_elke_ms: u64,
+    #[arg(long, default_value_t = 3, requires = "reeks")]
+    reeks_seconden: u64,
+    /// Schrijf het rapport van `--meet` ook naar dit JSON-bestand.
+    #[arg(long, requires = "meet")]
+    uitslag: Option<PathBuf>,
+    /// Map voor de eigen kopie van lettertypes, logo's en foto's van de server.
+    /// Standaard `~/.cache/uitslagavond-tv/bestanden`.
+    #[arg(long, env = "UITSLAGAVOND_KOPIE")]
+    kopie: Option<PathBuf>,
+    /// Hoeveel beelden per seconde hij zonder venster tekent. Zet dit laag voor een Ether waar niemand
+    /// naar kijkt, zoals bij oefenen op één pc: dan houdt het Voorbeeld de videokaart voor zich.
+    #[arg(long)]
+    tempo: Option<f64>,
+    /// Randloos volledig scherm, zonder muispijl, op de monitor van `--monitor` (beeldmachine).
+    #[arg(long, conflicts_with = "zonder_venster")]
+    volledig_scherm: bool,
+    /// Monitor voor `--volledig-scherm`: `hoofdscherm`, een nummer of een naam zoals `HDMI-A-1`.
+    /// De Renderer noemt de monitors bij de start in het logboek.
+    #[arg(long, env = "UITSLAGAVOND_MONITOR", default_value = "hoofdscherm")]
+    monitor: Monitorkeuze,
+    /// Het beeld van het venster, zoals `1080p50` of `720p59.94`. Zet dezelfde verversing in de
+    /// scherminstellingen; wijkt het scherm af, dan meldt de Renderer dat in het logboek.
+    #[arg(long, env = "UITSLAGAVOND_BEELDFORMAAT", default_value = "1080p50")]
+    beeldformaat: Beeldformaat,
 }
 
-struct Proef {
-    naam: String,
-    begin: Stand,
-    eind: Stand,
-    route: Vec<Camerastand>,
-    totaal: usize,
-    volging: Volging,
-    klok: Beeldklok,
-}
-
-impl Proef {
-    fn nieuw(p: &Arc<Zaalprofiel>, naam: &str) -> Result<Self> {
-        let mut begin = Stand { zaalprofiel: p.clone(), ..Stand::default() };
-        if p.stoelaantal == 75 {
-            begin.uitzendmodus = gedeeld::Uitzendmodus::ProvincialeStaten;
+impl Opties {
+    fn rol(&self) -> Rol {
+        match self.rol {
+            RolKeuze::Ether => Rol::Ether,
+            RolKeuze::Reserve => Rol::Reserve,
+            RolKeuze::Voorbeeld => Rol::Voorbeeld,
+            RolKeuze::Videowand => Rol::Videowand,
         }
-        let mut route = vec![p.standpunt("A").context("Standpunt A")?.stand];
-        if matches!(naam, "kleurgolf" | "vervagen") {
-            begin.stoelkleuren = verdeling(p, 2);
-        }
-        let mut eind = begin.clone();
-        let duur = match naam {
-            "kleurgolf" | "vervagen" | "opbouw" => {
-                let vorm = match naam {
-                    "opbouw" => Overgangsvorm::Opbouw,
-                    "vervagen" => Overgangsvorm::Vervagen,
-                    _ => Overgangsvorm::Golf,
-                };
-                eind.stoelkleuren = verdeling(p, 0);
-                eind.kleurovergang = Kleurovergang::standaard(vorm);
-                if naam == "opbouw" {
-                    eind.kleurovergang.opbouw = Opbouwwijze::Vloeiend;
-                    let mut v = Volging::default();
-                    v.volg(p, &begin, Rol::Ether, &Beeldklok::default());
-                    v.volg(p, &eind, Rol::Ether, &Beeldklok::default());
-                    f64::from(v.opbouw().unwrap().opbouw.duur())
-                } else {
-                    eind.kleurovergang.duur_ms as f64 / 1000.
-                }
-            }
-            "rit" => {
-                route = p.cameraritten.iter().find(|r| r.letter == "Q").context("Camerarit Q")?.baan().standen;
-                (route.len() - 1) as f64 / 100.
-            }
-            "knip" => {
-                route.push(p.standpunt("D").context("Standpunt D")?.stand);
-                0.
-            }
-            "persoon" => {
-                let stoel = p.stoelen[p.stoelvolgorde[p.stoelaantal * 43 / 100]].stoel;
-                route[0] = Stoelbeweging::Shot.stand_op_in(stoel, 0., p).context("Persoonskaart")?;
-                toon(
-                    &mut eind,
-                    Graphic::Persoonskaart {
-                        wie: Wie::Kamerlid { id: "proef".into() },
-                        regel: String::new(),
-                        extra: Default::default(),
-                        gegevens: Some(serde_json::from_value(json!({"naam":"Proef","voorletters":"P","stoel":stoel}))?),
-                    },
-                );
-                0.5
-            }
-            "titel" => {
-                toon(&mut eind, Graphic::Titelkaart { kop: "Proef".into(), regel: String::new() });
-                1.
-            }
-            "coalitie" => {
-                eind.stoelkleuren = verdeling(p, 0);
-                for i in p.stoelvolgorde.iter().skip(p.meerderheid as usize) {
-                    eind.stoelkleuren[*i] = gedeeld::sjabloon::GRIJS;
-                }
-                toon(
-                    &mut eind,
-                    Graphic::Coalitie { set: "proef".into(), partijen: vec![], zonder_tk_context: false, cijfers: None },
-                );
-                1.
-            }
-            letter => {
-                route[0] = p.standpunt(letter).context("onbekende proef of Standpunt")?.stand;
-                0.
-            }
-        };
-        Ok(Self {
-            naam: naam.into(),
-            begin,
-            eind,
-            route,
-            totaal: START + (duur * 50.).ceil() as usize + 51,
-            volging: Volging::default(),
-            klok: Beeldklok::default(),
-        })
     }
 
-    fn beeld(&mut self, z: &Zaal, i: usize, meting: bool) -> Beeld {
-        if i == 0 {
-            self.volging.volg(&z.profiel, &self.begin, Rol::Ether, &self.klok);
-        }
-        if i == START || (meting && self.naam == "kleurgolf" && i > START && (i - START).is_multiple_of(50)) {
-            let s = if self.naam == "kleurgolf" && (i - START) / 50 % 2 == 1 { &self.begin } else { &self.eind };
-            self.volging.volg(&z.profiel, s, Rol::Ether, &self.klok);
-        }
-        let knip = self.naam == "knip" && i >= START;
-        let laatste = self.route.len() - 1;
-        let tik = i.saturating_sub(START) * 2;
-        let index = if self.naam == "knip" {
-            usize::from(knip)
-        } else if meting && laatste > 0 {
-            laatste - (tik % (2 * laatste)).abs_diff(laatste)
-        } else {
-            tik.min(laatste)
-        };
-        let punt = Camerapunt {
-            stand: self.route[index],
-            snede: u32::from(knip),
-            wereld: Default::default(),
-            provincie: None,
-            feed: None,
-        };
-        self.volging.beeld(z, punt, MAAT, &self.klok)
+    fn zonder_venster(&self) -> bool {
+        self.zonder_venster || self.rol == RolKeuze::Voorbeeld
     }
 }
 
-fn meet(uit: &mut Uitgang, z: &Zaal, proef: &mut Proef, map: &Path, modus: &str, start_app: Instant) -> Result<()> {
-    let mut b = proef.beeld(z, 0, false);
-    uit.warm(&mut b)?;
-    uit.ander_beeld(&Frame { base: Base::Clear([0.1, 0.2, 0.3, 1.]), ..Default::default() })?;
-    uit.wacht();
-    let start_s = start_app.elapsed().as_secs_f64();
-    let mut piek = uit.geheugen();
-    let meting = modus == "meet";
-    let n = match modus {
-        "meet" => 1500,
-        "stil" => 1,
-        _ => proef.totaal,
-    };
-    let mut ms = Vec::with_capacity(n);
-    let mut eerste = 0.;
-    let mut projectie = vec![];
-    let reset = std::env::var("ZAAL_RECONSTRUCTIE").as_deref() == Ok("dlss-reset");
-    let mut vorige_kleuren = b.stoelen;
-    for i in 0..n {
-        let start = Instant::now();
-        proef.klok.stap(std::time::Duration::from_millis(20));
-        let mut beeld = proef.beeld(z, i, meting);
-        // Controleproef: gooi bij elke kleurwijziging ook het oude beeld van de rest van de Zaal weg.
-        if reset && vorige_kleuren != beeld.stoelen {
-            beeld.frame.cut = true;
-            vorige_kleuren.clone_from(&beeld.stoelen);
-        }
-        uit.teken(&mut beeld, false)?;
-        uit.wacht();
-        let duur = start.elapsed().as_secs_f64() * 1000.;
-        ms.push(duur);
-        piek = piek.max(uit.geheugen());
-        if i == 0 {
-            eerste = duur;
-        }
-        if !meting {
-            let rgba = uit.lees()?;
-            image::save_buffer(map.join(format!("{i:04}.png")), &rgba, MAAT[0], MAAT[1], image::ColorType::Rgba8)?;
-            if i == n - 1 {
-                for (rang, &index) in z.profiel.stoelvolgorde.iter().enumerate() {
-                    let rug = assen(z.profiel.stoelen[index].positie) - glam::Vec3::Z * 0.16;
-                    if let Some((xy, _)) = projecteer(&beeld.frame.camera, MAAT, rug) {
-                        projectie.push(
-                            json!({"rang":rang,"index":index,"xy":xy.to_array(),"kleur":proef.eind.stoelkleuren.get(index)}),
-                        );
-                    }
-                }
-            }
-        }
+fn main() -> ExitCode {
+    let o = Opties::parse();
+    if o.beeld.is_some() && !o.zonder_venster() {
+        eprintln!("--beeld werkt alleen met --zonder-venster.");
+        return ExitCode::from(2);
     }
-    if !meting {
-        fs::write(map.join("stoelen.json"), serde_json::to_vec(&projectie)?)?;
-    }
-    fs::write(map.join("tijden.json"), serde_json::to_vec(&ms)?)?;
-    ms.sort_by(f64::total_cmp);
-    let rapport = json!({"proef":proef.naam,"beelden":n,"p50_ms":ms[n.div_ceil(2)-1],"p99_ms":ms[(n*99).div_ceil(100)-1],
-        "max_ms":ms[n-1],"boven_20ms":ms.iter().filter(|v|**v>20.).count(),"eerste_ms":eerste,
-        "pakket_s":uit.pakket_s,"start_s":start_s,"vram_bytes":piek,"methode":uit.methode(),"reset_bij_kleur":reset,
-        "lampen":z.lampen.len(),"dingen":z.dingen.len()});
-    println!("{rapport}");
-    fs::write(map.join("rapport.json"), serde_json::to_vec_pretty(&rapport)?)?;
-    Ok(())
-}
-
-/// De Graphics uit een draaiboek ([`Draaiboek`]): alleen het laatste beeld (`stil`) of allemaal (`reeks`).
-fn graphics(modus: &str, boek: &Path, bestanden: &Path, uitmap: &Path, zaal: Option<&Path>) -> Result<()> {
-    let boek: Draaiboek = serde_json::from_slice(&fs::read(boek)?)?;
-    fs::create_dir_all(uitmap)?;
-    ensure!(uitmap.read_dir()?.next().is_none(), "uitvoermap al gebruikt");
-    let mut opname = Opname::open(zaal.map(Into::into), bestanden.into(), MAAT, Settle::Own(Quality::Quality))?;
-    let mut ms = vec![];
-    let bewaar = |opname: &mut Opname, naam: String| -> Result<()> {
-        let rgba = opname.lees()?;
-        Ok(image::save_buffer(uitmap.join(naam), &rgba, MAAT[0], MAAT[1], image::ColorType::Rgba8)?)
-    };
-    opname.speel(&boek, |opname, i, tijden| {
-        ms.extend(tijden.iter().filter(|t| t.name == "words").map(|t| t.ms));
-        if modus == "reeks" { bewaar(opname, format!("{i:04}.png")) } else { Ok(()) }
-    })?;
-    if modus == "stil" {
-        bewaar(&mut opname, "stil.png".into())?;
-    }
-    opname.sluit();
-    ms.sort_by(f32::total_cmp);
-    if let Some(max) = ms.last() {
-        println!("{}", json!({"beelden":ms.len(),"p50_ms_2d":ms[ms.len()/2],"p99_ms_2d":ms[ms.len()*99/100],"max_ms_2d":max}));
-    }
-    Ok(())
-}
-
-fn main() -> Result<()> {
     heaven_asset::configure(App::new("uitslagavond-tv", "Uitslagavond"));
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    match args.as_slice() {
-        [op, map] if op == "pak" => pak(Path::new(map)),
-        [modus, map, naam, uitmap] if matches!(modus.as_str(), "stil" | "reeks" | "meet") => {
-            let uitmap = Path::new(uitmap);
-            fs::create_dir_all(uitmap)?;
-            ensure!(uitmap.read_dir()?.next().is_none(), "uitvoermap al gebruikt");
-            let start = Instant::now();
-            let methode = match std::env::var("ZAAL_RECONSTRUCTIE").as_deref() {
-                Ok("volledig") => Settle::Own(Quality::Whole),
-                Ok("dlss" | "dlss-reset") => Settle::Network(Quality::Quality),
-                Err(_) | Ok("eigen") => Settle::Own(Quality::Quality),
-                _ => bail!("onbekende ZAAL_RECONSTRUCTIE"),
-            };
-            let (mut uit, z) = Uitgang::open(Path::new(map), MAAT, methode)?;
-            let mut proef = Proef::nieuw(&z.profiel, naam)?;
-            let resultaat = meet(&mut uit, &z, &mut proef, uitmap, modus, start);
-            uit.sluit();
-            resultaat
+    draai(o).unwrap_or_else(|fout| foutcode(&fout))
+}
+
+fn draai(o: Opties) -> Result<ExitCode> {
+    let (rol, zonder_venster) = (o.rol(), o.zonder_venster());
+    let is_voorbeeld = rol == Rol::Voorbeeld;
+    let maat = match (is_voorbeeld, zonder_venster) {
+        (true, _) => voorbeeld::KLEIN,
+        (false, true) => MAAT,
+        (false, false) => [o.beeldformaat.breedte, o.beeldformaat.hoogte],
+    };
+    // het Voorbeeld staat op gewone beeldschermen van 60 Hz, de Ether is 50 beelden per seconde
+    let tempo = o.tempo.unwrap_or(if is_voorbeeld { voorbeeld::PER_SECONDE } else { TEMPO });
+    let i = Instelling {
+        rol,
+        server: o.server,
+        sleutel: o.sleutel,
+        zaal: o.zaal,
+        studio: o.studio,
+        kopie: o.kopie.unwrap_or_else(standaard_kopie),
+        info: o.info,
+        maat,
+    };
+    if !zonder_venster {
+        let keuze = Schermkeuze { formaat: o.beeldformaat, monitor: o.monitor, volledig_scherm: o.volledig_scherm };
+        return scherm::draai(&i, keuze);
+    }
+    if is_voorbeeld && o.beeld.is_none() && o.reeks.is_none() && o.meet.is_none() {
+        voorbeeld::draai(&i, tempo)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut u = Uitzending::open(&i, None)?;
+    let mut op_tijd = true;
+    if let Some(pad) = o.beeld {
+        opname::neem_beeld(&mut u, maat, tempo, o.volgnummer, &pad)?;
+    } else if let Some(map) = o.reeks {
+        let (elke, duur) = (Duration::from_millis(o.reeks_elke_ms), Duration::from_secs(o.reeks_seconden));
+        opname::neem_reeks(&mut u, maat, tempo, &Reeks { map, volgnummer: o.volgnummer, elke, duur })?;
+    } else if let Some(seconden) = o.meet {
+        op_tijd = opname::meet(&mut u, Duration::from_secs(seconden), o.uitslag.as_deref())?;
+    } else {
+        in_tempo(tempo, |nu| u.beeld(nu).map(|_| true))?;
+    }
+    u.sluit();
+    Ok(if op_tijd { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lees(opties: &str) -> Result<Opties, clap::Error> {
+        Opties::try_parse_from(format!("uitslagavond-renderer --sleutel geheim {opties}").split_whitespace())
+    }
+
+    #[test]
+    fn de_opties_van_de_scripts_en_de_diensten_werken() {
+        let o = lees("--rol ether --volledig-scherm").unwrap();
+        assert_eq!((o.rol(), o.volledig_scherm, o.zonder_venster()), (Rol::Ether, true, false));
+        let o = lees("--rol voorbeeld").unwrap();
+        assert!(o.zonder_venster() && !o.zonder_venster, "het Voorbeeld heeft nooit een venster");
+        let o = lees("--rol ether --server 127.0.0.1:7401 --zonder-venster --info --beeld uit/ether.png --volgnummer 2").unwrap();
+        assert_eq!((o.server.as_str(), o.info, o.volgnummer), ("127.0.0.1:7401", true, 2));
+        let o = lees("--rol ether --zaal z --zonder-venster --reeks uit --volgnummer 2 --reeks-elke-ms 40 --reeks-seconden 5");
+        let o = o.unwrap();
+        assert_eq!((o.reeks_elke_ms, o.reeks_seconden), (40, 5));
+        assert!(lees("--rol ether --zaal z --zonder-venster --meet 600 --uitslag uit/meting.json").is_ok());
+        let o = lees("--rol videowand --volledig-scherm --monitor HDMI-A-2 --beeldformaat 720p59.94").unwrap();
+        assert_eq!((o.monitor, o.beeldformaat.breedte), (Monitorkeuze::Naam("HDMI-A-2".into()), 1280));
+    }
+
+    #[test]
+    fn de_standaarden_zijn_die_van_de_uitzending() {
+        // de omgeving van deze machine telt niet mee
+        for naam in ["UITSLAGAVOND_SERVER", "UITSLAGAVOND_MONITOR", "UITSLAGAVOND_BEELDFORMAAT"] {
+            if std::env::var_os(naam).is_some() {
+                return;
+            }
         }
-        [soort, modus, boek, bestanden, uitmap, zaal @ ..]
-            if soort == "graphic" && matches!(modus.as_str(), "stil" | "reeks") && zaal.len() <= 1 =>
-        {
-            graphics(modus, Path::new(boek), Path::new(bestanden), Path::new(uitmap), zaal.first().map(Path::new))
+        let o = lees("--rol reserve").unwrap();
+        assert_eq!((o.server.as_str(), o.monitor), ("127.0.0.1:7400", Monitorkeuze::Hoofdscherm));
+        assert_eq!((o.beeldformaat.to_string(), o.reeks_elke_ms, o.reeks_seconden), ("1080p50".to_string(), 100, 3));
+        assert_eq!((o.tempo, o.volgnummer), (None, 0));
+    }
+
+    #[test]
+    fn opties_die_niet_samengaan_zijn_een_fout() {
+        for fout in [
+            "",
+            "--rol ether --meet 10",
+            "--rol ether --reeks uit",
+            "--rol ether --zonder-venster --volledig-scherm",
+            "--rol ether --zonder-venster --meet 10 --beeld a.png",
+            "--rol ether --zonder-venster --reeks uit --meet 10",
+            "--rol ether --reeks-elke-ms 20",
+            "--rol ether --beeldformaat 1080i50",
+        ] {
+            assert!(lees(fout).is_err(), "{fout}");
         }
-        _ => bail!(
-            "gebruik: renderer-heaven pak MAP | (stil|reeks|meet) MAP PROEF UITMAP | graphic (stil|reeks) DRAAIBOEK BESTANDEN UITMAP [ZAAL]"
-        ),
     }
 }

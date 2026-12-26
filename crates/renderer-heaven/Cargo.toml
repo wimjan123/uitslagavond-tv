@@ -5,12 +5,28 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
+default-run = "uitslagavond-renderer"
 
 # Een eigen werkruimte: heaven-engine is nog niet openbaar, dus de werkruimte in de wortel moet
 # zonder deze crate bouwen.
 [workspace]
 
+# Het programma van de uitzending, met dezelfde naam en opties als dat van `crates/renderer`.
+[[bin]]
+name = "uitslagavond-renderer"
+path = "src/main.rs"
+
+# Beeldproeven en metingen zonder server, en `pak` voor een nieuw zaalpakket.
+[[bin]]
+name = "renderer-heaven"
+path = "src/proef.rs"
+
 [dependencies]
+clap = { version = "4", features = ["derive", "env"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+raw-window-handle = "0.6"
+# de kleine beelden van het Voorbeeld, 60 per seconde: een stuk sneller dan die van `image`
+jpeg-encoder = { version = "0.7", features = ["simd"] }
 gedeeld = { path = "../gedeeld", features = ["volger"] }
 heaven-asset = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
 heaven-render = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
