@@ -11,14 +11,13 @@
 //! Een [`Laag`] is gewone gegevens: hij onthoudt alleen momenten, en [`super::teken`] rekent daaruit uit hoe alles er op
 //! een ander moment bij staat.
 
-use std::borrow::Cow;
-
 use gedeeld::Stand;
 use gedeeld::cijfers::Cijfers;
 use gedeeld::sjabloon::{Achtergrond, IngevuldBlok, Inhoud, Invulling, Sjabloon, Stijl};
 use gedeeld::zaalprofiel::Zaalprofiel;
 
 use super::animatie::{Aard, Tijden, Toestand, zacht_uit};
+use crate::klok::{Beeldklok, Beeldtijd};
 
 /// Wat een laag hoort te tonen.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,7 +62,7 @@ pub fn wens_van(stand: &Stand, voorbeeld: bool) -> Result<Option<Wens>, Onbekend
 pub(super) struct Blokstand {
     pub nu: IngevuldBlok,
     /// Wat er stond en het moment van Bijwerken.
-    pub vorig: Option<(IngevuldBlok, f64)>,
+    pub vorig: Option<(IngevuldBlok, Beeldtijd)>,
 }
 
 /// Hoe een Blok bij Bijwerken naar zijn nieuwe inhoud gaat.
@@ -97,7 +96,7 @@ impl Overgang {
 const WISSEL: f32 = 0.6;
 
 impl Blokstand {
-    fn werk_bij(&mut self, nieuw: IngevuldBlok, moment: f64, duur: f32) {
+    fn werk_bij(&mut self, nieuw: IngevuldBlok, moment: Beeldtijd, duur: f32) {
         if self.nu == nieuw {
             return;
         }
@@ -108,26 +107,26 @@ impl Blokstand {
             Some((getoond, sinds))
                 if Overgang::van(&getoond, &oud) == Overgang::Wisselen
                     && Overgang::van(&oud, &self.nu) == Overgang::Wisselen
-                    && moment < sinds + f64::from(wissel) =>
+                    && moment.sinds(sinds) < wissel =>
             {
-                let f = (moment - sinds) as f32 / wissel;
-                if f < 0.5 { (getoond, sinds) } else { (oud, moment - f64::from((1.0 - f) * wissel)) }
+                let f = moment.sinds(sinds) / wissel;
+                if f < 0.5 { (getoond, sinds) } else { (oud, sinds.na((2.0 * f - 1.0) * wissel)) }
             }
             _ => (oud, moment),
         });
     }
 
     /// Het moment waarop een Blok dat wisselt zijn nieuwe inhoud krijgt.
-    pub fn wisselmoment(&self, duur: f32) -> Option<f64> {
+    pub fn wisselmoment(&self, duur: f32) -> Option<Beeldtijd> {
         let (oud, sinds) = self.vorig.as_ref()?;
-        (Overgang::van(oud, &self.nu) == Overgang::Wisselen).then(|| sinds + f64::from(duur * WISSEL * 0.5))
+        (Overgang::van(oud, &self.nu) == Overgang::Wisselen).then(|| sinds.na(duur * WISSEL * 0.5))
     }
 
     /// Wat er op dit moment te zien is, en door een wissel hoe zichtbaar.
-    pub fn op(&self, moment: f64, duur: f32) -> (&IngevuldBlok, f32) {
+    pub fn op(&self, moment: Beeldtijd, duur: f32) -> (&IngevuldBlok, f32) {
         match (&self.vorig, self.wisselmoment(duur)) {
             (Some((oud, _)), Some(helft)) => {
-                let f = (moment - helft) as f32 / (duur * WISSEL * 0.5);
+                let f = moment.sinds(helft) / (duur * WISSEL * 0.5);
                 (if f < 0.0 { oud } else { &self.nu }, f.abs().min(1.0))
             }
             _ => (&self.nu, 1.0),
@@ -154,22 +153,19 @@ pub(super) struct Vertoning {
     stijl: Stijl,
     pub blokken: Vec<Blokstand>,
     pub tijden: Tijden,
-    /// Wanneer de Graphic in de laag kwam.
-    pub sinds: f64,
     /// Wanneer zij in beeld begint te komen; `None`: zij stond er meteen.
-    pub begin: Option<f64>,
+    pub begin: Option<Beeldtijd>,
     /// Wanneer zij weg begon te gaan.
-    pub weg: Option<f64>,
+    pub weg: Option<Beeldtijd>,
 }
 
 impl Vertoning {
-    fn nieuw(wens: &Wens, blokken: Vec<IngevuldBlok>, sinds: f64, begin: Option<f64>) -> Self {
+    fn nieuw(wens: &Wens, blokken: Vec<IngevuldBlok>, begin: Option<Beeldtijd>) -> Self {
         Vertoning {
             tijden: Tijden::new(&wens.stijl.beweging, wens.stijl.snelheid, wens.sjabloon.snelheid),
             sjabloon: wens.sjabloon.clone(),
             stijl: wens.stijl.clone(),
             blokken: blokken.into_iter().map(|nu| Blokstand { nu, vorig: None }).collect(),
-            sinds,
             begin,
             weg: None,
         }
@@ -183,14 +179,14 @@ impl Vertoning {
         self.tijden.eruit_klaar(self.blokken.len())
     }
 
-    pub fn fase(&self, moment: f64) -> Fase {
+    pub fn fase(&self, moment: Beeldtijd) -> Fase {
         if let Some(weg) = self.weg {
-            let t = (moment - weg) as f32;
+            let t = moment.sinds(weg);
             return if t < self.eruit_klaar() { Fase::Eruit(t) } else { Fase::Weg };
         }
         match self.begin {
             Some(begin) => {
-                let t = (moment - begin) as f32;
+                let t = moment.sinds(begin);
                 if t < 0.0 {
                     Fase::Wacht
                 } else if t < self.erin_klaar() {
@@ -208,25 +204,25 @@ impl Vertoning {
         let blok = &self.blokken[index].nu;
         let (a, aard) = (&blok.animatie, Aard::van(&blok.inhoud));
         match fase {
-            Fase::Wacht => self.tijden.erin(a, aard, 0.0),
             Fase::Erin(t) => self.tijden.erin(a, aard, t),
-            Fase::Staat | Fase::Weg => Toestand::VOL,
             Fase::Eruit(t) => self.tijden.eruit(a, aard, index, self.blokken.len(), t),
+            // in Wacht en Weg is er niets te zien
+            Fase::Wacht | Fase::Staat | Fase::Weg => Toestand::VOL,
         }
     }
 }
 
 /// Een waarde die in een vaste tijd rechtlijnig naar 0 of 1 loopt.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Helling {
     van: f32,
     doel: f32,
-    sinds: f64,
+    sinds: Beeldtijd,
 }
 
 impl Helling {
-    fn op(&self, moment: f64, duur: f32) -> f32 {
-        let stap = (moment - self.sinds) as f32 / duur;
+    fn op(&self, moment: Beeldtijd, duur: f32) -> f32 {
+        let stap = moment.sinds(self.sinds) / duur;
         if self.doel > self.van { (self.van + stap).min(self.doel) } else { (self.van - stap).max(self.doel) }
     }
 }
@@ -265,7 +261,7 @@ impl Wereldbeeld {
 }
 
 /// De Graphics over het beeld van één camera. Begint leeg; de eerste Stand toont meteen haar eindbeeld.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Laag {
     pub(super) voorbeeld: bool,
     /// Wat de laag nu toont; `None` voor de eerste Stand.
@@ -278,34 +274,37 @@ pub struct Laag {
 impl Laag {
     /// De laag van de Ether of van een ander beeld met animaties, zoals de Videowand.
     pub fn ether() -> Self {
-        Self::default()
+        Self::leeg(false)
     }
 
     /// De laag van het Voorbeeld: altijd meteen het eindbeeld.
     pub fn voorbeeld() -> Self {
-        Self { voorbeeld: true, ..Self::default() }
+        Self::leeg(true)
     }
 
-    /// Volgt een nieuwe Stand op `moment`, in dezelfde seconden als [`super::Moment::nu`]. Roep hem aan bij elke nieuwe
-    /// Stand; dezelfde Stand nog eens verandert niets. Moet de Graphic nog wachten (het land vliegt nog), wacht dan met
-    /// deze aanroep.
-    pub fn volg(&mut self, stand: &Stand, profiel: &Zaalprofiel, moment: f64) -> Result<(), OnbekendSjabloon> {
-        let wens = wens_van(stand, self.voorbeeld);
-        let fout = wens.as_ref().err().cloned();
-        self.toon(wens.ok().flatten(), &stand.cijfers, profiel, moment);
-        fout.map_or(Ok(()), Err)
+    fn leeg(voorbeeld: bool) -> Self {
+        let onscherp = Helling { van: 0.0, doel: 0.0, sinds: Beeldklok::default().nu() };
+        Self { voorbeeld, getoond: None, vertoningen: Vec::new(), onscherp }
+    }
+
+    /// Volgt een nieuwe Stand, met de klok van deze uitgang. Roep hem aan bij elke nieuwe Stand; dezelfde Stand nog eens
+    /// verandert niets. Moet de Graphic nog wachten (het land vliegt nog), wacht dan met deze aanroep.
+    pub fn volg(&mut self, stand: &Stand, profiel: &Zaalprofiel, klok: &Beeldklok) -> Result<(), OnbekendSjabloon> {
+        let (wens, gelukt) = wens_van(stand, self.voorbeeld).map_or_else(|fout| (None, Err(fout)), |wens| (wens, Ok(())));
+        self.toon(wens, &stand.cijfers, profiel, klok);
+        gelukt
     }
 
     /// Toont deze Graphic, of niets. `cijfers` zijn die van de Stand, voor een Graphic die er zelf geen vasthoudt.
-    pub fn toon(&mut self, wens: Option<Wens>, cijfers: &Cijfers, profiel: &Zaalprofiel, moment: f64) {
+    pub fn toon(&mut self, wens: Option<Wens>, cijfers: &Cijfers, profiel: &Zaalprofiel, klok: &Beeldklok) {
         let vul_in = |w: &Wens, sjabloon: &Sjabloon, stijl: &Stijl| {
             sjabloon.vul_in_voor(&w.invulling, w.cijfers.as_ref().unwrap_or(cijfers), stijl, profiel)
         };
-        self.spring_terug(moment);
+        let moment = klok.nu();
         let vorig = self.getoond.replace(wens.clone());
         if self.voorbeeld || vorig.is_none() {
             // Het Voorbeeld volgt ook een nieuwe Stijl en nieuwe cijfers bij dezelfde Graphic.
-            self.vertoningen = wens.iter().map(|w| Vertoning::nieuw(w, vul_in(w, &w.sjabloon, &w.stijl), moment, None)).collect();
+            self.vertoningen = wens.iter().map(|w| Vertoning::nieuw(w, vul_in(w, &w.sjabloon, &w.stijl), None)).collect();
             let doel = self.zaal_donker();
             self.onscherp = Helling { van: doel, doel, sinds: moment };
             return;
@@ -339,50 +338,17 @@ impl Laag {
             }
             if v.weg.is_none() {
                 v.weg = Some(moment);
-                begin = begin.max(moment + f64::from(v.eruit_klaar()));
+                begin = begin.max(moment.na(v.eruit_klaar()));
             }
             true
         });
         if let Some(w) = &wens {
-            self.vertoningen.push(Vertoning::nieuw(w, vul_in(w, &w.sjabloon, &w.stijl), moment, Some(begin)));
+            self.vertoningen.push(Vertoning::nieuw(w, vul_in(w, &w.sjabloon, &w.stijl), Some(begin)));
         }
         let doel = self.zaal_donker();
         if doel != self.onscherp.doel {
             self.onscherp = Helling { van: self.onscherp.op(moment, ONSCHERP_S), doel, sinds: moment };
         }
-    }
-
-    /// De tijd sprong terug naar `moment`: wat daarna begon, is klaar. Wat kwam staat er, wat wegging is weg en Bijwerken
-    /// is af. [`super::teken`] tekent het ook zonder deze aanroep zo, maar speelt alles nog eens af als de tijd er weer
-    /// langskomt.
-    pub fn spring_terug(&mut self, moment: f64) {
-        self.vertoningen.retain(|v| v.weg.is_none_or(|weg| weg <= moment));
-        for v in &mut self.vertoningen {
-            if v.sinds > moment {
-                (v.sinds, v.begin) = (moment, None);
-            }
-            for blok in &mut v.blokken {
-                blok.vorig.take_if(|(_, sinds)| *sinds > moment);
-            }
-        }
-        if self.onscherp.sinds > moment {
-            self.onscherp = Helling { van: self.onscherp.doel, doel: self.onscherp.doel, sinds: moment };
-        }
-    }
-
-    /// De laag zoals zij op `moment` is: zonder iets dat pas later begint. Alle bewegingen rekenen hierop en zien dus
-    /// nooit een begin in de toekomst.
-    pub(super) fn op(&self, moment: f64) -> Cow<'_, Self> {
-        let later = |v: &Vertoning| {
-            let blokken = v.blokken.iter().filter_map(|b| b.vorig.as_ref()).map(|(_, sinds)| *sinds);
-            blokken.chain(v.weg).chain([v.sinds]).any(|sinds| sinds > moment)
-        };
-        if self.onscherp.sinds <= moment && !self.vertoningen.iter().any(later) {
-            return Cow::Borrowed(self);
-        }
-        let mut laag = self.clone();
-        laag.spring_terug(moment);
-        Cow::Owned(laag)
     }
 
     /// 1 als er een Graphic op Zaal donker staat of komt. Bij een wissel tussen twee van zulke Graphics blijft de Zaal
@@ -392,7 +358,7 @@ impl Laag {
         if self.vertoningen.iter().any(donker) { 1.0 } else { 0.0 }
     }
 
-    pub(super) fn wereldbeeld(&self, moment: f64) -> Wereldbeeld {
+    pub(super) fn wereldbeeld(&self, moment: Beeldtijd) -> Wereldbeeld {
         Wereldbeeld::bij(self.onscherp.op(moment, ONSCHERP_S))
     }
 

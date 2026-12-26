@@ -6,8 +6,8 @@ use gedeeld::sjabloon::*;
 use gedeeld::zetelbalk::Pijl;
 use heaven_asset::{ImageId, Stroke};
 
-use super::super::{Letterkast, Moment, teken_blokken};
-use super::gegevens::{beelden, blokken, elke_graphic};
+use super::super::{Letterkast, teken_blokken};
+use super::gegevens::{beelden, blokken, elke_graphic, klok_op, stil};
 use super::{los, teksten};
 
 fn kleur(hex: &str) -> Kleur {
@@ -345,7 +345,8 @@ fn buiten(inhoud: &Inhoud) -> [f32; 3] {
 /// Wat van dit Blok buiten zijn Plek valt.
 fn uitstekers(blok: &IngevuldBlok, kast: &mut Letterkast) -> Vec<String> {
     let beelden = beelden();
-    let m = Moment { nu: 0.0, breedte: 1920, beelden: &beelden, glasplaten: Some(heaven_asset::PassId(0)), opbouw: None };
+    let klok = klok_op(0.0);
+    let m = stil(&klok, &beelden);
     let mut fonts = kast.fonts().clone();
     // een Vlak om Tekst kijkt naar andere Blokken; dat heeft een eigen proef
     let streken = teken_blokken(std::slice::from_ref(blok), kast, &m);
@@ -414,6 +415,7 @@ fn ook_in_de_vaste_sjablonen_met_cijfers_blijft_elk_blok_in_zijn_vak() {
 fn een_tekst_die_niet_past_krimpt_op_een_regel_tot_hij_past() {
     let mut kast = Letterkast::ingebouwd();
     let beelden = beelden();
+    let klok = klok_op(0.0);
     let mut grootte = |breedte: u32, tekst: &str| {
         let inhoud = Inhoud::Tekst {
             tekst: tekst.into(),
@@ -422,7 +424,7 @@ fn een_tekst_die_niet_past_krimpt_op_een_regel_tot_hij_past() {
             uitlijning: Uitlijning::Links,
             een_regel: true,
         };
-        let m = Moment { nu: 0.0, breedte: 1920, beelden: &beelden, glasplaten: None, opbouw: None };
+        let m = stil(&klok, &beelden);
         let streken = teken_blokken(&[blok(breedte, 104, inhoud)], &mut kast, &m);
         let mut fonts = kast.fonts().clone();
         let t = teksten(&streken, &mut fonts).remove(0).1;
@@ -454,7 +456,8 @@ fn een_verloop_heeft_de_kleuren_de_hoek_en_de_punten_van_het_sjabloon() {
     };
     let inhoud = Inhoud::Vlak { hoek: 0, dekking: 97, verloop: Some(verloop.clone()), draaiing: 0, rand: None, om_tekst: None };
     let beelden = beelden();
-    let m = Moment { nu: 0.0, breedte: 1920, beelden: &beelden, glasplaten: None, opbouw: None };
+    let klok = klok_op(0.0);
+    let m = stil(&klok, &beelden);
     let streken = teken_blokken(&[blok(400, 100, inhoud)], &mut Letterkast::ingebouwd(), &m);
     let [Stroke::Card { fill: heaven_asset::Fill::Gradient(g), .. }] = &streken[..] else { panic!("{streken:?}") };
     // een kwartslag is van links naar rechts, en gemengd wordt zoals in CSS
@@ -469,9 +472,10 @@ fn een_verloop_heeft_de_kleuren_de_hoek_en_de_punten_van_het_sjabloon() {
 #[test]
 fn een_beeld_past_in_zijn_vak_of_vult_het_zonder_vervorming() {
     let beelden = beelden();
+    let klok = klok_op(0.0);
     let mut kast = Letterkast::ingebouwd();
     let mut teken = |inhoud: Inhoud, b, h| {
-        let m = Moment { nu: 0.0, breedte: 1920, beelden: &beelden, glasplaten: None, opbouw: None };
+        let m = stil(&klok, &beelden);
         match teken_blokken(&[blok(b, h, inhoud)], &mut kast, &m).remove(0) {
             Stroke::Card { rect, fill: heaven_asset::Fill::Image { image, part, .. }, .. } => (rect, image, part),
             s => panic!("{s:?}"),
@@ -525,8 +529,9 @@ fn een_fractie_waarvan_het_logo_nog_niet_binnen_is_past_met_haar_naam_in_haar_te
         tekstkleur: GRIJS,
     };
     let beelden = beelden();
+    let klok = klok_op(0.0);
     let mut kast = Letterkast::ingebouwd();
-    let m = Moment { nu: 0.0, breedte: 1920, beelden: &beelden, glasplaten: None, opbouw: None };
+    let m = stil(&klok, &beelden);
     let streken = teken_blokken(&[blok(1600, 500, inhoud)], &mut kast, &m);
     // een tegel is (1600 - 48) / 2 breed, gedeeld door drie met twee keer 24 ertussen, min 12 aan elke kant
     let ruimte = 218.0;

@@ -9,7 +9,9 @@ use gedeeld::{Graphic, Opdracht, Stand};
 use heaven_asset::{Ink, Stroke};
 
 use super::super::{Laag, Letterkast, Moment, nodige_bestanden, teken};
-use super::gegevens::{BEGIN, Beeldbuis, Proefstand, beelden, elke_graphic, stijl_in, titelkaart, zetelbalk, zetelverdeling};
+use super::gegevens::{
+    Beeldbuis, Proefstand, UITZENDTIJD, beelden, elke_graphic, klok_op, stijl_in, stil, titelkaart, zetelbalk, zetelverdeling,
+};
 use super::{Los, los, teksten, vind};
 
 /// Het eindbeeld van deze Stand.
@@ -90,7 +92,8 @@ fn een_kleiner_beeld_heeft_dezelfde_opbouw_op_hele_pixels() {
         let mut b = Beeldbuis::ether();
         b.volg(&stand, 0.0);
         let groot = b.op(0.4);
-        let m = Moment { breedte: 1280, ..b.moment(0.4) };
+        let klok = klok_op(0.4);
+        let m = Moment { breedte: 1280, uitzendtijd: UITZENDTIJD + 0.4, ..stil(&klok, &b.beelden) };
         let klein = teken(&b.laag, &mut b.kast.clone(), &m).streken;
         let mut fonts = b.kast.fonts().clone();
         let (groot, klein) = (los(&groot, &mut fonts), los(&klein, &mut fonts));
@@ -342,7 +345,7 @@ fn een_onbekend_sjabloon_meldt_zich_en_laat_het_beeld_leeg() {
     let ether = stand.ether.as_mut().unwrap();
     ether.graphic = Graphic::Eigen { id: "eigen-weg".into(), velden: BTreeMap::new(), set: None, partij: None, cijfers: None };
     ether.sjabloon = None;
-    let fout = b.laag.volg(&stand, &stand.zaalprofiel, BEGIN + 5.0).unwrap_err();
+    let fout = b.laag.volg(&stand, &stand.zaalprofiel, &klok_op(5.0)).unwrap_err();
     assert_eq!(fout.0, "eigen-weg");
     assert!(teksten(&b.op(5.1), &mut b.kast.fonts().clone()).len() > 1, "de oude gaat gewoon weg");
     assert_eq!(b.op(9.0), []);

@@ -4,4 +4,5 @@
 //! venster of een klok nodig: wie tekent, geeft de tijd en de maten mee.
 
 pub mod kleurgolf;
+pub mod klok;
 pub mod layout2d;

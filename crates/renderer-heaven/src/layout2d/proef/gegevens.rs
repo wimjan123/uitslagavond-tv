@@ -1,6 +1,8 @@
 //! Standen met cijfers voor de proeven, via dezelfde Opdrachten als de server. De Tweede Kamer heeft de uitslag van 2025
 //! en een verzonnen vorige; Provinciale Staten heeft de repetitiecijfers.
 
+use std::time::Duration;
+
 use gedeeld::cijfers::Invoer;
 use gedeeld::duiding::Duidingsoort;
 use gedeeld::kamer::{Foto, Fractie, Kamerlid};
@@ -11,10 +13,18 @@ use gedeeld::{Graphic, Herkomst, Indeling, Opdracht, Stand};
 use glam::vec2;
 use heaven_asset::{ImageId, PassId};
 
-use super::super::{Beeld, Beelden, Laag, Letterkast, Moment, Zaalopbouw, teken};
+use super::super::{Beeld, Beelden, Graphicbeeld, Laag, Letterkast, Moment, Zaalopbouw, teken};
+use crate::klok::Beeldklok;
 
-/// Het moment van de eerste Toon in elke proef, ver genoeg van nul om afronding te zien.
-pub const BEGIN: f64 = 1_800_000_000.0;
+/// Een uitzendtijd ver van nul, om afronding te zien.
+pub const UITZENDTIJD: f64 = 1_800_000_000.0;
+
+/// Een klok die `t` seconden gelopen heeft. Een proef mag zo elk moment bekijken; een uitgang heeft er maar één.
+pub fn klok_op(t: f64) -> Beeldklok {
+    let mut klok = Beeldklok::default();
+    klok.stap(Duration::from_secs_f64(t));
+    klok
+}
 
 pub struct Proefstand {
     pub stand: Stand,
@@ -302,20 +312,31 @@ pub struct Beeldbuis {
 }
 
 impl Beeldbuis {
+    /// Een uitgang die nog geen Stand zag: de eerste staat er meteen.
+    pub fn nieuw(laag: Laag) -> Self {
+        Self { laag, kast: Letterkast::ingebouwd(), beelden: beelden() }
+    }
+
     /// Een Ether waarin al een Stand zonder Graphic binnen was: alles wat komt, animeert.
     pub fn ether() -> Self {
-        let mut b = Self { laag: Laag::ether(), kast: Letterkast::ingebouwd(), beelden: beelden() };
+        let mut b = Self::nieuw(Laag::ether());
         b.volg(&Stand::default(), 0.0);
         b
     }
 
-    /// Volgt de Stand, `t` seconden na [`BEGIN`].
+    /// Volgt de Stand op `t` seconden.
     pub fn volg(&mut self, stand: &Stand, t: f64) {
-        self.laag.volg(stand, &stand.zaalprofiel, BEGIN + t).unwrap();
+        self.laag.volg(stand, &stand.zaalprofiel, &klok_op(t)).unwrap();
     }
 
-    pub fn moment(&self, t: f64) -> Moment<'_> {
-        Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: Some(GLASPLATEN), opbouw: None }
+    pub fn beeld(&mut self, t: f64, uitzendtijd: f64, opbouw: Option<Zaalopbouw>) -> Graphicbeeld {
+        let klok = &klok_op(t);
+        let glasplaten = Some(GLASPLATEN);
+        teken(
+            &self.laag,
+            &mut self.kast,
+            &Moment { klok, uitzendtijd, breedte: 1920, beelden: &self.beelden, glasplaten, opbouw },
+        )
     }
 
     pub fn op(&mut self, t: f64) -> Vec<heaven_asset::Stroke> {
@@ -323,9 +344,13 @@ impl Beeldbuis {
     }
 
     pub fn met_opbouw(&mut self, t: f64, opbouw: Option<Zaalopbouw>) -> Vec<heaven_asset::Stroke> {
-        let m = Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: Some(GLASPLATEN), opbouw };
-        teken(&self.laag, &mut self.kast, &m).streken
+        self.beeld(t, UITZENDTIJD + t, opbouw).streken
     }
+}
+
+/// Een beeld van 1920 breed zonder animatie en Opbouw.
+pub fn stil<'a>(klok: &'a Beeldklok, beelden: &'a Beelden) -> Moment<'a> {
+    Moment { klok, uitzendtijd: UITZENDTIJD, breedte: 1920, beelden, glasplaten: Some(GLASPLATEN), opbouw: None }
 }
 
 /// Een Stijl met een andere kleur Hoofd.

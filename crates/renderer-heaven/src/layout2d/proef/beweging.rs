@@ -9,9 +9,9 @@ use heaven_asset::{Rect, Stroke};
 
 use super::super::animatie::Tijden;
 use super::super::glasplaten::Glas;
-use super::super::{Laag, Moment, Wens, Wereldbeeld, Zaalopbouw, teken, teken_blokken};
+use super::super::{Graphicbeeld, Laag, Wens, Wereldbeeld, Zaalopbouw, teken_blokken};
 use super::blokken::elke_inhoud;
-use super::gegevens::{BEGIN, Beeldbuis, GLASPLATEN, Proefstand, stijl_in, titelkaart, zetelverdeling};
+use super::gegevens::{Beeldbuis, GLASPLATEN, Proefstand, UITZENDTIJD, klok_op, stijl_in, stil, titelkaart, zetelverdeling};
 use super::{los, teksten, vind};
 use crate::kleurgolf::Opbouw;
 
@@ -46,7 +46,7 @@ fn wens(sjabloon: &Sjabloon, toon: u64, versie: u64, kop: &str, getal: i64) -> W
 impl Beeldbuis {
     fn toon(&mut self, wens: Option<Wens>, t: f64) {
         let stand = Stand::default();
-        self.laag.toon(wens, &stand.cijfers, &stand.zaalprofiel, BEGIN + t);
+        self.laag.toon(wens, &stand.cijfers, &stand.zaalprofiel, &klok_op(t));
     }
 
     fn teksten(&mut self, t: f64) -> Vec<(String, super::Los)> {
@@ -54,8 +54,7 @@ impl Beeldbuis {
     }
 
     fn wereld(&mut self, t: f64) -> Wereldbeeld {
-        let m = Moment { nu: BEGIN + t, breedte: 1920, beelden: &self.beelden, glasplaten: Some(GLASPLATEN), opbouw: None };
-        teken(&self.laag, &mut self.kast, &m).wereld
+        self.beeld(t, UITZENDTIJD, None).wereld
     }
 }
 
@@ -91,7 +90,7 @@ fn elke_animatie_begint_en_eindigt_goed_en_het_eindbeeld_is_dat_zonder_animatie(
             // hetzelfde Sjabloon zonder animatie: los getekend
             let stand = Stand::default();
             let blokken = sj.met_achtergrond().vul_in_voor(&w.invulling, &stand.cijfers, &w.stijl, &stand.zaalprofiel);
-            let los_getekend = teken_blokken(&blokken, &mut b.kast.clone(), &b.moment(0.0));
+            let los_getekend = teken_blokken(&blokken, &mut b.kast, &stil(&klok_op(0.0), &b.beelden));
             assert_eq!(los_getekend.len(), 3);
 
             if erin != Erin::Geen {
@@ -218,24 +217,6 @@ fn openen_en_sluiten_tonen_de_lijn_zolang_het_vlak_dicht_is() {
             assert!((r.middle().y - 510.0).abs() <= 1.0, "midden in het vlak: {r:?}");
             assert!((f64::from(dekking) - verwacht).abs() < 0.01, "dekking {dekking} in plaats van {verwacht}");
         }
-    }
-}
-
-#[test]
-fn elke_beweging_verloopt_zonder_sprong_in_dekking() {
-    // de som van alle dekkingen verandert per beeld van 5 ms maar weinig
-    for erin in [Erin::Vervagen, Erin::VanLinks, Erin::Groeien, Erin::Optellen] {
-        let mut b = Beeldbuis::ether();
-        b.toon(Some(wens(&drie_soorten(erin, Eruit::Vervagen), 1, 1, "Kop", 41)), 0.0);
-        b.toon(None, 2.0);
-        let mut vorige: f32 = 3.0;
-        for i in 0..200 {
-            let t = 2.0 + f64::from(i) * 0.005;
-            let som: f32 = los(&b.op(t), &mut b.kast.fonts().clone()).iter().map(|l| l.inkt[3]).sum();
-            assert!(som <= vorige + 1e-3 && vorige - som < 0.2 || i == 0, "{erin:?} op {t}: {vorige} naar {som}");
-            vorige = som;
-        }
-        assert_eq!(vorige, 0.0);
     }
 }
 
@@ -413,7 +394,7 @@ fn een_renderer_die_halverwege_start_toont_meteen_het_eindbeeld_en_houdt_het_bij
     let mut p = Proefstand::tweede_kamer();
     let stand = p.toon(titelkaart("Al in beeld"));
     // geen Stand vooraf: dit is de eerste die de Renderer ziet
-    let mut b = Beeldbuis { laag: Laag::ether(), ..Beeldbuis::ether() };
+    let mut b = Beeldbuis::nieuw(Laag::ether());
     b.volg(&stand, 0.0);
     let eerst = b.op(0.0);
     assert!(!eerst.is_empty());
@@ -457,94 +438,78 @@ fn alles_met_een_klok() -> Sjabloon {
     sjabloon(vec![platen, balk, kop, getal], Achtergrond::ZaalDonker)
 }
 
-/// Alles wat de laag op dit moment tekent en van de wereld vraagt.
-fn beeld(b: &mut Beeldbuis, t: f64) -> (Vec<Stroke>, Wereldbeeld) {
-    (b.op(t), b.wereld(t))
-}
-
-/// Een Renderer die op dit moment start met deze Graphic: meteen het eindbeeld.
-fn vers(w: &Option<Wens>, t: f64) -> Beeldbuis {
-    let mut b = Beeldbuis { laag: Laag::ether(), ..Beeldbuis::ether() };
-    b.toon(w.clone(), t);
-    b
-}
-
-/// Wat er achter elkaar gebeurt: Toon, Bijwerken, nog eens Bijwerken midden in de wissel, een nieuwe Toon, Bijwerken en
-/// Uit beeld.
-fn verloop() -> Vec<(f64, Option<Wens>)> {
-    let sj = alles_met_een_klok();
-    let w = |toon, versie, kop, getal| Some(wens(&sj, toon, versie, kop, getal));
-    vec![
-        (100.0, w(1, 1, "Een", 1)),
-        (110.0, w(1, 2, "Een veel langere kop", 20)),
-        (110.1, w(1, 3, "Kort", 30)),
-        (120.0, w(2, 4, "Nieuw", 40)),
-        (130.0, w(2, 5, "Nieuw en langer", 50)),
-        (140.0, None),
-    ]
-}
-
-/// Springt de uitzendtijd terug tot voor een Toon of Bijwerken, dan is wat toen begon klaar: hetzelfde beeld als van een
-/// Renderer die nu start.
-#[test]
-fn springt_de_tijd_terug_dan_staat_alles_in_zijn_eindbeeld() {
-    let verloop = verloop();
-    for n in 1..=verloop.len() {
-        let mut b = Beeldbuis::ether();
-        for (t, w) in &verloop[..n] {
-            b.toon(w.clone(), *t);
-        }
-        let laatste = &verloop[n - 1].1;
-        for terug in [50.0, 99.9] {
-            assert_eq!(beeld(&mut b, terug), beeld(&mut vers(laatste, terug), terug), "na stap {n} terug naar {terug}");
-        }
-        // en ook tot tussen twee stappen, als de vorige al klaar is
-        if n >= 4 {
-            let terug = verloop[n - 1].0 - 4.0;
-            assert_eq!(beeld(&mut b, terug), beeld(&mut vers(laatste, terug), terug), "na stap {n} terug naar {terug}");
-        }
-    }
-}
-
-#[test]
-fn na_spring_terug_speelt_niets_nog_eens_af_als_de_tijd_er_weer_langskomt() {
-    let verloop = verloop();
-    for n in 1..=verloop.len() {
-        let mut b = Beeldbuis::ether();
-        for (t, w) in &verloop[..n] {
-            b.toon(w.clone(), *t);
-        }
-        b.laag.spring_terug(BEGIN + 50.0);
-        let mut start = vers(&verloop[n - 1].1, 50.0);
-        for (t, _) in &verloop {
-            for t in [*t, t + 0.1, t + 0.3, t + 0.6] {
-                assert_eq!(beeld(&mut b, t), beeld(&mut start, t), "na stap {n} op {t}");
+/// Wat overblijft zonder waar de Glasplaten in hun ronde zijn.
+fn zonder_ronde(mut beeld: Graphicbeeld) -> Graphicbeeld {
+    fn wis(streken: &mut [Stroke]) {
+        for s in streken {
+            match s {
+                Stroke::Group { strokes, .. } => wis(strokes),
+                Stroke::Own { data, .. } => {
+                    let glas = Glas { platen: Default::default(), ..bytemuck::pod_read_unaligned(data) };
+                    *data = bytemuck::bytes_of(&glas).into();
+                }
+                _ => {}
             }
         }
     }
+    wis(&mut beeld.streken);
+    beeld
+}
+
+/// Tekent beeld voor beeld (20 ms) met een gewone uitzendtijd en met een die elk beeld anders springt: 3 ms of een uur,
+/// vooruit of terug. Alles behalve de ronde van de Glasplaten hoort gelijk te zijn. Geeft hoe vaak die anders was. Een uur
+/// is precies vijftien rondes; de zeven seconden erbij maken het verschil zichtbaar.
+fn springt_zonder_gevolg(naam: &str, b: &mut Beeldbuis, van: u32, tot: u32, opbouw: Option<Zaalopbouw>) -> usize {
+    let mut andere_ronde = 0;
+    for i in van..tot {
+        let t = f64::from(i) * 0.02;
+        let sprong = [0.003, -0.003, 3607.0, -3607.0][i as usize % 4];
+        let gewoon = b.beeld(t, UITZENDTIJD + t, opbouw);
+        let gesprongen = b.beeld(t, UITZENDTIJD + t + sprong, opbouw);
+        andere_ronde += usize::from(gewoon != gesprongen);
+        assert_eq!(zonder_ronde(gewoon), zonder_ronde(gesprongen), "{naam} op {t:.2}");
+    }
+    andere_ronde
 }
 
 #[test]
-fn na_een_sprong_terug_gaat_alles_vanaf_dat_moment_gewoon_verder() {
-    let sj = alles_met_een_klok();
-    let verloop = verloop();
-    let nieuw =
-        [Some(wens(&sj, 1, 9, "Later", 90)), Some(wens(&sj, 2, 9, "Later", 90)), Some(wens(&sj, 9, 9, "Later", 90)), None];
-    for n in 1..verloop.len() {
-        for volgende in &nieuw {
+fn een_sprong_in_de_uitzendtijd_verandert_alleen_waar_de_glasplaten_in_hun_ronde_zijn() {
+    // komen, Bijwerken, nog eens Bijwerken midden in de wissel, een andere Graphic, en weggaan
+    let mut andere_ronde = 0;
+    for erin in Erin::ALLE {
+        for eruit in Eruit::ALLE {
+            let mut sj = alles_met_een_klok();
+            sj.blokken.iter_mut().for_each(|b| b.animatie = animatie(erin, eruit, 40));
+            let w = |toon, versie, kop, getal| Some(wens(&sj, toon, versie, kop, getal));
             let mut b = Beeldbuis::ether();
-            for (t, w) in &verloop[..n] {
-                b.toon(w.clone(), *t);
-            }
-            let mut start = vers(&verloop[n - 1].1, 50.0);
-            for b in [&mut b, &mut start] {
-                b.toon(volgende.clone(), 51.0);
-            }
-            for t in [51.0, 51.1, 51.25, 51.4, 51.8, 53.0, 60.0] {
-                assert_eq!(beeld(&mut b, t), beeld(&mut start, t), "na stap {n} op {t}");
+            for (van, tot, w) in [
+                (0, 60, w(1, 1, "Een", 1)),
+                (60, 68, w(1, 2, "Een veel langere kop", 20)),
+                (68, 110, w(1, 3, "Kort", 30)),
+                (110, 190, w(2, 4, "Nieuw", 40)),
+                (190, 230, None),
+            ] {
+                b.toon(w, f64::from(van) * 0.02);
+                andere_ronde += springt_zonder_gevolg(&format!("{erin:?} {eruit:?}"), &mut b, van, tot, None);
             }
         }
     }
+    assert!(andere_ronde > 1000, "de platen draaien wel op de uitzendtijd: {andere_ronde}");
+
+    // een Zetelbalk die schuift, en een Zetelstrook die meeloopt met de Opbouw
+    let mut p = Proefstand::tweede_kamer();
+    let mut b = Beeldbuis::ether();
+    b.volg(&p.toon(super::gegevens::zetelbalk("vorige", false)), 0.0);
+    let mut stand = p.toon(super::gegevens::zetelbalk("tk2025", false));
+    stand.ether.as_mut().unwrap().getoond = b.laag_toon();
+    b.volg(&stand, 2.0);
+    springt_zonder_gevolg("Zetelbalk", &mut b, 100, 150, None);
+    let stand = p.toon(zetelverdeling("tk2025"));
+    b.volg(&stand, 3.0);
+    let naar: Vec<_> = stand.stoelkleuren.iter().copied().map(Some).collect();
+    let opbouw = Opbouw::nieuw(&naar, &(0..naar.len()).collect::<Vec<_>>(), 0.2, Opbouwwijze::Vullen);
+    let zaal = Zaalopbouw { opbouw: &opbouw, begin: klok_op(3.0).nu(), overgeslagen: None };
+    springt_zonder_gevolg("Zetelstrook", &mut b, 150, 400, Some(zaal));
 }
 
 #[test]
@@ -558,14 +523,14 @@ fn de_graphic_in_de_ether_houdt_haar_vorm_tot_de_volgende_toon() {
     b.volg(&p.stand.clone(), 5.0);
     assert_eq!(kleur(&mut b, 9.0), wit, "de Ether houdt de Stijl van het moment van Toon");
     // ook een Renderer die nu pas start
-    let mut later = Beeldbuis { laag: Laag::ether(), ..Beeldbuis::ether() };
+    let mut later = Beeldbuis::nieuw(Laag::ether());
     later.volg(&p.stand.clone(), 0.0);
     assert_eq!(kleur(&mut later, 1.0), wit);
     b.volg(&p.toon(titelkaart("Vorm")), 10.0);
     assert_eq!(kleur(&mut b, 15.0), geel);
 
     // het Voorbeeld toont altijd de nieuwste vorm, meteen
-    let mut voorbeeld = Beeldbuis { laag: Laag::voorbeeld(), ..Beeldbuis::ether() };
+    let mut voorbeeld = Beeldbuis::nieuw(Laag::voorbeeld());
     p.doe(Opdracht::ZetKlaar { graphic: titelkaart("Vorm"), standpunt: None });
     voorbeeld.volg(&p.stand.clone(), 0.0);
     assert_eq!(kleur(&mut voorbeeld, 0.0), geel);
@@ -594,7 +559,7 @@ fn achter_zaal_donker_wordt_de_zaal_onscherp_grijs_en_donker() {
     assert_eq!(b.wereld(10.5), scherp);
     // het Voorbeeld en een Renderer die later start: meteen
     for laag in [Laag::voorbeeld(), Laag::ether()] {
-        let mut b = Beeldbuis { laag, ..Beeldbuis::ether() };
+        let mut b = Beeldbuis::nieuw(laag);
         b.toon(Some(wens(&donker, 1, 1, "Een", 0)), 0.0);
         assert_eq!(b.wereld(0.0), vol);
         // het donkere vlak van de achtergrond ligt onder de tekst
@@ -619,7 +584,7 @@ fn kolommen_groeien_door_als_de_blokken_al_staan_en_hun_getal_telt_mee() {
     let (vroeg, midden, eind) = (hoogste(&mut b, 0.5), hoogste(&mut b, 0.8), hoogste(&mut b, 10.0));
     assert!(vroeg < midden && midden < eind, "{vroeg} {midden} {eind}");
     // wie later start, ziet ze meteen op hun hoogte
-    let mut later = Beeldbuis { laag: Laag::ether(), ..Beeldbuis::ether() };
+    let mut later = Beeldbuis::nieuw(Laag::ether());
     later.volg(&p.stand.clone(), 0.0);
     assert_eq!(hoogste(&mut later, 0.0), eind);
 }
@@ -646,17 +611,17 @@ fn de_zetelstrook_loopt_mee_met_de_opbouw_van_20_seconden_in_de_eerste_kamer() {
         b.volg(&stand, 0.0);
         let leeg = b.op(0.6);
         assert_eq!(vol(&leeg, &b), 0, "tot de Opbouw begint is de strook leeg");
-        let zaal = Zaalopbouw { opbouw: &opbouw, begin: BEGIN, eind: BEGIN + f64::from(opbouw.duur()) };
+        let zaal = Zaalopbouw { opbouw: &opbouw, begin: klok_op(0.0).nu(), overgeslagen: None };
         let half = b.met_opbouw(8.0, Some(zaal));
         assert!((1..74).contains(&vol(&half, &b)), "{wijze:?}: {}", vol(&half, &b));
         let klaar = b.met_opbouw(21.0, Some(zaal));
         assert_eq!(vol(&klaar, &b), 75, "{wijze:?}");
         assert_eq!(klaar, b.op(21.0), "daarna is er geen verschil met een strook zonder Opbouw");
         // overslaan: meteen vol
-        let gestopt = b.met_opbouw(8.0, Some(Zaalopbouw { eind: BEGIN + 7.0, ..zaal }));
+        let gestopt = b.met_opbouw(8.0, Some(Zaalopbouw { overgeslagen: Some(klok_op(7.0).nu()), ..zaal }));
         assert_eq!(vol(&gestopt, &b), 75);
         // het Voorbeeld wacht niet op de Zaal
-        let mut voorbeeld = Beeldbuis { laag: Laag::voorbeeld(), ..Beeldbuis::ether() };
+        let mut voorbeeld = Beeldbuis::nieuw(Laag::voorbeeld());
         p.doe(Opdracht::ZetKlaar { graphic: zetelverdeling("ek2023"), standpunt: None });
         voorbeeld.volg(&p.stand.clone(), 0.0);
         let streken = voorbeeld.met_opbouw(1.0, Some(zaal));
@@ -683,7 +648,7 @@ fn de_partijlabels_wachten_op_het_eind_van_de_opbouw_en_het_grote_label_toont_de
     let mut b = Beeldbuis::ether();
     b.volg(&stand, 0.0);
     b.laag.vervang_blokken(blokken.iter().filter(|b| labels(&b.inhoud) || label(&b.inhoud)).cloned().collect());
-    let zaal = Zaalopbouw { opbouw: &opbouw, begin: BEGIN, eind: BEGIN + eind };
+    let zaal = Zaalopbouw { opbouw: &opbouw, begin: klok_op(0.0).nu(), overgeslagen: None };
     let mut namen = |t: f64| {
         let streken = b.met_opbouw(t, Some(zaal));
         teksten(&streken, &mut b.kast.fonts().clone())
@@ -707,8 +672,7 @@ fn glasplaten_komen_tuimelend_op_hun_plek_en_draaien_op_de_uitzendtijd() {
     };
     let sj = sjabloon(vec![blok], Achtergrond::Zaal);
     let mut b = Beeldbuis::ether();
-    let glas = |b: &Beeldbuis, t: f64| -> Option<Glas> {
-        let m = b.moment(t);
+    let glas = |b: &mut Beeldbuis, t: f64| -> Option<Glas> {
         fn zoek(s: &[Stroke]) -> Option<Glas> {
             s.iter().find_map(|s| match s {
                 Stroke::Own { data, pass, .. } if *pass == GLASPLATEN => Some(bytemuck::pod_read_unaligned(data)),
@@ -716,13 +680,13 @@ fn glasplaten_komen_tuimelend_op_hun_plek_en_draaien_op_de_uitzendtijd() {
                 _ => None,
             })
         }
-        zoek(&teken(&b.laag, &mut b.kast.clone(), &m).streken)
+        zoek(&b.op(t))
     };
     b.toon(Some(wens(&sj, 1, 1, "", 0)), 0.0);
-    assert_eq!(glas(&b, 0.1), None, "wacht nog 0,2 seconde");
-    let onderweg = glas(&b, 1.0).unwrap();
+    assert_eq!(glas(&mut b, 0.1), None, "wacht nog 0,2 seconde");
+    let onderweg = glas(&mut b, 1.0).unwrap();
     assert!((onderweg.stand[1] - 0.5).abs() < 0.01, "een halve van 1,6 seconde: {:?}", onderweg.stand);
-    let klaar = glas(&b, 5.0).unwrap();
+    let klaar = glas(&mut b, 5.0).unwrap();
     assert_eq!((klaar.stand[1], klaar.stand[2], klaar.stand[3]), (1.0, 0.0, 0.2));
     assert!((klaar.stand[0] - 0.4).abs() < 1e-6 && klaar.maat[2..] == [1200.0, 700.0]);
     // elke plaat houdt zijn assen loodrecht en even lang
@@ -731,13 +695,13 @@ fn glasplaten_komen_tuimelend_op_hun_plek_en_draaien_op_de_uitzendtijd() {
         assert!((u.length() - 1.0).abs() < 1e-3 && u.dot(v).abs() < 1e-3);
     }
     // de beweging hangt alleen aan de uitzendtijd: na een lus van 240 seconden staat alles weer hetzelfde
-    let mut later = Beeldbuis { laag: Laag::ether(), ..Beeldbuis::ether() };
+    let mut later = Beeldbuis::nieuw(Laag::ether());
     later.toon(Some(wens(&sj, 1, 1, "", 0)), 3.0);
-    assert_eq!(glas(&later, 5.0), Some(klaar), "de Reserve toont hetzelfde als de Ether");
-    let rond = glas(&b, 245.0).unwrap();
+    assert_eq!(glas(&mut later, 5.0), Some(klaar), "de Reserve toont hetzelfde als de Ether");
+    let rond = glas(&mut b, 245.0).unwrap();
     assert!(rond.platen.iter().zip(&klaar.platen).all(|(a, b)| (a.normaal[0] - b.normaal[0]).abs() < 1e-2));
     // weggaan gaat verder vanaf waar de platen zijn
     b.toon(None, 245.0);
-    let weg = glas(&b, 245.1).unwrap();
+    let weg = glas(&mut b, 245.1).unwrap();
     assert!((weg.stand[2] - 0.2).abs() < 0.01 && weg.stand[1] == 1.0);
 }

@@ -8,7 +8,7 @@
 //!    [`Letterkast`] (en een kopie van [`Letterkast::fonts`] naar de engine), een beeld naar de engine en met zijn
 //!    nummer en maat in [`Beelden`].
 //! 2. Geef elke nieuwe Stand aan [`Laag::volg`].
-//! 3. Roep elk beeld [`teken`] aan en leg de streken over het beeld, gemengd als licht
+//! 3. Laat de [`Beeldklok`] elk beeld één stap doen, roep [`teken`] aan en leg de streken over het beeld, gemengd als licht
 //!    ([`heaven_asset::Blending::Light`]): daar zijn de dekkingen van de Sjablonen op afgestemd.
 
 mod animatie;
@@ -33,6 +33,7 @@ use glam::{Vec2, vec2};
 use heaven_asset::{Clip, PassId, Place, Stroke};
 
 use crate::kleurgolf::Opbouw;
+use crate::klok::{Beeldklok, Beeldtijd};
 use animatie::{Toestand, puls, zacht_uit};
 use blokken::{Tijdstip, Vorig, teken_inhoud};
 use glasplaten::{KOMST_S, Platentijd, VERTREK_S};
@@ -52,9 +53,11 @@ const ONTWERPBREEDTE: f32 = 1920.0;
 /// Eén beeld van de uitzending, en wat er dan is om mee te tekenen.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment<'a> {
-    /// De uitzendtijd in seconden: dezelfde tijd geeft op de Ether en de Reserve hetzelfde beeld. Springt hij terug, roep
-    /// dan [`Laag::spring_terug`] aan.
-    pub nu: f64,
+    /// De klok van deze uitgang: daarop komt, gaat, telt en vervaagt alles.
+    pub klok: &'a Beeldklok,
+    /// De uitzendtijd van de server in seconden, alleen voor het eindeloze draaien van de Glasplaten: zo tonen de Ether
+    /// en de Reserve hetzelfde. Een sprong verandert alleen waar ze in hun ronde zijn.
+    pub uitzendtijd: f64,
     /// Hoe breed het beeld is, in pixels.
     pub breedte: u32,
     pub beelden: &'a Beelden,
@@ -65,13 +68,20 @@ pub struct Moment<'a> {
     pub opbouw: Option<Zaalopbouw<'a>>,
 }
 
-/// Een Opbouw in de Zaal met zijn begin en eind, in dezelfde seconden als [`Moment::nu`]. Hij eindigt op `begin` plus
-/// [`Opbouw::duur`], of eerder als de Regie hem overslaat.
+/// Een Opbouw in de Zaal, op de klok van deze uitgang.
 #[derive(Clone, Copy, Debug)]
 pub struct Zaalopbouw<'a> {
     pub opbouw: &'a Opbouw,
-    pub begin: f64,
-    pub eind: f64,
+    pub begin: Beeldtijd,
+    /// Wanneer de Regie hem oversloeg.
+    pub overgeslagen: Option<Beeldtijd>,
+}
+
+impl Zaalopbouw<'_> {
+    fn eind(&self) -> Beeldtijd {
+        let klaar = self.begin.na(self.opbouw.duur());
+        self.overgeslagen.map_or(klaar, |over| over.min(klaar))
+    }
 }
 
 /// Wat een laag op een moment tekent.
@@ -84,27 +94,23 @@ pub struct Graphicbeeld {
 
 /// Tekent de laag op dit moment.
 pub fn teken(laag: &Laag, letters: &mut Letterkast, moment: &Moment) -> Graphicbeeld {
-    let laag = laag.op(moment.nu);
     let mut vel = Vel::nieuw(letters, moment.beelden, moment.glasplaten);
     for v in &laag.vertoningen {
         teken_vertoning(&mut vel, v, moment, laag.voorbeeld);
     }
-    Graphicbeeld { streken: op_maat(vel, moment.breedte), wereld: laag.wereldbeeld(moment.nu) }
+    Graphicbeeld { streken: op_maat(vel, moment.breedte), wereld: laag.wereldbeeld(moment.klok.nu()) }
 }
 
 /// Tekent losse Blokken in hun eindbeeld, zonder animatie, zoals op de Ledwand. Van `moment` telt de Opbouw niet mee.
 pub fn teken_blokken(blokken: &[IngevuldBlok], letters: &mut Letterkast, moment: &Moment) -> Vec<Stroke> {
     let mut vel = Vel::nieuw(letters, moment.beelden, moment.glasplaten);
     for blok in blokken {
-        let breedte = match &blok.inhoud {
-            Inhoud::Vlak { om_tekst: Some(om), .. } => {
-                let teksten = om.blokken.iter().filter_map(|n| blokken.get(usize::from(*n)));
-                tekstbreedte(&mut vel, blok, teksten).unwrap_or(0.0)
-            }
+        let breedte = match blok.inhoud {
+            Inhoud::Vlak { om_tekst: Some(_), .. } => tekstbreedte(&mut vel, blok, |n| blokken.get(n)).unwrap_or(0.0),
             _ => blok.plek.breedte as f32,
         };
         vel.hoek = hoek_van(blok);
-        teken_inhoud(&mut vel, blok, breedte, &Tijdstip::klaar(moment.nu));
+        teken_inhoud(&mut vel, blok, breedte, &Tijdstip::klaar(moment.uitzendtijd));
     }
     op_maat(vel, moment.breedte)
 }
@@ -128,29 +134,27 @@ const WACHT_OP_OPBOUW_S: f32 = 1.5;
 const PULS: f32 = 0.66;
 
 fn teken_vertoning(vel: &mut Vel, v: &Vertoning, m: &Moment, voorbeeld: bool) {
-    let fase = v.fase(m.nu);
+    let nu = m.klok.nu();
+    let fase = v.fase(nu);
     // in Wacht is nog niets te zien
     if matches!(fase, Fase::Wacht | Fase::Weg) {
         return;
     }
-    // De Opbouw hoort bij deze Graphic als hij nog liep toen zij kwam, en begon voordat zij ging.
-    let opbouw = m.opbouw.filter(|o| !voorbeeld && o.eind > v.sinds && v.weg.is_none_or(|weg| o.begin < weg));
-    let strook = match opbouw {
-        Some(o) if m.nu >= o.begin => {
-            Strooktijd::Mee(Meeloop { opbouw: o.opbouw, tijd: (m.nu - o.begin) as f32, eind: (o.eind - o.begin) as f32 })
+    // De Opbouw hoort bij deze Graphic als hij nog liep toen zij in beeld kwam, en begon voordat zij ging.
+    let bij_deze = |o: &Zaalopbouw| v.begin.is_none_or(|b| o.eind() > b) && v.weg.is_none_or(|weg| o.begin < weg);
+    let (strook, na_opbouw) = match m.opbouw.filter(|o| !voorbeeld && bij_deze(o)) {
+        // In de Ether wachten de Partijlabels op het eind van een Opbouw in de Zaal.
+        Some(o) => {
+            let mee = Meeloop { opbouw: o.opbouw, tijd: nu.sinds(o.begin), eind: o.eind().sinds(o.begin) };
+            (Strooktijd::Mee(mee), ((mee.tijd - mee.eind) / NA_OPBOUW_S).clamp(0.0, 1.0))
         }
-        _ if !voorbeeld && matches!(fase, Fase::Erin(t) if t < WACHT_OP_OPBOUW_S) => Strooktijd::Wacht,
-        _ => Strooktijd::Vol,
-    };
-    // In de Ether wachten de Partijlabels op het eind van een Opbouw in de Zaal.
-    let na_opbouw = match opbouw {
-        Some(o) if m.nu >= o.begin => ((m.nu - o.eind) as f32 / NA_OPBOUW_S).clamp(0.0, 1.0),
-        _ => 1.0,
+        None if !voorbeeld && matches!(fase, Fase::Erin(t) if t < WACHT_OP_OPBOUW_S) => (Strooktijd::Wacht, 1.0),
+        None => (Strooktijd::Vol, 1.0),
     };
     let duur = v.tijden.bijwerken();
     for (index, stand) in v.blokken.iter().enumerate() {
         let toestand = v.toestand(index, fase);
-        let (blok, wissel) = stand.op(m.nu, duur);
+        let (blok, wissel) = stand.op(nu, duur);
         let labels = matches!(blok.inhoud, Inhoud::Partijlabels { .. });
         let dekking = toestand.dekking * wissel * if labels { na_opbouw } else { 1.0 };
         if dekking <= 0.0 || toestand.onzichtbaar() {
@@ -162,8 +166,8 @@ fn teken_vertoning(vel: &mut Vel, v: &Vertoning, m: &Moment, voorbeeld: bool) {
         if let Some((oud, sinds)) = &stand.vorig
             && Overgang::van(oud, &stand.nu) != Overgang::Wisselen
         {
-            let t = (m.nu - sinds) as f32;
-            if (0.0..duur).contains(&t) {
+            let t = nu.sinds(*sinds);
+            if t < duur {
                 vorig = Some(Vorig { inhoud: &oud.inhoud, voortgang: zacht_uit(t / duur) });
             }
             // haalt de coalitie net een meerderheid: na het tellen een puls
@@ -179,14 +183,14 @@ fn teken_vertoning(vel: &mut Vel, v: &Vertoning, m: &Moment, voorbeeld: bool) {
             puls: groot,
             // in Staat loopt de tijd van Erin door: de kolommen groeien langer dan de Blokken
             groei: match (v.begin, v.weg) {
-                (Some(begin), None) => (m.nu - begin) as f32 / v.tijden.rek,
+                (Some(begin), None) => nu.sinds(begin) / v.tijden.rek,
                 _ => f32::INFINITY,
             },
             strook,
-            platen: platentijd(v, index, duur, m.nu),
+            platen: platentijd(v, index, duur, m),
         };
         let breedte = match blok.inhoud {
-            Inhoud::Vlak { om_tekst: Some(_), .. } => pasbreedte(vel, v, blok, duur, m.nu),
+            Inhoud::Vlak { om_tekst: Some(_), .. } => pasbreedte(vel, v, blok, duur, nu),
             _ => blok.plek.breedte as f32,
         };
         vel.hoek = hoek_van(blok);
@@ -234,20 +238,22 @@ fn in_toestand(vel: &mut Vel, t: Toestand, dekking: f32, maat: Vec2, inhoud: imp
 
 /// Waar de Glasplaten van dit Blok zijn: ze komen zodra het Blok te zien is, en bij Eruit gaan ze weg vanaf waar ze dan
 /// zijn. Na een wissel van inhoud komen ze opnieuw.
-fn platentijd(v: &Vertoning, index: usize, duur: f32, nu: f64) -> Platentijd {
+fn platentijd(v: &Vertoning, index: usize, duur: f32, m: &Moment) -> Platentijd {
+    let nu = m.klok.nu();
     let stand = &v.blokken[index];
-    let start = f64::from(stand.nu.animatie.start_na_ms) / 1000.0 * f64::from(v.tijden.rek);
+    let start = stand.nu.animatie.start_na_ms as f32 / 1000.0 * v.tijden.rek;
     let gewisseld = stand.wisselmoment(duur).filter(|helft| nu >= *helft);
     let komst = gewisseld
-        .or(v.begin.map(|begin| begin + start))
-        .map_or(1.0, |sinds| ((v.weg.unwrap_or(nu) - sinds) as f32 / KOMST_S).clamp(0.0, 1.0));
-    let vertrek = v.weg.map_or(0.0, |weg| ((nu - weg) as f32 / VERTREK_S).clamp(0.0, 1.0));
-    Platentijd { komst, vertrek, uitzendtijd: nu }
+        .or(v.begin.map(|begin| begin.na(start)))
+        .map_or(1.0, |sinds| (v.weg.unwrap_or(nu).sinds(sinds) / KOMST_S).clamp(0.0, 1.0));
+    let vertrek = v.weg.map_or(0.0, |weg| (nu.sinds(weg) / VERTREK_S).clamp(0.0, 1.0));
+    Platentijd { komst, vertrek, uitzendtijd: m.uitzendtijd }
 }
 
-/// Hoe breed een Vlak om Tekst is bij deze teksten; `None` als ze allemaal leeg zijn.
-fn tekstbreedte<'b>(vel: &mut Vel, blok: &IngevuldBlok, teksten: impl Iterator<Item = &'b IngevuldBlok>) -> Option<f32> {
+/// Hoe breed een Vlak om Tekst is bij de teksten die `zoek` op hun plaats geeft; `None` als ze allemaal leeg zijn.
+fn tekstbreedte<'b>(vel: &mut Vel, blok: &IngevuldBlok, zoek: impl Fn(usize) -> Option<&'b IngevuldBlok>) -> Option<f32> {
     let Inhoud::Vlak { om_tekst: Some(om), .. } = &blok.inhoud else { return None };
+    let teksten = om.blokken.iter().filter_map(|n| zoek(usize::from(*n)));
     let gemeten: Vec<_> = teksten
         .filter_map(|b| match &b.inhoud {
             Inhoud::Tekst { tekst, letter, grootte, uitlijning, een_regel } if !tekst.is_empty() => {
@@ -265,16 +271,18 @@ fn tekstbreedte<'b>(vel: &mut Vel, blok: &IngevuldBlok, teksten: impl Iterator<I
 
 /// De breedte van een Vlak om Tekst op dit moment: zo breed als de teksten erin. Verandert een tekst bij Bijwerken, dan
 /// schuift het Vlak vanaf dat moment vloeiend mee.
-fn pasbreedte(vel: &mut Vel, v: &Vertoning, blok: &IngevuldBlok, duur: f32, nu: f64) -> f32 {
-    /// Net voor de wissel, in seconden.
-    const NET_VOOR: f64 = 1e-3;
+fn pasbreedte(vel: &mut Vel, v: &Vertoning, blok: &IngevuldBlok, duur: f32, nu: Beeldtijd) -> f32 {
     let Inhoud::Vlak { om_tekst: Some(om), .. } = &blok.inhoud else { return blok.plek.breedte as f32 };
-    let standen: Vec<_> = om.blokken.iter().filter_map(|n| v.blokken.get(usize::from(*n))).collect();
-    let mut op = |moment: f64| tekstbreedte(vel, blok, standen.iter().map(|s| s.op(moment, duur).0));
-    let doel = op(nu);
-    let gewisseld = standen.iter().filter_map(|s| s.wisselmoment(duur)).filter(|helft| nu >= *helft).reduce(f64::max);
+    let stand = |n: usize| v.blokken.get(n);
+    let doel = tekstbreedte(vel, blok, |n| Some(stand(n)?.op(nu, duur).0));
+    let gewisseld = om.blokken.iter().filter_map(|n| stand((*n).into())?.wisselmoment(duur)).filter(|helft| nu >= *helft).max();
     let (Some(helft), Some(naar)) = (gewisseld, doel) else { return doel.unwrap_or(0.0) };
-    let van = op(helft - NET_VOOR).unwrap_or(naar);
-    let breed = naar + (van - naar) * (-14.0 * (nu - helft) as f32).exp();
+    // de teksten van net voor de laatste wissel
+    let oud = |n: usize| match &stand(n)?.vorig {
+        Some((oud, _)) if stand(n)?.wisselmoment(duur) == Some(helft) => Some(oud),
+        _ => Some(stand(n)?.op(nu, duur).0),
+    };
+    let van = tekstbreedte(vel, blok, oud).unwrap_or(naar);
+    let breed = naar + (van - naar) * (-14.0 * nu.sinds(helft)).exp();
     if (breed - naar).abs() < 0.5 { naar } else { breed.round() }
 }

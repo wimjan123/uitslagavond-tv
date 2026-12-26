@@ -7,7 +7,7 @@ use std::time::Instant;
 use gedeeld::sjabloon::Opbouwwijze;
 
 use super::super::Zaalopbouw;
-use super::gegevens::{BEGIN, Beeldbuis, elke_graphic};
+use super::gegevens::{Beeldbuis, elke_graphic, klok_op};
 use crate::kleurgolf::Opbouw;
 
 const BEELDEN: usize = 1000;
@@ -37,7 +37,7 @@ fn elk_sjabloon_rekent_snel_genoeg() {
     let verdeling = zoek("zetelverdeling");
     let naar: Vec<_> = verdeling.stoelkleuren.iter().copied().map(Some).collect();
     let opbouw = Opbouw::nieuw(&naar, &(0..naar.len()).collect::<Vec<_>>(), 0.3, Opbouwwijze::Vullen);
-    let zaal = Zaalopbouw { opbouw: &opbouw, begin: BEGIN, eind: BEGIN + f64::from(opbouw.duur()) };
+    let zaal = Zaalopbouw { opbouw: &opbouw, begin: klok_op(0.0).nu(), overgeslagen: None };
 
     let mut te_traag = Vec::new();
     for ronde in 1..=3 {

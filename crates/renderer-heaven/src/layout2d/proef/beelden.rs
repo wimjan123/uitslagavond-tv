@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use super::super::Zaalopbouw;
 use super::blokken::elke_inhoud;
-use super::gegevens::{BEGIN, Beeldbuis, Proefstand, elke_graphic, zetelverdeling};
+use super::gegevens::{Beeldbuis, Proefstand, elke_graphic, klok_op, stil, zetelverdeling};
 use super::schilder::Doek;
 use crate::kleurgolf::Opbouw;
 use gedeeld::sjabloon::Opbouwwijze;
@@ -43,14 +43,11 @@ fn elk_sjabloon_in_beeld() {
 fn losse_blokken_in_beeld() {
     let mut b = Beeldbuis::ether();
     for (i, blok) in elke_inhoud().into_iter().enumerate() {
-        let m = b.moment(0.0);
-        let mut kast = b.kast.clone();
-        let streken = super::super::teken_blokken(std::slice::from_ref(&blok), &mut kast, &m);
+        let streken = super::super::teken_blokken(std::slice::from_ref(&blok), &mut b.kast, &stil(&klok_op(0.0), &b.beelden));
         let naam = format!("{:?}", blok.inhoud);
         let naam = naam.split([' ', '{']).next().unwrap();
         bewaar(&format!("blok-{i:02}-{naam}"), &streken, &b.kast);
     }
-    b.laag = super::super::Laag::ether();
 }
 
 #[test]
@@ -66,7 +63,7 @@ fn beweging_in_beeld() {
     let opbouw = Opbouw::nieuw(&naar, &rang, 1.5, Opbouwwijze::Vullen);
     let mut b = Beeldbuis::ether();
     b.volg(&stand, 0.0);
-    let zaal = Zaalopbouw { opbouw: &opbouw, begin: BEGIN, eind: BEGIN + f64::from(opbouw.duur()) };
+    let zaal = Zaalopbouw { opbouw: &opbouw, begin: klok_op(0.0).nu(), overgeslagen: None };
     for t in [0.1, 6.0, 14.0] {
         let streken = b.met_opbouw(t, Some(zaal));
         bewaar(&format!("beweging-opbouw-{t:04.1}s"), &streken, &b.kast);
