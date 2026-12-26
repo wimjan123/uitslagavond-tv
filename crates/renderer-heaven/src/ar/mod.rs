@@ -171,6 +171,30 @@ struct Lopend {
     ongebruikt: f32,
 }
 
+impl Lopend {
+    /// Komt er even geen nieuw beeld, dan is de camera kwijt: het laatste beeld blijft staan, maar zonder AR.
+    fn verval(&mut self) {
+        if let Some(m) = self.meting.as_mut().filter(|_| self.feed.staat_stil()) {
+            (m.status, m.punten) = (tracking::Status::Kwijt, 0);
+        }
+    }
+
+    /// Waar de camera staat, zolang de tracking hem heeft.
+    fn gevonden(&self) -> Option<Kijk> {
+        self.meting.filter(|m| m.status != tracking::Status::Kwijt).map(|m| Kijk::gevonden(&m.kijk))
+    }
+
+    fn melding(&self) -> Option<Trackingmelding> {
+        let m = self.meting?;
+        let stand = match m.status {
+            tracking::Status::Vast => Trackingstand::Vast,
+            tracking::Status::Onzeker => Trackingstand::Onzeker,
+            tracking::Status::Kwijt => Trackingstand::Kwijt,
+        };
+        Some(Trackingmelding { camera: self.feed.nummer, stand, punten: m.punten as u16 })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Videovlakken {
     helder: ImageId,
@@ -192,6 +216,8 @@ struct Studio {
     bron: Bron,
     set: Set,
     doelen: Option<Doelen>,
+    /// De camera die nu te zien is. Die blijft staan tot een volgende camera zijn eerste beeld heeft.
+    laatste: Option<Camerapunt>,
 }
 
 /// De virtuele studio van één uitgang, met alles wat ervan op de videokaart staat.
@@ -212,8 +238,6 @@ pub struct Ar {
     kamer: Option<ImageId>,
     feeds: Vec<Lopend>,
     vrije_vlakken: Vec<Videovlakken>,
-    /// Camera's waarvan de bestanden niet te lezen zijn.
-    kapot: Vec<u16>,
     ledwand: Option<ImageId>,
     ledblokken: Vec<gedeeld::sjabloon::IngevuldBlok>,
     studios: Vec<Studio>,
@@ -251,7 +275,6 @@ impl Ar {
             kamer: None,
             feeds: Vec::new(),
             vrije_vlakken: Vec::new(),
-            kapot: Vec::new(),
             ledwand: None,
             ledblokken: Vec::new(),
             studios: Vec::new(),
@@ -281,8 +304,11 @@ impl Ar {
         }
         self.podium.ververs(dt);
         let in_studio = |p: &Camerapunt| ps && p.wereld == Wereld::Studio;
-        let nodig: Vec<Camerapunt> =
-            uitzichten.iter().filter(|u| u.te_zien).map(|u| u.punt).chain(m.volgende).filter(in_studio).collect();
+        let te_zien = |bron: Bron| uitzichten.iter().any(|u| u.bron == bron && u.te_zien);
+        // wie in beeld is of wegvloeit gaat voor wie klaarstaat
+        let live = uitzichten.iter().filter(|u| u.te_zien).map(|u| u.punt);
+        let blijft = self.studios.iter().filter(|s| te_zien(s.bron)).filter_map(|s| s.laatste);
+        let nodig: Vec<Camerapunt> = live.chain(blijft).chain(m.volgende).filter(in_studio).collect();
         self.zet_platen_klaar(r, gpu, &nodig)?;
         self.speel_cameras(r, gpu, &nodig, dt)?;
         self.meld(uitzichten.iter().find(|u| u.bron == Bron::Ether && in_studio(&u.punt)).and_then(|u| u.punt.feed), dt);
@@ -309,11 +335,12 @@ impl Ar {
         let mut uit = Vec::new();
         for u in uitzichten {
             let i = self.studios.iter().position(|s| s.bron == u.bron).unwrap_or_else(|| {
-                self.studios.push(Studio { bron: u.bron, set: Set::nieuw(u.bron), doelen: None });
+                self.studios.push(Studio { bron: u.bron, set: Set::nieuw(u.bron), doelen: None, laatste: None });
                 self.studios.len() - 1
             });
             if !(ps && u.te_zien) {
                 self.studios[i].set.rust(&u.punt);
+                self.studios[i].laatste = None;
                 uit.push(None);
                 continue;
             }
@@ -382,22 +409,10 @@ impl Ar {
         Ok(())
     }
 
-    /// Zet de beelden van deze camera's op de videokaart, in de plaats van een beeld dat niemand meer nodig heeft.
+    /// Zet de beelden van deze camera's op de videokaart, de belangrijkste eerst, in de plaats van een beeld dat niemand meer nodig heeft.
     fn zet_platen_klaar(&mut self, r: &mut Renderer, gpu: &Gpu, nodig: &[Camerapunt]) -> Result<()> {
         let Some(pakket) = &self.pakket else { return Ok(()) };
-        let vast = nodig.iter().filter(|p| p.feed.is_none()).filter_map(|p| Some(pakket.bij(&p.stand)?.0));
-        // een studio die wegvloeit, houdt haar beeld
-        let in_beeld = self.studios.iter().filter_map(|s| match s.set.achter()? {
-            Achter::Stand(i) => Some(i),
-            Achter::Camera(_) => None,
-        });
-        let mut gewenst: Vec<usize> = Vec::new();
-        for i in vast.chain(in_beeld) {
-            if !gewenst.contains(&i) {
-                gewenst.push(i);
-            }
-        }
-        gewenst.truncate(PLATEN);
+        let gewenst = gewenste_platen(pakket, nodig);
         for &i in &gewenst {
             let Some(plaat) = self.gelezen[i].as_ref().filter(|_| self.platen.iter().all(|p| p.stand != i)) else { continue };
             let vrij = self.platen.iter().position(|p| !gewenst.contains(&p.stand));
@@ -437,33 +452,31 @@ impl Ar {
             blijft
         });
         for nummer in nodig {
-            if self.feeds.iter().any(|l| l.feed.nummer == nummer) || self.kapot.contains(&nummer) {
+            if self.feeds.iter().any(|l| l.feed.nummer == nummer) {
                 continue;
             }
             let (Some(map), Some(p)) = (&self.map, &self.pakket) else { continue };
             let Some(c) = p.cameras.iter().find(|c| c.nummer == nummer) else { continue };
-            match c.referenties.iter().map(|n| pakket::lees_referentie(map, p, n)).collect::<Result<Vec<_>, _>>() {
-                Ok(referenties) => {
-                    let opstelling = if c.rijdt { tracking::Opstelling::Rijdt } else { tracking::Opstelling::Statief };
-                    let feed = feed::Feed::start(nummer, &map.join(&c.video), c.fps, referenties, opstelling);
-                    let maat = [feed::BREEDTE as u32, feed::HOOGTE as u32];
-                    let vlakken = match self.vrije_vlakken.pop() {
-                        Some(v) => v,
-                        None => Videovlakken {
-                            helder: r.plane(gpu, maat, Plane::R8)?,
-                            kleur: r.plane(gpu, maat.map(|m| m / 2), Plane::Rg8)?,
-                        },
-                    };
-                    self.feeds.push(Lopend { feed, vlakken, meting: None, ongebruikt: 0.0 });
+            let opstelling = if c.rijdt { tracking::Opstelling::Rijdt } else { tracking::Opstelling::Statief };
+            let lees = {
+                let (map, p, c) = (map.clone(), p.clone(), c.clone());
+                move || pakket::lees_referenties(&map, &p, &c)
+            };
+            let feed = feed::Feed::start(nummer, &map.join(&c.video), c.fps, opstelling, lees);
+            let maat = [feed::BREEDTE as u32, feed::HOOGTE as u32];
+            let vlakken = match self.vrije_vlakken.pop() {
+                Some(v) => v,
+                None => {
+                    Videovlakken { helder: r.plane(gpu, maat, Plane::R8)?, kleur: r.plane(gpu, maat.map(|m| m / 2), Plane::Rg8)? }
                 }
-                Err(e) => {
-                    eprintln!("camera {nummer}: {e}");
-                    self.kapot.push(nummer);
-                }
-            }
+            };
+            self.feeds.push(Lopend { feed, vlakken, meting: None, ongebruikt: 0.0 });
         }
         for l in &mut self.feeds {
-            let Some(b) = l.feed.nieuwste() else { continue };
+            let Some(b) = l.feed.nieuwste() else {
+                l.verval();
+                continue;
+            };
             r.update_texture(l.vlakken.helder, &b.helder)?;
             r.update_texture(l.vlakken.kleur, &b.kleur)?;
             l.meting = Some(b.meting);
@@ -474,16 +487,7 @@ impl Ar {
 
     fn meld(&mut self, camera: Option<u16>, dt: f32) {
         self.gemeld.1 += dt;
-        let lopend = camera.and_then(|n| self.feeds.iter().find(|l| l.feed.nummer == n));
-        self.melding = lopend.and_then(|l| {
-            let m = l.meting?;
-            let stand = match m.status {
-                tracking::Status::Vast => Trackingstand::Vast,
-                tracking::Status::Onzeker => Trackingstand::Onzeker,
-                tracking::Status::Kwijt => Trackingstand::Kwijt,
-            };
-            Some(Trackingmelding { camera: l.feed.nummer, stand, punten: m.punten as u16 })
-        });
+        self.melding = camera.and_then(|n| self.feeds.iter().find(|l| l.feed.nummer == n)).and_then(Lopend::melding);
     }
 
     fn teken_ledwand(
@@ -520,21 +524,25 @@ impl Ar {
         self.maak_doelen(r, gpu, i, u.maat)?;
         let studio = &mut self.studios[i];
         let doelen = studio.doelen.as_mut().expect("net gemaakt");
-        let meting = u.punt.feed.and_then(|n| self.feeds.iter().find(|l| l.feed.nummer == n)).and_then(|l| l.meting);
         let binnen = |a: Achter| match a {
             Achter::Stand(i) => self.platen.iter().any(|p| p.stand == i),
             Achter::Camera(n) => self.feeds.iter().any(|l| l.feed.nummer == n && l.meting.is_some()),
         };
+        let punt = te_tonen(self.pakket.as_ref(), u.punt, studio.laatste, &binnen);
+        if punt.wereld == Wereld::Studio {
+            studio.laatste = Some(punt);
+        }
+        let lopend = punt.feed.and_then(|n| self.feeds.iter().find(|l| l.feed.nummer == n));
         let invoer = Invoer {
             stand: &m.stand.stand,
             versie: self.versie,
             middelen: &self.gezien.as_ref().expect("net gezet").1,
             eigen_ledwand: !self.ledblokken.is_empty(),
-            punt: u.punt,
+            punt,
             sprong: u.sprong,
             dt,
             pakket: self.pakket.as_ref(),
-            gevonden: meting.filter(|m| m.status != tracking::Status::Kwijt).map(|m| Kijk::gevonden(&m.kijk)),
+            gevonden: lopend.and_then(Lopend::gevonden),
             indeling: (&self.podium.indeling, self.podium.versie),
             binnen: &binnen,
             beelden: m.beelden,
@@ -740,6 +748,39 @@ impl Ar {
             draws: std::iter::once(oost).chain(lagen.iter().map(|l| self.land(l, &kop, None))).collect(),
         }
     }
+}
+
+/// Welk beeld bij deze camera in de studio hoort.
+fn achter_van(pakket: Option<&Pakket>, punt: &Camerapunt) -> Option<Achter> {
+    match punt.feed {
+        Some(n) => Some(Achter::Camera(n)),
+        None => Some(Achter::Stand(pakket?.bij(&punt.stand)?.0)),
+    }
+}
+
+/// De camerastanden die op de videokaart horen: de eerste [`PLATEN`] van deze camera's.
+fn gewenste_platen(pakket: &Pakket, nodig: &[Camerapunt]) -> Vec<usize> {
+    let mut uit = Vec::new();
+    for punt in nodig {
+        if let Some(Achter::Stand(i)) = achter_van(Some(pakket), punt)
+            && !uit.contains(&i)
+        {
+            uit.push(i);
+        }
+    }
+    uit.truncate(PLATEN);
+    uit
+}
+
+/// De camera die in beeld komt. Heeft de nieuwe nog geen beeld, dan blijft die van het vorige beeld staan.
+fn te_tonen(
+    pakket: Option<&Pakket>,
+    nieuw: Camerapunt,
+    laatste: Option<Camerapunt>,
+    binnen: &dyn Fn(Achter) -> bool,
+) -> Camerapunt {
+    let is_er = achter_van(pakket, &nieuw).is_some_and(binnen);
+    if nieuw.wereld != Wereld::Studio || is_er { nieuw } else { laatste.unwrap_or(nieuw) }
 }
 
 fn maak(r: &mut Renderer, gpu: &Gpu, net: &Net) -> Result<MeshId> {
