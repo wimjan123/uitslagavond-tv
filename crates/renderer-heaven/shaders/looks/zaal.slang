@@ -88,7 +88,7 @@ struct Zaal : ILook
                 }
                 if (spot.normal.z > 0.6)
                 {
-                    if (any(opbouw > 0)) s.glow += opbouw * voeten.sample(p/40+0.5,dx/40,dy/40).r;
+                    if (any(opbouw > 0)) s.color *= 1 + 8 * opbouw * voeten.sample(p/40+0.5,dx/40,dy/40).r;
                     s.glow += float3(1,0.93,0.8)*titel.z*(1-smoothstep(0,4.2,length(p-titel.xy)));
                 }
             }
