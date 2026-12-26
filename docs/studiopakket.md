@@ -40,13 +40,13 @@ Een paneel op de tafel dekt de presentator en de gasten af. Met `"podium": true`
 
 | Plek | Wat er staat |
 | --- | --- |
-| Glas vóór de tafel | De cijfers: staven, de halve cirkel van de Eerste Kamer, de ruiten van het Kabinet |
-| Vloer om het podium | Klokstreepjes: elk streepje is een Zetel, of vijf zijn een Provincie. Oranje is de Meerderheid |
-| Ledwand | De titel, met de kaart als het beeld over een Provincie of heel Nederland gaat |
-| Zijpanelen | Wie er bovenaan staat, in de partijkleur |
-| Groot scherm vooraan | De hele lijst |
+| Ledwand | De boodschap in een paar woorden, zoals "Kabinet mist 17 zetels", met eronder hoe zeker de cijfers zijn. Bij één Provincie ook de kaart |
+| Glas vóór de tafel | Het beeld dat die boodschap laat zien |
+| Zijpanelen, of het grote scherm vooraan | De Partij waar het om gaat, in haar kleur |
+| Vloer om het podium | Klokstreepjes: elk streepje is een Zetel, of vijf zijn een Provincie |
+| Alle wanden | Bij de Eerste Kamer: haar zaal |
 
-Wat voor de tafel staat, blijft onder het tafelblad. Alle AR-beelden werken zo.
+Wat voor de tafel staat, blijft onder het tafelblad. Alle AR-beelden werken zo. Staat het grote scherm op een camera vooraan, zet dan `"groot_scherm": true` bij die camerastand: de poster komt dan daar, en niet ook op de zijpanelen.
 
 De maten kun je aanpassen in `podium.json` in dezelfde map. Alles mag ontbreken; dan geldt de standaard uit `crates/renderer/src/ar/podium.rs`:
 
@@ -78,7 +78,8 @@ De maten kun je aanpassen in `podium.json` in dezelfde map. Alles mag ontbreken;
 ```
 
 - `poster` is een smal zijpaneel van ongeveer 1 bij 2, en `scherm` het staande scherm vooraan, ook 1 bij 2.
-- `flank` is de achterwand links of rechts van de ledwand. De kaart loopt daar zonder naad op door en gaat naar buiten toe over in wat er op de wand staat. Zet een flank in hetzelfde vlak als de ledwand, anders zie je van opzij een kier.
+- `flank` is de achterwand links of rechts van de ledwand. De titel en de kaart lopen daar zonder naad op door. Zet een flank in hetzelfde vlak als de ledwand, anders zie je van opzij een kier.
+- `eerste_kamer` (mag ontbreken) is een beeld van de zaal van de Eerste Kamer dat over alle wanden doorloopt. `beeld` is het bestand, en `vlakken` zegt per scherm waar het hangt (`positie`, `draai`, `breedte`, `hoogte`) en welk deel van het beeld er staat (`uv`: links, boven, rechts en onder, van 0 tot 1).
 - Zonder kaart tekent de Renderer alleen de tekst. De achtergrond van de schermen hoort dus in het beeld van het pakket. Maak die uit één stuk over alle wanden.
 
 ## Bewegende camera's

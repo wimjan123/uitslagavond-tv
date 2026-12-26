@@ -277,6 +277,43 @@ fn vrijstaande_foto(inhoud: &[u8]) -> Option<Image> {
     Some(b)
 }
 
+/// Een logo of afbeelding met steeds half zo grote kopieën erbij. Zo is een groot logo ook klein scherp, zonder
+/// kartels: de videokaart kiest de kopie die bij de maat in beeld past.
+fn met_verkleiningen(inhoud: &[u8]) -> Option<Image> {
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    let beeld = image::load_from_memory(inhoud).ok()?.to_rgba8();
+    let (b, h) = beeld.dimensions();
+    let mut uit = Image::new(
+        Extent3d { width: b, height: h, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        beeld.as_raw().clone(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    uit.sampler = ImageSampler::linear();
+    let mut vorige = beeld;
+    let data = uit.data.as_mut()?;
+    while vorige.width() > 1 || vorige.height() > 1 {
+        let (vb, vh) = vorige.dimensions();
+        vorige = image::RgbaImage::from_fn((vb / 2).max(1), (vh / 2).max(1), |x, y| {
+            // een doorzichtige pixel telt niet mee in de kleur, anders krijgt het logo een donkere rand
+            let mut som = [0u32; 4];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let p = vorige.get_pixel((x * 2 + dx).min(vb - 1), (y * 2 + dy).min(vh - 1)).0.map(u32::from);
+                for i in 0..3 {
+                    som[i] += p[i] * p[3];
+                }
+                som[3] += p[3];
+            }
+            let kleur = |i: usize| (som[i] + som[3] / 2).checked_div(som[3]).unwrap_or(0) as u8;
+            image::Rgba([kleur(0), kleur(1), kleur(2), ((som[3] + 2) / 4) as u8])
+        });
+        data.extend_from_slice(vorige.as_raw());
+        uit.texture_descriptor.mip_level_count += 1;
+    }
+    Some(uit)
+}
+
 /// Of de bytes een lettertype zijn (TrueType, OpenType of een collectie).
 fn is_lettertype(b: &[u8]) -> bool {
     matches!(b.get(..4), Some([0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf"))
@@ -308,6 +345,12 @@ fn ontvang(
                 continue;
             }
         }
+        if let Some(b) = met_verkleiningen(&inhoud) {
+            let h = beelden.add(b);
+            bestanden.beelden.insert(naam.clone(), h);
+            info!("beeld binnen: {naam}");
+            continue;
+        }
         match Image::from_buffer(
             &inhoud,
             ImageType::Extension(&soort),
@@ -338,6 +381,22 @@ mod tests {
         // een PNG met de naam .jpg is toch een PNG
         assert_eq!(beeldsoort("logos/a.jpg", b"\x89PNG\r\n\x1a\n"), "png");
         assert_eq!(beeldsoort("logos/a.WEBP", b"RIFF"), "webp");
+    }
+
+    #[test]
+    fn een_groot_logo_krijgt_kleinere_kopieen_zonder_donkere_rand() {
+        // links dekkend rood, rechts doorzichtig zwart
+        let logo = image::RgbaImage::from_fn(8, 4, |x, _| image::Rgba(if x < 3 { [200, 0, 0, 255] } else { [0, 0, 0, 0] }));
+        let mut png = std::io::Cursor::new(Vec::new());
+        logo.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let b = met_verkleiningen(png.get_ref()).unwrap();
+        // 8x4, 4x2, 2x1 en 1x1
+        assert_eq!(b.texture_descriptor.mip_level_count, 4);
+        let data = b.data.unwrap();
+        assert_eq!(data.len(), (32 + 8 + 2 + 1) * 4);
+        // de tweede pixel van 4x2 is half rood: even rood, maar half doorzichtig
+        assert_eq!(data[(32 + 1) * 4..(32 + 2) * 4], [200, 0, 0, 128]);
+        assert!(met_verkleiningen(b"geen beeld").is_none());
     }
     use std::time::Instant;
 

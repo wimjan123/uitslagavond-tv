@@ -6,7 +6,7 @@ use gedeeld::doorrekening::DOORREKENING;
 use gedeeld::duiding::Duidingsoort;
 use gedeeld::kaart::Wereld;
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::podiumbeeld::{Bord, Wie};
+use gedeeld::podiumbeeld::{Bord, GELIJK, Kaarttekst, Posterinhoud, STIL, WACHT};
 use gedeeld::sjabloon::Inhoud;
 use gedeeld::{Graphic, Herkomst, Kaartmodus, Opdracht, Stand, Uitzendmodus, Weigering};
 
@@ -175,8 +175,8 @@ fn elk_ar_beeld_heeft_tekst_met_de_cijfers_van_nu() {
     assert_eq!(t(Arbeeld::Binnen).kop, "12 van 12 binnen");
 }
 
-/// Op een podiumcamera vertelt de hele studio hetzelfde verhaal: de poster, het glas, de streepjes op de
-/// vloer en de lijst op het grote scherm tellen allemaal dezelfde Zetels.
+/// Op een podiumcamera vertelt de hele studio hetzelfde verhaal: de titel, de poster, het glas en de streepjes op
+/// de vloer komen uit dezelfde Zetels.
 #[test]
 fn het_podiumbeeld_telt_overal_dezelfde_zetels() {
     let p = Proef::vol();
@@ -185,55 +185,79 @@ fn het_podiumbeeld_telt_overal_dezelfde_zetels() {
     let set = p.0.cijfers.hoogste_set(provincie).unwrap();
 
     let b = beeld(Arbeeld::Provincie { provincie });
-    assert_eq!((b.titel.as_str(), b.ring.len() as u32, b.grens), ("Noord-Holland", set.totaal(), None));
-    let Bord::Staven(staven) = &b.bord else { panic!("{:?}", b.bord) };
-    assert!(staven.windows(2).all(|s| s[0].zetels >= s[1].zetels), "de grootste links");
-    assert!(staven.iter().all(|s| s.zetels > 0 && s.verschil.is_some()));
+    let Bord::Staven { staven, rest } = &b.bord else { panic!("{:?}", b.bord) };
+    let alle: Vec<_> = staven.iter().chain(rest).collect();
+    assert_eq!(alle.iter().map(|s| u32::from(s.zetels)).sum::<u32>(), set.totaal(), "niemand valt weg");
+    assert!(alle.windows(2).all(|s| s[0].zetels >= s[1].zetels) && staven.last().unwrap().zetels > rest[0].zetels);
+    let eerste = staven[0].partij.clone();
+    assert_eq!((b.titel, b.zeker.as_str()), (format!("{} grootste in Noord-Holland", eerste.kort), "Voorlopige uitslag"));
     let poster = b.poster.unwrap();
-    assert_eq!((&Wie::Partij(poster.partij.unwrap()), poster.getal), (&staven[0].wie, staven[0].zetels.to_string()));
-    assert_eq!(b.lijst[0].getal, staven[0].zetels.to_string());
-    assert_eq!(b.lijst[0].balk, Some(1.0));
+    assert_eq!((poster.partij, poster.inhoud), (Some(eerste), Posterinhoud::Getal(staven[0].zetels, "zetels".into())));
+    assert!(b.ring.len() as u32 == set.totaal() && !b.in_de_kamer);
 
-    let Bord::Verschil(v) = beeld(Arbeeld::ProvincieVerschil { provincie }).bord else { panic!() };
-    assert!(v.iter().all(|s| s.verschil.is_some_and(|v| v != 0)));
-    assert!(v.windows(2).all(|s| s[0].verschil >= s[1].verschil), "van winst naar verlies");
+    let v = beeld(Arbeeld::ProvincieVerschil { provincie });
+    let Bord::Verschil { verlies, winst } = &v.bord else { panic!() };
+    assert_eq!(v.zeker, "Noord-Holland, voorlopig");
+    assert!(verlies.iter().all(|s| s.verschil < Some(0)) && winst.iter().all(|s| s.verschil > Some(0)));
     let hoort: i32 = p.0.cijfers.winst_en_verlies(&set.id).unwrap().iter().map(|r| r.verschil).filter(|v| *v < 0).sum();
-    assert_eq!(v.iter().filter_map(|s| s.verschil).filter(|v| *v < 0).sum::<i32>(), hoort, "ook wie alles verloor");
+    assert_eq!(verlies.iter().filter_map(|s| s.verschil).sum::<i32>(), hoort, "ook wie alles verloor");
 
     let kamer = beeld(Arbeeld::EersteKamerZaal);
-    assert_eq!((kamer.ring.len(), kamer.grens), (75, Some(38)));
-    let Bord::Boog { stoelen, partijen } = &kamer.bord else { panic!() };
-    assert_eq!(stoelen.len(), 75);
-    assert_eq!(partijen.iter().map(|r| r.getal).sum::<u16>(), 75);
-    assert!(partijen.len() <= gedeeld::podiumbeeld::STAVEN);
+    let Bord::Wiggen(w) = &kamer.bord else { panic!() };
+    assert_eq!((w.iter().map(|w| w.1).sum::<u16>(), kamer.ring.len(), kamer.in_de_kamer), (75, 75, true));
+    assert!(w.last().unwrap().0.is_none() && w[..w.len() - 1].iter().all(|w| w.0.is_some() && w.1 >= 5));
 
     let k = beeld(Arbeeld::Kabinet);
-    let Bord::Ruiten { partijen, balk } = &k.bord else { panic!() };
-    assert_eq!(k.ring.iter().flatten().count(), usize::from(balk.zetels));
-    assert_eq!((k.ring.len(), k.lijst.len(), k.poster.unwrap().getal), (75, partijen.len(), balk.zetels.to_string()));
+    let Bord::Balk { partijen, zetels, drempel: 38 } = &k.bord else { panic!() };
+    assert_eq!(partijen.iter().map(|r| r.getal).sum::<u16>(), *zetels);
+    assert_eq!((k.ring.iter().flatten().count(), k.titel), (usize::from(*zetels), format!("Kabinet mist {} zetels", 38 - zetels)));
 }
 
-/// Heel Nederland telt Provincies in plaats van Zetels: twaalf streepjes, zoals de uren van een klok.
+/// Beelden over het hele land noemen in de titel wat er op de kaart te zien is.
 #[test]
-fn het_podiumbeeld_van_nederland_heeft_twaalf_streepjes() {
+fn het_podiumbeeld_van_het_land_zegt_wat_er_op_de_kaart_staat() {
     let p = Proef::vol();
-    let vvd = || String::from("vvd");
-    for ar in [Arbeeld::Nederland, Arbeeld::Binnen, Arbeeld::Partijsterkte { partij: vvd() }, Arbeeld::Partijverschil { partij: vvd() }] {
-        let b = p.0.podiumbeeld(&ar);
-        assert_eq!(b.ring.iter().flatten().count(), 12, "{ar:?}");
-        assert!(!b.titel.is_empty() && b.poster.is_some() && b.bord != Bord::Leeg, "{ar:?}");
-    }
-    let Bord::Winnaars(w) = p.0.podiumbeeld(&Arbeeld::Nederland).bord else { panic!() };
-    assert_eq!(w.iter().map(|w| w.1.len()).sum::<usize>(), 12);
+    let bbb = || String::from("bbb");
+    let n = p.0.podiumbeeld(&Arbeeld::Nederland);
+    let Bord::Winnaars { land, partijen, gelijk: 2 } = &n.bord else { panic!() };
+    assert_eq!((partijen.iter().map(|w| w.1).sum::<u16>(), land.len(), n.ring.iter().flatten().count()), (10, 12, 12));
+    // in Zeeland en Limburg hebben BBB en PRO evenveel Zetels: daar is niemand de grootste
+    let namen: Vec<_> = partijen.iter().map(|(p, n)| (p.kort.as_str(), *n)).collect();
+    assert_eq!(namen, [("BBB", 5), ("PRO", 5)]);
+    assert_eq!(n.titel, "Grootste partij per provincie");
+    assert!(matches!(n.poster.unwrap().inhoud, Posterinhoud::Gelijk(r, w) if r.len() == 2 && w == "provincies"));
+    let gelijk: Vec<_> = land.iter().filter(|l| l.1 == GELIJK).map(|l| l.0).collect();
+    assert_eq!(gelijk, [Onderdeel::PV29, Onderdeel::PV31]);
+    let zeeland = p.0.podiumbeeld(&Arbeeld::Provincie { provincie: Onderdeel::PV29 });
+    let Posterinhoud::Gelijk(regels, _) = zeeland.poster.unwrap().inhoud else { panic!() };
+    assert_eq!((zeeland.titel.as_str(), regels.len(), zeeland.wandkleur), ("Nek aan nek in Zeeland", 2, Some(GELIJK)));
+    assert_eq!(regels[0].getal, regels[1].getal);
+
+    let sterk = p.0.podiumbeeld(&Arbeeld::Partijsterkte { partij: bbb() });
+    let Bord::Kaart { land, tekst: Kaarttekst::Aanwijzen(top, _) } = &sterk.bord else { panic!("{:?}", sterk.bord) };
+    assert_eq!(land.iter().filter(|l| l.1 != STIL).map(|l| l.0).collect::<Vec<_>>(), top.iter().map(|t| t.0).collect::<Vec<_>>());
+    assert_eq!(sterk.titel, "Hier is BBB het sterkst");
+
+    let verschil = p.0.podiumbeeld(&Arbeeld::Partijverschil { partij: bbb() });
     let som: i32 = Onderdeel::PROVINCIES.iter().flat_map(|o| p.0.cijfers.winst_en_verlies(&p.0.cijfers.hoogste_set(*o).unwrap().id).unwrap())
-        .filter(|r| r.partij == "vvd").map(|r| r.verschil).sum();
-    assert_eq!(p.0.podiumbeeld(&Arbeeld::Partijverschil { partij: vvd() }).poster.unwrap().getal, gedeeld::podiumbeeld::met_teken(som));
+        .filter(|r| r.partij == "bbb").map(|r| r.verschil).sum();
+    let Bord::Kaart { tekst: Kaarttekst::Som(s, sinds), .. } = &verschil.bord else { panic!() };
+    assert_eq!((*s, sinds.as_str(), verschil.titel.as_str()), (som, "sinds 2023", "BBB verliest overal"));
+    let Posterinhoud::VanNaar(toen, nu) = verschil.poster.unwrap().inhoud else { panic!() };
+    assert_eq!(i32::from(nu) - i32::from(toen), som);
+
+    let binnen = p.0.podiumbeeld(&Arbeeld::Binnen);
+    assert_eq!(binnen.titel, "Alle provincies binnen");
+    let Bord::Kaart { land, .. } = binnen.bord else { panic!() };
+    assert!(land.iter().all(|l| l.1 != WACHT));
     // zonder cijfers is er niets te tellen, en dat stopt de Renderer niet
     let leeg = Proef::leeg();
     for ar in [Arbeeld::Nederland, Arbeeld::Provincie { provincie: Onderdeel::PV27 }, Arbeeld::EersteKamerStaven, Arbeeld::Kabinet] {
         let b = leeg.0.podiumbeeld(&ar);
         assert!(b.ring.iter().flatten().count() == 0 && b.bord == Bord::Leeg, "{ar:?}");
     }
+    let b = leeg.0.podiumbeeld(&Arbeeld::Binnen);
+    assert_eq!((b.titel.as_str(), b.poster.unwrap().inhoud), ("Nog geen provincie binnen", Posterinhoud::Getal(0, "binnen".into())));
 }
 
 #[test]

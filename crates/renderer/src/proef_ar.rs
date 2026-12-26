@@ -21,6 +21,14 @@ use crate::{Instelling, maak_app};
 const ROOD: [u8; 3] = [200, 30, 30];
 const BLAUW: [u8; 3] = [30, 60, 200];
 
+/// De cijfers van de repetitie, met alle Provincies binnen.
+const BESTANDEN: [&str; 4] = [
+    include_str!("../../../cijfers/repetitie-ps-2027/00-historie.json"),
+    include_str!("../../../cijfers/repetitie-ps-2027/10-partijen.json"),
+    include_str!("../../../cijfers/repetitie-ps-2027/15-stemwaarden.json"),
+    include_str!("../../../cijfers/repetitie-ps-2027/04-00-volledig/20-stand.json"),
+];
+
 /// Links een rood vlak op 2 meter, vóór het paneel; rechts een blauw vlak op 10 meter, erachter.
 fn pakket(map: &std::path::Path) {
     let (b, h) = (184, 104);
@@ -147,17 +155,17 @@ fn wat_voor_het_paneel_staat_dekt_het_af() {
 fn het_land_van_het_paneel_landt_precies_op_dat_van_de_kaart() {
     let map = tempfile::tempdir().unwrap();
     pakket(map.path());
-    landt(map.path(), "sprong");
+    landt(map.path(), "sprong", false);
 }
 
-/// Ook vanaf het podium, waar het land schuin ligt met wanden tot in het hout. En zolang het daar staat,
+/// Ook vanaf het podium, waar het land met de cijfers op het glas staat. En zolang het daar staat,
 /// komt niets boven het tafelblad uit: iedereen aan tafel blijft in beeld.
 #[test]
 #[ignore = "heeft Vulkan nodig (GPU of lavapipe)"]
 fn het_podium_laat_iedereen_aan_tafel_vrij_en_het_land_landt_op_de_kaart() {
     let map = tempfile::tempdir().unwrap();
     podiumpakket(map.path());
-    let begin = landt(map.path(), "podium");
+    let begin = landt(map.path(), "podium", true);
     // de rand van een tafelblad van 1,25 meter hoog en 0,83 meter naar voren
     let tafelrand = 378;
     let anders = |y0: u32, y1: u32| {
@@ -169,13 +177,16 @@ fn het_podium_laat_iedereen_aan_tafel_vrij_en_het_land_landt_op_de_kaart() {
 }
 
 /// Laat het land van de studio naar de Kaart springen, en geeft het beeld van vlak daarvoor.
-fn landt(map: &std::path::Path, naam: &str) -> image::RgbImage {
+fn landt(map: &std::path::Path, naam: &str, met_cijfers: bool) -> image::RgbImage {
     let mut stand = Stand::default();
     let doe = |stand: &mut Stand, o: Opdracht, volgnummer| {
         stand.voer_uit(&o, &Herkomst { door: "Proef", volgnummer, tijd_ms: 0 }).unwrap();
     };
     doe(&mut stand, Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }, 1);
     stand.gebruik_studio(Some(Studio::laad(map).unwrap()));
+    for json in BESTANDEN.into_iter().filter(|_| met_cijfers) {
+        stand.cijfers.lees_invoer("proef.json", "20:00", &serde_json::from_str(json).unwrap());
+    }
     doe(&mut stand, Opdracht::ZetArKlaar { ar: Arbeeld::Nederland, standpunt: None }, 2);
     doe(&mut stand, Opdracht::Toon { versie: None }, 3);
     let mut app = maak_app(&Instelling {
@@ -253,12 +264,6 @@ fn de_eerste_kamer_en_het_kabinet_staan_in_blokken_op_het_paneel() {
 }
 
 fn ar_beelden(podium: bool) {
-    const BESTANDEN: [&str; 4] = [
-        include_str!("../../../cijfers/repetitie-ps-2027/00-historie.json"),
-        include_str!("../../../cijfers/repetitie-ps-2027/10-partijen.json"),
-        include_str!("../../../cijfers/repetitie-ps-2027/15-stemwaarden.json"),
-        include_str!("../../../cijfers/repetitie-ps-2027/04-00-volledig/20-stand.json"),
-    ];
     let eigen = std::env::var_os("UITSLAGAVOND_STUDIO").map(std::path::PathBuf::from);
     let tijdelijk = tempfile::tempdir().unwrap();
     podiumpakket(tijdelijk.path());

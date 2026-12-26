@@ -1,67 +1,83 @@
 //! Het Podiumbeeld: wat een [`Arbeeld`] op een podiumcamera met de hele studio doet.
 //!
-//! De ledwand achter de tafel zegt waar het over gaat, de zijpanelen zijn een poster van wie er bovenaan staat, het
-//! glas op het podium toont de cijfers, de streepjes op de vloer eromheen tellen de Zetels of de Provincies, en het
-//! grote scherm vooraan heeft de hele lijst. De vormen komen uit de grafieken van het programma zelf
-//! (`docs/vormgeving.md`).
+//! Een kijker heeft één seconde. Daarom heeft elk beeld één boodschap: de titel op de ledwand spreekt die uit, en het
+//! glas voor de tafel laat haar zien. De poster (op de zijpanelen, of op het grote scherm vooraan) noemt de partij
+//! waar het om gaat, en de streepjes op de vloer tellen de Zetels of de Provincies. Elk getal heeft zijn woord, logo
+//! of plek erbij. De vormen komen uit de grafieken van het programma zelf (`docs/vormgeving.md`).
 
 use crate::Kleur;
 use crate::Stand;
-use crate::ar::{Arbeeld, Paneelbalk, Paneelregel, provincienaam};
-use crate::cijfers::{Cijferset, OVERIG, Partij};
+use crate::ar::{Arbeeld, Paneelregel, provincienaam};
+use crate::cijfers::{Cijferset, Partij, Soort};
 use crate::onderdeel::Onderdeel;
 use crate::sjabloon::GRIJS;
 
-/// Hoeveel staven er hooguit op het glas staan, en hoeveel regels op het grote scherm.
-pub const STAVEN: usize = 14;
-pub const REGELS: usize = 12;
-/// Hoeveel Partijen er bij "Grootste partij" naast elkaar passen, en hoeveel ruiten bij het Kabinet.
-pub const KOLOMMEN: usize = 4;
+/// Hoeveel staven er hooguit op het glas staan. Bij een Provincie hebben alleen de grootste een staaf en staan de
+/// andere ernaast.
+pub const STAVEN: usize = 16;
+const GROOTSTE: usize = 5;
+/// Hoeveel Partijen er hooguit aan elke kant van winst en verlies staan.
+pub const PER_KANT: usize = 5;
+/// Hoeveel Partijen er bij "Grootste partij" passen.
+pub const TEGELS: usize = 4;
+/// Vanaf zoveel Zetels past het logo van een Partij in de halve cirkel; de rest is samen "Overig".
+const EIGEN_WIG: u16 = 5;
+/// Hoeveel Provincies je hooguit tegelijk kunt aanwijzen, en hoeveel namen er in een lijst passen.
+const AANWIJZEN: usize = 3;
+const NAMEN: usize = 6;
+
+/// Op de kaart: hier gebeurt niets.
+pub const STIL: Kleur = Kleur { r: 0x6a, g: 0x69, b: 0x92 };
+/// En hier wachten we nog op.
+pub const WACHT: Kleur = Kleur { r: 0x35, g: 0x34, b: 0x5c };
+/// Twee Partijen hebben er evenveel Zetels: dan is niemand de grootste.
+pub const GELIJK: Kleur = Kleur { r: 0xc9, g: 0xcb, b: 0xea };
+/// Winst en verlies, zo licht dat je ze op het donkere glas ziet.
+pub const WINST: Kleur = Kleur { r: 0x3d, g: 0xdc, b: 0x84 };
+pub const VERLIES: Kleur = Kleur { r: 0xfa, g: 0x43, b: 0x58 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Podiumbeeld {
-    /// Groot op de ledwand, met een regel eronder.
+    /// De boodschap, in een paar woorden.
     pub titel: String,
-    pub onder: String,
-    /// Op het glas zelf: wat de getallen zijn, en hoe zeker ze zijn.
-    pub kop: String,
-    pub regel: String,
+    /// Eronder, hoe zeker de cijfers zijn; leeg bij een uitslag.
+    pub zeker: String,
     pub poster: Option<Poster>,
     pub bord: Bord,
     /// De streepjes op de vloer, van links naar rechts. Zonder kleur is het streepje uit.
     pub ring: Vec<Option<Kleur>>,
-    /// Na zoveel streepjes begint de Meerderheid.
-    pub grens: Option<u16>,
-    pub lijst: Vec<Lijstregel>,
+    /// Bij één Provincie: haar kleur op de kaart op de ledwand.
+    pub wandkleur: Option<Kleur>,
+    /// Op alle wanden staat de zaal van de Eerste Kamer, als het Studiopakket daar een beeld van heeft.
+    pub in_de_kamer: bool,
 }
 
-/// Een zijpaneel in de kleur van een Partij, met een groot getal. Zonder Partij alleen het getal.
+/// Een vlak in de kleur van een Partij, met haar logo, een getal en een woord erbij. Zonder Partij is het vlak donker.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Poster {
     pub partij: Option<Partij>,
-    pub getal: String,
-    pub onder: String,
+    pub inhoud: Posterinhoud,
+    /// Een regel extra, zoals "+3 sinds 2023". Alleen op het grote scherm is daar ruimte voor.
+    pub bij: String,
+    /// Of hij ook op de zijpanelen staat; anders alleen op het grote scherm.
+    pub opzij: bool,
 }
 
-/// Van wie een staaf of een regel is.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Wie {
-    Partij(Partij),
-    Provincie { onderdeel: Onderdeel, kleur: Kleur },
-}
-
-impl Wie {
-    pub fn kleur(&self) -> Kleur {
-        match self {
-            Wie::Partij(p) => partijkleur(p),
-            Wie::Provincie { kleur, .. } => *kleur,
-        }
-    }
+pub enum Posterinhoud {
+    Getal(u16, String),
+    /// Van hoeveel naar hoeveel Zetels.
+    VanNaar(u16, u16),
+    /// Een paar Partijen met hun Zetels onder elkaar.
+    Lijst(Vec<Paneelregel>),
+    /// Wie er gelijk bovenaan staan: ieder een even groot deel van de poster, in haar eigen kleur. Met het woord bij
+    /// het getal.
+    Gelijk(Vec<Paneelregel>, String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Staaf {
-    pub wie: Wie,
+    pub partij: Partij,
     pub zetels: u16,
     pub verschil: Option<i32>,
 }
@@ -71,30 +87,31 @@ pub struct Staaf {
 pub enum Bord {
     #[default]
     Leeg,
-    /// De zetelpeiling: hoe hoger de staaf, hoe meer Zetels.
-    Staven(Vec<Staaf>),
-    /// Winst omhoog en verlies omlaag vanaf de nullijn.
-    Verschil(Vec<Staaf>),
-    /// Alle Zetels van de Eerste Kamer in een halve cirkel, van links naar rechts.
-    Boog { stoelen: Vec<Kleur>, partijen: Vec<Paneelregel> },
-    /// De Partijen van het Kabinet als ruiten, met hun som en wat er nog ontbreekt.
-    Ruiten { partijen: Vec<Paneelregel>, balk: Paneelbalk },
-    /// Per Partij in welke Provincies zij de grootste is.
-    Winnaars(Vec<(Partij, Vec<Onderdeel>)>),
-    /// Welke Provincies binnen zijn.
-    Binnen(Vec<(Onderdeel, bool)>),
+    /// De grootste Partijen als staven, met de kleinere als logo met getal ernaast.
+    Staven { staven: Vec<Staaf>, rest: Vec<Staaf> },
+    /// Links wie er Zetels verliest, rechts wie er wint; wie het meest verandert eerst.
+    Verschil { verlies: Vec<Staaf>, winst: Vec<Staaf> },
+    /// De Eerste Kamer als halve cirkel. Zonder Partij is het vak van alle kleinere Partijen samen.
+    Wiggen(Vec<(Option<Partij>, u16)>),
+    /// Hoe ver het Kabinet is op weg naar de Meerderheid.
+    Balk { partijen: Vec<Paneelregel>, zetels: u16, drempel: u16 },
+    /// De kaart met per Partij in hoeveel Provincies zij de grootste is, en in hoeveel het gelijk staat.
+    Winnaars { land: Land, partijen: Vec<(Partij, u16)>, gelijk: u16 },
+    /// De kaart met ernaast wat er te zien is.
+    Kaart { land: Land, tekst: Kaarttekst },
 }
 
-/// Een regel op het grote scherm vooraan.
+/// Elke Provincie met haar kleur op de kaart.
+pub type Land = Vec<(Onderdeel, Kleur)>;
+
 #[derive(Clone, Debug, PartialEq)]
-pub struct Lijstregel {
-    pub wie: Wie,
-    /// Bij een Provincie: haar grootste Partij.
-    pub partij: Option<Partij>,
-    pub getal: String,
-    /// Hoe lang de balk is, van 0 tot 1. Zonder balk staat alleen het getal er.
-    pub balk: Option<f32>,
-    pub verschil: Option<i32>,
+pub enum Kaarttekst {
+    /// Een lijn van de Provincie naar haar naam en haar Zetels, in deze kleur.
+    Aanwijzen(Vec<(Onderdeel, u16)>, Kleur),
+    /// Zetels erbij (boven nul) of kwijt, en sinds wanneer.
+    Som(i32, String),
+    Totaal(u16),
+    Namen { kop: String, namen: Vec<String> },
 }
 
 fn partijkleur(p: &Partij) -> Kleur {
@@ -110,22 +127,15 @@ pub fn met_teken(n: i32) -> String {
     }
 }
 
-/// De letters van een Provincie onder een smalle staaf.
-pub fn afkorting(o: Onderdeel) -> &'static str {
-    match o {
-        Onderdeel::PV20 => "GR",
-        Onderdeel::PV21 => "FR",
-        Onderdeel::PV22 => "DR",
-        Onderdeel::PV23 => "OV",
-        Onderdeel::PV24 => "FL",
-        Onderdeel::PV25 => "GE",
-        Onderdeel::PV26 => "UT",
-        Onderdeel::PV27 => "NH",
-        Onderdeel::PV28 => "ZH",
-        Onderdeel::PV29 => "ZE",
-        Onderdeel::PV30 => "NB",
-        Onderdeel::PV31 => "LI",
-        _ => "",
+/// Hoe zeker een set is; een uitslag heeft geen voorbehoud.
+fn zekerheid(set: &Cijferset) -> &'static str {
+    match set.soort {
+        Soort::Peiling => "Peiling",
+        Soort::Exitpoll => "Exitpoll",
+        Soort::Prognose | Soort::Doorrekening => "Prognose",
+        Soort::Tussenstand => "Tussenstand",
+        Soort::VoorlopigeUitslag => "Voorlopige uitslag",
+        Soort::Uitslag => "",
     }
 }
 
@@ -133,41 +143,38 @@ fn zetelwoord(n: u16) -> String {
     if n == 1 { "zetel" } else { "zetels" }.into()
 }
 
-impl Staaf {
-    fn regel(&self, meeste: u16) -> Lijstregel {
-        Lijstregel {
-            wie: self.wie.clone(),
-            partij: None,
-            getal: self.zetels.to_string(),
-            balk: Some(f32::from(self.zetels) / f32::from(meeste.max(1))),
-            verschil: self.verschil,
-        }
-    }
-}
-
-fn lijst(staven: &[Staaf]) -> Vec<Lijstregel> {
-    let meeste = staven.iter().map(|s| s.zetels).max().unwrap_or(1);
-    staven.iter().take(REGELS).map(|s| s.regel(meeste)).collect()
-}
-
-/// De meeste Zetels eerst.
-fn op_zetels(mut staven: Vec<Staaf>) -> Vec<Staaf> {
-    staven.sort_by_key(|s| std::cmp::Reverse(s.zetels));
-    staven
-}
-
-/// Wie won eerst en wie verloor laatst; wie gelijk bleef, hoort hier niet bij. Zijn het er te veel, dan
-/// blijven de grootste verschillen over.
-fn op_verschil(mut staven: Vec<Staaf>) -> Vec<Staaf> {
-    staven.retain(|s| s.verschil.is_some_and(|v| v != 0));
-    staven.sort_by_key(|s| std::cmp::Reverse((s.verschil.unwrap_or(0).unsigned_abs(), s.zetels)));
-    staven.truncate(REGELS);
-    staven.sort_by_key(|s| std::cmp::Reverse((s.verschil, s.zetels)));
-    staven
+fn provinciewoord(n: usize) -> &'static str {
+    if n == 1 { "provincie" } else { "provincies" }
 }
 
 fn ring(staven: &[Staaf]) -> Vec<Option<Kleur>> {
-    staven.iter().flat_map(|s| std::iter::repeat_n(Some(s.wie.kleur()), s.zetels.into())).collect()
+    staven.iter().flat_map(|s| std::iter::repeat_n(Some(partijkleur(&s.partij)), s.zetels.into())).collect()
+}
+
+/// De titel bij een uitslag: wie de grootste is, of dat het gelijk staat. `waar` is "in Noord-Holland".
+fn grootste_titel(staven: &[Staaf], waar: &str) -> String {
+    match staven {
+        [a, b, ..] if a.zetels == b.zetels => format!("Nek aan nek in {waar}"),
+        [a, ..] => format!("{} grootste in {waar}", a.partij.kort),
+        [] => waar.into(),
+    }
+}
+
+/// De Partijen met de meeste Zetels: meestal één, bij een gelijke stand meer.
+fn koplopers(staven: &[Staaf]) -> &[Staaf] {
+    let n = staven.iter().take_while(|s| s.zetels == staven[0].zetels && s.zetels > 0).count();
+    &staven[..n]
+}
+
+/// Wie een staaf krijgt en wie ernaast staat: gelijke Partijen blijven bij elkaar.
+fn verdeel(mut staven: Vec<Staaf>) -> Bord {
+    if staven.len() <= GROOTSTE + 1 {
+        return Bord::Staven { staven, rest: Vec::new() };
+    }
+    let past = |n: usize| staven[n - 1].zetels > staven[n].zetels;
+    let n = [GROOTSTE, GROOTSTE - 1, GROOTSTE + 1].into_iter().find(|n| *n < staven.len() && past(*n)).unwrap_or(GROOTSTE);
+    let rest = staven.split_off(n);
+    Bord::Staven { staven, rest }
 }
 
 impl Stand {
@@ -179,197 +186,284 @@ impl Stand {
             .zetels
             .iter()
             .filter_map(|(p, &zetels)| Some((c.partij(p)?.clone(), zetels)))
-            .map(|(p, zetels)| {
-                let verschil = verschil.as_ref().map(|v| v.iter().find(|r| r.partij == p.sleutel).map_or(0, |r| r.verschil));
-                Staaf { wie: Wie::Partij(p), zetels, verschil }
+            .map(|(partij, zetels)| {
+                let verschil = verschil.as_ref().map(|v| v.iter().find(|r| r.partij == partij.sleutel).map_or(0, |r| r.verschil));
+                Staaf { partij, zetels, verschil }
             })
             .collect();
         // een Partij die alles verloor staat niet in de set, maar wel in het verlies
         for r in verschil.iter().flatten().filter(|r| !set.zetels.contains_key(&r.partij)) {
             if let Some(p) = c.partij(&r.partij) {
-                staven.push(Staaf { wie: Wie::Partij(p.clone()), zetels: 0, verschil: Some(r.verschil) });
+                staven.push(Staaf { partij: p.clone(), zetels: 0, verschil: Some(r.verschil) });
             }
         }
-        op_zetels(staven)
+        staven.sort_by_key(|s| std::cmp::Reverse(s.zetels));
+        staven
     }
 
-    /// Per Provincie die binnen is hoe één Partij het doet, in de kleur van de Kaart.
-    fn staven_per_provincie(&self, ar: &Arbeeld, partij: &str) -> Vec<Staaf> {
+    /// Per Provincie die binnen is de Zetels van één Partij, en haar winst of verlies.
+    fn per_provincie(&self, partij: &str) -> Vec<(Onderdeel, u16, Option<i32>)> {
         let c = &self.cijfers;
-        let kleuren = ar.kaartbeeld().map(|k| k.kleuren(c, &self.stijl.kaart).provincies).unwrap_or_default();
         Onderdeel::PROVINCIES
             .into_iter()
             .filter_map(|o| {
                 let set = c.hoogste_set(o)?;
                 let verschil = c.winst_en_verlies(&set.id).map(|v| v.iter().find(|r| r.partij == partij).map_or(0, |r| r.verschil));
-                let kleur = kleuren.get(&o).copied().unwrap_or(GRIJS);
-                Some(Staaf { wie: Wie::Provincie { onderdeel: o, kleur }, zetels: set.zetels_van(partij) as u16, verschil })
+                Some((o, set.zetels_van(partij) as u16, verschil))
             })
             .collect()
+    }
+
+    /// "Voorlopig" zolang één van de Provincies nog geen uitslag heeft.
+    fn landelijk_zeker(&self) -> String {
+        let alles = Onderdeel::PROVINCIES.into_iter().filter_map(|o| self.cijfers.hoogste_set(o)).all(|s| s.soort == Soort::Uitslag);
+        if alles { "" } else { "Voorlopig" }.into()
+    }
+
+    /// Tegen welk jaar de winst en het verlies van deze set zijn.
+    fn sinds(&self, set: &Cijferset) -> String {
+        self.cijfers.vergelijkingsset_voor(&set.id).and_then(|v| v.jaar).map(|j| format!("sinds {j}")).unwrap_or_default()
+    }
+
+    /// De poster van de grootste Partij, of van iedereen die gelijk bovenaan staat.
+    fn grootste_poster(&self, set: &Cijferset, staven: &[Staaf]) -> Option<Poster> {
+        let s = match koplopers(staven) {
+            [] => return None,
+            [s] => s,
+            gelijk => {
+                let regels = gelijk.iter().take(TEGELS).map(|s| Paneelregel::zetels(s.partij.clone(), s.zetels)).collect();
+                let inhoud = Posterinhoud::Gelijk(regels, zetelwoord(gelijk[0].zetels));
+                return Some(Poster { partij: None, inhoud, bij: String::new(), opzij: true });
+            }
+        };
+        let sinds = self.sinds(set);
+        Some(Poster {
+            partij: Some(s.partij.clone()),
+            inhoud: Posterinhoud::Getal(s.zetels, zetelwoord(s.zetels)),
+            bij: s.verschil.filter(|v| *v != 0 && !sinds.is_empty()).map(|v| format!("{} {sinds}", met_teken(v))).unwrap_or_default(),
+            opzij: true,
+        })
     }
 
     /// Wat dit AR-beeld met de studio doet, met de laatste cijfers.
     pub fn podiumbeeld(&self, ar: &Arbeeld) -> Podiumbeeld {
         let mut uit = Podiumbeeld::default();
         let c = &self.cijfers;
-        let poster = |s: &Staaf, getal: String, onder: String| match &s.wie {
-            Wie::Partij(p) => Some(Poster { partij: Some(p.clone()), getal, onder }),
-            Wie::Provincie { .. } => None,
-        };
+        let alle_provincies = Onderdeel::PROVINCIES;
+        let land = |kleur: &dyn Fn(Onderdeel) -> Kleur| -> Land { alle_provincies.into_iter().map(|o| (o, kleur(o))).collect() };
         match ar {
             Arbeeld::Leeg => {}
             Arbeeld::Nederland => {
-                (uit.titel, uit.onder) = ("Grootste partij".into(), "per provincie".into());
-                let mut winnaars: Vec<(Partij, Vec<Onderdeel>)> = Vec::new();
-                for (o, (partij, _)) in ar.kaartbeeld().map(|k| k.kleuren(c, &self.stijl.kaart).winnaars).unwrap_or_default() {
-                    if let Some(w) = winnaars.iter_mut().find(|w| w.0.sleutel == partij || w.0.kort == partij) {
-                        w.1.push(o);
-                    } else if let Some(p) = c.partijen.iter().find(|p| p.sleutel == partij || p.kort == partij) {
-                        winnaars.push((p.clone(), vec![o]));
+                // wie er alleen bovenaan staat; bij een gelijke stand is dat niemand
+                let gewonnen: Vec<(Onderdeel, Option<Partij>)> = alle_provincies
+                    .into_iter()
+                    .filter_map(|o| {
+                        let staven = self.staven_van(c.hoogste_set(o)?);
+                        let kop = koplopers(&staven);
+                        (!kop.is_empty()).then(|| (o, if let [s] = kop { Some(s.partij.clone()) } else { None }))
+                    })
+                    .collect();
+                let mut partijen: Vec<(Partij, u16)> = Vec::new();
+                for p in gewonnen.iter().filter_map(|w| w.1.as_ref()) {
+                    match partijen.iter_mut().find(|w| w.0.sleutel == p.sleutel) {
+                        Some(w) => w.1 += 1,
+                        None => partijen.push((p.clone(), 1)),
                     }
                 }
-                winnaars.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.sleutel.cmp(&b.0.sleutel)));
-                uit.ring = winnaars.iter().flat_map(|(p, l)| std::iter::repeat_n(Some(partijkleur(p)), l.len())).collect();
-                uit.ring.resize(Onderdeel::PROVINCIES.len(), None);
-                uit.poster = winnaars.first().map(|(p, l)| Poster {
-                    partij: Some(p.clone()),
-                    getal: l.len().to_string(),
-                    onder: if l.len() == 1 { "provincie" } else { "provincies" }.into(),
-                });
-                uit.lijst = winnaars
-                    .iter()
-                    .flat_map(|(p, l)| l.iter().map(move |o| (p, *o)))
-                    .map(|(p, onderdeel)| Lijstregel {
-                        wie: Wie::Provincie { onderdeel, kleur: partijkleur(p) },
-                        partij: Some(p.clone()),
-                        getal: c.hoogste_set(onderdeel).map_or(0, |s| s.zetels_van(&p.sleutel)).to_string(),
-                        balk: None,
-                        verschil: None,
-                    })
-                    .collect();
-                winnaars.truncate(KOLOMMEN);
-                uit.bord = if winnaars.is_empty() { Bord::Leeg } else { Bord::Winnaars(winnaars) };
+                partijen.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.sleutel.cmp(&b.0.sleutel)));
+                let gelijk = gewonnen.iter().filter(|w| w.1.is_none()).count() as u16;
+                uit.titel = match &partijen[..] {
+                    [(p, 12)] => format!("{} overal de grootste", p.kort),
+                    [(p, a), (_, b), ..] if a > b => format!("{} het vaakst de grootste", p.kort),
+                    _ => "Grootste partij per provincie".into(),
+                };
+                uit.ring = partijen.iter().flat_map(|(p, n)| std::iter::repeat_n(Some(partijkleur(p)), (*n).into())).collect();
+                uit.ring.extend(std::iter::repeat_n(Some(GELIJK), gelijk.into()));
+                uit.ring.resize(alle_provincies.len(), None);
+                if !gewonnen.is_empty() {
+                    uit.zeker = self.landelijk_zeker();
+                    // op het grote scherm wie het vaakst wint, of wie daarin gelijk staan
+                    if let Some((p, n)) = partijen.first() {
+                        let woord = provinciewoord((*n).into()).to_owned();
+                        let kop: Vec<_> = partijen.iter().filter(|w| w.1 == *n).take(TEGELS).map(|w| Paneelregel::zetels(w.0.clone(), w.1)).collect();
+                        let samen = kop.len() > 1;
+                        uit.poster = Some(Poster {
+                            partij: (!samen).then(|| p.clone()),
+                            inhoud: if samen { Posterinhoud::Gelijk(kop, woord) } else { Posterinhoud::Getal(*n, woord) },
+                            bij: String::new(),
+                            opzij: false,
+                        });
+                    }
+                    partijen.truncate(TEGELS);
+                    let land = land(&|o| gewonnen.iter().find(|w| w.0 == o).map_or(WACHT, |w| w.1.as_ref().map_or(GELIJK, partijkleur)));
+                    uit.bord = Bord::Winnaars { land, partijen, gelijk };
+                }
             }
             Arbeeld::Provincie { provincie } | Arbeeld::ProvincieVerschil { provincie } => {
-                uit.titel = provincienaam(*provincie);
-                let Some(set) = c.hoogste_set(*provincie) else { return uit };
+                let naam = provincienaam(*provincie);
+                let Some(set) = c.hoogste_set(*provincie) else {
+                    uit.titel = naam;
+                    return uit;
+                };
                 let alle = self.staven_van(set);
                 uit.ring = ring(&alle);
-                uit.regel = self.setregel(set);
                 if matches!(ar, Arbeeld::Provincie { .. }) {
-                    uit.kop = "Zetels in Provinciale Staten".into();
-                    uit.poster = alle.first().and_then(|s| poster(s, s.zetels.to_string(), zetelwoord(s.zetels)));
-                    let met_zetels: Vec<Staaf> = alle.into_iter().filter(|s| s.zetels > 0).collect();
-                    uit.lijst = lijst(&met_zetels);
-                    uit.bord = Bord::Staven(met_zetels.into_iter().take(STAVEN).collect());
-                } else {
-                    uit.kop = "Winst en verlies".into();
-                    let anders = op_verschil(alle);
-                    let eerste = anders.first().filter(|s| s.verschil > Some(0)).or(anders.last());
-                    uit.poster = eerste.and_then(|s| {
-                        let v = s.verschil.unwrap_or(0);
-                        poster(s, met_teken(v), if v > 0 { "winst" } else { "verlies" }.into())
-                    });
-                    uit.lijst = lijst(&anders);
-                    uit.bord = Bord::Verschil(anders);
+                    let staven: Vec<Staaf> = alle.into_iter().filter(|s| s.zetels > 0).collect();
+                    (uit.titel, uit.zeker) = (grootste_titel(&staven, &naam), zekerheid(set).into());
+                    uit.poster = self.grootste_poster(set, &staven);
+                    uit.wandkleur = Some(if let [s] = koplopers(&staven) { partijkleur(&s.partij) } else { GELIJK });
+                    uit.bord = verdeel(staven);
+                    return uit;
+                }
+                // bij winst en verlies gaat het niet om de grootste
+                uit.wandkleur = Some(self.stijl.kleuren.hoofd);
+                let mut anders: Vec<Staaf> = alle.into_iter().filter(|s| s.verschil.is_some_and(|v| v != 0)).collect();
+                let hoeveel = |s: &Staaf| s.verschil.unwrap_or(0).unsigned_abs();
+                anders.sort_by_key(|s| std::cmp::Reverse((hoeveel(s), s.zetels)));
+                // kort, want op de camera van links zit er iemand voor het begin van de regel
+                uit.zeker = match zekerheid(set) {
+                    "" => naam,
+                    "Voorlopige uitslag" => format!("{naam}, voorlopig"),
+                    z => format!("{naam}, {}", z.to_lowercase()),
+                };
+                uit.titel = match &anders[..] {
+                    [a, rest @ ..] if rest.first().is_none_or(|b| hoeveel(b) < hoeveel(a)) => {
+                        let nu = a.zetels;
+                        uit.poster = Some(Poster {
+                            partij: Some(a.partij.clone()),
+                            inhoud: Posterinhoud::VanNaar((i32::from(nu) - a.verschil.unwrap_or(0)).max(0) as u16, nu),
+                            bij: self.sinds(set),
+                            opzij: true,
+                        });
+                        format!("{} {} het meest", a.partij.kort, if a.verschil < Some(0) { "verliest" } else { "groeit" })
+                    }
+                    [] => "Niemand wint of verliest".into(),
+                    _ => "Winst en verlies".into(),
+                };
+                let (mut winst, mut verlies): (Vec<_>, Vec<_>) = anders.into_iter().partition(|s| s.verschil > Some(0));
+                winst.truncate(PER_KANT);
+                verlies.truncate(PER_KANT);
+                if !winst.is_empty() || !verlies.is_empty() {
+                    uit.bord = Bord::Verschil { verlies, winst };
                 }
             }
-            Arbeeld::Partijsterkte { partij } | Arbeeld::Partijverschil { partij } => {
+            Arbeeld::Partijsterkte { partij } => {
                 let Some(p) = c.partij(partij) else { return uit };
-                let staven = self.staven_per_provincie(ar, partij);
-                (uit.titel, uit.onder) = (p.kort.clone(), "per provincie".into());
-                uit.ring = staven.iter().map(|s| Some(s.wie.kleur())).collect();
-                uit.ring.resize(Onderdeel::PROVINCIES.len(), None);
-                let (getal, onder);
-                if matches!(ar, Arbeeld::Partijsterkte { .. }) {
-                    uit.kop = "Zetels per provincie".into();
-                    let som = staven.iter().map(|s| s.zetels).sum::<u16>();
-                    (getal, onder) = (som.to_string(), zetelwoord(som));
-                    let staven = op_zetels(staven);
-                    uit.lijst = lijst(&staven);
-                    uit.bord = Bord::Staven(staven);
-                } else {
-                    uit.kop = "Winst en verlies per provincie".into();
-                    let som = staven.iter().filter_map(|s| s.verschil).sum::<i32>();
-                    (getal, onder) = (met_teken(som), match som { 0 => "gelijk", 1.. => "winst", _ => "verlies" }.into());
-                    let staven = op_verschil(staven);
-                    uit.lijst = lijst(&staven);
-                    uit.bord = Bord::Verschil(staven);
-                }
-                uit.poster = Some(Poster { partij: Some(p.clone()), getal, onder });
+                let kleur = partijkleur(p);
+                let per = self.per_provincie(partij);
+                let totaal = per.iter().map(|r| r.1).sum::<u16>();
+                let meeste = per.iter().map(|r| r.1).max().unwrap_or(0);
+                let top: Vec<(Onderdeel, u16)> = per.iter().filter(|r| r.1 == meeste && meeste > 0).map(|r| (r.0, r.1)).collect();
+                let sterkst = !top.is_empty() && top.len() <= AANWIJZEN && top.len() < per.len();
+                uit.titel = if sterkst { format!("Hier is {} het sterkst", p.kort) } else { format!("{} in de provincies", p.kort) };
+                uit.zeker = self.landelijk_zeker();
+                uit.poster = Some(Poster {
+                    partij: Some(p.clone()),
+                    inhoud: Posterinhoud::Getal(totaal, zetelwoord(totaal)),
+                    bij: "alle provincies".into(),
+                    opzij: true,
+                });
+                uit.ring = std::iter::repeat_n(Some(kleur), totaal.min(75).into()).collect();
+                let met = |o: Onderdeel| if sterkst { top.iter().any(|t| t.0 == o) } else { per.iter().any(|r| r.0 == o && r.1 > 0) };
+                uit.bord = Bord::Kaart {
+                    land: land(&|o| if met(o) { kleur } else { STIL }),
+                    tekst: if sterkst { Kaarttekst::Aanwijzen(top, kleur) } else { Kaarttekst::Totaal(totaal) },
+                };
+            }
+            Arbeeld::Partijverschil { partij } => {
+                let Some(p) = c.partij(partij) else { return uit };
+                let per = self.per_provincie(partij);
+                let som = per.iter().filter_map(|r| r.2).sum::<i32>();
+                let (erbij, eraf) = (per.iter().filter(|r| r.2 > Some(0)).count(), per.iter().filter(|r| r.2 < Some(0)).count());
+                let overal = |n: usize| n == alle_provincies.len();
+                uit.titel = match (som, erbij, eraf) {
+                    (_, n, _) if overal(n) => format!("{} groeit overal", p.kort),
+                    (_, _, n) if overal(n) => format!("{} verliest overal", p.kort),
+                    (s, n, _) if s > 0 => format!("{} groeit in {n} {}", p.kort, provinciewoord(n)),
+                    (s, _, n) if s < 0 => format!("{} verliest in {n} {}", p.kort, provinciewoord(n)),
+                    _ => format!("{} blijft gelijk", p.kort),
+                };
+                uit.zeker = self.landelijk_zeker();
+                let nu = per.iter().map(|r| r.1).sum::<u16>();
+                let sinds = Onderdeel::PROVINCIES.into_iter().filter_map(|o| c.hoogste_set(o)).map(|s| self.sinds(s)).find(|s| !s.is_empty()).unwrap_or_default();
+                uit.poster = Some(Poster {
+                    partij: Some(p.clone()),
+                    inhoud: Posterinhoud::VanNaar((i32::from(nu) - som).max(0) as u16, nu),
+                    bij: sinds.clone(),
+                    opzij: true,
+                });
+                let kleur = |v: i32| match v {
+                    0 => STIL,
+                    1.. => WINST,
+                    _ => VERLIES,
+                };
+                uit.ring = std::iter::repeat_n(Some(kleur(som)), som.unsigned_abs().min(75) as usize).collect();
+                uit.bord = Bord::Kaart {
+                    land: land(&|o| per.iter().find(|r| r.0 == o).map_or(WACHT, |r| kleur(r.2.unwrap_or(0)))),
+                    tekst: Kaarttekst::Som(som, sinds),
+                };
             }
             Arbeeld::Binnen => {
-                let binnen: Vec<(Onderdeel, bool)> = Onderdeel::PROVINCIES.into_iter().map(|o| (o, c.hoogste_set(o).is_some())).collect();
-                let n = binnen.iter().filter(|b| b.1).count();
+                let is_binnen = |o: Onderdeel| c.hoogste_set(o).is_some();
+                let (binnen, wacht): (Vec<Onderdeel>, Vec<Onderdeel>) = alle_provincies.into_iter().partition(|o| is_binnen(*o));
+                let (n, alle) = (binnen.len(), alle_provincies.len());
                 let licht = self.stijl.kleuren.hoofd;
-                (uit.titel, uit.onder) = ("Provincies binnen".into(), format!("{n} van de {}", binnen.len()));
-                uit.ring = (0..binnen.len()).map(|i| (i < n).then_some(licht)).collect();
-                uit.poster = Some(Poster { partij: None, getal: n.to_string(), onder: format!("van de {}", binnen.len()) });
-                uit.lijst = binnen
-                    .iter()
-                    .map(|&(onderdeel, er)| Lijstregel {
-                        wie: Wie::Provincie { onderdeel, kleur: if er { licht } else { GRIJS } },
-                        partij: None,
-                        getal: if er { "binnen" } else { "wacht" }.into(),
-                        balk: None,
-                        verschil: None,
-                    })
-                    .collect();
-                uit.bord = Bord::Binnen(binnen);
+                uit.titel = match n {
+                    0 => "Nog geen provincie binnen".into(),
+                    n if n == alle => "Alle provincies binnen".into(),
+                    n => format!("{n} van {alle} provincies binnen"),
+                };
+                uit.ring = (0..alle).map(|i| (i < n).then_some(licht)).collect();
+                uit.poster = Some(Poster {
+                    partij: None,
+                    inhoud: Posterinhoud::Getal(n as u16, "binnen".into()),
+                    bij: format!("van de {alle}"),
+                    opzij: false,
+                });
+                // de kortste lijst: eerst wie er al is, later op wie we nog wachten
+                let (kop, lijst) = if wacht.len() <= NAMEN { ("Nog wachten op", wacht) } else { ("Al binnen", binnen) };
+                let namen: Vec<String> = lijst.into_iter().map(provincienaam).collect();
+                uit.bord = Bord::Kaart {
+                    land: land(&|o| if is_binnen(o) { licht } else { WACHT }),
+                    tekst: Kaarttekst::Namen { kop: if namen.is_empty() { String::new() } else { kop.into() }, namen },
+                };
             }
             Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven | Arbeeld::Kabinet => {
                 let Ok(set) = self.eerste_kamer_set() else { return uit };
                 let tekst = self.paneeltekst(ar);
                 let alle = crate::doorrekening::EK_ZETELS;
-                (uit.titel, uit.onder) = (tekst.kop.clone(), self.setregel(set));
-                uit.kop = "Zetels in de Eerste Kamer".into();
-                uit.regel = self.setregel(set);
-                uit.grens = Some(alle / 2 + 1);
+                uit.zeker = zekerheid(set).into();
+                uit.in_de_kamer = true;
                 let staven: Vec<Staaf> = self.staven_van(set).into_iter().filter(|s| s.zetels > 0).collect();
                 if let Some(balk) = tekst.balk {
-                    uit.onder = "in de Eerste Kamer".into();
                     uit.ring = tekst.regels.iter().flat_map(|r| std::iter::repeat_n(Some(partijkleur(&r.partij)), r.getal.into())).collect();
-                    uit.poster = Some(Poster { partij: None, getal: balk.zetels.to_string(), onder: format!("van de {}", balk.alle) });
-                    let kabinet: Vec<Staaf> = staven.into_iter()
-                        .filter(|s| matches!(&s.wie, Wie::Partij(p) if tekst.regels.iter().any(|r| r.partij.sleutel == p.sleutel))).collect();
-                    uit.lijst = lijst(&kabinet);
-                    uit.bord = Bord::Ruiten { partijen: tekst.regels, balk };
+                    uit.titel = match balk.drempel.saturating_sub(balk.zetels) {
+                        0 => "Kabinet heeft meerderheid".into(),
+                        n => format!("Kabinet mist {n} {}", zetelwoord(n)),
+                    };
+                    // de balk toont alleen logo's; op het grote scherm staan de Zetels erbij
+                    uit.poster = Some(Poster { partij: None, inhoud: Posterinhoud::Lijst(tekst.regels.clone()), bij: String::new(), opzij: false });
+                    uit.bord = Bord::Balk { partijen: tekst.regels, zetels: balk.zetels, drempel: balk.drempel };
                 } else {
+                    uit.titel = grootste_titel(&staven, "Eerste Kamer");
                     uit.ring = ring(&staven);
-                    uit.poster = staven.first().and_then(|s| poster(s, s.zetels.to_string(), zetelwoord(s.zetels)));
-                    uit.lijst = lijst(&staven);
-                    if *ar == Arbeeld::EersteKamerStaven {
-                        uit.bord = Bord::Staven(staven.into_iter().take(STAVEN).collect());
+                    uit.poster = self.grootste_poster(set, &staven);
+                    uit.bord = if *ar == Arbeeld::EersteKamerStaven {
+                        Bord::Staven { staven: staven.into_iter().take(STAVEN).collect(), rest: Vec::new() }
                     } else {
-                        // een onbesliste Zetel hoort nog bij niemand
-                        let mut stoelen: Vec<Kleur> = uit.ring.iter().flatten().copied().collect();
-                        stoelen.resize(alle.into(), GRIJS);
-                        let partijen = self.boogregels(&staven, alle);
-                        uit.bord = Bord::Boog { stoelen, partijen };
-                    }
+                        let mut wiggen: Vec<(Option<Partij>, u16)> =
+                            staven.into_iter().filter(|s| s.zetels >= EIGEN_WIG).map(|s| (Some(s.partij), s.zetels)).collect();
+                        // de kleine Partijen, en een Zetel die nog bij niemand hoort
+                        let rest = alle.saturating_sub(wiggen.iter().map(|w| w.1).sum());
+                        if rest > 0 {
+                            wiggen.push((None, rest));
+                        }
+                        Bord::Wiggen(wiggen)
+                    };
                 }
                 uit.ring.resize(alle.into(), None);
             }
         }
         uit
-    }
-
-    /// De Partijen naast de halve cirkel; wie er niet meer bij past, telt samen als "overig".
-    fn boogregels(&self, staven: &[Staaf], alle: u16) -> Vec<Paneelregel> {
-        let genoeg = if staven.len() > STAVEN { STAVEN - 1 } else { staven.len() };
-        let mut regels: Vec<Paneelregel> = staven
-            .iter()
-            .take(genoeg)
-            .filter_map(|s| match &s.wie {
-                Wie::Partij(p) => Some(Paneelregel::zetels(p.clone(), s.zetels)),
-                Wie::Provincie { .. } => None,
-            })
-            .collect();
-        let rest = alle.saturating_sub(regels.iter().map(|r| r.getal).sum());
-        if rest > 0 {
-            regels.push(Paneelregel::overig(rest));
-        }
-        debug_assert!(regels.iter().filter(|r| r.partij.sleutel == OVERIG).count() <= 1);
-        regels
     }
 }

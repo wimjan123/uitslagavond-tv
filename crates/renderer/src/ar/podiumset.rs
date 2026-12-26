@@ -11,13 +11,13 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use gedeeld::ar::{Arbeeld, Ledwand};
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::podiumbeeld::Podiumbeeld;
+use gedeeld::podiumbeeld::{Bord, Podiumbeeld};
 use gedeeld::sjabloon::Stijl;
 use gedeeld::{Kleur, Stand};
 
 use super::bord::{self, Tekenaar};
-use super::pakket::{Ledrol, Ledvlak};
-use super::podium::{self, Indeling, Opstelling, Soort};
+use super::pakket::{Ledrol, Ledvlak, Panoramavlak};
+use super::podium::{self, Indeling, Landdeel, Opstelling, Soort};
 use super::{effen, kadreer_in, uitloop, vloei};
 use crate::bestanden::Bestanden;
 use crate::kaart::srgb;
@@ -25,8 +25,6 @@ use crate::kaart::srgb;
 /// Het land op de ledwand, zoals op de kaarten van het programma, en dat van de buren.
 const LAND: Kleur = Kleur { r: 0xb0, g: 0xbe, b: 0xcb };
 const BUITENLAND: Kleur = Kleur { r: 0xce, g: 0xda, b: 0xe5 };
-/// Een Provincie die nog niet binnen is, naast een die dat wel is.
-const NOG_NIET: Kleur = Kleur { r: 0x5f, g: 0x76, b: 0x90 };
 /// Hoe breed een grens is naast het land, en waar de vorm van de buurlanden in het oosten ophoudt, in km.
 const GRENS_KM: f32 = 1.3;
 const OOSTRAND: f32 = 360.0;
@@ -40,14 +38,26 @@ const TEKENEN: u8 = 6;
 /// Een studio zonder ledwand in haar pakket: daar vliegt het land dan vandaan.
 pub const WAND: Ledwand = Ledwand { positie: [0.0, 1.75, -4.455], breedte: 3.0, hoogte: 2.035 };
 
-/// Het vak voor het land op de ledwand, onder de titel: x en y van het midden, breedte en hoogte in meter.
-pub fn wandvak(ar: &Arbeeld) -> [f32; 4] {
-    if ar.provincie().is_some() { [0.0, -0.16, 1.7, 1.36] } else { [0.0, -0.13, 2.7, 1.62] }
+/// Het vak voor een Provincie op de ledwand, onder de titel: x en y van het midden, breedte en hoogte in meter. Hij
+/// staat naast de presentator, en dat is voor elke camera ergens anders.
+pub fn wandvak(o: Onderdeel, camera: Vec3) -> [f32; 4] {
+    let b = gedeeld::kaart::indeling().provincies.iter().find(|p| p.code == o).map_or([0.0; 4], |p| p.bbox);
+    let breder_dan_hoog = b[2] - b[0] > 1.2 * (b[3] - b[1]);
+    let x = match (camera.x > 0.5 && camera.z < 6.0, breder_dan_hoog) {
+        (true, true) => -1.70,
+        (true, false) => 0.28,
+        _ => 1.0,
+    };
+    [x, -0.07, 1.15, 0.90]
 }
 
 pub struct Podium {
-    /// Of de camera in beeld het glas en de streepjes toont; de ledschermen doen op elke vaste camera mee.
+    /// Of de camera in beeld het glas en de streepjes toont.
     pub aan: bool,
+    /// Of op die camera het grote scherm vooraan staat.
+    pub groot_scherm: bool,
+    /// Waar de studiocamera staat.
+    pub oog: Vec3,
     wortel: Entity,
     glas: Entity,
     schaduw: Handle<StandardMaterial>,
@@ -63,7 +73,12 @@ pub struct Podium {
     vlek: Handle<Image>,
     kleuren: HashMap<(bool, Kleur), Handle<StandardMaterial>>,
     getoond: Option<(Podiumbeeld, Arbeeld, Stijl, usize, u32)>,
+    /// Voor welke camera de kaart op de ledwand staat.
+    kaart_voor: Vec3,
     led: Vec<(Entity, Ledrol)>,
+    /// De zaal van de Eerste Kamer op de wanden, achter de tekst.
+    kamer: Vec<Entity>,
+    kamer_materiaal: Handle<StandardMaterial>,
     tekst_materiaal: Handle<StandardMaterial>,
     led_materiaal: Handle<StandardMaterial>,
     camera: Entity,
@@ -79,7 +94,7 @@ struct Wandkaart {
     camera: Entity,
     beeld: Handle<Image>,
     land: Entity,
-    provincies: Vec<(Onderdeel, Handle<StandardMaterial>, Handle<StandardMaterial>)>,
+    provincies: Vec<(Onderdeel, Handle<StandardMaterial>)>,
 }
 
 /// Wat [`Podium::nieuw`] nodig heeft van de studio waar het in komt.
@@ -93,6 +108,7 @@ pub struct Plek<'a> {
     pub buren: &'a Handle<Mesh>,
     pub ledwand: Option<Ledwand>,
     pub ledvlakken: &'a [Ledvlak],
+    pub kamer: Option<(Handle<Image>, &'a [Panoramavlak])>,
     pub schaal: f32,
 }
 
@@ -110,6 +126,8 @@ pub struct Verloop {
     pub blijft: f32,
     /// Het Voorbeeld toont meteen het eind.
     pub meteen: bool,
+    /// Het land is onderweg naar de Kaart of terug: dan staat het niet ook nog op het glas.
+    pub vliegt: bool,
 }
 
 impl Podium {
@@ -192,10 +210,8 @@ impl Podium {
             .iter()
             .map(|(p, m)| {
                 let boven = effen(materialen, srgb(LAND), AlphaMode::Opaque);
-                let groeven = effen(materialen, Color::NONE, AlphaMode::Blend);
                 deel(commands, &m[0], &boven, Vec3::ZERO);
-                deel(commands, &m[3], &groeven, Vec3::Y * 0.1);
-                (*p, boven, groeven)
+                (*p, boven)
             })
             .collect();
 
@@ -212,36 +228,51 @@ impl Podium {
             ))
             .id();
         let beeld = commands.spawn((UiTargetCamera(camera), Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() })).id();
-        let mut met_beeld = |bias| {
+        let mut met_beeld = |beeld: Option<Handle<Image>>, bias| {
             materialen.add(StandardMaterial {
                 unlit: true,
                 base_color: Color::NONE,
-                base_color_texture: Some(atlas.clone()),
+                base_color_texture: beeld,
                 alpha_mode: AlphaMode::Premultiplied,
                 depth_bias: bias,
                 ..default()
             })
         };
-        let (tekst_materiaal, led_materiaal) = (met_beeld(20.0), met_beeld(0.0));
+        let (tekst_materiaal, led_materiaal) = (met_beeld(Some(atlas.clone()), 20.0), met_beeld(Some(atlas), 0.0));
+        let (kamerbeeld, kamervlakken) = plek.kamer.map_or((None, &[][..]), |(b, v)| (Some(b), v));
+        let kamer_materiaal = met_beeld(kamerbeeld, -5.0);
+        let kamer = kamervlakken
+            .iter()
+            .map(|v| {
+                let (b, h) = (v.breedte / 2.0, v.hoogte / 2.0);
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(podium::vlak([-b, -h, b, h], v.uv))),
+                        MeshMaterial3d(kamer_materiaal.clone()),
+                        Transform::from_translation(v.positie.into()).with_rotation(Quat::from_rotation_y(v.draai)),
+                        laag.clone(),
+                        Visibility::Hidden,
+                    ))
+                    .id()
+            })
+            .collect();
         let wand = plek.ledwand.map(|w| Ledvlak { rol: Ledrol::Wand, positie: w.positie, draai: 0.0, breedte: w.breedte, hoogte: w.hoogte });
         let led = wand
             .iter()
             .chain(plek.ledvlakken)
             .map(|v| {
                 let (b, h) = (v.breedte / 2.0, v.hoogte / 2.0);
-                let (deel, dekking) = match v.rol {
-                    Ledrol::Poster => (bord::uv(bord::POSTER), [1.0; 2]),
-                    Ledrol::Scherm => (bord::uv(bord::SCHERM), [1.0; 2]),
+                let deel = match v.rol {
+                    Ledrol::Poster => bord::uv(bord::POSTER),
+                    Ledrol::Scherm => bord::uv(bord::SCHERM),
                     Ledrol::Wand | Ledrol::Flank => {
                         let m = Vec3::from(v.positie) - Vec3::from(plek.ledwand.unwrap_or(WAND).positie);
-                        // de kaart gaat naar buiten toe over in de achtergrond van de studio
-                        let dekking = if v.rol == Ledrol::Wand { [1.0; 2] } else if m.x < 0.0 { [0.0, 1.0] } else { [1.0, 0.0] };
-                        (bord::uv_wand([m.x - b, m.y - h, m.x + b, m.y + h]), dekking)
+                        bord::uv_wand([m.x - b, m.y - h, m.x + b, m.y + h])
                     }
                 };
                 let e = commands
                     .spawn((
-                        Mesh3d(meshes.add(podium::vlak([-b, -h, b, h], deel, dekking))),
+                        Mesh3d(meshes.add(podium::vlak([-b, -h, b, h], deel))),
                         MeshMaterial3d(led_materiaal.clone()),
                         Transform::from_translation(v.positie.into()).with_rotation(Quat::from_rotation_y(v.draai)),
                         laag.clone(),
@@ -253,6 +284,8 @@ impl Podium {
             .collect();
         Self {
             aan: false,
+            groot_scherm: false,
+            oog: Vec3::Z,
             wortel,
             glas: groep,
             schaduw,
@@ -262,11 +295,20 @@ impl Podium {
             op_vloer: 0,
             van: Vec::new(),
             sinds: 0.0,
-            vormen: [Soort::Blok, Soort::Schijf, Soort::Ruit, Soort::Streepje, Soort::Gloed].map(|s| (s, meshes.add(podium::vorm(s)))).into(),
+            vormen: [Soort::Blok, Soort::Streepje, Soort::Gloed]
+                .map(|s| (s, meshes.add(podium::vorm(s))))
+                .into_iter()
+                .chain(plek.provincies.iter().flat_map(|(o, m)| {
+                    [(Landdeel::Vlak, 0), (Landdeel::Zij, 2), (Landdeel::Rand, 1)].map(|(deel, i)| (Soort::Land(*o, deel), m[i].clone()))
+                }))
+                .collect(),
             vlek: plek.vlek,
             kleuren: HashMap::new(),
             getoond: None,
+            kaart_voor: Vec3::ZERO,
             led,
+            kamer,
+            kamer_materiaal,
             tekst_materiaal,
             led_materiaal,
             camera,
@@ -303,7 +345,7 @@ impl Podium {
 
     /// Alles weg: er staat geen AR-beeld, of deze camera beweegt.
     pub fn verberg(&self, delen: &mut Delen) {
-        for e in self.led.iter().map(|l| l.0).chain([self.wortel]) {
+        for e in self.led.iter().map(|l| l.0).chain(self.kamer.iter().copied()).chain([self.wortel]) {
             if let Ok((_, mut z)) = delen.get_mut(e) {
                 z.set_if_neq(Visibility::Hidden);
             }
@@ -335,8 +377,9 @@ impl Podium {
         if self.getoond.as_ref() == Some(&nieuw) {
             return;
         }
-        self.kleur_kaart(commands, materialen, stand, ar);
-        let kaart = ar.kaartbeeld().is_some().then(|| self.kaart.beeld.clone());
+        self.kleur_kaart(materialen, ar.provincie(), nieuw.0.wandkleur);
+        self.kaart_voor = Vec3::ZERO;
+        let kaart = ar.provincie().is_some().then(|| self.kaart.beeld.clone());
         Tekenaar { commands, bestanden, beelden, stijl: &stand.stijl, s: self.s, wortel: self.beeld }.alles(&nieuw.0, kaart);
         self.tekenen = TEKENEN;
 
@@ -370,9 +413,10 @@ impl Podium {
                         effen(materialen, srgb(s.kleur), AlphaMode::Opaque)
                     }
                 });
+                let vorm = self.vormen.entry(s.soort).or_insert_with(|| meshes.add(podium::vorm(s.soort))).clone();
                 let ouder = if i < op_vloer { self.glas } else { self.wortel };
                 commands
-                    .spawn((ChildOf(ouder), Mesh3d(self.vormen[&s.soort].clone()), MeshMaterial3d(mat.clone()), s.op(s.plek, 0.0), Visibility::Hidden, self.laag.clone()))
+                    .spawn((ChildOf(ouder), Mesh3d(vorm), MeshMaterial3d(mat.clone()), s.op(s.plek, 0.0), Visibility::Hidden, self.laag.clone()))
                     .id()
             })
             .collect();
@@ -383,7 +427,7 @@ impl Podium {
                 commands
                     .spawn((
                         ChildOf(self.glas),
-                        Mesh3d(meshes.add(podium::vlak(s.vak, bord::uv_glas(s.vak), [1.0; 2]))),
+                        Mesh3d(meshes.add(podium::vlak(s.vak, bord::uv_glas(s.vak)))),
                         MeshMaterial3d(self.tekst_materiaal.clone()),
                         Transform::from_xyz(0.0, 0.0, podium::TEKST_Z),
                         Visibility::Hidden,
@@ -396,27 +440,49 @@ impl Podium {
         self.getoond = Some(nieuw);
     }
 
-    fn kleur_kaart(&self, commands: &mut Commands, materialen: &mut Assets<StandardMaterial>, stand: &Stand, ar: &Arbeeld) {
-        let Some(kaartbeeld) = ar.kaartbeeld() else { return };
-        let kleuren = kaartbeeld.kleuren(&stand.cijfers, &stand.stijl.kaart).provincies;
-        let (midden, schaal, waar) = kadreer_in(ar, wandvak(ar));
-        let r = Quat::from_rotation_x(FRAC_PI_2);
-        commands.entity(self.kaart.land).insert(Transform { translation: waar.extend(0.0) - r * (midden * schaal), rotation: r, scale: Vec3::splat(schaal) });
-        for (p, boven, groeven) in &self.kaart.provincies {
-            let gekozen = ar.provincie().is_none_or(|q| q == *p);
-            let kleur = match ar {
-                Arbeeld::Binnen if stand.cijfers.hoogste_set(*p).is_some() => stand.stijl.kleuren.hoofd,
-                Arbeeld::Binnen => NOG_NIET,
-                _ => kleuren.get(p).copied().filter(|_| gekozen).unwrap_or(LAND),
-            };
+    /// Bij één Provincie: het land op de ledwand, met die Provincie in haar kleur.
+    fn kleur_kaart(&self, materialen: &mut Assets<StandardMaterial>, eigen: Option<Onderdeel>, kleur: Option<Kleur>) {
+        for (p, boven) in &self.kaart.provincies {
             if let Some(mut m) = materialen.get_mut(boven) {
-                m.base_color = srgb(kleur);
-            }
-            if let Some(mut m) = materialen.get_mut(groeven) {
-                // van dichtbij zie je de gemeenten
-                m.base_color = Color::WHITE.with_alpha(if ar.provincie().is_some() { 0.7 } else { 0.0 });
+                m.base_color = srgb(kleur.filter(|_| Some(*p) == eigen).unwrap_or(LAND));
             }
         }
+    }
+
+    /// Zet de kaart op de ledwand naast de presentator, zoals deze camera hem ziet.
+    fn zet_kaart(&mut self, delen: &mut Delen) {
+        let Some(ar) = self.getoond.as_ref().map(|g| &g.1).filter(|_| self.kaart_voor != self.oog) else { return };
+        if let Some(o) = ar.provincie() {
+            let (midden, schaal, waar) = kadreer_in(ar, wandvak(o, self.oog));
+            let r = Quat::from_rotation_x(FRAC_PI_2);
+            if let Ok((mut t, _)) = delen.get_mut(self.kaart.land) {
+                *t = Transform { translation: waar.extend(0.0) - r * (midden * schaal), rotation: r, scale: Vec3::splat(schaal) };
+            }
+            self.tekenen = self.tekenen.max(2);
+        }
+        self.kaart_voor = self.oog;
+    }
+
+    /// Waar het land staat dat naar volledig beeld kan vliegen: op het glas, of bij één Provincie op de ledwand. Geeft
+    /// de plek van het vlak en het vak daarop.
+    pub fn landbegin(&self, ar: &Arbeeld, ledwand: Option<Ledwand>, indeling: &Indeling) -> (Transform, [f32; 4]) {
+        let op_glas = self.getoond.as_ref().filter(|g| g.1 == *ar).and_then(|g| podium::landvak(&g.0.bord));
+        match (op_glas, ar.provincie()) {
+            (Some(vak), _) => (indeling.glas.plek(indeling.vloer), vak),
+            (_, o) => (
+                Transform::from_translation(ledwand.unwrap_or(WAND).positie.into()),
+                o.map_or([0.0, -0.13, 2.7, 1.62], |o| wandvak(o, self.oog)),
+            ),
+        }
+    }
+
+    /// De kleur van een Provincie op het glas; de Kaart heeft soms een andere.
+    pub fn landkleur(&self, o: Onderdeel) -> Option<Kleur> {
+        let land = match &self.getoond.as_ref()?.0.bord {
+            Bord::Winnaars { land, .. } | Bord::Kaart { land, .. } => land,
+            _ => return None,
+        };
+        land.iter().find(|l| l.0 == o).map(|l| l.1)
     }
 
     /// Waar elke vorm nu staat, onderweg van de vorige cijfers naar deze.
@@ -432,13 +498,25 @@ impl Podium {
     /// Zet alles op zijn plek voor dit beeld.
     pub fn beweeg(&mut self, delen: &mut Delen, materialen: &mut Assets<StandardMaterial>, indeling: &Indeling, eigen_ledwand: bool, v: &Verloop) {
         self.sinds = if v.meteen { GROEI } else { self.sinds + v.dt };
+        self.zet_kaart(delen);
         let zichtbaar = |aan: bool| if aan { Visibility::Inherited } else { Visibility::Hidden };
+        let opzij = self.getoond.as_ref().is_some_and(|g| g.0.poster.as_ref().is_some_and(|p| p.opzij));
         for (e, rol) in &self.led {
             if let Ok((_, mut z)) = delen.get_mut(*e) {
-                // staat het paneel op de tafel, dan zegt dat al waar het over gaat; en de Regie kan de ledwand ook
-                // zelf de Eerste Kamer laten tonen
-                let wand = matches!(rol, Ledrol::Wand | Ledrol::Flank);
-                z.set_if_neq(zichtbaar(!wand || (self.aan && !eigen_ledwand)));
+                z.set_if_neq(zichtbaar(match rol {
+                    // staat het paneel op de tafel, dan zegt dat al waar het over gaat; en de Regie kan de ledwand
+                    // ook zelf de Eerste Kamer laten tonen
+                    Ledrol::Wand | Ledrol::Flank => self.aan && !eigen_ledwand,
+                    // de poster staat maar op één plek in beeld
+                    Ledrol::Scherm => self.groot_scherm,
+                    Ledrol::Poster => opzij && !self.groot_scherm,
+                }));
+            }
+        }
+        let in_de_kamer = self.getoond.as_ref().is_some_and(|g| g.0.in_de_kamer);
+        for e in &self.kamer {
+            if let Ok((_, mut z)) = delen.get_mut(*e) {
+                z.set_if_neq(zichtbaar(in_de_kamer));
             }
         }
         if let Ok((_, mut z)) = delen.get_mut(self.wortel) {
@@ -447,6 +525,7 @@ impl Podium {
         let f = v.omhoog * v.inhoud * v.blijft;
         for (mat, kleur) in [
             (&self.led_materiaal, LinearRgba::new(f * LEDLICHT, f * LEDLICHT, f * LEDLICHT, f)),
+            (&self.kamer_materiaal, LinearRgba::new(f * LEDLICHT, f * LEDLICHT, f * LEDLICHT, f)),
             (&self.tekst_materiaal, LinearRgba::new(f, f, f, f)),
             (&self.schaduw, LinearRgba::new(0.0, 0.0, 0.0, 0.6 * v.omhoog * v.blijft)),
         ] {
@@ -470,7 +549,8 @@ impl Podium {
         for ((s, plek), e) in self.opstelling.stukken.iter().zip(&nu).zip(&self.stukken) {
             if let Ok((mut t, mut z)) = delen.get_mut(*e) {
                 let op = deel(s.na);
-                z.set_if_neq(zichtbaar(op > 0.0));
+                let weg = v.vliegt && matches!(s.soort, Soort::Land(..));
+                z.set_if_neq(zichtbaar(op > 0.0 && !weg));
                 t.set_if_neq(s.op(*plek, op));
             }
         }

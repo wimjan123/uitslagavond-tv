@@ -188,17 +188,28 @@ Alle negen AR-beelden gebruiken dezelfde glazen plaat (`crates/renderer/src/ar.r
 
 ### Het Podiumbeeld
 
-Op een podiumcamera ([studiopakket.md](studiopakket.md#podiumbeeld)) komen de vormen uit de grafieken die het programma zelf uitzendt. Houd je daaraan als je er iets aan verandert:
+Op een podiumcamera ([studiopakket.md](studiopakket.md#podiumbeeld)) heeft een kijker één seconde. Daarom:
 
-- **Uitslag en Eerste Kamer in staven**: de zetelpeiling. Glas met een lichte bovenrand, dunne rasterlijnen, staven in partijkleur, het ronde logo op de as, de Zetels in wit erboven en winst of verlies daar weer boven in groen of rood.
-- **Winst en verlies**: dezelfde staven, omhoog en omlaag vanaf een witte nullijn.
-- **Eerste Kamer**: de halve cirkel van 75 stippen met het getal in het midden en de Partijen als gekleurde plaatjes ernaast.
-- **Kabinet en Grootste partij**: ruiten in partijkleur met het logo. Bij het Kabinet neemt een haak de Zetels samen, en staat het tekort groot in Accent.
-- **Ledwand**: de kaartstijl van het programma, met zee `#234368`, land `#B0BECB`, buurlanden `#CEDAE5`, witte grenzen en de titel in een donkere balk. Dat zijn andere kleuren dan die van de Kaart in volledig beeld.
-- **Zijpanelen**: een poster in de partijkleur met logo en getal, zoals het programma een paneel in de kleur van één partij zet.
-- **Vloer**: de klokstreepjes van het logo. Heel Nederland heeft twaalf groepjes van vijf, zoals de minuten van een klok.
+- **Eén boodschap per beeld.** De titel op de ledwand spreekt die uit in een paar gewone woorden; het glas laat haar zien. `Stand::podiumbeeld` (`crates/gedeeld/src/podiumbeeld.rs`) maakt de titel uit de cijfers en houdt rekening met een gelijke stand.
+- **Elk getal heeft zijn betekenis erbij**: een woord, een logo of een plek op de kaart. Geen losse vormpjes of bolletjes om te tellen.
+- **Bij een gelijke stand is niemand de grootste.** De titel zegt "Nek aan nek", de poster is verdeeld tussen iedereen die bovenaan staat, en zo'n Provincie telt op de kaart als "gelijk".
+- **"Groeit" en niet "wint"** bij meer Zetels, want "wint in 7 provincies" leest als "is daar de grootste".
 
-De tekst staat in `crates/renderer/src/ar/bord.rs`, de vormen in `podium.rs` en de gegevens in `crates/gedeeld/src/podiumbeeld.rs`.
+| Beeld | Glas | Titel, bijvoorbeeld |
+| --- | --- | --- |
+| Uitslag van een Provincie | De grootste vier tot zes Partijen als staven, de andere als logo met getal | PRO grootste in Noord-Holland |
+| Winst en verlies in een Provincie | Links "Verlies", rechts "Winst", met logo en getal | BBB verliest het meest |
+| Eerste Kamer | Een halve cirkel met de Partijen vanaf 5 Zetels, de rest is "Overig" | PRO grootste in Eerste Kamer |
+| Eerste Kamer in staven | Alle Partijen als staven | dezelfde |
+| Kabinet | Een balk die vult tot de streep bij 38; wat ontbreekt is gestreept | Kabinet mist 17 zetels |
+| Grootste partij | De kaart met per Partij een tegel | BBB het vaakst de grootste, of Grootste partij per provincie |
+| Binnen | De kaart met de namen van de kortste groep | 8 van 12 provincies binnen |
+| Partijsterkte | De kaart met een lijn naar de sterkste Provincies | Hier is BBB het sterkst |
+| Partijverschil | De kaart met één groot getal | BBB verliest overal |
+
+De vormen en kleuren komen uit de grafieken van het programma: glas met een lichte bovenrand, partijkleuren, ronde logo's, wit op indigo. Oranje (Accent) is alleen voor de Meerderheid. De kaart op de ledwand heeft zee `#234368`, land `#B0BECB`, buurlanden `#CEDAE5` en witte grenzen. Bij de Eerste Kamer staat haar zaal op alle wanden, in het indigo van het programma en onscherp.
+
+De maten staan in pixels van het tekstbeeld: 720 per meter glas (`crates/renderer/src/ar/podium.rs`), zodat de vormen en de tekst (`bord.rs`) op dezelfde plek staan.
 
 ## Stoelen in de Zaal
 
