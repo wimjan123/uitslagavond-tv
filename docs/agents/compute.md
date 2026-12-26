@@ -29,6 +29,18 @@ cargo build --locked -p renderer
 cargo test --locked -p tracking
 ```
 
+`crates/renderer-heaven` is a workspace of its own while its engine is not public, so the root workspace and CI build
+without it. Its tests need no GPU and run in under a second:
+
+```bash
+cd crates/renderer-heaven
+../../scripts/cargo-werk.sh test --locked
+# the time per frame, without other work on the machine
+../../scripts/cargo-werk.sh test --locked --release -- --ignored --nocapture snelheid
+# every fixed Sjabloon as a PNG, to look at
+UITSLAGAVOND_BEWIJS=<folder> ../../scripts/cargo-werk.sh test --locked --release -- --ignored beelden::
+```
+
 Avoid running `cargo test --workspace` and then `cargo test -p renderer` against the same
 `CARGO_TARGET_DIR`.
 
