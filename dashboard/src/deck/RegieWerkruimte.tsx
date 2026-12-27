@@ -23,7 +23,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { DUIDINGEN, sjabloonNaam } from "../graphic";
-import { beginConcept, bekijk, bewaren, klaarzetten, laadPreset, laadProvincie, laatLos, nieuwConcept, wijzig } from "../presets/inspectorconcept";
+import { beginConcept, bekijk, bewaren, klaarzetten, laadPreset, laadProvincie, nieuwConcept, volgPresets, wijzig } from "../presets/inspectorconcept";
 import type { Keuzelijst, Sjabloonkeuze, Wijziging } from "../presets/inspectorconcept";
 import { filterPresets, GROEPEN, presetInhoud, presetTitel, statusVan } from "../presets/presets";
 import type { Groep } from "../presets/presets";
@@ -127,6 +127,14 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   // De Inspector: wat er openstaat, en wat hij daarvan toont
   const [concept, setConcept] = useState(beginConcept);
   const beeld = useMemo(() => (stand ? bekijk(concept, stand) : null), [concept, stand]);
+  // verslepen of wissen, hier of op een andere Werkplek, geeft Presets een ander nummer
+  const presets = stand?.presets;
+  const vorigePresets = useRef(presets);
+  useEffect(() => {
+    const vorige = vorigePresets.current;
+    vorigePresets.current = presets;
+    if (vorige && presets) setConcept((c) => volgPresets(c, vorige, presets));
+  }, [presets]);
   const [nieuwePersoon, setNieuwePersoon] = useState("");
   const [persoonOpslaan, setPersoonOpslaan] = useState(false);
 
@@ -258,7 +266,6 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   async function wisPresetMetUndo(p: Preset) {
     const a = await regie.stuur({ soort: "WisPreset", nummer: p.nummer }, PRESETS);
     if (!a.uitgevoerd) return;
-    setConcept((c) => laatLos(c, p.nummer));
     biedHerstel({
       tekst: "Preset gewist",
       wat: presetTitel(p, stand),
