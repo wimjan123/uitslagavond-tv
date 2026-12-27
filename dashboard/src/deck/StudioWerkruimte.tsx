@@ -6,6 +6,7 @@
 //      en een rustige 4-secties Inspector (Positie & Maat standaard ingeklapt).
 //   2. Stijl: kleuren, snelheid, kleurovergang & Kleurkracht met live Conceptbeeld.
 //   3. Camera-werkbank: Standpunten en Cameraritten fijnafstellen, hernoemen, toetsen toewijzen.
+import { liveTekst } from "../regie/beeldtekst";
 import { LiveBeeld } from "../regie/LiveBeeld";
 import { diepGelijk } from "../gelijk";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +29,6 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import { graphicTekst, sjabloonNaam } from "../graphic";
 import { cameraProfielVanSjabloon, coalitieGroepNaam, passendeCameraKeuzes } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
 import { useBeelden, useRegie } from "../regie/regie";
@@ -89,11 +89,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
 
   if (!stand) return null;
 
-  const liveTekst = stand.ether
-    ? `${sjabloonNaam(stand.ether.graphic, stand.sjablonen)} · ${graphicTekst(stand.ether.graphic)}`
-    : stand.stoelkleuren.length > 0
-      ? "Zaal gekleurd (geen Graphic)"
-      : "Zaal vrij";
+  const live = liveTekst(stand);
 
   return (
     <div className="studio-shell">
@@ -107,7 +103,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
             <span className="dot" style={{ background: "#fff" }} /> LIVE
           </span>
           <span style={{ fontSize: 12.5, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {liveTekst}
+            {live ? [live.titel, live.onder].filter(Boolean).join(" · ") : "Niets live"}
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -159,6 +155,8 @@ function SjabloonEditor() {
   const opgeslagen = useMemo(() => rijen.find((r) => r.sjabloon.id === gekozenId) ?? rijen[0], [rijen, gekozenId]);
 
   const [editor, setEditor] = useState<Editor>(() => openSjabloon(opgeslagen.sjabloon));
+  // Een nieuw Sjabloon staat tot het opslaan nog niet in de lijst; zolang geldt alleen de Editor.
+  const [nieuwId, setNieuwId] = useState<string | null>(null);
   const { concept, gekozen: gekozenBlok } = editor;
   const snapLijnen = editor.sleep?.lijnen ?? { x: null, y: null };
   const [toonSafe, setToonSafe] = useState<boolean>(true);
@@ -170,8 +168,9 @@ function SjabloonEditor() {
 
   // Wissel van Sjabloon -> laad opgeslagen versie
   useEffect(() => {
-    setEditor(openSjabloon(opgeslagen.sjabloon));
-  }, [opgeslagen.sjabloon.id]);
+    if (opgeslagen.sjabloon.id === nieuwId) setNieuwId(null);
+    if (gekozenId !== nieuwId) setEditor(openSjabloon(opgeslagen.sjabloon));
+  }, [gekozenId, opgeslagen.sjabloon.id]);
 
   // Haal echt 720p 3D-Zaalbeeld op als canvas-achtergrond
   useEffect(() => {
@@ -213,11 +212,15 @@ function SjabloonEditor() {
     setEditor((e) => pasBlokAan(e, wijzig));
   }
 
+  function openNieuw(sjabloon: Sjabloon) {
+    setEditor(openSjabloon(sjabloon));
+    setNieuwId(sjabloon.id);
+    setGekozenId(sjabloon.id);
+  }
+
   function maakNieuw() {
     const bestaand = rijen.map((r) => r.sjabloon.id);
-    const vers = nieuwSjabloon(bestaand);
-    setEditor(openSjabloon(vers));
-    setGekozenId(vers.id);
+    openNieuw(nieuwSjabloon(bestaand));
   }
 
   function dupliceerHuidig() {
@@ -229,8 +232,7 @@ function SjabloonEditor() {
       naam: `${concept.naam} (kopie)`,
       groep: basis.groep,
     };
-    setEditor(openSjabloon(kopie));
-    setGekozenId(kopie.id);
+    openNieuw(kopie);
   }
 
   function startSlepen(e: React.PointerEvent, blok: number, greep: Greep) {
