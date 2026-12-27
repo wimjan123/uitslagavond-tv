@@ -6,14 +6,13 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
-# Een eigen werkruimte: heaven-engine is nog niet openbaar, dus de werkruimte in de wortel moet
-# zonder deze crate bouwen.
+# Losse werkruimte voor de Heaven-renderer.
 [workspace]
 
 [dependencies]
 gedeeld = { path = "../gedeeld" }
-heaven-asset = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
-# dezelfde versie als in heaven-engine
+heaven-asset = { git = "https://github.com/wimjan123/heaven", branch = "master" }
+# dezelfde versie als in heaven
 glam = "0.34"
 bytemuck = { version = "1", features = ["derive"] }
 # logo's, foto's en de vrijstaande portretten
