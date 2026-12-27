@@ -2,13 +2,16 @@
 // [ Beweeg | Fade (duur) | Knip ] · [ TAKE Spatie ] · [ Uit beeld X ] · [ Kleur uit Z ] · [ ▾ Meer ] · [ Undo ]
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Eraser, Play, RefreshCw, RotateCcw, SkipForward, Sparkles, Square, Trash2 } from "lucide-react";
-import { allesUit, kan, klaarStaatInBeeld, TAKE, voerUit, wisKlaar, zetOvergang } from "../regie/take";
+import { allesUit, kan, TAKE, voerUit, wisKlaar, zetOvergang } from "../regie/take";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
+import { leesLagen } from "../regie/lagen";
+import type { Laagsoort } from "../regie/lagen";
 import { useRegie } from "../regie/regie";
+import { etherIsLeeg } from "../regie/uitzendmodus";
 import { FADE_MELDING_MS, nieuweWereldwissel, takeWordtFade } from "../regie/kaart";
 import type { OvergangSoort } from "../typen/OvergangSoort";
-import { takeStandpunt } from "../graphic";
 
+const LAAGNAMEN: Record<Laagsoort, string> = { graphic: "Graphic", stoelen: "Stoelen", kaartbeeld: "Kaartbeeld", ar: "AR", camera: "Camera" };
 const FADE_DUREN = [300, 600, 1000, 1500, 2000];
 
 export function TransportBalk() {
@@ -48,18 +51,14 @@ export function TransportBalk() {
   const kanKleurUit = kan("KleurUit", stand);
   const kanOpbouwOver = kan("SlaOpbouwOver", stand);
   const kanVervers = kan("Ververs", stand);
-  const heeftKlaarIets = !!(stand?.klaar || stand?.klaar_stoelbeeld || stand?.klaar_kaartbeeld || stand?.klaar_ar || stand?.camera.klaar_standpunt);
+  // ook een Graphic die al live staat, kun je uit Preview halen
+  const heeftKlaarIets = kanTake || !!stand?.klaar;
 
+  const lagen = stand && leesLagen(stand);
   // Korte samenvatting op de Take-knop zodat de Regie direct ziet welke lagen veranderen
-  const lagen: string[] = [];
-  if (stand?.klaar && !klaarStaatInBeeld(stand)) lagen.push("Graphic");
-  if (stand?.klaar_stoelbeeld) lagen.push("Stoelen");
-  if (stand?.klaar_kaartbeeld) lagen.push("Kaartbeeld");
-  if (stand?.klaar_ar) lagen.push("AR");
-  if (stand?.camera.klaar_standpunt && stand.camera.klaar_standpunt !== "blijf") lagen.push("Camera");
-  const takeSub = lagen.length > 0 ? lagen.join(" + ") : null;
+  const takeSub = lagen?.verandert.map((l) => LAAGNAMEN[l]).join(" + ");
   // vooraf: Take gaat straks van wereld wisselen terwijl de overgang op Beweeg staat
-  const wordtFade = !!stand && takeWordtFade(stand, takeStandpunt(stand));
+  const wordtFade = !!stand && takeWordtFade(stand, lagen?.volgende.camera.letter);
   const toonFade = fadeMelding || (wordtFade && kanTake);
 
   return (
@@ -255,7 +254,7 @@ export function TransportBalk() {
               <button
                 type="button"
                 className="popover-item danger"
-                disabled={!kanUit && !kanKleurUit && !stand?.ether_kaartbeeld}
+                disabled={!stand || etherIsLeeg(stand)}
                 onClick={() => {
                   void allesUit(regie);
                   setMeerOpen(false);

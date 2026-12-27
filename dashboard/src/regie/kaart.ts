@@ -1,6 +1,5 @@
-// De Kaart in Provinciale Staten: welke wereld (Zaal of Kaart) een camera toont, de middelste laag
-// (Stoelen of Kaartbeeld) op de monitoren, de Fade-aanduiding bij een wereldwissel en de namen van
-// de vier kleurmodi van het Kaartbeeld.
+// De Kaart in Provinciale Staten: welke wereld (Zaal of Kaart) een camera toont, de Fade-aanduiding
+// bij een wereldwissel en de namen van de vier kleurmodi van het Kaartbeeld.
 import type { Kaartbeeld } from "../typen/Kaartbeeld";
 import type { Kaartmodus } from "../typen/Kaartmodus";
 import type { Onderdeel } from "../typen/Onderdeel";
@@ -37,11 +36,6 @@ export function provincieVan(stand: Pick<Stand, "standpunten">, letter: string |
 /** Het vaste Kaart-Standpunt van een Provincie. */
 export function provinciesleutel(provincie: Onderdeel): string {
   return `kaart-${provincie}`;
-}
-
-/** De middelste laagchip: Stoelen bij de Zaal, Kaartbeeld bij de Kaart. */
-export function middelsteLaag(stand: Camerastand, letter: string | null | undefined): "Stoelen" | "Kaartbeeld" {
-  return wereldVan(stand, letter) === "Kaart" ? "Kaartbeeld" : "Stoelen";
 }
 
 /** De naam van een Kaartbeeld op de laagchip en in een Preset. */

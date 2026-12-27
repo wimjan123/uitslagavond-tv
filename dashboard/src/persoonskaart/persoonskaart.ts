@@ -47,7 +47,7 @@ export interface Kandidaat {
 }
 
 /** De Stoel van een Kamerlid in het Stoelenplan (gelijk aan `Stoelenplan::stoel_van`). */
-export function stoelVan(s: Stand, kamerlid: string): Stoel | null {
+export function stoelVan(s: Pick<Stand, "stoelenplan">, kamerlid: string): Stoel | null {
   const b = s.stoelenplan.stoelen.find((x) => x.kamerlid === kamerlid);
   return b ? { vak: b.vak, rij: b.rij, nummer: b.nummer } : null;
 }

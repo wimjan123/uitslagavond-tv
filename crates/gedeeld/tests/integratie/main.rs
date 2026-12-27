@@ -1,5 +1,6 @@
 //! Samengevoegde integratietests van `gedeeld`: één testbinary in plaats van 35 losse.
 
+mod afgeleid;
 mod ar;
 mod camera_blijft;
 mod cameraritten;

@@ -61,3 +61,19 @@ test("alleen een andere camera heet naar die plek", () => {
     onder: "Alleen de camera",
   });
 });
+
+test("de studio zonder paneel heet op Volgende en Live hetzelfde", () => {
+  const standpunten = [{ letter: "A", naam: "Totaal" }, { letter: "studio-6", naam: "Tafel", wereld: "Studio" }];
+  const klaar = stand({ standpunten, camera: { standpunt: "A", klaar_standpunt: "studio-6" }, klaar_ar: { soort: "Leeg" } });
+  assert.deepEqual(volgendeTekst(klaar), { titel: "Studio zonder AR", onder: "Camera: Tafel" });
+  assert.deepEqual(liveTekst(stand({ standpunten, camera: { standpunt: "studio-6" } })), { titel: "Studio zonder AR", onder: "Tafel" });
+});
+
+test("Live noemt een los Stoelbeeld ook onder een Graphic", () => {
+  const ether = { id: 1, versie: 1, graphic: titelkaart, stijl: {} };
+  const ether_stoelbeeld = { bron: { soort: "Partijen", set: "ek", partijen: ["vvd"] }, label: "VVD uitgelicht" };
+  assert.deepEqual(liveTekst(stand({ ether, ether_stoelbeeld, stoelkleuren: ["#111"] })), {
+    titel: "Titelkaart",
+    onder: "Welkom · Stoelen: VVD uitgelicht",
+  });
+});

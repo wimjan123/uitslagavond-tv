@@ -329,6 +329,26 @@ export function standaardCameraTekst(s: Stand, g: Graphic, stoelOverride?: Stoel
   return gerichteBewegingNaam(letter) ?? letter;
 }
 
+/** De naam van een Standpunt, Camerarit of gerichte beweging, met zijn toets ervoor. */
+export function cameraNaam(stand: Stand, letter: string | undefined): { naam: string; isRit: boolean; letter: string } {
+  const l = letter || stand.camera.standpunt;
+  if (l === BLIJF) return { naam: "Camera loopt door", isRit: false, letter: l };
+  if (l === BOVEN_HET_PANEEL) return { naam: BOVEN_HET_PANEEL_NAAM, isRit: false, letter: l };
+  const gericht = gerichteBewegingNaam(l, stand.zaalplattegrond);
+  if (gericht) return { naam: gericht, isRit: isGerichteRit(l), letter: l };
+  const sp = stand.standpunten.find((p) => p.letter === l);
+  // de Standpunten op de Kaart hebben geen toets, alleen een code die niemand iets zegt
+  if (sp) return { naam: [sp.toets ?? (sp.letter.length === 1 && sp.letter), sp.naam].filter(Boolean).join(" · "), isRit: false, letter: l };
+  const rit = stand.cameraritten.find((r) => r.letter === l);
+  if (rit) return { naam: `${rit.toets ?? rit.letter} · ${rit.naam}`, isRit: true, letter: l };
+  return { naam: l, isRit: false, letter: l };
+}
+
+/** De naam van een Standpunt of Camerarit zonder zijn toets. */
+export function plekNaam(stand: Stand, letter: string): string {
+  return [...stand.standpunten, ...stand.cameraritten].find((p) => p.letter === letter)?.naam ?? cameraNaam(stand, letter).naam;
+}
+
 type Punt = [number, number, number, number, number, number];
 const uitgerekend = new Map<string, Punt[]>();
 
