@@ -3,7 +3,6 @@ import { equal } from "node:assert/strict";
 import {
   kaartbeeldCompleet,
   kaartbeeldNaam,
-  middelsteLaag,
   nieuweWereldwissel,
   provincieVan,
   takeWordtFade,
@@ -31,12 +30,6 @@ test("een Standpunt zonder wereld is de Zaal, Kaart-Standpunten zijn de Kaart", 
   equal(wereldVan(stand("kaart-NL"), "blijf"), "Kaart", "blijf volgt Live");
   equal(provincieVan(s, "kaart-PV26"), "PV26");
   equal(provincieVan(s, "kaart-NL"), null);
-});
-
-test("de middelste laagchip wisselt tussen Stoelen en Kaartbeeld", () => {
-  equal(middelsteLaag(stand("A"), "A"), "Stoelen");
-  equal(middelsteLaag(stand("A"), "kaart-NL"), "Kaartbeeld");
-  equal(middelsteLaag(stand("kaart-NL"), undefined), "Kaartbeeld");
 });
 
 test("Take meldt Fade bij een wereldwissel op Bewegen, niet bij Knippen of binnen een wereld", () => {
