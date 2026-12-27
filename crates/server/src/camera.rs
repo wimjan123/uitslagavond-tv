@@ -2713,4 +2713,58 @@ mod tests {
         doe(&mut stand, &mut v, Opdracht::BewaarStandpunt { naam: "Close-up".into(), stand: plek });
         toets(stand, v, regie.ruimte, &[&families[..], &["kaart-NL", "kaart-PV26"]].concat());
     }
+
+    /// Een Coalitiebeweging hangt af van de Zetels van de coalitie: van wat klaarstaat in het
+    /// Voorbeeld, en van wat live is in de Ether.
+    #[test]
+    fn een_coalitiebeweging_begint_overal_bij_de_zetels_van_haar_eigen_coalitie() {
+        let (mut stand, mut v) = (Stand::default(), 0);
+        let invoer = gedeeld::cijfers::Invoer::uit_json(
+            r##"{
+                "partijen": [
+                    { "sleutel": "rood", "naam": "Rood", "kort": "ROOD", "kleur": "#d4202c" },
+                    { "sleutel": "blauw", "naam": "Blauw", "kort": "BLAUW", "kleur": "#1e64c8" }
+                ],
+                "sets": [{ "id": "s1", "soort": "exitpoll", "label": "Exitpoll", "zetels": { "rood": 30, "blauw": 120 } }]
+            }"##,
+        );
+        doe(&mut stand, &mut v, Opdracht::LeesInvoer { bestand: "p.json".into(), ontvangen: "nu".into(), invoer });
+        let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
+        let zet_klaar = |stand: &mut Stand, v: &mut u64, partij: &str, sleutel: &str| {
+            let graphic = Graphic::Coalitie { zonder_tk_context: false, set: "s1".into(), partijen: vec![partij.into()], cijfers: None };
+            doe(stand, v, Opdracht::ZetKlaar { graphic, standpunt: Some(sleutel.into()) });
+        };
+        zet_klaar(&mut stand, &mut v, "rood", "coalitie-grens");
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        zet_klaar(&mut stand, &mut v, "blauw", "coalitie-langs");
+        regie.volg(&stand, 0);
+        let b = regie.beeld(100 * T);
+        let begin = |b: Coalitiebeweging, zetels| b.stand_op_in(zetels, 0.0, &STANDAARD);
+        assert!(ongeveer(b.voorbeeld.stand, begin(Coalitiebeweging::Langs, 120)), "Voorbeeld");
+        assert!(ongeveer(stand.camerastand_van("coalitie-langs").unwrap(), begin(Coalitiebeweging::Langs, 120)), "klaar");
+        assert!(ongeveer(stand.camerastand_van("coalitie-grens").unwrap(), begin(Coalitiebeweging::Grens, 30)), "live");
+        assert_ne!(begin(Coalitiebeweging::Grens, 30), begin(Coalitiebeweging::Grens, 76), "anders toetst dit niets");
+    }
+
+    #[test]
+    fn een_klaargezette_beweging_naar_een_partij_rijdt_na_take_ook_echt() {
+        let (mut stand, mut v) = (Stand::default(), 0);
+        let invoer = gedeeld::cijfers::Invoer::uit_json(
+            r##"{
+                "partijen": [{ "sleutel": "rood", "naam": "Rood", "kort": "ROOD", "kleur": "#d4202c" }],
+                "sets": [{ "id": "s1", "soort": "exitpoll", "label": "Exitpoll", "zetels": { "rood": 40 } }]
+            }"##,
+        );
+        doe(&mut stand, &mut v, Opdracht::LeesInvoer { bestand: "p.json".into(), ontvangen: "nu".into(), invoer });
+        let graphic = Graphic::PartijUitgelicht { set: "s1".into(), partij: "rood".into(), cijfers: None, zonder_verloopgrafiek: false };
+        doe(&mut stand, &mut v, Opdracht::ZetKlaar { graphic, standpunt: None });
+        let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
+        doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some("partij-boog".into()) });
+        regie.volg(&stand, 1);
+        let begin = Partijbeweging::Boog.stand_op_in(0, 39, 0.0, &STANDAARD).unwrap();
+        assert!(ongeveer(regie.beeld(1).voorbeeld.stand, begin), "het Voorbeeld wacht op het begin");
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 2);
+        assert!(ongeveer(regie.beeld(2 + 2 * T).ether.stand, begin), "en de Ether rijdt erheen");
+    }
 }

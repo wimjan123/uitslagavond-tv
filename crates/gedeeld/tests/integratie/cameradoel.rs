@@ -125,6 +125,7 @@ impl Proef {
             Ok(l) => l,
             Err(Weigering::OnbekendStandpunt(l)) if l == letter => "onbekend".into(),
             Err(Weigering::NietsInBeeld) => "niets in beeld".into(),
+            Err(Weigering::BewegingZonderDoel { .. }) => "zonder doel".into(),
             Err(e) => e.to_string(),
         };
         // elk profiel heeft een vast Sjabloon, behalve die van een Graphic: PersoonMetStoel,
@@ -198,17 +199,17 @@ fn elke_sleutel_in_de_tweede_kamer() {
          R1 | gaat | gaat | gaat | Pe He Co Bo Gr Al | Camerarit 1 | Zaal | 0,200,-300 52
          blijf | onbekend | gaat | onbekend | Pa Pe He Co Bo Gr Al | - | Zaal | 0,1300,1100 48
          boven-het-paneel | gaat | gaat | gaat | Bo | Totaal boven het paneel | Zaal | 0,1060,1220 51
-         aanschuiven | niets in beeld | gaat | onbekend | Pa | Aanschuiven naar de Partij | Zaal | -
-         partij-boog | niets in beeld | gaat | onbekend | Pa | Boog om de Partij | Zaal | -
-         partij-vast | niets in beeld | gaat | onbekend | Pa | Vast shot op de Partij | Zaal | -
+         aanschuiven | niets in beeld | zonder doel | onbekend | Pa | Aanschuiven naar de Partij | Zaal | -
+         partij-boog | niets in beeld | zonder doel | onbekend | Pa | Boog om de Partij | Zaal | -
+         partij-vast | niets in beeld | zonder doel | onbekend | Pa | Vast shot op de Partij | Zaal | -
          aanschuiven-40-65 | gaat | gaat | gaat | Pa | Aanschuiven naar de Partij | Zaal | -443,318,71 40
          partij-boog-40-65 | gaat | gaat | gaat | Pa | Boog om de Partij | Zaal | -107,323,16 40
          partij-langs-0-149 | gaat | gaat | gaat | Pa | Langs de banken van de Partij | Zaal | -226,255,109 38
          partij-boog-0-150 | onbekend | onbekend | onbekend |  | - | Zaal | -
          partij-boog-65-40 | onbekend | onbekend | onbekend |  | - | Zaal | -
          partij-boog-x | onbekend | onbekend | onbekend |  | - | Zaal | -
-         stoel-shot | niets in beeld | gaat | onbekend | Pe | Shot op de eigen Stoel | Zaal | -
-         stoel-langs | niets in beeld | gaat | onbekend | Pe | Langs de Stoel glijden | Zaal | -
+         stoel-shot | niets in beeld | zonder doel | onbekend | Pe | Shot op de eigen Stoel | Zaal | -
+         stoel-langs | niets in beeld | zonder doel | onbekend | Pe | Langs de Stoel glijden | Zaal | -
          stoel-2-3-1 | gaat | gaat | gaat | Pe | Shot op de eigen Stoel | Zaal | 530,199,-205 22
          stoel-langs-2-3-1 | gaat | gaat | gaat | Pe | Langs de Stoel glijden | Zaal | 461,199,-248 22
          stoel-9-9-9 | onbekend | onbekend | onbekend |  | - | Zaal | -
@@ -267,20 +268,20 @@ fn een_gerichte_beweging_zoekt_haar_partij_of_stoel_bij_een_graphic() {
         }
     }
     let verwacht = [
-        "niets | partij-boog | ! er staat geen Graphic in beeld | partij-boog | ! er is geen Standpunt partij-boog",
-        "niets | stoel-langs | ! er staat geen Graphic in beeld | stoel-langs | ! er is geen Standpunt stoel-langs",
-        "Partij in Ether | partij-boog | partij-boog-0-39 | partij-boog | partij-boog-0-39",
-        "Partij in Ether | stoel-langs | ! Langs de Stoel glijden past niet bij deze Graphic: de Graphic in de Ether heeft geen uitgelichte Stoel | stoel-langs | aanschuiven-0-39",
-        "Partij klaar | partij-boog | ! er staat geen Graphic in beeld | partij-boog | partij-boog-0-39",
-        "Partij klaar | stoel-langs | ! er staat geen Graphic in beeld | stoel-langs | aanschuiven-0-39",
-        "Stoel in Ether | partij-boog | ! Boog om de Partij past niet bij deze Graphic: de Graphic in de Ether heeft geen gekozen Partij | partij-boog | stoel-2-3-1",
-        "Stoel in Ether | stoel-langs | stoel-langs-2-3-1 | stoel-langs | stoel-langs-2-3-1",
-        "Titelkaart klaar, Partij in Ether | partij-boog | partij-boog-0-39 | partij-boog | A",
-        "Titelkaart klaar, Partij in Ether | stoel-langs | ! Langs de Stoel glijden past niet bij deze Graphic: de Graphic in de Ether heeft geen uitgelichte Stoel | stoel-langs | A",
-        "Stoel klaar, Partij in Ether | partij-boog | partij-boog-0-39 | partij-boog | stoel-2-3-1",
-        "Stoel klaar, Partij in Ether | stoel-langs | ! Langs de Stoel glijden past niet bij deze Graphic: de Graphic in de Ether heeft geen uitgelichte Stoel | stoel-langs | stoel-langs-2-3-1",
-        "Titelkaart klaar | partij-boog | ! er staat geen Graphic in beeld | partij-boog | A",
-        "Titelkaart klaar | stoel-langs | ! er staat geen Graphic in beeld | stoel-langs | A",
+        "niets | partij-boog | ! er staat geen Graphic in beeld | ! Boog om de Partij kan niet: er staat geen Graphic met een gekozen Partij klaar of in de Ether | ! er is geen Standpunt partij-boog",
+        "niets | stoel-langs | ! er staat geen Graphic in beeld | ! Langs de Stoel glijden kan niet: er staat geen Graphic met een uitgelichte Stoel klaar of in de Ether | ! er is geen Standpunt stoel-langs",
+        "Partij in Ether | partij-boog | partij-boog-0-39 | partij-boog-0-39 | partij-boog-0-39",
+        "Partij in Ether | stoel-langs | ! Langs de Stoel glijden past niet bij deze Graphic: de Graphic in de Ether heeft geen uitgelichte Stoel | ! Langs de Stoel glijden kan niet: er staat geen Graphic met een uitgelichte Stoel klaar of in de Ether | aanschuiven-0-39",
+        "Partij klaar | partij-boog | ! er staat geen Graphic in beeld | partij-boog-0-39 | partij-boog-0-39",
+        "Partij klaar | stoel-langs | ! er staat geen Graphic in beeld | ! Langs de Stoel glijden kan niet: er staat geen Graphic met een uitgelichte Stoel klaar of in de Ether | aanschuiven-0-39",
+        "Stoel in Ether | partij-boog | ! Boog om de Partij past niet bij deze Graphic: de Graphic in de Ether heeft geen gekozen Partij | ! Boog om de Partij kan niet: er staat geen Graphic met een gekozen Partij klaar of in de Ether | stoel-2-3-1",
+        "Stoel in Ether | stoel-langs | stoel-langs-2-3-1 | stoel-langs-2-3-1 | stoel-langs-2-3-1",
+        "Titelkaart klaar, Partij in Ether | partij-boog | partij-boog-0-39 | partij-boog-0-39 | A",
+        "Titelkaart klaar, Partij in Ether | stoel-langs | ! Langs de Stoel glijden past niet bij deze Graphic: de Graphic in de Ether heeft geen uitgelichte Stoel | ! Langs de Stoel glijden kan niet: er staat geen Graphic met een uitgelichte Stoel klaar of in de Ether | A",
+        "Stoel klaar, Partij in Ether | partij-boog | partij-boog-0-39 | partij-boog-0-39 | stoel-2-3-1",
+        "Stoel klaar, Partij in Ether | stoel-langs | ! Langs de Stoel glijden past niet bij deze Graphic: de Graphic in de Ether heeft geen uitgelichte Stoel | stoel-langs-2-3-1 | stoel-langs-2-3-1",
+        "Titelkaart klaar | partij-boog | ! er staat geen Graphic in beeld | ! Boog om de Partij kan niet: er staat geen Graphic met een gekozen Partij klaar of in de Ether | A",
+        "Titelkaart klaar | stoel-langs | ! er staat geen Graphic in beeld | ! Langs de Stoel glijden kan niet: er staat geen Graphic met een uitgelichte Stoel klaar of in de Ether | A",
     ];
     assert_eq!(kreeg.join("\n"), verwacht.join("\n"));
 }
@@ -301,4 +302,47 @@ fn de_profielen_van_een_graphic_nemen_hun_eigen_families_aan() {
         "A S G E1 Q W R1 blijf partij-boog partij-boog-40-65",
         "blijf",
     ]);
+}
+
+/// Take stuurt de camera naar wat er klaarstaat: dat moet dus een echte plek zijn.
+#[test]
+fn een_klaargezette_beweging_gaat_naar_de_partij_of_stoel_van_de_graphic() {
+    let leeg = || Proef::new(Uitzendmodus::TweedeKamer);
+    let mut blauw = partij_uitgelicht();
+    let Graphic::PartijUitgelicht { partij, .. } = &mut blauw else { unreachable!() };
+    *partij = "blauw".into();
+    // Take toont wat klaarstaat, dus dat gaat voor
+    let mut p = leeg().met_ether(partij_uitgelicht()).met_klaar(blauw);
+    p.doe(Opdracht::ZetCameraKlaar { letter: Some(camera::PARTIJ_BOOG.into()) }).unwrap();
+    assert_eq!(p.0.camera.klaar_standpunt.as_deref(), Some("partij-boog-40-149"));
+    p.doe(Opdracht::Toon { versie: None }).unwrap();
+    assert_eq!(p.0.camera.standpunt, "partij-boog-40-149");
+
+    // zonder Partij of Stoel verandert er niets
+    let mut p = leeg().met_klaar(titelkaart());
+    p.doe(Opdracht::ZetCameraKlaar { letter: Some("G".into()) }).unwrap();
+    for (letter, tekst) in [
+        (camera::PARTIJ_BOOG, "Boog om de Partij kan niet: er staat geen Graphic met een gekozen Partij klaar of in de Ether"),
+        (camera::STOEL_LANGS, "Langs de Stoel glijden kan niet: er staat geen Graphic met een uitgelichte Stoel klaar of in de Ether"),
+    ] {
+        let fout = p.doe(Opdracht::ZetCameraKlaar { letter: Some(letter.into()) }).unwrap_err();
+        assert_eq!(fout.to_string(), tekst);
+        assert_eq!(p.0.camera.klaar_standpunt.as_deref(), Some("G"));
+    }
+    p.doe(Opdracht::ZetCameraKlaar { letter: None }).unwrap();
+    assert_eq!(p.0.camera.klaar_standpunt, None);
+}
+
+#[test]
+fn een_standpunt_of_camerarit_van_een_sjabloon_kan_niet_weg() {
+    for letter in ["E1", "R1"] {
+        let mut p = Proef::new(Uitzendmodus::TweedeKamer);
+        let mut s = vast_sjabloon("titelkaart").unwrap();
+        s.standpunt = Some(letter.into());
+        p.doe(Opdracht::ZetSjabloon { sjabloon: s }).unwrap();
+        let fout = p.doe(Opdracht::WisStandpunt { letter: letter.into() }).unwrap_err();
+        assert!(fout.to_string().ends_with("wordt gebruikt door het Sjabloon Titelkaart"), "{fout}");
+        p.doe(Opdracht::WisSjabloon { id: "titelkaart".into() }).unwrap();
+        p.doe(Opdracht::WisStandpunt { letter: letter.into() }).unwrap();
+    }
 }

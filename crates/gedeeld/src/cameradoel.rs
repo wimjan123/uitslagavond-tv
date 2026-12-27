@@ -357,6 +357,18 @@ impl Stand {
         Ok(graphic.standpunt_bij(Some(letter)).into_owned())
     }
 
+    /// Waar de camera na Take heen gaat bij deze keuze. Een gerichte beweging gaat naar de Graphic die
+    /// klaarstaat, want die toont Take, en anders naar die in de Ether.
+    pub(crate) fn doel_voor_voorbeeld(&self, letter: &str) -> Result<String, Weigering> {
+        let doel = self.bekend_doel(letter)?;
+        let Some(mikpunt) = doel.zoekt() else { return Ok(letter.into()) };
+        let klaar = self.klaar.as_ref().map(|k| &k.graphic);
+        let ether = self.ether.as_ref().map(|e| &e.graphic);
+        klaar.into_iter().chain(ether).find(|g| mikpunt.staat_in(g))
+            .map(|g| g.standpunt_bij(Some(letter)).into_owned())
+            .ok_or_else(|| Weigering::BewegingZonderDoel { beweging: doel.naam(), zoekt: mikpunt.naam() })
+    }
+
     /// Wat het Voorbeeld afspeelt bij deze keuze: een gerichte beweging bij de Graphic die klaarstaat,
     /// of anders die in de Ether.
     pub(crate) fn doel_om_te_proberen(&self, letter: &str) -> Result<String, Weigering> {
@@ -427,12 +439,13 @@ impl Stand {
 }
 
 /// Waar een Standpunt gebruikt wordt; zolang er iets is, kan het niet gewist worden.
-/// Sjablonen (#42) komen hier bij als ze een eigen Standpunt kunnen kiezen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StandpuntGebruik {
     KlaargezetteGraphic { naam: String },
     GraphicInEther { naam: String },
     Preset { nummer: u16, naam: String },
+    /// Een bewerkt Sjabloon kiest het als standaard Standpunt.
+    Sjabloon { naam: String },
     /// De camera van de Ether staat erop of gaat erheen (niet als de Vrije camera aan staat).
     CameraVanDeEther,
     /// De camera van het Voorbeeld staat erop klaar voor Take.
@@ -445,6 +458,7 @@ impl std::fmt::Display for StandpuntGebruik {
             StandpuntGebruik::KlaargezetteGraphic { naam } => write!(f, "de klaargezette Graphic {naam}"),
             StandpuntGebruik::GraphicInEther { naam } => write!(f, "de Graphic in de Ether {naam}"),
             StandpuntGebruik::Preset { nummer, naam } => write!(f, "Preset {nummer} {naam}"),
+            StandpuntGebruik::Sjabloon { naam } => write!(f, "het Sjabloon {naam}"),
             StandpuntGebruik::CameraVanDeEther => write!(f, "de camera van de Ether"),
             StandpuntGebruik::CameraVanHetVoorbeeld => write!(f, "de klaargezette camera van het Voorbeeld"),
         }
@@ -517,6 +531,9 @@ impl Stand {
                 graphic_naam(&p.graphic)
             };
             gebruik.push(StandpuntGebruik::Preset { nummer: p.nummer, naam });
+        }
+        for b in self.sjablonen.iter().filter(|b| b.sjabloon.standpunt.as_deref() == Some(letter)) {
+            gebruik.push(StandpuntGebruik::Sjabloon { naam: b.sjabloon.naam.clone() });
         }
         if !self.camera.vrij && self.camera.standpunt == letter {
             gebruik.push(StandpuntGebruik::CameraVanDeEther);

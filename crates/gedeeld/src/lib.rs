@@ -854,6 +854,8 @@ pub enum Weigering {
     OnbekendStandpunt(String),
     #[error("{standpunt} past niet bij deze Graphic: {reden}")]
     StandpuntPastNiet { standpunt: String, reden: String },
+    #[error("{beweging} kan niet: er staat geen Graphic met een {zoekt} klaar of in de Ether")]
+    BewegingZonderDoel { beweging: String, zoekt: &'static str },
     #[error("Standpunt {0} is vast")]
     VastStandpunt(String),
     #[error("Camerarit {0} is vast: bijschaven en hernoemen kan, wissen of opnieuw opnemen niet")]
@@ -1370,8 +1372,8 @@ impl Stand {
                 b.standaard = Some(sjabloon::vingerafdruk(&vast));
             }
             Opdracht::ZetCameraKlaar { letter } => {
-                self.controleer_standpunt(letter.as_deref())?;
-                self.zet_camera_klaar(letter.clone());
+                let letter = letter.as_deref().map(|l| self.doel_voor_voorbeeld(l)).transpose()?;
+                self.zet_camera_klaar(letter);
                 self.camera.proef = None;
             }
             Opdracht::ZetOvergang { overgang, overvloei_ms } => {

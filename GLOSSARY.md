@@ -264,6 +264,10 @@ _Avoid_: carrousel, slideshow, autoplay
 Een vooraf vastgelegde camerapositie in de Zaal of boven de Kaart, waar de camera vloeiend naartoe beweegt.
 _Avoid_: preset, shot
 
+**Cameradoel**:
+Waar een camera heen gaat: een Standpunt, een Camerarit, een beweging naar een Partij, een Stoel of door de Zaal, of Camera blijft staan. Overal waar je een camera kiest, kies je een Cameradoel. Een beweging naar een Partij of Stoel krijgt haar plek van een Graphic.
+_Avoid_: camerasleutel (dat is alleen de tekst waarmee het doel reist)
+
 **Totaal boven het paneel**:
 Een vast shot van alle Stoelen van hoog achter de Voorzitter, zoals Standpunt A maar steiler, zodat de Stoelen boven een paneel onderin staan. Sjablonen met zo'n paneel kiezen het; je kiest het overal waar je een Standpunt kiest.
 _Avoid_: paneelstandpunt
