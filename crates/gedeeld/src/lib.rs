@@ -1750,7 +1750,9 @@ impl Stand {
         })?;
         if !sjabloon::is_vast(id) {
             let klaar = self.klaar.iter().any(|k| k.graphic.sjabloon_id() == id);
-            if klaar || self.presets.iter().any(|p| p.graphic.sjabloon_id() == id) {
+            // ook de Presets van de andere Uitzendmodus: die komen terug na het wisselen
+            let mut presets = self.instellingen_per_zaal.values().flat_map(|i| &i.presets).chain(&self.presets);
+            if klaar || presets.any(|p| p.graphic.sjabloon_id() == id) {
                 return Err(Weigering::SjabloonInGebruik(id.into()));
             }
         }
