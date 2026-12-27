@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub mod camera;
+pub mod cameradoel;
 pub mod camerarit;
 pub mod cijfers;
 pub mod doorrekening;
@@ -1142,33 +1143,7 @@ impl Stand {
                 }
             }
             Opdracht::KiesStandpunt { letter, knip } => {
-                // "Camera blijft staan" is een keuze voor een Graphic, geen plek om heen te gaan
-                if letter == camera::BLIJF {
-                    return Err(Weigering::OnbekendStandpunt(letter.clone()));
-                }
-                self.controleer_standpunt(Some(letter))?;
-                // Gerichte partij- en stoelbewegingen gaan naar de Graphic in de Ether
-                let letter = if let Some(b) = camera::Partijbeweging::uit_sleutel(letter) {
-                    let e = self.ether.as_ref().ok_or(Weigering::NietsInBeeld)?;
-                    if e.graphic.partij().is_none() {
-                        return Err(Weigering::StandpuntPastNiet {
-                            standpunt: b.naam().into(),
-                            reden: "de Graphic in de Ether heeft geen gekozen Partij".into(),
-                        });
-                    }
-                    e.graphic.standpunt_bij(Some(letter)).into_owned()
-                } else if let Some(b) = camera::Stoelbeweging::uit_sleutel(letter) {
-                    let e = self.ether.as_ref().ok_or(Weigering::NietsInBeeld)?;
-                    if e.graphic.uitgelichte_stoel().is_none() {
-                        return Err(Weigering::StandpuntPastNiet {
-                            standpunt: b.naam().into(),
-                            reden: "de Graphic in de Ether heeft geen uitgelichte Stoel".into(),
-                        });
-                    }
-                    e.graphic.standpunt_bij(Some(letter)).into_owned()
-                } else {
-                    letter.clone()
-                };
+                let letter = self.doel_voor_ether(letter)?;
                 self.kies_standpunt(&letter, *knip, h);
             }
             Opdracht::ZetVrijeCamera { aan } => self.zet_vrije_camera(*aan)?,
@@ -2263,22 +2238,6 @@ impl Stand {
         self.cameraritten.iter().find(|r| r.letter == letter)
     }
 
-    /// Waar de camera staat bij dit Standpunt, aan het begin van deze Camerarit, of bij een
-    /// gerichte beweging naar een Partij of Stoel. Bij [`camera::BLIJF`]: die van het Standpunt
-    /// van de Ether.
-    pub fn camerastand_van(&self, letter: &str) -> Option<Camerastand> {
-        let letter = if letter == camera::BLIJF { self.camera.standpunt.as_str() } else { letter };
-        self.standpunt(letter)
-            .map(|s| s.stand)
-            .or_else(|| self.camerarit_met_opname(letter).and_then(|r| r.beginstand()))
-            .or_else(|| camera::Stoelbeweging::uit_doelsleutel(letter).and_then(|(b, s)| b.stand_op_in(s, 0.0, &self.zaalprofiel)))
-            .or_else(|| camera::Partijbeweging::uit_doelsleutel(letter).and_then(|(b, van, tot)| b.stand_op_in(van, tot, 0.0, &self.zaalprofiel)))
-            .or_else(|| camera::Zaalbeweging::uit_sleutel(letter).map(|b| b.stand_op_in(0.0, &self.zaalprofiel)))
-            .or_else(|| camera::Coalitiebeweging::uit_sleutel(letter).map(|b| b.stand_op_in(self.zaalprofiel.meerderheid as u16, 0.0, &self.zaalprofiel)))
-            .or_else(|| camera::Paneelbeweging::uit_sleutel(letter).map(|b| b.stand_op_in(0.0, &self.zaalprofiel)))
-            .or_else(|| self.zaalprofiel.standpunt(letter).filter(|s| s.letter == camera::BOVEN_HET_PANEEL).map(|s| s.stand))
-    }
-
     /// Het [`camera::CameraProfiel`] van een Graphic: welke Standpunten en bewegingen erbij passen.
     pub fn camera_profiel(&self, graphic: &Graphic) -> camera::CameraProfiel {
         use camera::CameraProfiel;
@@ -2311,118 +2270,6 @@ impl Stand {
                 None if partij.is_some() => CameraProfiel::AlgemeenMetPartij,
                 None => CameraProfiel::Algemeen,
             },
-        }
-    }
-
-    /// Of een Standpunt, Camerarit of gerichte beweging bij dit [`camera::CameraProfiel`] past.
-    pub fn standpunt_past_bij(&self, profiel: camera::CameraProfiel, letter: &str) -> bool {
-        if letter == camera::BLIJF {
-            return true;
-        }
-        if letter == camera::BOVEN_HET_PANEEL {
-            return profiel.mag_boven_het_paneel();
-        }
-        if let Some((_, _, tot)) = camera::Partijbeweging::uit_doelsleutel(letter) {
-            return profiel.mag_partijbeweging() && tot < self.zaalprofiel.stoelaantal;
-        }
-        if camera::Partijbeweging::uit_sleutel(letter).is_some() {
-            return profiel.mag_partijbeweging();
-        }
-        if let Some((_, stoel)) = camera::Stoelbeweging::uit_doelsleutel(letter) {
-            return profiel.mag_stoelbeweging() && self.zaalprofiel.index(stoel).is_some();
-        }
-        if camera::Stoelbeweging::uit_sleutel(letter).is_some() {
-            return profiel.mag_stoelbeweging();
-        }
-        if camera::Zaalbeweging::uit_sleutel(letter).is_some() {
-            return profiel.mag_zaalbeweging();
-        }
-        if camera::Coalitiebeweging::uit_sleutel(letter).is_some() {
-            return profiel.mag_coalitiebeweging();
-        }
-        if camera::Paneelbeweging::uit_sleutel(letter).is_some() {
-            return profiel.mag_paneelbeweging();
-        }
-        // bij een Provincie alleen een eigen Standpunt of eigen Camerarit op de Kaart
-        let wereld_past = |w: kaart::Wereld| profiel != camera::CameraProfiel::Kaart || w == kaart::Wereld::Kaart;
-        if let Some(s) = self.standpunt(letter) {
-            return if s.vast { profiel.vaste_standpunten().contains(&s.letter.as_str()) } else { profiel.mag_eigen() && wereld_past(s.wereld) };
-        }
-        if let Some(r) = self.camerarit(letter) {
-            return if r.vast { profiel.vaste_ritten().contains(&r.letter.as_str()) } else { profiel.mag_eigen() && wereld_past(r.wereld) };
-        }
-        false
-    }
-
-    /// Een leesbare naam voor een Standpunt-sleutel (voor in een weigering).
-    fn standpunt_label(&self, letter: &str) -> String {
-        if letter == camera::BOVEN_HET_PANEEL {
-            return "Totaal boven het paneel".into();
-        }
-        if let Some(b) = camera::Partijbeweging::uit_sleutel(letter)
-            .or_else(|| camera::Partijbeweging::uit_doelsleutel(letter).map(|(b, _, _)| b))
-        {
-            return b.naam().into();
-        }
-        if let Some(b) = camera::Stoelbeweging::uit_sleutel(letter)
-            .or_else(|| camera::Stoelbeweging::uit_doelsleutel(letter).map(|(b, _)| b))
-        {
-            return b.naam().into();
-        }
-        if let Some(b) = camera::Zaalbeweging::uit_sleutel(letter) {
-            return b.naam().into();
-        }
-        if let Some(b) = camera::Coalitiebeweging::uit_sleutel(letter) {
-            return b.naam(&self.zaalprofiel);
-        }
-        if let Some(b) = camera::Paneelbeweging::uit_sleutel(letter) {
-            return b.naam().into();
-        }
-        if let Some(s) = self.standpunt(letter) {
-            return s.naam.clone();
-        }
-        if let Some(r) = self.camerarit(letter) {
-            return r.naam.clone();
-        }
-        letter.into()
-    }
-
-    /// Controleert of het Standpunt bestaat én bij het profiel van de Graphic of het Sjabloon past.
-    fn controleer_standpunt_voor(&self, profiel: camera::CameraProfiel, letter: Option<&str>) -> Result<(), Weigering> {
-        self.controleer_standpunt(letter)?;
-        if let Some(l) = letter
-            && !self.standpunt_past_bij(profiel, l)
-        {
-            return Err(Weigering::StandpuntPastNiet {
-                standpunt: self.standpunt_label(l),
-                reden: profiel.uitleg().into(),
-            });
-        }
-        Ok(())
-    }
-
-    /// Of er een Standpunt, Camerarit of gerichte beweging met deze sleutel is, of Camera blijft
-    /// staan (geen sleutel mag ook).
-    fn controleer_standpunt(&self, letter: Option<&str>) -> Result<(), Weigering> {
-        match letter {
-            Some(l)
-                if self.standpunt(l).is_none()
-                    && self.camerarit(l).is_none()
-                    && l != camera::BLIJF
-                    && l != camera::BOVEN_HET_PANEEL
-                    && camera::Partijbeweging::uit_sleutel(l).is_none()
-                    && !camera::Partijbeweging::uit_doelsleutel(l)
-                        .is_some_and(|(_, _, tot)| tot < self.zaalprofiel.stoelaantal)
-                    && camera::Stoelbeweging::uit_sleutel(l).is_none()
-                    && !camera::Stoelbeweging::uit_doelsleutel(l)
-                        .is_some_and(|(_, stoel)| self.zaalprofiel.index(stoel).is_some())
-                    && camera::Zaalbeweging::uit_sleutel(l).is_none()
-                    && camera::Coalitiebeweging::uit_sleutel(l).is_none()
-                    && camera::Paneelbeweging::uit_sleutel(l).is_none() =>
-            {
-                Err(Weigering::OnbekendStandpunt(l.into()))
-            }
-            _ => Ok(()),
         }
     }
 
@@ -2507,11 +2354,7 @@ impl Stand {
             self.camera.overvloei_nu_ms = Some(if sprong { kaart::SPRONG_MS } else { kaart::WERELDWISSEL_OVERVLOEI_MS });
             self.camera.wereldwissel_sinds = h.volgnummer;
         }
-        // een rustige beweging door de Zaal begint op haar eigen eerste beeld: erheen rijden gaf eerst
-        // een snelle zwaai. De Opbouw begint daar al vanzelf
-        let rustig = camera::Zaalbeweging::uit_sleutel(letter).is_some_and(|b| b != camera::Zaalbeweging::Opbouw)
-            || camera::Coalitiebeweging::uit_sleutel(letter).is_some()
-            || camera::Paneelbeweging::uit_sleutel(letter).is_some();
+        let rustig = self.cameradoel(letter).is_some_and(|d| d.begint_op_eigen_beeld());
         if !knip && van == naar && rustig {
             knip = true;
             self.camera.overvloei_sinds = h.volgnummer;

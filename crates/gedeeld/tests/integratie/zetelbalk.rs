@@ -97,7 +97,7 @@ fn het_pijltje_wijst_van_de_vorige_set_naar_de_nieuwste() {
 mod sjablonen {
     use gedeeld::cijfers::{Invoer, OVERIG};
     use gedeeld::sjabloon::{Inhoud, Zeteldeel, vast_sjabloon};
-    use gedeeld::uitslagindeling::{Uitslagvolgorde, zaal_voor_set};
+    use gedeeld::uitslagindeling::{Uitslagvolgorde, Zetelstand};
     use gedeeld::zetelbalk::Pijl;
     use gedeeld::{Graphic, Herkomst, Opdracht, Stand, Weigering};
 
@@ -149,7 +149,7 @@ mod sjablonen {
         }
 
         fn zaal(&self, set: &str) -> Vec<gedeeld::Kleur> {
-            zaal_voor_set(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap()
+            Zetelstand::van(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap().stoelkleuren_in(&self.stand.zaalprofiel)
         }
 
         /// De Blokken van de Graphic in de Ether, zoals de Renderer ze invult.

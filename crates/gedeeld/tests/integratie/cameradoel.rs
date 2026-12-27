@@ -204,15 +204,15 @@ fn elke_sleutel_in_de_tweede_kamer() {
          aanschuiven-40-65 | gaat | gaat | gaat | Pa | Aanschuiven naar de Partij | Zaal | -443,318,71 40
          partij-boog-40-65 | gaat | gaat | gaat | Pa | Boog om de Partij | Zaal | -107,323,16 40
          partij-langs-0-149 | gaat | gaat | gaat | Pa | Langs de banken van de Partij | Zaal | -226,255,109 38
-         partij-boog-0-150 | onbekend | onbekend | gaat |  | - | Zaal | -
+         partij-boog-0-150 | onbekend | onbekend | onbekend |  | - | Zaal | -
          partij-boog-65-40 | onbekend | onbekend | onbekend |  | - | Zaal | -
          partij-boog-x | onbekend | onbekend | onbekend |  | - | Zaal | -
          stoel-shot | niets in beeld | gaat | onbekend | Pe | Shot op de eigen Stoel | Zaal | -
          stoel-langs | niets in beeld | gaat | onbekend | Pe | Langs de Stoel glijden | Zaal | -
          stoel-2-3-1 | gaat | gaat | gaat | Pe | Shot op de eigen Stoel | Zaal | 530,199,-205 22
          stoel-langs-2-3-1 | gaat | gaat | gaat | Pe | Langs de Stoel glijden | Zaal | 461,199,-248 22
-         stoel-9-9-9 | onbekend | onbekend | gaat |  | - | Zaal | -
-         stoel-langs-9-9-9 | onbekend | onbekend | gaat |  | - | Zaal | -
+         stoel-9-9-9 | onbekend | onbekend | onbekend |  | - | Zaal | -
+         stoel-langs-9-9-9 | onbekend | onbekend | onbekend |  | - | Zaal | -
          stoel-shot-2-3-1 | onbekend | onbekend | onbekend |  | - | Zaal | -
          zaal-opbouw | gaat | gaat | gaat | He | Push-in met de Opbouw | Zaal | 0,1360,1360 48
          zaal-boog | gaat | gaat | gaat | He | Rustige totaalboog | Zaal | -280,1300,1140 49
@@ -236,8 +236,8 @@ fn elke_sleutel_in_de_eerste_kamer() {
          blijf | onbekend | gaat | onbekend | Pa Pe He Co Bo Gr Al | - | Zaal | 100,500,800 48
          boven-het-paneel | gaat | gaat | gaat | Bo | Totaal boven het paneel | Zaal | 100,500,800 51
          partij-boog-0-74 | gaat | gaat | gaat | Pa | Boog om de Partij | Zaal | 154,205,-217 40
-         partij-boog-0-75 | onbekend | onbekend | gaat |  | - | Zaal | -
-         stoel-1-1-1 | onbekend | onbekend | gaat |  | - | Zaal | -
+         partij-boog-0-75 | onbekend | onbekend | onbekend |  | - | Zaal | -
+         stoel-1-1-1 | onbekend | onbekend | onbekend |  | - | Zaal | -
          zaal-opbouw | gaat | gaat | gaat | He | Push-in met de Opbouw | Zaal | 116,567,931 48
          coalitie-grens | gaat | gaat | gaat | Co | Coalitie richting de 38-grens | Zaal | -25,424,657 48
          paneel-indalen | gaat | gaat | gaat | Bo | Indalen boven het paneel | Zaal | 89,637,715 51
@@ -293,7 +293,7 @@ fn de_profielen_van_een_graphic_nemen_hun_eigen_families_aan() {
         "A", "S", "G", "E1", "Q", "W", "R1", "blijf", "boven-het-paneel", "partij-boog", "partij-boog-40-65", "partij-boog-0-150",
         "stoel-langs", "stoel-2-3-1", "stoel-9-9-9", "zaal-boog", "coalitie-grens", "paneel-zweef", "onzin",
     ];
-    let past = |profiel| sleutels.into_iter().filter(|l| p.0.standpunt_past_bij(profiel, l)).collect::<Vec<_>>().join(" ");
+    let past = |profiel| sleutels.into_iter().filter(|l| p.0.cameradoel(l).is_some_and(|d| d.past_bij(profiel))).collect::<Vec<_>>().join(" ");
     let kreeg = [CameraProfiel::PersoonMetStoel, CameraProfiel::PersoonZonderStoel, CameraProfiel::AlgemeenMetPartij, CameraProfiel::Kaart].map(past);
     assert_eq!(kreeg, [
         "blijf stoel-langs stoel-2-3-1",

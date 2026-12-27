@@ -145,14 +145,6 @@ pub fn stoelen_van_links_naar_rechts() -> Vec<usize> {
     STANDAARD.stoelvolgorde.clone()
 }
 
-/// De kleur per Stoel voor set `id` in deze volgorde. `None` als de set er niet is.
-pub fn zaal_voor_set(volgorde: &Volgorde, cijfers: &Cijfers, id: &str) -> Option<Vec<Kleur>> {
-    let set = cijfers.set(id)?;
-    Some(STANDAARD.verdeel(delen(volgorde, cijfers, set).map(|(p, z)| {
-        (p.kleur.parse().unwrap_or(GRIJS), z)
-    })))
-}
-
 /// De Partijen met Zetels in `set`, van links naar rechts, met hun Zetels.
 fn delen<'a>(
     volgorde: &'a Volgorde,

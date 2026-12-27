@@ -2,7 +2,8 @@
 
 use gedeeld::cijfers::Invoer;
 use gedeeld::sjabloon::{GRIJS, Inhoud, Zeteldeel, vast_sjabloon};
-use gedeeld::uitslagindeling::{Uitslagvolgorde, zaal_voor_set};
+use gedeeld::camera::Partijbeweging;
+use gedeeld::uitslagindeling::{Uitslagvolgorde, Zetelstand};
 use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Stand, Weigering};
 
 struct Proef {
@@ -61,7 +62,7 @@ impl Proef {
     }
 
     fn zaal(&self, set: &str) -> Vec<Kleur> {
-        zaal_voor_set(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap()
+        Zetelstand::van(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap().stoelkleuren_in(&self.stand.zaalprofiel)
     }
 
     /// De Blokken van de Graphic in de Ether, zoals de Renderer ze invult.
@@ -188,9 +189,8 @@ fn winst_en_verlies_zonder_vergelijkingsset_of_tegen_zichzelf_wordt_geweigerd() 
 fn partij_uitgelicht_schuift_aan_naar_het_blok_van_die_partij() {
     let mut p = Proef::new();
     p.toon(Graphic::PartijUitgelicht { set: "uitslag".into(), partij: "blauw".into(), cijfers: None, zonder_verloopgrafiek: false });
-    let (van, tot) = gedeeld::camera::aanschuif_uit_sleutel(&p.stand.camera.standpunt).expect("Aanschuiven");
     // de Stoelen van links naar rechts in dat blok zijn precies de gekleurde
     let volgorde = gedeeld::uitslagindeling::stoelen_van_links_naar_rechts();
     let gekleurd: Vec<usize> = (0..150).filter(|&r| p.stand.stoelkleuren[volgorde[r]] == kleur("#12357a")).collect();
-    assert_eq!((gekleurd[0], *gekleurd.last().unwrap()), (van, tot));
+    assert_eq!(p.stand.camera.standpunt, Partijbeweging::Aanschuiven.doelsleutel(gekleurd[0], *gekleurd.last().unwrap()));
 }
