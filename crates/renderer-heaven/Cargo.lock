@@ -125,7 +125,7 @@ dependencies = [
 [[package]]
 name = "heaven-asset"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven-engine?branch=master#d85f37c23bdf23a14996459dbccab43c8494c2a5"
+source = "git+https://github.com/wimjan123/heaven?branch=master#b12805b128c7777e4ec6bfbe828338163c0ecc3a"
 dependencies = [
  "anyhow",
  "bytemuck",
