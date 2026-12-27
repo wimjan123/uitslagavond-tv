@@ -1758,7 +1758,7 @@ impl Stand {
         if matches!(opdracht,
             Opdracht::LeesInvoer { .. } | Opdracht::ZetZetels { .. } | Opdracht::ZetUitzendmodus { .. }
             | Opdracht::ZetStemwaarde { .. } | Opdracht::ZetKcniUitslag { .. }
-            | Opdracht::VulPartijAan { .. } | Opdracht::VoegPartijToe { .. }
+            | Opdracht::VulPartijAan { .. } | Opdracht::VoegPartijToe { .. } | Opdracht::MaakSet { .. }
         ) {
             self.herbereken_doorrekening(h.volgnummer);
         }
