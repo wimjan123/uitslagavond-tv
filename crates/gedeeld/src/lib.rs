@@ -21,6 +21,7 @@ pub mod kaart;
 pub mod kaartbeeld;
 mod graphic;
 pub mod kamer;
+mod lagen;
 pub mod opbouw;
 pub mod podiumbeeld;
 pub mod persoonskaart;
@@ -55,6 +56,7 @@ pub use graphic::{
 };
 use crate::persoonskaart::{EigenPersoon, Extra};
 use crate::kamer::{Foto, Fractie, Kamer, KamerWeigering, Kamerlid};
+use crate::lagen::{KlareStoelen, LosseLagen, Voorbeeldlagen};
 use crate::presets::Preset;
 use crate::stemmingen::{Lijstpunt, OpgehaaldeUitslag, Stemgedrag, StemmingWeigering, Stemmingen};
 pub use crate::stoelbeeld::{Stoelbeeld, Stoelbron};
@@ -966,60 +968,7 @@ pub struct Herkomst<'a> {
     pub tijd_ms: u64,
 }
 
-/// Wat Toon overneemt. De Graphic heeft al een eigen versie voor Bijwerken.
-#[derive(PartialEq)]
-struct Voorbeeldlagen {
-    graphic: Option<u64>,
-    stoelbeeld: Option<Stoelbeeld>,
-    kleuren: Vec<Kleur>,
-    kaartbeeld: Option<Kaartbeeld>,
-    ar: Option<ar::Arbeeld>,
-    standpunt: Option<String>,
-    overgang: Option<OvergangSoort>,
-    overvloei_ms: u16,
-}
-
 impl Stand {
-    fn voorbeeldlagen(&self) -> Voorbeeldlagen {
-        Voorbeeldlagen {
-            graphic: self.klaar.as_ref().map(|k| k.versie),
-            stoelbeeld: self.klaar_stoelbeeld.clone(),
-            kleuren: self.klaar_stoelkleuren.clone(),
-            kaartbeeld: self.klaar_kaartbeeld.clone(),
-            ar: self.klaar_ar.clone(),
-            standpunt: self.camera.klaar_standpunt.clone(),
-            overgang: self.camera.overgang,
-            overvloei_ms: self.camera.overvloei_ms,
-        }
-    }
-
-    fn losse_lagen_klaar(&self) -> bool {
-        self.klaar_stoelbeeld.is_some() || self.klaar_kaartbeeld.is_some()
-            || self.klaar_ar.is_some() || self.camera.klaar_standpunt.is_some()
-    }
-
-    pub fn heeft_voorbeeld(&self) -> bool {
-        self.klaar.is_some() || self.losse_lagen_klaar()
-    }
-
-    pub fn kan_tonen(&self) -> bool {
-        self.losse_lagen_klaar() || self.graphic_verandert()
-    }
-
-    fn graphic_verandert(&self) -> bool {
-        self.klaar.is_some() && !self.staat_klaar_in_beeld()
-    }
-
-    fn wis_klaar(&mut self) {
-        self.klaar = None;
-        self.klaar_ar = None;
-        self.klaar_kaartbeeld = None;
-        self.klaar_stoelbeeld = None;
-        self.klaar_stoelkleuren.clear();
-        self.camera.klaar_standpunt = None;
-        self.camera.proef = None;
-    }
-
     /// Koppel het lokaal geladen profiel aan een Stand. De Regie behoudt haar bewerkingen
     /// wanneer dezelfde Zaal opnieuw wordt geopend.
     pub fn gebruik_zaalprofiel(&mut self, profiel: std::sync::Arc<zaalprofiel::Zaalprofiel>) {
@@ -1027,10 +976,7 @@ impl Stand {
         if self.zaalprofiel_naam != nieuw {
             self.standpunten.retain(|s| !s.vast);
             self.cameraritten.retain(|r| !r.vast);
-            self.stoelkleuren.clear();
-            self.klaar_stoelkleuren.clear();
-            self.ether_stoelbeeld = None;
-            self.klaar_stoelbeeld = None;
+            self.wis_stoelen();
         }
         self.zaalprofiel_naam = nieuw;
         for standaard in profiel.standpunten.iter().filter(|s| s.letter != camera::BOVEN_HET_PANEEL).rev() {
@@ -1060,12 +1006,12 @@ impl Stand {
 
     /// Voert een Opdracht uit op deze Stand. Bij een weigering blijft de Stand gelijk.
     pub fn voer_uit(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Result<(), Weigering> {
-        let voor = self.voorbeeldlagen();
+        let voor = self.voorbeeldstempel();
         self.pas_opdracht_toe(opdracht, h)?;
         if Self::stopt_ronde(opdracht) {
             self.ronde.loopt = None;
         }
-        if voor != self.voorbeeldlagen() {
+        if voor != self.voorbeeldstempel() {
             self.voorbeeldversie = h.volgnummer;
             self.voorbeeld_door = h.door.into();
         }
@@ -1123,57 +1069,7 @@ impl Stand {
                 if let Some(stoelbeeld) = &self.klaar_stoelbeeld {
                     stoelbeeld.controleer_doorrekening(self)?;
                 }
-                let graphic_verandert = self.graphic_verandert();
-                if !graphic_verandert && !self.losse_lagen_klaar() {
-                    return Err(Weigering::AlInBeeld);
-                }
-                let heeft_stoelen = self.klaar_stoelbeeld.is_some();
-                let heeft_camera = self.camera.klaar_standpunt.is_some();
-                let heeft_kaart = self.klaar_kaartbeeld.is_some();
-                let overgang = self.camera.overgang;
-                let knip = matches!(overgang, Some(OvergangSoort::Knippen | OvergangSoort::Overvloeien));
-                let fade = matches!(overgang, Some(OvergangSoort::Overvloeien));
-                // op dezelfde studiocamera wisselt alleen wat er staat: het beeld gaat dan niet via donker
-                let naar = self.camera.klaar_standpunt.clone().or(self.klaar.as_ref().map(|k| k.standpunt().into_owned()));
-                let blijft = self.wereld_van(&self.camera.standpunt) == kaart::Wereld::Studio
-                    && naar.is_none_or(|l| l == self.camera.standpunt || l == camera::BLIJF);
-                if fade && !blijft {
-                    self.camera.overvloei_sinds = h.volgnummer;
-                    self.camera.overvloei_nu_ms = None;
-                    self.camera.sprong = false;
-                }
-                if graphic_verandert {
-                    let klaar = self.klaar.as_ref().expect("graphic_verandert");
-                    let ether = self.in_beeld(klaar.id, klaar.versie, &klaar.graphic, &klaar.standpunt, h);
-                    self.presets.iter_mut().for_each(|p| p.getoond(&ether));
-                    self.zet_in_ether_met_knip(ether, knip, !heeft_camera, !heeft_stoelen, !heeft_kaart, h);
-                }
-                if let Some(sb) = self.klaar_stoelbeeld.take() {
-                    let kleuren = if !self.klaar_stoelkleuren.is_empty() || matches!(sb.bron, Stoelbron::Uit) {
-                        std::mem::take(&mut self.klaar_stoelkleuren)
-                    } else {
-                        sb.bereken_kleuren(self)?
-                    };
-                    self.stoelkleuren = kleuren;
-                    self.kleurovergang = sb.overgang.unwrap_or_else(|| self.stijl_van_ether().kleurovergang);
-                    self.ether_kleurkracht = sb.kleurkracht;
-                    self.ether_stoelbeeld = if matches!(sb.bron, Stoelbron::Uit) { None } else { Some(sb) };
-                }
-                if let Some(kb) = self.klaar_kaartbeeld.take() {
-                    self.ether_kaartbeeld = Some(kb);
-                }
-                if let Some(letter) = self.camera.klaar_standpunt.take() {
-                    if letter != camera::BLIJF {
-                        self.kies_standpunt(&letter, knip, h);
-                    }
-                }
-                if let Some(ar) = self.klaar_ar.take() {
-                    // een AR-beeld komt in plaats van de Graphic, tenzij die er net bij kwam
-                    if !graphic_verandert {
-                        self.ether = None;
-                    }
-                    self.ether_ar = (ar != ar::Arbeeld::Leeg).then_some(ar);
-                }
+                self.neem_voorbeeld_over(h)?;
             }
             Opdracht::TerugInBeeld { graphic, standpunt } => {
                 if self.ether.is_some() {
@@ -1207,15 +1103,13 @@ impl Stand {
                 ether.versie = klaar.versie;
                 ether.graphic = klaar.graphic.clone();
                 ether.standpunt = klaar.standpunt.clone();
-                if let Some(k) = ether.stoelkleuren_in(&self.zaalprofiel) {
-                    self.stoelkleuren = k;
-                    self.kleurovergang = ether.kleurovergang().bij_bijwerken();
+                let kaartbeeld = ether.kaartbeeld();
+                let letter = klaar.standpunt().into_owned();
+                self.werk_stoelen_bij();
+                if kaartbeeld.is_some() {
+                    self.zet_kaart_live(kaartbeeld);
                 }
-                if let Some(kb) = ether.kaartbeeld() {
-                    self.ether_kaartbeeld = Some(kb);
-                }
-                if ander_standpunt && klaar.standpunt() != camera::BLIJF {
-                    let letter = klaar.standpunt().into_owned();
+                if ander_standpunt && letter != camera::BLIJF {
                     self.kies_standpunt(&letter, false, h);
                 }
             }
@@ -1233,28 +1127,19 @@ impl Stand {
             Opdracht::ZetCoalitieTkContext { id, aan } => self.zet_coalitie_tk_context(*id, *aan, h)?,
             Opdracht::VerversOpenData => return Err(Weigering::GeenOpenData),
             Opdracht::UitBeeld => {
-                let (graphic, ar) = (self.ether.take(), self.ether_ar.take());
-                if graphic.is_none() && ar.is_none() {
+                if !self.uit_beeld() {
                     return Err(Weigering::NietsInBeeld);
                 }
             }
             Opdracht::KleurUit => {
-                if self.stoelkleuren.is_empty() && self.ether_stoelbeeld.is_none() {
+                if !self.kleur_uit() {
                     return Err(Weigering::KleurAlUit);
                 }
-                self.stoelkleuren.clear();
-                self.ether_stoelbeeld = None;
-                self.ether_kleurkracht = None;
-                self.kleurovergang = self.stijl_van_ether().kleurovergang;
             }
             Opdracht::SlaOpbouwOver => {
-                if self.kleurovergang.vorm != sjabloon::Overgangsvorm::Opbouw || self.stoelkleuren.is_empty() {
+                if !self.sla_opbouw_over() {
                     return Err(Weigering::GeenOpbouw);
                 }
-                self.kleurovergang = sjabloon::Kleurovergang {
-                    duur_ms: OPBOUW_OVERSLAAN_MS,
-                    ..sjabloon::Kleurovergang::standaard(sjabloon::Overgangsvorm::Vervagen)
-                };
             }
             Opdracht::KiesStandpunt { letter, knip } => {
                 // "Camera blijft staan" is een keuze voor een Graphic, geen plek om heen te gaan
@@ -1310,8 +1195,7 @@ impl Stand {
             Opdracht::WisStandpunt { letter } => self.wis_standpunt(letter)?,
             Opdracht::ZetStoelkleuren { kleuren } => {
                 self.controleer_stoelkleuren(kleuren)?;
-                self.stoelkleuren = kleuren.clone();
-                self.kleurovergang = self.stijl_van_ether().kleurovergang;
+                self.zet_stoelkleuren_live(kleuren.clone());
             }
             Opdracht::LeesInvoer { bestand, ontvangen, invoer } => {
                 self.cijfers.lees_invoer(bestand, ontvangen, invoer);
@@ -1474,8 +1358,7 @@ impl Stand {
                         p.graphic = self.vul_cijfers_in(&p.graphic, h.tijd_ms)?;
                     }
                 }
-                let stoelkleuren = p.stoelbeeld.as_ref()
-                    .map(|sb| sb.bereken_kleuren(self)).transpose()?;
+                let stoelen = p.stoelbeeld.map(|sb| KlareStoelen::van(sb, self)).transpose()?;
                 self.controleer_standpunt(p.standpunt.as_deref())?;
                 if let Some(ov) = p.overgang {
                     self.camera.overgang = Some(ov);
@@ -1483,14 +1366,12 @@ impl Stand {
                 if let Some(ms) = p.overvloei_ms {
                     self.camera.overvloei_ms = ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS);
                 }
-                self.wis_klaar();
-                self.klaar_stoelbeeld = p.stoelbeeld;
-                self.klaar_stoelkleuren = stoelkleuren.unwrap_or_default();
-                self.klaar_kaartbeeld = p.kaartbeeld;
-                if p.zonder_graphic {
-                    self.camera.klaar_standpunt = p.standpunt;
-                } else {
-                    self.zet_klaar(p.graphic, p.standpunt, h);
+                // het Standpunt hoort bij de Graphic, of is zonder Graphic een eigen laag
+                let (los_standpunt, standpunt) = if p.zonder_graphic { (p.standpunt, None) } else { (None, p.standpunt) };
+                let los = LosseLagen { stoelen, kaartbeeld: p.kaartbeeld, standpunt: los_standpunt, ..Default::default() };
+                self.zet_voorbeeldlagen(Voorbeeldlagen { graphic: None, los });
+                if !p.zonder_graphic {
+                    self.zet_klaar(p.graphic, standpunt, h);
                     self.preset_mut(*nummer)?.klaargezet_als = Some(h.volgnummer);
                 }
             }
@@ -1515,7 +1396,7 @@ impl Stand {
             }
             Opdracht::ZetCameraKlaar { letter } => {
                 self.controleer_standpunt(letter.as_deref())?;
-                self.camera.klaar_standpunt = letter.clone();
+                self.zet_camera_klaar(letter.clone());
                 self.camera.proef = None;
             }
             Opdracht::ZetOvergang { overgang, overvloei_ms } => {
@@ -1524,52 +1405,41 @@ impl Stand {
                     self.camera.overvloei_ms = (*ms).clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS);
                 }
             }
-            Opdracht::ZetStoelbeeldKlaar { stoelbeeld } => match stoelbeeld {
-                Some(sb) => {
-                    let kleuren = sb.bereken_kleuren(self)?;
-                    self.klaar_stoelbeeld = Some(sb.clone());
-                    self.klaar_stoelkleuren = kleuren;
-                }
-                None => {
-                    self.klaar_stoelbeeld = None;
-                    self.klaar_stoelkleuren.clear();
-                }
-            },
+            Opdracht::ZetStoelbeeldKlaar { stoelbeeld } => {
+                let stoelen = stoelbeeld.clone().map(|sb| KlareStoelen::van(sb, self)).transpose()?;
+                self.zet_stoelen_klaar(stoelen);
+            }
             Opdracht::ZetStoelbeeldDirect { stoelbeeld } => {
-                let kleuren = stoelbeeld.bereken_kleuren(self)?;
-                self.stoelkleuren = kleuren;
-                self.kleurovergang = stoelbeeld
-                    .overgang
-                    .unwrap_or_else(|| self.stijl_van_ether().kleurovergang);
-                self.ether_kleurkracht = stoelbeeld.kleurkracht;
-                self.ether_stoelbeeld = if matches!(stoelbeeld.bron, Stoelbron::Uit) {
-                    None
-                } else {
-                    Some(stoelbeeld.clone())
-                };
+                let stoelen = KlareStoelen::van(stoelbeeld.clone(), self)?;
+                self.zet_stoelbeeld_live(stoelen);
             }
             Opdracht::ZetKaartbeeldKlaar { kaartbeeld } => {
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
-                self.klaar_kaartbeeld = kaartbeeld.clone();
+                self.zet_kaart_klaar(kaartbeeld.clone());
             }
             Opdracht::ZetKaartKlaar { standpunt, kaartbeeld } => {
                 if !self.standpunt(standpunt).is_some_and(|s| s.wereld == kaart::Wereld::Kaart) {
                     return Err(Weigering::GeenKaartstandpunt(standpunt.clone()));
                 }
                 self.controleer_kaartbeeld(Some(kaartbeeld))?;
-                self.wis_klaar();
-                self.camera.klaar_standpunt = Some(standpunt.clone());
-                self.klaar_kaartbeeld = Some(kaartbeeld.clone());
+                self.zet_voorbeeldlagen(Voorbeeldlagen {
+                    graphic: None,
+                    los: LosseLagen {
+                        kaartbeeld: Some(kaartbeeld.clone()),
+                        standpunt: Some(standpunt.clone()),
+                        ..Default::default()
+                    },
+                });
             }
             Opdracht::ZetProvincieKlaar { provincie } => {
                 let (letter, balk) = self.provinciebeeld(*provincie, true, h)?;
                 let kaartbeeld = self.kaartbeeld_bij_provincie(provincie.is_some());
                 self.wis_klaar();
-                self.klaar_kaartbeeld = kaartbeeld;
+                self.zet_kaart_klaar(kaartbeeld);
                 if let Some(graphic) = balk {
                     self.zet_klaar(graphic, Some(letter), h);
                 } else {
-                    self.camera.klaar_standpunt = Some(letter);
+                    self.zet_camera_klaar(Some(letter));
                 }
             }
             Opdracht::ZetArKlaar { ar, standpunt } => self.zet_ar_klaar(ar.clone(), standpunt.as_deref())?,
@@ -1586,20 +1456,14 @@ impl Stand {
             Opdracht::ZetStudiobeweging { beweging, tempo } => self.zet_studiobeweging(*beweging, *tempo, h)?,
             Opdracht::ZetKaartbeeldDirect { kaartbeeld } => {
                 self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
-                self.ether_kaartbeeld = kaartbeeld.clone();
+                self.zet_kaart_live(kaartbeeld.clone());
             }
             Opdracht::WisKlaar => self.wis_klaar(),
             Opdracht::AllesUit => {
                 if self.ether_is_leeg() {
                     return Err(Weigering::NietsInBeeld);
                 }
-                self.ether = None;
-                self.stoelkleuren.clear();
-                self.ether_stoelbeeld = None;
-                self.ether_kleurkracht = None;
-                self.ether_kaartbeeld = None;
-                self.ether_ar = None;
-                self.kleurovergang = self.stijl_van_ether().kleurovergang;
+                self.wis_ether();
             }
             Opdracht::BewaarPresetUitgebreid {
                 naam,
@@ -2229,10 +2093,7 @@ impl Stand {
             && zet(&mut e.graphic, gekozen)
         {
             e.versie = h.volgnummer;
-            if let Some(k) = e.stoelkleuren_in(&self.zaalprofiel) {
-                self.stoelkleuren = k;
-                self.kleurovergang = e.kleurovergang().bij_bijwerken();
-            }
+            self.werk_stoelen_bij();
             gedaan = true;
         }
         if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
@@ -2308,10 +2169,7 @@ impl Stand {
         {
             c.kabinet = Some(nieuw);
             e.versie = h.volgnummer;
-            if let Some(k) = e.stoelkleuren_in(&self.zaalprofiel) {
-                self.stoelkleuren = k;
-                self.kleurovergang = e.kleurovergang().bij_bijwerken();
-            }
+            self.werk_stoelen_bij();
         }
         Ok(())
     }
@@ -2379,44 +2237,6 @@ impl Stand {
             stijl: self.stijl.clone(),
             sjabloon: self.sjabloon(&graphic.sjabloon_id()).map(Cow::into_owned),
         }
-    }
-
-    /// Zet een Graphic in de Ether, als wissel: de camera gaat naar haar Standpunt (behalve als
-    /// de camera blijft staan) en de Stoelen krijgen haar kleuren.
-    fn zet_in_ether(&mut self, ether: GraphicInBeeld, h: &Herkomst) {
-        self.zet_in_ether_met_knip(ether, false, true, true, true, h);
-    }
-
-    fn zet_in_ether_met_knip(
-        &mut self,
-        ether: GraphicInBeeld,
-        knip: bool,
-        met_camera: bool,
-        met_stoelen: bool,
-        met_kaart: bool,
-        h: &Herkomst,
-    ) {
-        // een Graphic die de Kaart kleurt (Partij uitgelicht op een Provincie), zoals de Stoelen;
-        // een los klaargezet Kaartbeeld gaat voor
-        if met_kaart && let Some(kb) = ether.kaartbeeld() {
-            self.ether_kaartbeeld = Some(kb);
-        }
-        if met_camera {
-            let letter = ether.standpunt();
-            if letter != camera::BLIJF {
-                self.kies_standpunt(&letter, knip, h);
-            }
-        }
-        if met_stoelen && let Some(k) = ether.stoelkleuren_in(&self.zaalprofiel) {
-            self.stoelkleuren = k;
-            self.kleurovergang = ether.kleurovergang();
-            self.ether_stoelbeeld = None;
-            self.ether_kleurkracht = None;
-        }
-        if let Some(id) = ether.graphic.stemming() {
-            self.stemmingen.in_ether(id, ether.sinds_ms);
-        }
-        self.ether = Some(ether);
     }
 
     fn zet_klaar(&mut self, graphic: Graphic, standpunt: Option<String>, h: &Herkomst) {

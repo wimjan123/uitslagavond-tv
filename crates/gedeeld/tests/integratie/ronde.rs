@@ -4,7 +4,7 @@ use gedeeld::ar::{Arbeeld, Studio};
 use gedeeld::cijfers::Invoer;
 use gedeeld::kaart::{NEDERLAND, provinciesleutel};
 use gedeeld::onderdeel::Onderdeel::{self, PV20, PV25, PV27};
-use gedeeld::{Graphic, Herkomst, Opdracht, Stand, Uitzendmodus, Weigering};
+use gedeeld::{Graphic, Herkomst, Kaartbeeld, Opdracht, Stand, Stoelbeeld, Stoelbron, Uitzendmodus, Weigering};
 
 const CIJFERS: &str = include_str!("../../../../cijfers/repetitie-ps-2027/04-00-volledig/20-stand.json");
 const STEMWAARDEN: &str = include_str!("../../../../cijfers/repetitie-ps-2027/15-stemwaarden.json");
@@ -88,6 +88,36 @@ fn volledig_beeld_houdt_het_rondje_en_zelf_ingrijpen_stopt_het() {
     p.doe(Opdracht::Toon { versie: None }).unwrap();
     assert_eq!((p.live().to_owned(), p.0.ronde.loopt), (op_kaart(PV25), None));
     assert_eq!(p.doe(Opdracht::StapRonde { vooruit: true }), Err(Weigering::GeenRonde));
+}
+
+#[test]
+fn stoelen_of_kaart_direct_kleuren_en_kleur_uit_stoppen_het_rondje() {
+    let los = || Stoelbeeld {
+        bron: Stoelbron::Los { kleuren: vec!["#d4202c".parse().unwrap(); 75] },
+        overgang: None,
+        kleurkracht: None,
+        label: None,
+    };
+    for opdracht in [
+        Opdracht::ZetStoelbeeldDirect { stoelbeeld: los() },
+        Opdracht::ZetKaartbeeldDirect { kaartbeeld: Some(Kaartbeeld::default()) },
+        Opdracht::ZetKaartbeeldDirect { kaartbeeld: None },
+        Opdracht::KleurUit,
+    ] {
+        let mut p = Proef::nieuw();
+        p.doe(Opdracht::ZetStoelbeeldDirect { stoelbeeld: los() }).unwrap();
+        p.doe(Opdracht::StartRonde { op_tafel: false }).unwrap();
+        p.doe(Opdracht::StapRonde { vooruit: true }).unwrap();
+        assert!(p.0.ronde.loopt.is_some(), "het rondje loopt door op zijn eigen stappen");
+        p.doe(opdracht.clone()).unwrap();
+        assert_eq!(p.0.ronde.loopt, None, "{opdracht:?}");
+        assert_eq!(p.live(), op_kaart(PV20), "wat live is, blijft staan");
+    }
+    // een weigering stopt niets
+    let mut p = Proef::nieuw();
+    p.doe(Opdracht::StartRonde { op_tafel: false }).unwrap();
+    assert_eq!(p.doe(Opdracht::KleurUit), Err(Weigering::KleurAlUit));
+    assert!(p.0.ronde.loopt.is_some());
 }
 
 #[test]

@@ -17,6 +17,7 @@ use crate::camera::{CameraOvergang, Camerastand, NaAankomst, OvergangSoort, Stan
 use crate::cijfers::Partij;
 use crate::kaart::Wereld;
 use crate::kaartbeeld::{Kaartbeeld, Kaartmodus};
+use crate::lagen::{LosseLagen, Voorbeeldlagen};
 use crate::onderdeel::Onderdeel;
 use crate::{Herkomst, Stand, Uitzendmodus, Weigering};
 
@@ -389,14 +390,13 @@ impl Stand {
         self.ververs_studiostandpunten();
         let weg = |s: &Stand, l: &str| (l.starts_with("studio-") || camera_van_sleutel(l).is_some()) && s.standpunt(l).is_none();
         if self.camera.klaar_standpunt.as_deref().is_some_and(|l| weg(self, l)) {
-            self.camera.klaar_standpunt = None;
+            self.zet_camera_klaar(None);
         }
         if weg(self, &self.camera.standpunt) {
             self.camera.standpunt = crate::kaart::NEDERLAND.into();
         }
         if self.studio.is_none() {
-            self.klaar_ar = None;
-            self.ether_ar = None;
+            self.wis_ar();
         }
     }
 
@@ -424,9 +424,10 @@ impl Stand {
                 .find(|l| in_studio(l))
                 .map_or_else(|| studiosleutel(studio.standen[0].nummer), str::to_owned),
         };
-        self.wis_klaar();
-        self.klaar_ar = Some(ar);
-        self.camera.klaar_standpunt = Some(letter);
+        self.zet_voorbeeldlagen(Voorbeeldlagen {
+            graphic: None,
+            los: LosseLagen { ar: Some(ar), standpunt: Some(letter), ..Default::default() },
+        });
         Ok(())
     }
 
