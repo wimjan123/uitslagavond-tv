@@ -1,7 +1,7 @@
 //! De Sjablonen Winst en verlies en Partij uitgelicht, via de Stand (#50).
 
 use gedeeld::cijfers::Invoer;
-use gedeeld::sjabloon::{GRIJS, Inhoud, Zeteldeel, vast_sjabloon};
+use gedeeld::sjabloon::{GRIJS, Inhoud, Zeteldeel};
 use gedeeld::uitslagindeling::{Uitslagvolgorde, zaal_voor_set};
 use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Stand, Weigering};
 
@@ -66,11 +66,7 @@ impl Proef {
 
     /// De Blokken van de Graphic in de Ether, zoals de Renderer ze invult.
     fn ether(&self) -> Vec<Inhoud> {
-        let g = &self.stand.ether.as_ref().expect("in de Ether").graphic;
-        let invulling = g.invulling();
-        let sjabloon = vast_sjabloon(&invulling.sjabloon).expect("vast Sjabloon");
-        let cijfers = g.cijfers().expect("de Graphic houdt haar cijfers vast");
-        sjabloon.vul_in_voor(&invulling, &cijfers, &self.stand.stijl, &self.stand.zaalprofiel).into_iter().map(|b| b.inhoud).collect()
+        self.stand.blokken_in_beeld(false, &self.stand.zaalprofiel).into_iter().map(|b| b.inhoud).collect()
     }
 }
 
