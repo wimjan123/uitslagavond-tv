@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { setsIn } from "../cijfers/onderdelen";
 import { AlertTriangle, Check, Save, Send, Sparkles } from "lucide-react";
 import { meerderheidSlaatOm } from "../coalitie/coalitie";
+import { useBouwer } from "../coalitie/useBouwer";
 import { TK_MEERDERHEID, TK_ZETELS } from "../coalitie/meerderheid";
 import { BOVEN_HET_PANEEL, passendeCameraKeuzes } from "../regie/camerarit";
 import { useRegie } from "../regie/regie";
@@ -16,6 +17,7 @@ const BIJ = "coalitie";
 export function CoalitieWerkruimte() {
   const regie = useRegie();
   const stand = regie.stand?.stand;
+  const keuze = useBouwer(BIJ, true);
   const [setId, setSetId] = useState<string>("");
   const [vorm, setVorm] = useState<"Coalitie" | "Coalitiebalk">("Coalitie");
   const [cameraBlijft, setCameraBlijft] = useState<boolean>(false);
@@ -24,14 +26,7 @@ export function CoalitieWerkruimte() {
   const sets = stand ? setsIn(stand.cijfers, "TweedeKamer") : [];
   const gekozenSet = sets.find((s) => s.id === setId) ?? sets[0];
 
-  const gekozen = useMemo(() => {
-    const g = stand?.klaar?.graphic;
-    if (g && (g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk")) return g.partijen;
-    return [] as string[];
-  }, [stand?.klaar]);
-
-  const [lokaal, setLokaal] = useState<string[]>([]);
-  const partijen = lokaal.length > 0 ? lokaal : gekozen;
+  const bouwer = keuze.toon(gekozenSet?.id);
 
   const cameraProfiel = vorm === "Coalitie" ? "CoalitieZaal" : "BovenPaneel";
   const passendeOpties = useMemo(() => {
@@ -42,20 +37,11 @@ export function CoalitieWerkruimte() {
   const geldigeCamera = passendeOpties.some((o) => o.letter === cameraKeuze) ? cameraKeuze : standaardCamera;
   const effectiefStandpunt = cameraBlijft ? "blijf" : geldigeCamera;
 
-  if (!stand) return null;
+  if (!stand || !bouwer) return null;
 
-  const totaal = partijen.reduce((s, k) => s + (gekozenSet?.zetels[k] ?? 0), 0);
+  const { partijen, zetels, volgorde, totaal } = bouwer;
   const meerderheid = totaal >= TK_MEERDERHEID;
   const omslag = meerderheidSlaatOm(stand);
-
-  function wissel(sleutel: string) {
-    const nieuw = partijen.includes(sleutel) ? partijen.filter((p) => p !== sleutel) : [...partijen, sleutel];
-    setLokaal(nieuw);
-    // Als er al een Coalitie klaarstaat, werkt ZetCoalitie direct bij
-    if (stand?.klaar && (stand.klaar.graphic.sjabloon === "Coalitie" || stand.klaar.graphic.sjabloon === "Coalitiebalk")) {
-      void regie.stuur({ soort: "ZetCoalitie", partijen: nieuw }, BIJ);
-    }
-  }
 
   function maakGraphic(): Graphic | null {
     if (!gekozenSet || partijen.length === 0) return null;
@@ -194,7 +180,7 @@ export function CoalitieWerkruimte() {
             )}
           </div>
           {partijen.length > 0 && (
-            <button type="button" className="btn sm ghost" onClick={() => setLokaal([])}>
+            <button type="button" className="btn sm ghost" onClick={keuze.wis}>
               Wis selectie
             </button>
           )}
@@ -204,7 +190,7 @@ export function CoalitieWerkruimte() {
         <div style={{ position: "relative", height: 18, borderRadius: 4, background: "var(--bg-input)", overflow: "hidden", display: "flex" }}>
           {partijen.map((sleutel) => {
             const p = stand.cijfers.partijen.find((x) => x.sleutel === sleutel);
-            const z = gekozenSet?.zetels[sleutel] ?? 0;
+            const z = zetels[sleutel] ?? 0;
             if (!p || z <= 0) return null;
             const schaal = Math.max(TK_ZETELS, totaal);
             return (
@@ -221,31 +207,28 @@ export function CoalitieWerkruimte() {
 
       {/* Partijtegels */}
       <div className="partij-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
-        {stand.cijfers.partijen
-          .filter((p) => (gekozenSet?.zetels[p.sleutel] ?? 0) > 0)
-          .sort((a, b) => (gekozenSet?.zetels[b.sleutel] ?? 0) - (gekozenSet?.zetels[a.sleutel] ?? 0))
-          .map((p) => {
-            const z = gekozenSet?.zetels[p.sleutel] ?? 0;
-            const aan = partijen.includes(p.sleutel);
-            return (
-              <button
-                key={p.sleutel}
-                type="button"
-                className={`partij-btn${aan ? " active" : ""}`}
-                style={{ justifyContent: "space-between", padding: "9px 10px" }}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => wissel(p.sleutel)}
-              >
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                  <span className="partij-swatch" style={{ background: p.kleur, width: 12, height: 12 }} />
-                  <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {p.kort || p.naam}
-                  </span>
+        {volgorde.map((p) => {
+          const z = zetels[p.sleutel];
+          const aan = partijen.includes(p.sleutel);
+          return (
+            <button
+              key={p.sleutel}
+              type="button"
+              className={`partij-btn${aan ? " active" : ""}`}
+              style={{ justifyContent: "space-between", padding: "9px 10px" }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => keuze.tik(p.sleutel)}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                <span className="partij-swatch" style={{ background: p.kleur, width: 12, height: 12 }} />
+                <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {p.kort || p.naam}
                 </span>
-                <span className="mono" style={{ fontWeight: 700, fontSize: 13 }}>{z}</span>
-              </button>
-            );
-          })}
+              </span>
+              <span className="mono" style={{ fontWeight: 700, fontSize: 13 }}>{z}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

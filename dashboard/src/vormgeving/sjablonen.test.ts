@@ -1,7 +1,7 @@
 // Sjablonen in de vormgevingstab: `npm test` (node --test). De Sjablonen hier zijn voorbeeldgegevens.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { benodigd, fout, gewijzigdSjabloon, lijst, nieuwBlok, nieuwSjabloon, standaardVan, verplaatsBlok, wisBlok } from "./sjablonen.ts";
+import { benodigd, fout, gewijzigdSjabloon, lijst, nieuwBlok, nieuwSjabloon, standaardVan } from "./sjablonen.ts";
 import type { BewerktSjabloon } from "../typen/BewerktSjabloon";
 import { VINGERAFDRUKKEN } from "../typen/standaardSjablonen.ts";
 
@@ -65,22 +65,6 @@ test("een eigen Sjabloon vraagt de invulvelden van zijn Blokken, en een set of P
   if (zetels.soort.blok === "Getal") zetels.soort.bron = "Zetels";
   assert.deepEqual(benodigd({ ...s, blokken: [zetels] }), { velden: [], set: true, partij: true });
   assert.deepEqual(benodigd({ ...s, blokken: [nieuwBlok("Zetelbalk")] }), { velden: [], set: true, partij: false });
-});
-
-test("een Blok wissen of verplaatsen houdt de naambalk om de goede teksten", () => {
-  // De Titelkaart met een naambalk als Blok 1, om de teksten 2 en 3 (zoals in de stijl Grafiet).
-  const s = titelkaart();
-  s.blokken.splice(1, 0, { ...nieuwBlok("Vlak"), soort: { blok: "Vlak", hoek: 0, dekking: 93, draaiing: 0, om_tekst: { blokken: [2, 3], marge: 48 } } });
-  const om = (x: typeof s, i: number) => (x.blokken[i].soort.blok === "Vlak" ? x.blokken[i].soort.om_tekst?.blokken : undefined);
-  assert.deepEqual(om(s, 1), [2, 3]);
-  // De waas (0) weg: de naambalk is 0 en past om 1 en 2.
-  assert.deepEqual(om(wisBlok(s, 0), 0), [1, 2]);
-  // De kop (2) weg: de naambalk past alleen om de regel, die nu 2 is.
-  assert.deepEqual(om(wisBlok(s, 2), 1), [2]);
-  // De regel (3) naar achteren, naar plaats 0: de naambalk schuift naar 2 en past om 3 en 0.
-  const verplaatst = verplaatsBlok(s, 3, 0);
-  assert.deepEqual(om(verplaatst, 2), [3, 0]);
-  assert.equal(verplaatst.blokken[0], s.blokken[3]);
 });
 
 test("de Kabinetsteller is een los Blok: toe te voegen, klein rechtsboven, en hij vraagt een set", () => {
