@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use gedeeld::Stand;
 use gedeeld::camera::{
-    CameraOvergang, Camerabeeld, Camerakeuze, Camerapunt, Camerastand, Coalitiebeweging,
-    NaAankomst, OvergangSoort, BLIJF, Paneelbeweging, Partijbeweging, SCHUIVEN_S, Standpunt,
-    Stoelbeweging, TIKKEN_PER_SECONDE, Zaalbeweging, aanschuif_overgang,
+    CameraOvergang, Camerabeeld, Camerakeuze, Camerapunt, Camerastand, NaAankomst, OvergangSoort, BLIJF,
+    SCHUIVEN_S, Standpunt, TIKKEN_PER_SECONDE,
 };
+use gedeeld::cameradoel::Bestemming;
 use gedeeld::camerarit::{Camerarit, OPNAME_MAX_S, RitBegin, Ritbaan, als_opnamepunt};
 use gedeeld::kaart::{self, Wereld};
 use gedeeld::onderdeel::Onderdeel;
@@ -402,9 +402,6 @@ pub struct Beweging {
     naar: Camerastand,
     route: Route,
     tikken: u64,
-    /// Als > 0 start de rit meteen op `begin` en mengt de camera over zoveel tikken zacht vanaf
-    /// `van` in de ritbaan in (zoals bij `Zaalbeweging::Opbouw`, synchroon met de 3D-Opbouw).
-    inmengen_tikken: u64,
     overgang: CameraOvergang,
     na_aankomst: NaAankomst,
     /// Na de overgang rijdt de camera deze Camerarit, zonder pauze.
@@ -426,7 +423,6 @@ impl Beweging {
                 punten: [stand.positie; 4],
             },
             tikken: 0,
-            inmengen_tikken: 0,
             overgang: CameraOvergang::default(),
             na_aankomst,
             rit: None,
@@ -442,7 +438,6 @@ impl Beweging {
             naar,
             route: Route::boog(van.positie, naar.positie, ruimte),
             tikken: (overgang.duur() * TIKKEN_PER_SECONDE as f32).round() as u64,
-            inmengen_tikken: 0,
             overgang,
             na_aankomst: NaAankomst::Stil,
             rit: None,
@@ -475,20 +470,6 @@ impl Beweging {
         }
         if let Some(i) = self.ritplek(tik) {
             let mut s = self.rit.as_ref().expect("ritplek vraagt een rit").standen[i];
-            if self.inmengen_tikken > 0 && verstreken < self.inmengen_tikken {
-                let f = gedeeld::camera::zachte_voortgang(
-                    verstreken as f32 / self.inmengen_tikken as f32,
-                    1.0,
-                    1.0,
-                );
-                let hoek = |a: f32, b: f32| a + kortste_hoek(b - a) * f;
-                s = Camerastand {
-                    positie: [0, 1, 2].map(|k| self.van.positie[k] + (s.positie[k] - self.van.positie[k]) * f),
-                    draai: hoek(self.van.draai, s.draai),
-                    helling: hoek(self.van.helling, s.helling),
-                    beeldhoek: self.van.beeldhoek + (s.beeldhoek - self.van.beeldhoek) * f,
-                };
-            }
             s.positie = self.klem(s.positie, ruimte);
             return s;
         }
@@ -558,138 +539,19 @@ enum Doel {
     Baan {
         sleutel: String,
         baan: Ritbaan,
-        /// Start meteen op `t = 0` met vloeiend inmengen vanaf de vorige stand (synchroon met
-        /// 3D-effecten zoals de Opbouw).
+        /// Begint bij Toon meteen op het eerste beeld, gelijk met de Opbouw van de Stoelen.
         direct: bool,
     },
 }
 
-/// Het aantal zetels van de gekozen coalitie voor deze rol (Voorbeeld of Ether), of 76 bij gebrek.
-fn coalitie_zetels(stand: &Stand, voorbeeld: bool) -> u16 {
-    let g = if voorbeeld {
-        stand.klaar.as_ref().map(|k| &k.graphic).or_else(|| stand.ether.as_ref().map(|e| &e.graphic))
-    } else {
-        stand.ether.as_ref().map(|e| &e.graphic).or_else(|| stand.klaar.as_ref().map(|k| &k.graphic))
-    };
-    if let Some(gedeeld::Graphic::Coalitie { partijen, cijfers: Some(c), .. }) = g {
-        let drempel = stand.zaalprofiel.meerderheid;
-        let telling = match &c.coalitiecontext {
-            Some(context) => context.telling(&c.set, partijen, drempel),
-            None => gedeeld::coalitie::Telling::van_voor(&c.set, partijen, drempel),
-        };
-        return telling.zetels as u16;
-    }
-    stand.zaalprofiel.meerderheid as u16
-}
-
-/// De stoelkleuren en de duur per Opbouw-stap in seconden voor `Zaalbeweging::Opbouw`.
-fn opbouw_gegevens(stand: &Stand, voorbeeld: bool) -> (Vec<gedeeld::Kleur>, f32, gedeeld::sjabloon::Opbouwwijze) {
-    let (kleuren, overgang, snelheid) = if voorbeeld {
-        let k = stand
-            .klaar
-            .as_ref()
-            .and_then(|k| k.graphic.stoelkleuren_voor(&stand.zaalprofiel))
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| stand.stoelkleuren.clone());
-        let ov = stand
-            .klaar
-            .as_ref()
-            .and_then(|k| stand.sjabloon(&k.graphic.sjabloon_id()))
-            .and_then(|s| s.kleurovergang)
-            .unwrap_or_else(|| gedeeld::sjabloon::Kleurovergang::standaard(gedeeld::sjabloon::Overgangsvorm::Opbouw));
-        (k, ov, stand.stijl.snelheid)
-    } else {
-        let k = if !stand.stoelkleuren.is_empty() {
-            stand.stoelkleuren.clone()
-        } else {
-            stand
-                .ether
-                .as_ref()
-                .and_then(|e| e.stoelkleuren_in(&stand.zaalprofiel))
-                .unwrap_or_default()
-        };
-        let ov = if stand.kleurovergang.vorm == gedeeld::sjabloon::Overgangsvorm::Opbouw {
-            stand.kleurovergang
-        } else {
-            gedeeld::sjabloon::Kleurovergang::standaard(gedeeld::sjabloon::Overgangsvorm::Opbouw)
-        };
-        (k, ov, stand.stijl_van_ether().snelheid)
-    };
-    let per_stap = f32::from(overgang.duur_ms) / 1000.0 * 100.0 / f32::from(snelheid.max(10));
-    (kleuren, per_stap, overgang.opbouw)
-}
-
 impl Doel {
-    /// Het Standpunt of de Camerarit met deze sleutel, of een gerichte beweging naar een Stoel,
-    /// Partijblok, Zetelverdeling, Coalitie of boven het paneel.
+    /// Het Doel met deze sleutel ([`Stand::cameradoel`]), of `None` als de camera nergens heen kan.
     fn van_voor(stand: &Stand, letter: &str, voorbeeld: bool) -> Option<Doel> {
-        stand
-            .standpunt(letter)
-            .map(|s| Doel::Standpunt(s.clone()))
-            .or_else(|| stand.camerarit_met_opname(letter).map(Doel::Rit))
-            .or_else(|| {
-                let (beweging, stoel) = Stoelbeweging::uit_doelsleutel(letter)?;
-                if beweging.is_rit() {
-                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(stoel, &stand.zaalprofiel)?, direct: false })
-                } else {
-                    Some(Doel::Standpunt(Standpunt {
-                        letter: letter.into(),
-                        naam: format!("Stoel {}-{}-{}", stoel.vak, stoel.rij, stoel.nummer),
-                        vast: true,
-                        toets: None,
-                        stand: beweging.stand_op_in(stoel, 1.0, &stand.zaalprofiel)?,
-                        overgang: CameraOvergang::default(),
-                        na_aankomst: NaAankomst::Stil,
-                        wereld: Wereld::Zaal,
-                        provincie: None,
-                    }))
-                }
-            })
-            .or_else(|| {
-                let (beweging, van, tot) = Partijbeweging::uit_doelsleutel(letter)?;
-                if beweging.is_rit() {
-                    Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(van, tot, &stand.zaalprofiel)?, direct: false })
-                } else {
-                    let overgang = match beweging {
-                        Partijbeweging::Aanschuiven => aanschuif_overgang(),
-                        _ => CameraOvergang::default(),
-                    };
-                    Some(Doel::Standpunt(Standpunt {
-                        letter: letter.into(),
-                        naam: beweging.naam().into(),
-                        vast: true,
-                        toets: None,
-                        stand: beweging.stand_op_in(van, tot, 1.0, &stand.zaalprofiel)?,
-                        overgang,
-                        na_aankomst: NaAankomst::Stil,
-                        wereld: Wereld::Zaal,
-                        provincie: None,
-                    }))
-                }
-            })
-            .or_else(|| {
-                let beweging = Zaalbeweging::uit_sleutel(letter)?;
-                let (baan, direct) = match beweging {
-                    Zaalbeweging::Opbouw => {
-                        let (kleuren, per_stap, wijze) = opbouw_gegevens(stand, voorbeeld);
-                        (Zaalbeweging::baan_voor_opbouw(&kleuren, per_stap, wijze, &stand.zaalprofiel, stand.uitzendmodus), true)
-                    }
-                    _ => (beweging.baan_in(&stand.zaalprofiel), false),
-                };
-                Some(Doel::Baan { sleutel: letter.into(), baan, direct })
-            })
-            .or_else(|| {
-                let beweging = Coalitiebeweging::uit_sleutel(letter)?;
-                let zetels = coalitie_zetels(stand, voorbeeld);
-                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(zetels, &stand.zaalprofiel), direct: false })
-            })
-            .or_else(|| {
-                let beweging = Paneelbeweging::uit_sleutel(letter)?;
-                Some(Doel::Baan { sleutel: letter.into(), baan: beweging.baan_in(&stand.zaalprofiel), direct: false })
-            })
-            .or_else(|| {
-                stand.zaalprofiel.standpunt(letter).cloned().map(Doel::Standpunt)
-            })
+        Some(match stand.cameradoel(letter)?.bestemming(voorbeeld)? {
+            Bestemming::Standpunt(s) => Doel::Standpunt(s),
+            Bestemming::Rit(r) => Doel::Rit(r),
+            Bestemming::Baan { baan, direct } => Doel::Baan { sleutel: letter.into(), baan, direct },
+        })
     }
 
     fn van(stand: &Stand, letter: &str) -> Option<Doel> {
@@ -1203,7 +1065,7 @@ fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 mod tests {
     use super::*;
     use gedeeld::ar::{Arbeeld, Studiobeweging};
-    use gedeeld::camera::{aanschuif_stand, shot_op_stoel};
+    use gedeeld::camera::{Coalitiebeweging, Paneelbeweging, Partijbeweging, Stoelbeweging, Zaalbeweging, shot_op_stoel};
     use gedeeld::zaalkaart::{HANGLAMPEN, STOELPLEKKEN};
     use gedeeld::{Graphic, Herkomst, Opdracht};
 
@@ -2125,7 +1987,7 @@ mod tests {
         let volgorde = gedeeld::uitslagindeling::stoelen_van_links_naar_rechts();
         for van in 0..150 {
             for tot in van..150 {
-                let s = aanschuif_stand(van, tot).unwrap();
+                let s = Partijbeweging::Aanschuiven.stand_op_in(van, tot, 1.0, &STANDAARD).unwrap();
                 assert!(r.bevat(s.positie, 0.1), "{van}-{tot}: {:?} buiten de ruimte", s.positie);
                 // het midden van het blok staat in beeld
                 let n = (tot - van + 1) as f32;
@@ -2142,11 +2004,11 @@ mod tests {
     fn aanschuiven_duurt_acht_seconden() {
         let mut stand = Stand::default();
         let mut v = 0;
-        let sleutel = gedeeld::camera::aanschuifsleutel(40, 65);
+        let sleutel = Partijbeweging::Aanschuiven.doelsleutel(40, 65);
         let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
         doe(&mut stand, &mut v, kies(&sleutel, false));
         regie.volg(&stand, 0);
-        let doel = aanschuif_stand(40, 65).unwrap();
+        let doel = Partijbeweging::Aanschuiven.stand_op_in(40, 65, 1.0, &STANDAARD).unwrap();
         assert!(len(sub(regie.beeld(4 * T).ether.stand.positie, doel.positie)) > 0.1, "na 4 s nog onderweg");
         assert!(len(sub(regie.beeld(8 * T + 2).ether.stand.positie, doel.positie)) < 1e-3, "na 8 s aangekomen");
     }
@@ -2178,7 +2040,7 @@ mod tests {
                 let stappen = if b.is_rit() { 20 } else { 1 };
                 for stap in 0..=stappen {
                     let t = stap as f32 / stappen as f32;
-                    let s = b.stand_op(van, tot, t).unwrap();
+                    let s = b.stand_op_in(van, tot, t, &STANDAARD).unwrap();
                     assert!(
                         r.bevat(s.positie, 0.05),
                         "{b:?} {van}-{tot} t={t:.2}: {:?} buiten de ruimte",
@@ -2205,8 +2067,8 @@ mod tests {
                     }
                 }
                 if b.is_rit() {
-                    let begin = b.stand_op(van, tot, 0.0).unwrap();
-                    let eind = b.stand_op(van, tot, 1.0).unwrap();
+                    let begin = b.stand_op_in(van, tot, 0.0, &STANDAARD).unwrap();
+                    let eind = b.stand_op_in(van, tot, 1.0, &STANDAARD).unwrap();
                     let bewogen = len(sub(eind.positie, begin.positie)) > 0.25
                         || (eind.beeldhoek - begin.beeldhoek).abs() > 0.05;
                     assert!(bewogen, "{b:?} {van}-{tot} beweegt niet zichtbaar");
@@ -2226,7 +2088,7 @@ mod tests {
                 let p = STOELPLEKKEN[i];
                 for stap in 0..=stappen {
                     let t = stap as f32 / stappen as f32;
-                    let s = b.stand_op(stoel, t).unwrap();
+                    let s = b.stand_op_in(stoel, t, &STANDAARD).unwrap();
                     assert!(
                         r.bevat(s.positie, 0.05),
                         "{b:?} {stoel:?} t={t:.2}: {:?} buiten de ruimte",
@@ -2250,8 +2112,8 @@ mod tests {
                     assert!(voor > 0.0, "{b:?} {stoel:?} t={t:.2}: camera achter de Stoel");
                 }
                 if b.is_rit() {
-                    let begin = b.stand_op(stoel, 0.0).unwrap();
-                    let eind = b.stand_op(stoel, 1.0).unwrap();
+                    let begin = b.stand_op_in(stoel, 0.0, &STANDAARD).unwrap();
+                    let eind = b.stand_op_in(stoel, 1.0, &STANDAARD).unwrap();
                     let bewogen = len(sub(eind.positie, begin.positie)) > 0.4
                         || (eind.beeldhoek - begin.beeldhoek).abs() > 0.05;
                     assert!(bewogen, "{b:?} {stoel:?} beweegt niet zichtbaar");
@@ -2269,8 +2131,8 @@ mod tests {
         let sleutel = Partijbeweging::Boog.doelsleutel(40, 65);
         doe(&mut stand, &mut v, kies(&sleutel, false));
         regie.volg(&stand, 0);
-        let begin = Partijbeweging::Boog.stand_op(40, 65, 0.0).unwrap();
-        let eind = Partijbeweging::Boog.stand_op(40, 65, 1.0).unwrap();
+        let begin = Partijbeweging::Boog.stand_op_in(40, 65, 0.0, &STANDAARD).unwrap();
+        let eind = Partijbeweging::Boog.stand_op_in(40, 65, 1.0, &STANDAARD).unwrap();
         // na 2 s overgang op het beginpunt, na 2 + 12 s op het eindpunt
         assert!(len(sub(regie.beeld(2 * T).ether.stand.positie, begin.positie)) < 1e-2);
         assert!(len(sub(regie.beeld(14 * T + 2).ether.stand.positie, eind.positie)) < 1e-2);
@@ -2280,8 +2142,8 @@ mod tests {
         let stoel_sleutel = Stoelbeweging::Langs.doelsleutel(stoel);
         doe(&mut stand, &mut v, kies(&stoel_sleutel, true));
         regie.volg(&stand, 20 * T);
-        let s_begin = Stoelbeweging::Langs.stand_op(stoel, 0.0).unwrap();
-        let s_eind = Stoelbeweging::Langs.stand_op(stoel, 1.0).unwrap();
+        let s_begin = Stoelbeweging::Langs.stand_op_in(stoel, 0.0, &STANDAARD).unwrap();
+        let s_eind = Stoelbeweging::Langs.stand_op_in(stoel, 1.0, &STANDAARD).unwrap();
         assert!(len(sub(regie.beeld(20 * T).ether.stand.positie, s_begin.positie)) < 1e-2);
         assert!(len(sub(regie.beeld(30 * T + 2).ether.stand.positie, s_eind.positie)) < 1e-2);
     }
@@ -2308,7 +2170,7 @@ mod tests {
                     }
                     Zaalbeweging::baan_voor_opbouw(&kl, 1.5, Default::default(), &STANDAARD, gedeeld::Uitzendmodus::TweedeKamer)
                 }
-                _ => b.baan(),
+                _ => b.baan_in(&STANDAARD),
             };
             for (i, &s) in baan.standen.iter().enumerate().step_by(20) {
                 assert!(r.bevat(s.positie, 0.05), "{b:?} tik {i}: {:?} buiten ruimte", s.positie);
@@ -2323,7 +2185,7 @@ mod tests {
         }
         for b in Coalitiebeweging::ALLE {
             for zetels in [30u16, 76, 105] {
-                let baan = b.baan(zetels);
+                let baan = b.baan_in(zetels, &STANDAARD);
                 for (i, &s) in baan.standen.iter().enumerate().step_by(20) {
                     assert!(r.bevat(s.positie, 0.05), "{b:?} ({zetels}) tik {i}: {:?} buiten ruimte", s.positie);
                 }
@@ -2332,7 +2194,7 @@ mod tests {
             }
         }
         for b in Paneelbeweging::ALLE {
-            let baan = b.baan();
+            let baan = b.baan_in(&STANDAARD);
             for (i, &s) in baan.standen.iter().enumerate().step_by(20) {
                 assert!(r.bevat(s.positie, 0.05), "{b:?} tik {i}: {:?} buiten ruimte", s.positie);
                 assert_eq!(in_beeld_aantal(s), 150, "{b:?} tik {i}: niet alle 150 Stoelen in beeld");
@@ -2821,5 +2683,88 @@ mod tests {
         assert!((regie.beeld(40 * T).ether.stand.beeldhoek - hier.beeldhoek).abs() < 1e-6);
         assert!(regie.beeld(120 * T).ether.stand.beeldhoek > vast.beeldhoek);
         assert_eq!(regie.beeld(120 * T).ether.snede, snede, "geen knip");
+    }
+
+    /// Wat de Stand over een camerasleutel zegt, is wat de camera doet. Anders blijft hij stil staan.
+    #[test]
+    fn het_voorbeeld_begint_voor_elke_sleutel_waar_de_stand_zegt() {
+        let toets = |stand: Stand, mut v: u64, r: Ruimte, sleutels: &[&str]| {
+            for sleutel in sleutels {
+                let mut stand = stand.clone();
+                let mut regie = Cameraregie::nieuw(&stand, 0, r.clone());
+                doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some((*sleutel).into()) });
+                regie.volg(&stand, 1);
+                let begin = stand.camerastand_van(sleutel).unwrap();
+                let b = regie.beeld(1).voorbeeld;
+                assert!(ongeveer(b.stand, begin), "{sleutel}: {:?} in plaats van {begin:?}", b.stand);
+                assert_eq!((b.wereld, b.provincie), stand.wereld_en_provincie_van(sleutel), "{sleutel}");
+            }
+        };
+        let families = [
+            "A", "G", "E1", "Q", "boven-het-paneel", "aanschuiven-10-20", "partij-vast-10-20", "partij-boog-10-20", "partij-langs-10-20",
+            "zaal-opbouw", "zaal-veeg", "coalitie-grens", "coalitie-langs", "paneel-zweef", "paneel-indalen",
+        ];
+        let plek = Some(Camerastand::uit_graden([1.0, 2.5, -4.0], 10.0, -8.0, 50.0));
+        let (mut stand, mut v) = (Stand::default(), 0);
+        doe(&mut stand, &mut v, Opdracht::BewaarStandpunt { naam: "Close-up".into(), stand: plek });
+        toets(stand.clone(), v, ruimte(), &families);
+        toets(stand, v, ruimte(), &["stoel-2-3-1", "stoel-langs-2-3-1", "stoel-indalen-2-3-1"]);
+        let (mut stand, mut v, regie) = ps();
+        doe(&mut stand, &mut v, Opdracht::BewaarStandpunt { naam: "Close-up".into(), stand: plek });
+        toets(stand, v, regie.ruimte, &[&families[..], &["kaart-NL", "kaart-PV26"]].concat());
+    }
+
+    /// Een Coalitiebeweging hangt af van de Zetels van de coalitie: van wat klaarstaat in het
+    /// Voorbeeld, en van wat live is in de Ether.
+    #[test]
+    fn een_coalitiebeweging_begint_overal_bij_de_zetels_van_haar_eigen_coalitie() {
+        let (mut stand, mut v) = (Stand::default(), 0);
+        let invoer = gedeeld::cijfers::Invoer::uit_json(
+            r##"{
+                "partijen": [
+                    { "sleutel": "rood", "naam": "Rood", "kort": "ROOD", "kleur": "#d4202c" },
+                    { "sleutel": "blauw", "naam": "Blauw", "kort": "BLAUW", "kleur": "#1e64c8" }
+                ],
+                "sets": [{ "id": "s1", "soort": "exitpoll", "label": "Exitpoll", "zetels": { "rood": 30, "blauw": 120 } }]
+            }"##,
+        );
+        doe(&mut stand, &mut v, Opdracht::LeesInvoer { bestand: "p.json".into(), ontvangen: "nu".into(), invoer });
+        let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
+        let zet_klaar = |stand: &mut Stand, v: &mut u64, partij: &str, sleutel: &str| {
+            let graphic = Graphic::Coalitie { zonder_tk_context: false, set: "s1".into(), partijen: vec![partij.into()], cijfers: None };
+            doe(stand, v, Opdracht::ZetKlaar { graphic, standpunt: Some(sleutel.into()) });
+        };
+        zet_klaar(&mut stand, &mut v, "rood", "coalitie-grens");
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        zet_klaar(&mut stand, &mut v, "blauw", "coalitie-langs");
+        regie.volg(&stand, 0);
+        let b = regie.beeld(100 * T);
+        let begin = |b: Coalitiebeweging, zetels| b.stand_op_in(zetels, 0.0, &STANDAARD);
+        assert!(ongeveer(b.voorbeeld.stand, begin(Coalitiebeweging::Langs, 120)), "Voorbeeld");
+        assert!(ongeveer(stand.camerastand_van("coalitie-langs").unwrap(), begin(Coalitiebeweging::Langs, 120)), "klaar");
+        assert!(ongeveer(stand.camerastand_van("coalitie-grens").unwrap(), begin(Coalitiebeweging::Grens, 30)), "live");
+        assert_ne!(begin(Coalitiebeweging::Grens, 30), begin(Coalitiebeweging::Grens, 76), "anders toetst dit niets");
+    }
+
+    #[test]
+    fn een_klaargezette_beweging_naar_een_partij_rijdt_na_take_ook_echt() {
+        let (mut stand, mut v) = (Stand::default(), 0);
+        let invoer = gedeeld::cijfers::Invoer::uit_json(
+            r##"{
+                "partijen": [{ "sleutel": "rood", "naam": "Rood", "kort": "ROOD", "kleur": "#d4202c" }],
+                "sets": [{ "id": "s1", "soort": "exitpoll", "label": "Exitpoll", "zetels": { "rood": 40 } }]
+            }"##,
+        );
+        doe(&mut stand, &mut v, Opdracht::LeesInvoer { bestand: "p.json".into(), ontvangen: "nu".into(), invoer });
+        let graphic = Graphic::PartijUitgelicht { set: "s1".into(), partij: "rood".into(), cijfers: None, zonder_verloopgrafiek: false };
+        doe(&mut stand, &mut v, Opdracht::ZetKlaar { graphic, standpunt: None });
+        let mut regie = Cameraregie::nieuw(&stand, 0, ruimte());
+        doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some("partij-boog".into()) });
+        regie.volg(&stand, 1);
+        let begin = Partijbeweging::Boog.stand_op_in(0, 39, 0.0, &STANDAARD).unwrap();
+        assert!(ongeveer(regie.beeld(1).voorbeeld.stand, begin), "het Voorbeeld wacht op het begin");
+        doe(&mut stand, &mut v, Opdracht::Toon { versie: None });
+        regie.volg(&stand, 2);
+        assert!(ongeveer(regie.beeld(2 + 2 * T).ether.stand, begin), "en de Ether rijdt erheen");
     }
 }

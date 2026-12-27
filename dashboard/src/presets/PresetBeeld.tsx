@@ -2,7 +2,7 @@
 // hij krijgt, of een teken voor de Stoelen of de camera.
 import { memo } from "react";
 import { Camera, Sparkles } from "lucide-react";
-import { plekNaam } from "../regie/beeldtekst";
+import { plekNaam } from "../regie/camerarit";
 import { provincieVan, wereldVan } from "../regie/kaart";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";

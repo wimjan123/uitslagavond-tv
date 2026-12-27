@@ -200,6 +200,10 @@ _Avoid_: preview, PVW (buiten de UI)
 Het persoonlijke proefbeeld van de Preview-renderer dat één Werkplek ziet tijdens het invullen van een Graphic of het bewerken van een Sjabloon, zonder het gedeelde Voorbeeld te overschrijven.
 _Avoid_: draft, lokale preview, schets
 
+**Inspectorconcept**:
+Wat er bij één Werkplek in de Inspector van Voorbereiden openstaat: een Preset of een nieuwe Graphic met de wijzigingen die nog niet zijn bewaard of klaargezet. Het is de invoer, geen beeld: dat is het Conceptbeeld.
+_Avoid_: concept (los gebruikt), draft
+
 **Kabinet**:
 De lijst Partijen die samen de zittende regering vormen, door de Regie vastgelegd voor de uitzending. Dient in de Uitzendmodus Provinciale Staten als startselectie in de Coalitiebouwer en om de kabinetsstand in de Eerste en Tweede Kamer samen te tonen.
 _Avoid_: regeringspartijen, vaste coalitie
@@ -259,6 +263,10 @@ _Avoid_: carrousel, slideshow, autoplay
 **Standpunt**:
 Een vooraf vastgelegde camerapositie in de Zaal of boven de Kaart, waar de camera vloeiend naartoe beweegt.
 _Avoid_: preset, shot
+
+**Cameradoel**:
+Waar een camera heen gaat: een Standpunt, een Camerarit, een beweging naar een Partij, een Stoel of door de Zaal, of Camera blijft staan. Overal waar je een camera kiest, kies je een Cameradoel. Een beweging naar een Partij of Stoel krijgt haar plek van een Graphic.
+_Avoid_: camerasleutel (dat is alleen de tekst waarmee het doel reist)
 
 **Totaal boven het paneel**:
 Een vast shot van alle Stoelen van hoog achter de Voorzitter, zoals Standpunt A maar steiler, zodat de Stoelen boven een paneel onderin staan. Sjablonen met zo'n paneel kiezen het; je kiest het overal waar je een Standpunt kiest.

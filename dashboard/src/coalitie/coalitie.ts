@@ -1,7 +1,11 @@
 // De Coalitiebouwer: de teller naar 76 en welke coalitie er klaarstaat of in beeld is.
+import { diepGelijk } from "../gelijk.ts";
+import type { GenummerdeStand } from "../typen/GenummerdeStand";
 import type { Graphic } from "../typen/Graphic";
+import type { Opdracht } from "../typen/Opdracht";
 import type { Partij } from "../typen/Partij";
 import type { Stand } from "../typen/Stand";
+import type { Antwoord } from "../verbinding";
 import { EK_MEERDERHEID, TK_MEERDERHEID, kamerTegels, kamerTelling } from "./meerderheid.ts";
 
 /** Gelijk aan `uitslagindeling::HUIDIGE_KAMER`: de Zetels van de Kamer uit de open data. */
@@ -44,32 +48,82 @@ function alsCoalitie(g: Graphic | undefined): Coalitiegraphic | null {
 }
 
 /** De coalitie die de Coalitiebouwer bijwerkt: die in de Ether, anders die klaarstaat. */
-export function coalitieInBeeld(s: Stand): Coalitiegraphic | null {
+function coalitieInBeeld(s: Stand): Coalitiegraphic | null {
   return alsCoalitie(s.ether?.graphic) ?? alsCoalitie(s.klaar?.graphic);
+}
+
+/** Wat één scherm van de Coalitiebouwer onthoudt. Maak hem met `nieuweKeuze`; alleen `bouwer`, `tik`,
+ * `wis`, `beantwoord` en `volg` kijken erin. */
+export interface Eigenkeuze {
+  readonly partijen: readonly string[];
+  /** Vanaf dit volgnummer kent de server deze keuze en geldt de Stand weer; `Infinity` zolang de
+   * server nog niet antwoordde. */
+  readonly vanaf: number;
+  /** Of dit scherm zonder coalitie in beeld zelf een keuze mag opbouwen, zoals het dashboard. De
+   * tablet werkt alleen een coalitie in beeld bij. */
+  readonly zelf: boolean;
+}
+
+export function nieuweKeuze(zelf: boolean): Eigenkeuze {
+  return { partijen: [], vanaf: 0, zelf };
+}
+
+/** De keuze na een nieuwe Stand. Een coalitie in beeld gaat voor, ook als een ander scherm haar
+ * wijzigde; alleen een eigen tik die de server nog niet verwerkte, blijft zolang staan. Gaat de
+ * coalitie uit beeld, dan bouwt het dashboard verder op haar laatste Partijen. */
+export function volg(k: Eigenkeuze, { volgnummer, stand }: GenummerdeStand): Eigenkeuze {
+  if (volgnummer < k.vanaf) return k;
+  const inBeeld = coalitieInBeeld(stand);
+  if (!inBeeld || diepGelijk(inBeeld.partijen, k.partijen)) return k;
+  return { ...k, partijen: inBeeld.partijen, vanaf: 0 };
 }
 
 /** Wat de Coalitiebouwer toont, op het dashboard en op de tablet. */
 export interface Bouwer {
-  /** De coalitie die klaarstaat of in de Ether staat; elke aangetikte Partij werkt die direct bij. */
-  inBeeld: Coalitiegraphic | null;
   /** De gekozen Partijen: die van de coalitie in beeld, anders de eigen keuze. */
   partijen: string[];
+  /** De Zetels per Partij in de gekozen set. */
   zetels: Record<string, number>;
-  /** De Partijen met Zetels, in de volgorde van de Uitslagindeling. */
+  /** De Partijen met Zetels, van groot naar klein. */
   volgorde: Partij[];
   totaal: number;
 }
 
-/** De coalitie in beeld met de kopie van haar cijfers; zonder coalitie in beeld de eigen keuze met
- * de cijfers van `set`. */
-export function bouwer(s: Stand, set: string, eigen: string[]): Bouwer {
-  const inBeeld = coalitieInBeeld(s);
-  const partijen = inBeeld?.partijen ?? eigen;
-  const zetels = inBeeld?.cijfers?.set.zetels ?? zetelsVan(s, set);
-  const volgorde = s.uitslagindeling.partijen
-    .map((k) => s.cijfers.partijen.find((p) => p.sleutel === k))
-    .filter((p): p is Partij => !!p && (zetels[p.sleutel] ?? 0) > 0);
-  return { inBeeld, partijen, zetels, volgorde, totaal: telling(zetels, partijen) };
+export function bouwer(nu: GenummerdeStand, set: string | undefined, keuze: Eigenkeuze): Bouwer {
+  const partijen = keuze.zelf || coalitieInBeeld(nu.stand) ? [...volg(keuze, nu).partijen] : [];
+  const zetels = set === undefined ? {} : zetelsVan(nu.stand, set);
+  const volgorde = nu.stand.cijfers.partijen
+    .filter((p) => (zetels[p.sleutel] ?? 0) > 0)
+    .sort((a, b) => zetels[b.sleutel] - zetels[a.sleutel]);
+  return { partijen, zetels, volgorde, totaal: telling(zetels, partijen) };
+}
+
+/** Een wijziging op dit scherm: de nieuwe keuze, en de Opdracht die erbij hoort. Zonder coalitie in
+ * beeld houdt het dashboard de keuze bij zich (`null`). */
+export interface Wijziging {
+  keuze: Eigenkeuze;
+  opdracht: Extract<Opdracht, { soort: "ZetCoalitie" }> | null;
+}
+
+function kies(nu: GenummerdeStand, keuze: Eigenkeuze, partijen: string[]): Wijziging {
+  if (keuze.zelf && !coalitieInBeeld(nu.stand)) return { keuze: { ...keuze, partijen, vanaf: 0 }, opdracht: null };
+  return { keuze: { ...keuze, partijen, vanaf: Infinity }, opdracht: { soort: "ZetCoalitie", partijen } };
+}
+
+/** Een Partij aantikken. De andere gekozen Partijen blijven. */
+export function tik(nu: GenummerdeStand, keuze: Eigenkeuze, partij: string): Wijziging {
+  return kies(nu, keuze, wissel(bouwer(nu, undefined, keuze).partijen, partij));
+}
+
+/** Alle Partijen eruit. */
+export function wis(nu: GenummerdeStand, keuze: Eigenkeuze): Wijziging {
+  return kies(nu, keuze, []);
+}
+
+/** Het antwoord van de server op de Opdracht bij `verstuurd`. Na een nieuwere tik telt het niet meer. */
+export function beantwoord(keuze: Eigenkeuze, verstuurd: Eigenkeuze, antwoord: Antwoord): Eigenkeuze {
+  if (keuze !== verstuurd) return keuze;
+  return { ...keuze, vanaf: antwoord.uitgevoerd ? antwoord.volgnummer : 0 };
 }
 
 /** De coalitie in woorden: de korte namen op volgorde, of de set als er nog niemand in zit. */

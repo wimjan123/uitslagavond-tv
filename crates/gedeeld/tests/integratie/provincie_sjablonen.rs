@@ -68,14 +68,7 @@ impl Proef {
 
     /// De ingevulde Blokken van de klaargezette Graphic, zoals de Renderer ze tekent.
     fn blokken(&self) -> Vec<Inhoud> {
-        let k = self.stand.klaar.as_ref().unwrap();
-        let sjabloon = self.stand.sjabloon(&k.graphic.sjabloon_id()).unwrap();
-        let cijfers = k.graphic.cijfers().unwrap();
-        sjabloon
-            .vul_in_voor(&k.graphic.invulling(), &cijfers, &self.stand.stijl, &self.stand.zaalprofiel)
-            .into_iter()
-            .map(|b| b.inhoud)
-            .collect()
+        self.stand.blokken_in_beeld(true, &self.stand.zaalprofiel).into_iter().map(|b| b.inhoud).collect()
     }
 }
 
@@ -312,12 +305,7 @@ fn de_zetelverdeling_en_de_kabinetsstand_weigeren_een_provincie() {
 
 /// De plekken van de Blokken die echt iets tonen in de klaargezette Graphic.
 fn zichtbare_plekken(p: &Proef) -> Vec<gedeeld::sjabloon::Plek> {
-    let k = p.stand.klaar.as_ref().unwrap();
-    let sjabloon = p.stand.sjabloon(&k.graphic.sjabloon_id()).unwrap();
-    let cijfers = k.graphic.cijfers().unwrap();
-    gedeeld::sjabloon::zichtbare_plekken(
-        &sjabloon.vul_in_voor(&k.graphic.invulling(), &cijfers, &p.stand.stijl, &p.stand.zaalprofiel),
-    )
+    gedeeld::sjabloon::zichtbare_plekken(&p.stand.blokken_in_beeld(true, &p.stand.zaalprofiel))
 }
 
 #[test]

@@ -96,8 +96,8 @@ fn het_pijltje_wijst_van_de_vorige_set_naar_de_nieuwste() {
 
 mod sjablonen {
     use gedeeld::cijfers::{Invoer, OVERIG};
-    use gedeeld::sjabloon::{Inhoud, Zeteldeel, vast_sjabloon};
-    use gedeeld::uitslagindeling::{Uitslagvolgorde, zaal_voor_set};
+    use gedeeld::sjabloon::{Inhoud, Zeteldeel};
+    use gedeeld::uitslagindeling::{Uitslagvolgorde, Zetelstand};
     use gedeeld::zetelbalk::Pijl;
     use gedeeld::{Graphic, Herkomst, Opdracht, Stand, Weigering};
 
@@ -149,16 +149,12 @@ mod sjablonen {
         }
 
         fn zaal(&self, set: &str) -> Vec<gedeeld::Kleur> {
-            zaal_voor_set(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap()
+            Zetelstand::van(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap().stoelkleuren_in(&self.stand.zaalprofiel)
         }
 
         /// De Blokken van de Graphic in de Ether, zoals de Renderer ze invult.
         fn ether(&self) -> Vec<Inhoud> {
-            let g = &self.stand.ether.as_ref().expect("in de Ether").graphic;
-            let invulling = g.invulling();
-            let sjabloon = vast_sjabloon(&invulling.sjabloon).expect("vast Sjabloon");
-            let cijfers = g.cijfers().expect("de Graphic houdt haar cijfers vast");
-            sjabloon.vul_in_voor(&invulling, &cijfers, &self.stand.stijl, &self.stand.zaalprofiel).into_iter().map(|b| b.inhoud).collect()
+            self.stand.blokken_in_beeld(false, &self.stand.zaalprofiel).into_iter().map(|b| b.inhoud).collect()
         }
 
         /// De delen van elke Zetelbalk in de Ether, van boven naar onder.

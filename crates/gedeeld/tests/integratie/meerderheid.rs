@@ -106,10 +106,7 @@ fn doorrekening_telt_alleen_toegewezen_zetels_en_zaalteller_is_schakelbaar() {
     assert_eq!(uitslag.totaal(), 74);
     doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Coalitie","set":"doorrekening","partijen":["vvd","opnl"]}}"#), 5);
     let inhoud = |s: &Stand| {
-        let g = &s.klaar.as_ref().unwrap().graphic;
-        let i = g.invulling();
-        vast_sjabloon(&i.sjabloon).unwrap().vul_in_voor(&i, &g.cijfers().unwrap(), &s.stijl, &s.zaalprofiel)
-            .into_iter().map(|b| b.inhoud).collect::<Vec<_>>()
+        s.blokken_in_beeld(true, &s.zaalprofiel).into_iter().map(|b| b.inhoud).collect::<Vec<_>>()
     };
     let met = inhoud(&s);
     assert!(met.iter().any(|b| matches!(b, Inhoud::Getal { waarde, .. } if waarde.getal() == Some(74))));

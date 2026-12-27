@@ -1,7 +1,9 @@
 //! Samengevoegde integratietests van `gedeeld`: één testbinary in plaats van 35 losse.
 
+mod afgeleid;
 mod ar;
 mod camera_blijft;
+mod cameradoel;
 mod cameraritten;
 mod cijfers;
 mod coalitie;
@@ -11,9 +13,11 @@ mod drie_lagen;
 mod duiding;
 mod gerichte_camera;
 mod graphic_stroom;
+mod invullen;
 mod kaart;
 mod kabinetsteller;
 mod kamer;
+mod lagen;
 mod meerderheid;
 mod persoonskaart;
 mod presets;

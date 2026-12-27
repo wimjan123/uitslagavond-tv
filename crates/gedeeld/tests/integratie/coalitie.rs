@@ -3,9 +3,9 @@
 
 use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::{Fractie, Kamerlid};
-use gedeeld::sjabloon::{Getalwaarde, Inhoud, Zeteldeel, vast_sjabloon};
+use gedeeld::sjabloon::{Getalwaarde, Inhoud, Zeteldeel};
 use gedeeld::uitslagindeling::{HUIDIGE_KAMER, Uitslagvolgorde, stoelen_van_links_naar_rechts};
-use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Overgang, Stand, Weigering};
+use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Overgang, Stand, Stoelbeeld, Stoelbron, Weigering};
 
 struct Proef {
     stand: Stand,
@@ -58,11 +58,7 @@ impl Proef {
 
     /// De Blokken van de Graphic in de Ether, zoals de Renderer ze invult.
     fn ether(&self) -> Vec<Inhoud> {
-        let g = &self.stand.ether.as_ref().expect("in de Ether").graphic;
-        let invulling = g.invulling();
-        let sjabloon = vast_sjabloon(&invulling.sjabloon).expect("vast Sjabloon");
-        let cijfers = g.cijfers().expect("de Graphic houdt haar cijfers vast");
-        sjabloon.vul_in_voor(&invulling, &cijfers, &self.stand.stijl, &self.stand.zaalprofiel).into_iter().map(|b| b.inhoud).collect()
+        self.stand.blokken_in_beeld(false, &self.stand.zaalprofiel).into_iter().map(|b| b.inhoud).collect()
     }
 
     fn teksten(&self) -> Vec<String> {
@@ -174,6 +170,29 @@ fn een_partij_erbij_werkt_de_coalitie_in_de_ether_direct_bij_zonder_bijwerken() 
         &p.stand.klaar.as_ref().unwrap().graphic,
         Graphic::Coalitie { partijen, .. } if partijen == &["blauw", "groen"]
     ));
+}
+
+#[test]
+fn een_partij_erbij_laat_een_los_stoelbeeld_dat_live_is_ongemoeid() {
+    let mut p = Proef::new();
+    p.toon(coalitie("exitpoll", &["blauw"]));
+    p.doe(Opdracht::ZetStoelbeeldDirect {
+        stoelbeeld: Stoelbeeld {
+            bron: Stoelbron::Partijen { set: "exitpoll".into(), partijen: vec!["rood".into()] },
+            overgang: None,
+            kleurkracht: Some(85),
+            label: Some("Rood uitgelicht".into()),
+        },
+    })
+    .unwrap();
+    let stoelen = |s: &Stand| (s.stoelkleuren.clone(), s.kleurovergang, s.ether_stoelbeeld.clone(), s.ether_kleurkracht);
+    let voor = stoelen(&p.stand);
+    p.zet(&["blauw", "groen"]).unwrap();
+    assert!(matches!(
+        &p.stand.ether.as_ref().unwrap().graphic,
+        Graphic::Coalitie { partijen, .. } if partijen == &["blauw", "groen"]
+    ));
+    assert_eq!(stoelen(&p.stand), voor);
 }
 
 #[test]

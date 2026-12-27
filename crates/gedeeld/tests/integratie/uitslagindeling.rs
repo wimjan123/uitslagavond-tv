@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use gedeeld::cijfers::{Cijfers, Invoer};
 use gedeeld::sjabloon::GRIJS;
-use gedeeld::uitslagindeling::{Uitslagvolgorde, stoelen_van_links_naar_rechts, zaal_voor_set};
+use gedeeld::uitslagindeling::{Uitslagvolgorde, Zetelstand, stoelen_van_links_naar_rechts};
+use gedeeld::zaalprofiel::STANDAARD;
 use gedeeld::zaalkaart::STOELPLEKKEN;
 use gedeeld::{Kleur, Stoel};
 
@@ -57,7 +58,7 @@ fn elke_partij_krijgt_aaneengesloten_stoelen_en_grijs_staat_rechts_achteraan() {
         herkomst: BTreeMap::new(),
     }
     .bepaal(&c);
-    let zaal = zaal_voor_set(&volgorde, &c, "tussenstand").unwrap();
+    let zaal = Zetelstand::van(&volgorde, &c, "tussenstand").unwrap().stoelkleuren_in(&STANDAARD);
     assert_eq!(zaal.len(), 150);
 
     // Van links naar rechts in beeld: 30 rood, 1 groen, 50 blauw, 59 geel, 10 grijs.
@@ -95,7 +96,7 @@ fn elke_partij_krijgt_aaneengesloten_stoelen_en_grijs_staat_rechts_achteraan() {
 fn een_onbekende_set_geeft_geen_zaal() {
     let c = cijfers();
     let volgorde = Uitslagvolgorde::default().bepaal(&c);
-    assert!(zaal_voor_set(&volgorde, &c, "bestaat-niet").is_none());
+    assert!(Zetelstand::van(&volgorde, &c, "bestaat-niet").is_none());
 }
 
 /// VOORBEELDGEGEVENS: een partijlijst met een nieuwe Partij en twee Fracties zonder lijst.

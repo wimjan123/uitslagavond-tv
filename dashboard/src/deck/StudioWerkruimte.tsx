@@ -6,6 +6,7 @@
 //      en een rustige 4-secties Inspector (Positie & Maat standaard ingeklapt).
 //   2. Stijl: kleuren, snelheid, kleurovergang & Kleurkracht met live Conceptbeeld.
 //   3. Camera-werkbank: Standpunten en Cameraritten fijnafstellen, hernoemen, toetsen toewijzen.
+import { liveTekst } from "../regie/beeldtekst";
 import { LiveBeeld } from "../regie/LiveBeeld";
 import { diepGelijk } from "../gelijk";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +29,6 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import { graphicTekst, sjabloonNaam } from "../graphic";
 import { cameraProfielVanSjabloon, coalitieGroepNaam, passendeCameraKeuzes } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
 import { useBeelden, useRegie } from "../regie/regie";
@@ -45,10 +45,26 @@ import {
   gewijzigdSjabloon,
   KLEINE_TELLER,
   lijst as sjablonenLijst,
-  nieuwBlok,
   nieuwSjabloon,
   STOELEN as STOEL_OPTIES,
 } from "../vormgeving/sjablonen";
+import {
+  BEELD,
+  herhaal,
+  kiesBlok,
+  laatBlokLos,
+  ongedaan,
+  openSjabloon,
+  pakBlok,
+  pasBlokAan,
+  pasSjabloonAan,
+  sleepBlok,
+  verplaatsBlok,
+  voegBlokToe,
+  wisBlok,
+  zetAnker,
+} from "../vormgeving/editor";
+import type { Editor, Greep } from "../vormgeving/editor";
 import type { Achtergrond } from "../typen/Achtergrond";
 import type { Blok } from "../typen/Blok";
 import type { Bloksoort } from "../typen/Bloksoort";
@@ -64,9 +80,7 @@ import { OPBOUWWIJZEN, VORMEN, metVorm } from "../vormgeving/kleurovergang";
 import { ConceptCanvas } from "./ConceptCanvas";
 
 const BIJ = "studio";
-const W = 1920;
-const H = 1080;
-const SNAP = 18; // pixels in 1920x1080 ruimte
+const { breedte: W, hoogte: H } = BEELD;
 
 export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
   const regie = useRegie();
@@ -75,11 +89,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
 
   if (!stand) return null;
 
-  const liveTekst = stand.ether
-    ? `${sjabloonNaam(stand.ether.graphic, stand.sjablonen)} · ${graphicTekst(stand.ether.graphic)}`
-    : stand.stoelkleuren.length > 0
-      ? "Zaal gekleurd (geen Graphic)"
-      : "Zaal vrij";
+  const live = liveTekst(stand);
 
   return (
     <div className="studio-shell">
@@ -93,7 +103,7 @@ export function StudioWerkruimte({ opTerug }: { opTerug: () => void }) {
             <span className="dot" style={{ background: "#fff" }} /> LIVE
           </span>
           <span style={{ fontSize: 12.5, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {liveTekst}
+            {live ? [live.titel, live.onder].filter(Boolean).join(" · ") : "Niets live"}
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -144,25 +154,23 @@ function SjabloonEditor() {
   const [gekozenId, setGekozenId] = useState<string>(rijen[0]?.sjabloon.id ?? "titelkaart");
   const opgeslagen = useMemo(() => rijen.find((r) => r.sjabloon.id === gekozenId) ?? rijen[0], [rijen, gekozenId]);
 
-  const [concept, setConcept] = useState<Sjabloon>(() => structuredClone(opgeslagen.sjabloon));
-  const [geschiedenis, setGeschiedenis] = useState<Sjabloon[]>([]);
-  const [toekomst, setToekomst] = useState<Sjabloon[]>([]);
-  const [gekozenBlok, setGekozenBlok] = useState<number>(0);
+  const [editor, setEditor] = useState<Editor>(() => openSjabloon(opgeslagen.sjabloon));
+  // Een nieuw Sjabloon staat tot het opslaan nog niet in de lijst; zolang geldt alleen de Editor.
+  const [nieuwId, setNieuwId] = useState<string | null>(null);
+  const { concept, gekozen: gekozenBlok } = editor;
+  const snapLijnen = editor.sleep?.lijnen ?? { x: null, y: null };
   const [toonSafe, setToonSafe] = useState<boolean>(true);
   const [testAnimatie, setTestAnimatie] = useState<boolean>(false);
   const [voegToeOpen, setVoegToeOpen] = useState<boolean>(false);
   const [zaalUrl, setZaalUrl] = useState<string | null>(null);
-  const [snapLijnen, setSnapLijnen] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
   // Wissel van Sjabloon -> laad opgeslagen versie
   useEffect(() => {
-    setConcept(structuredClone(opgeslagen.sjabloon));
-    setGeschiedenis([]);
-    setToekomst([]);
-    setGekozenBlok(0);
-  }, [opgeslagen.sjabloon.id]);
+    if (opgeslagen.sjabloon.id === nieuwId) setNieuwId(null);
+    if (gekozenId !== nieuwId) setEditor(openSjabloon(opgeslagen.sjabloon));
+  }, [gekozenId, opgeslagen.sjabloon.id]);
 
   // Haal echt 720p 3D-Zaalbeeld op als canvas-achtergrond
   useEffect(() => {
@@ -189,170 +197,62 @@ function SjabloonEditor() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         e.stopPropagation();
-        if (e.shiftKey) herhaal();
-        else ongedaan();
+        setEditor(e.shiftKey ? herhaal : ongedaan);
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [geschiedenis, toekomst, concept]);
+  }, []);
 
-  function pasAan(fn: (s: Sjabloon) => Sjabloon) {
-    setGeschiedenis((g) => [...g.slice(-29), structuredClone(concept)]);
-    setToekomst([]);
-    setConcept((oud) => fn(structuredClone(oud)));
+  function pasAan(velden: Parameters<typeof pasSjabloonAan>[1]) {
+    setEditor((e) => pasSjabloonAan(e, velden));
   }
 
-  function ongedaan() {
-    if (geschiedenis.length === 0) return;
-    const vorig = geschiedenis[geschiedenis.length - 1];
-    setToekomst((t) => [structuredClone(concept), ...t]);
-    setGeschiedenis((g) => g.slice(0, -1));
-    setConcept(vorig);
+  function wijzigBlok(wijzig: (b: Blok) => void) {
+    setEditor((e) => pasBlokAan(e, wijzig));
   }
 
-  function herhaal() {
-    if (toekomst.length === 0) return;
-    const volgend = toekomst[0];
-    setGeschiedenis((g) => [...g, structuredClone(concept)]);
-    setToekomst((t) => t.slice(1));
-    setConcept(volgend);
-  }
-
-  function wijzigBlok(index: number, fn: (b: Blok) => void) {
-    pasAan((s) => {
-      if (s.blokken[index]) fn(s.blokken[index]);
-      return s;
-    });
+  function openNieuw(sjabloon: Sjabloon) {
+    setEditor(openSjabloon(sjabloon));
+    setNieuwId(sjabloon.id);
+    setGekozenId(sjabloon.id);
   }
 
   function maakNieuw() {
     const bestaand = rijen.map((r) => r.sjabloon.id);
-    const vers = nieuwSjabloon(bestaand);
-    setConcept(vers);
-    setGekozenId(vers.id);
-    setGekozenBlok(0);
-    setGeschiedenis([]);
-    setToekomst([]);
+    openNieuw(nieuwSjabloon(bestaand));
   }
 
   function dupliceerHuidig() {
     const bestaand = rijen.map((r) => r.sjabloon.id);
     const basis = nieuwSjabloon(bestaand);
     const kopie: Sjabloon = {
-      ...structuredClone(concept),
+      ...concept,
       id: basis.id,
       naam: `${concept.naam} (kopie)`,
       groep: basis.groep,
     };
-    setConcept(kopie);
-    setGekozenId(kopie.id);
-    setGekozenBlok(0);
-    setGeschiedenis([]);
-    setToekomst([]);
+    openNieuw(kopie);
   }
 
-  function pasAnkerToe(anker: "linksonder" | "onderin" | "rechts" | "midden") {
-    const b = concept.blokken[gekozenBlok];
-    if (!b) return;
-    wijzigBlok(gekozenBlok, (blok) => {
-      if (anker === "linksonder") {
-        blok.plek = { x: 96, y: Math.max(54, 1026 - blok.plek.hoogte), breedte: Math.min(blok.plek.breedte, 1100), hoogte: blok.plek.hoogte };
-      } else if (anker === "onderin") {
-        blok.plek = { x: 96, y: Math.max(54, 1026 - blok.plek.hoogte), breedte: 1728, hoogte: blok.plek.hoogte };
-      } else if (anker === "rechts") {
-        blok.plek = { x: 1260, y: 96, breedte: 564, hoogte: 888 };
-      } else {
-        blok.plek = {
-          x: Math.round((W - blok.plek.breedte) / 2),
-          y: Math.round((H - blok.plek.hoogte) / 2),
-          breedte: blok.plek.breedte,
-          hoogte: blok.plek.hoogte,
-        };
-      }
-    });
-  }
-
-  function startSlepen(e: React.PointerEvent, index: number, modus: "move" | "se" | "sw" | "ne" | "nw") {
+  function startSlepen(e: React.PointerEvent, blok: number, greep: Greep) {
     e.stopPropagation();
     e.preventDefault();
-    setGekozenBlok(index);
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const schaalX = W / rect.width;
-    const schaalY = H / rect.height;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const begin = { ...concept.blokken[index].plek };
-    const snapSnapshot = structuredClone(concept);
-    let gewijzigd = false;
-
-    const doelX = [96, 960, 1824];
-    const doelY = [54, 540, 1026];
-    concept.blokken.forEach((b, i) => {
-      if (i !== index) {
-        doelX.push(b.plek.x, b.plek.x + b.plek.breedte);
-        doelY.push(b.plek.y, b.plek.y + b.plek.hoogte);
-      }
-    });
-
-    const snap = (val: number, lijst: number[]): [number, number | null] => {
-      for (const d of lijst) {
-        if (Math.abs(val - d) <= SNAP) return [d, d];
-      }
-      return [Math.round(val), null];
-    };
+    const { clientX: startX, clientY: startY } = e;
+    setEditor((ed) => pakBlok(ed, blok, greep));
 
     const beweeg = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startX) * schaalX;
-      const dy = (ev.clientY - startY) * schaalY;
-      gewijzigd = true;
-      let nx = begin.x;
-      let ny = begin.y;
-      let nw = begin.breedte;
-      let nh = begin.hoogte;
-      let sx: number | null = null;
-      let sy: number | null = null;
-
-      if (modus === "move") {
-        const [x1, lx] = snap(begin.x + dx, doelX);
-        const [y1, ly] = snap(begin.y + dy, doelY);
-        nx = Math.max(0, Math.min(W - nw, x1));
-        ny = Math.max(0, Math.min(H - nh, y1));
-        sx = lx;
-        sy = ly;
-      } else {
-        if (modus.includes("e")) nw = Math.max(20, Math.min(W - nx, Math.round(begin.breedte + dx)));
-        if (modus.includes("s")) nh = Math.max(10, Math.min(H - ny, Math.round(begin.hoogte + dy)));
-        if (modus.includes("w")) {
-          const nieuwX = Math.max(0, Math.min(begin.x + begin.breedte - 20, Math.round(begin.x + dx)));
-          nw = begin.breedte + (begin.x - nieuwX);
-          nx = nieuwX;
-        }
-        if (modus.includes("n")) {
-          const nieuwY = Math.max(0, Math.min(begin.y + begin.hoogte - 10, Math.round(begin.y + dy)));
-          nh = begin.hoogte + (begin.y - nieuwY);
-          ny = nieuwY;
-        }
-      }
-      setSnapLijnen({ x: sx, y: sy });
-      setConcept((oud) => {
-        const kopie = structuredClone(oud);
-        if (kopie.blokken[index]) kopie.blokken[index].plek = { x: nx, y: ny, breedte: nw, hoogte: nh };
-        return kopie;
-      });
+      const dx = ((ev.clientX - startX) * W) / rect.width;
+      const dy = ((ev.clientY - startY) * H) / rect.height;
+      setEditor((ed) => sleepBlok(ed, dx, dy));
     };
-
     const klaar = () => {
-      setSnapLijnen({ x: null, y: null });
-      if (gewijzigd) {
-        setGeschiedenis((g) => [...g.slice(-29), snapSnapshot]);
-        setToekomst([]);
-      }
+      setEditor(laatBlokLos);
       window.removeEventListener("pointermove", beweeg);
       window.removeEventListener("pointerup", klaar);
     };
-
     window.addEventListener("pointermove", beweeg);
     window.addEventListener("pointerup", klaar);
   }
@@ -416,12 +316,7 @@ function SjabloonEditor() {
                     type="button"
                     className="popover-item"
                     onClick={() => {
-                      const nieuw = nieuwBlok(g.soort);
-                      pasAan((s) => {
-                        s.blokken.push(nieuw);
-                        return s;
-                      });
-                      setGekozenBlok(concept.blokken.length);
+                      setEditor((e) => voegBlokToe(e, g.soort));
                       setVoegToeOpen(false);
                     }}
                   >
@@ -437,7 +332,7 @@ function SjabloonEditor() {
           {concept.blokken.map((b, i) => (
             <div
               key={i}
-              onClick={() => setGekozenBlok(i)}
+              onClick={() => setEditor((e) => kiesBlok(e, i))}
               className={`work-list-item${gekozenBlok === i ? " active" : ""}`}
               style={{ cursor: "pointer", flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: "6px 8px" }}
             >
@@ -452,13 +347,7 @@ function SjabloonEditor() {
                   type="button"
                   className="btn icon sm ghost"
                   disabled={i === 0}
-                  onClick={() => {
-                    pasAan((s) => {
-                      [s.blokken[i - 1], s.blokken[i]] = [s.blokken[i], s.blokken[i - 1]];
-                      return s;
-                    });
-                    setGekozenBlok(i - 1);
-                  }}
+                  onClick={() => setEditor((e) => verplaatsBlok(e, i, i - 1))}
                 >
                   <ArrowUp size={11} />
                 </button>
@@ -466,26 +355,14 @@ function SjabloonEditor() {
                   type="button"
                   className="btn icon sm ghost"
                   disabled={i === concept.blokken.length - 1}
-                  onClick={() => {
-                    pasAan((s) => {
-                      [s.blokken[i + 1], s.blokken[i]] = [s.blokken[i], s.blokken[i + 1]];
-                      return s;
-                    });
-                    setGekozenBlok(i + 1);
-                  }}
+                  onClick={() => setEditor((e) => verplaatsBlok(e, i, i + 1))}
                 >
                   <ArrowDown size={11} />
                 </button>
                 <button
                   type="button"
                   className="btn icon sm ghost"
-                  onClick={() => {
-                    pasAan((s) => {
-                      s.blokken.splice(i, 1);
-                      return s;
-                    });
-                    setGekozenBlok(Math.max(0, i - 1));
-                  }}
+                  onClick={() => setEditor((e) => wisBlok(e, i))}
                   title="Verwijder blok"
                 >
                   <Trash2 size={11} />
@@ -500,10 +377,10 @@ function SjabloonEditor() {
       <section className="studio-center">
         <div className="studio-canvas-toolbar">
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <button type="button" className="btn icon sm" disabled={geschiedenis.length === 0} onClick={ongedaan} title="Ongedaan maken (Ctrl+Z)">
+            <button type="button" className="btn icon sm" disabled={editor.eerder.length === 0} onClick={() => setEditor(ongedaan)} title="Ongedaan maken (Ctrl+Z)">
               <Undo2 size={13} />
             </button>
-            <button type="button" className="btn icon sm" disabled={toekomst.length === 0} onClick={herhaal} title="Opnieuw (Ctrl+Shift+Z)">
+            <button type="button" className="btn icon sm" disabled={editor.later.length === 0} onClick={() => setEditor(herhaal)} title="Opnieuw (Ctrl+Shift+Z)">
               <Redo2 size={13} />
             </button>
             <button type="button" className={`btn sm${toonSafe ? " active" : ""}`} onClick={() => setToonSafe((v) => !v)}>
@@ -517,10 +394,10 @@ function SjabloonEditor() {
           {/* Snelle anker-presets voor geselecteerd blok */}
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <span style={{ fontSize: 12, color: "var(--text-3)", marginRight: 2 }}>Plaats:</span>
-            <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => pasAnkerToe("linksonder")}>Linksonder</button>
-            <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => pasAnkerToe("onderin")}>Onderin breed</button>
-            <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => pasAnkerToe("rechts")}>Zijpaneel</button>
-            <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => pasAnkerToe("midden")}>Midden</button>
+            <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => setEditor((e) => zetAnker(e, "linksonder"))}>Linksonder</button>
+            <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => setEditor((e) => zetAnker(e, "onderin"))}>Onderin breed</button>
+            <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => setEditor((e) => zetAnker(e, "rechts"))}>Zijpaneel</button>
+            <button type="button" className="btn sm ghost" disabled={!actiefBlok} onClick={() => setEditor((e) => zetAnker(e, "midden"))}>Midden</button>
           </div>
         </div>
 
@@ -563,7 +440,7 @@ function SjabloonEditor() {
                 <div
                   key={i}
                   className={`studio-block${sel ? " selected" : ""}`}
-                  onPointerDown={(e) => startSlepen(e, i, "move")}
+                  onPointerDown={(e) => startSlepen(e, i, "plaats")}
                   style={{
                     left: `${(b.plek.x / W) * 100}%`,
                     top: `${(b.plek.y / H) * 100}%`,
@@ -625,7 +502,7 @@ function SjabloonEditor() {
               className="input sm"
               maxLength={40}
               value={concept.naam}
-              onChange={(e) => pasAan((s) => ({ ...s, naam: e.target.value }))}
+              onChange={(e) => pasAan(() => ({ naam: e.target.value }))}
             />
           </div>
 
@@ -692,7 +569,7 @@ function SjabloonEditor() {
             <select
               className="select sm"
               value={concept.standpunt ?? ""}
-              onChange={(e) => pasAan((s) => ({ ...s, standpunt: e.target.value || undefined }))}
+              onChange={(e) => pasAan(() => ({ standpunt: e.target.value || undefined }))}
             >
               <option value="">Zoals de soort Graphic</option>
               {(
@@ -735,7 +612,7 @@ function SjabloonEditor() {
                 value={concept.kleurovergang?.vorm ?? ""}
                 onChange={(e) => {
                   const v = e.target.value as Overgangsvorm | "";
-                  pasAan((s) => ({ ...s, kleurovergang: v ? { ...metVorm(v), opbouw: s.kleurovergang?.opbouw ?? "Samen" } : undefined }));
+                  pasAan((s) => ({ kleurovergang: v ? { ...metVorm(v), opbouw: s.kleurovergang?.opbouw ?? "Samen" } : undefined }));
                 }}
               >
                 <option value="">Zoals de Stijl</option>
@@ -756,7 +633,7 @@ function SjabloonEditor() {
                   title={OPBOUWWIJZEN.find((w) => w.wijze === concept.kleurovergang?.opbouw)?.uitleg}
                   onChange={(e) => {
                     const wijze = e.target.value as (typeof OPBOUWWIJZEN)[number]["wijze"];
-                    pasAan((s) => (s.kleurovergang ? { ...s, kleurovergang: { ...s.kleurovergang, opbouw: wijze } } : s));
+                    pasAan((s) => (s.kleurovergang ? { kleurovergang: { ...s.kleurovergang, opbouw: wijze } } : {}));
                   }}
                 >
                   {OPBOUWWIJZEN.map((w) => (
@@ -793,7 +670,7 @@ function SjabloonEditor() {
                           }
                           onChange={(e) => {
                             const v = e.target.value;
-                            wijzigBlok(gekozenBlok, (b) => {
+                            wijzigBlok((b) => {
                               if (b.soort.blok !== "Tekst") return;
                               b.soort.bron = v === "Vast" ? { Vast: "Tekst" } : v === "Veld" ? { Veld: "kop" } : (v as Exclude<typeof b.soort.bron, object>);
                             });
@@ -812,7 +689,7 @@ function SjabloonEditor() {
                             className="input sm"
                             value={actiefBlok.soort.bron.Vast}
                             onChange={(e) =>
-                              wijzigBlok(gekozenBlok, (b) => {
+                              wijzigBlok((b) => {
                                 if (b.soort.blok === "Tekst") b.soort.bron = { Vast: e.target.value };
                               })
                             }
@@ -826,7 +703,7 @@ function SjabloonEditor() {
                             className="input sm"
                             value={actiefBlok.soort.bron.Veld}
                             onChange={(e) =>
-                              wijzigBlok(gekozenBlok, (b) => {
+                              wijzigBlok((b) => {
                                 if (b.soort.blok === "Tekst") b.soort.bron = { Veld: e.target.value };
                               })
                             }
@@ -847,7 +724,7 @@ function SjabloonEditor() {
                               aria-pressed={actiefBlok.soort.blok === "Kabinetsteller" && actiefBlok.soort.formaat === f}
                               className={actiefBlok.soort.blok === "Kabinetsteller" && actiefBlok.soort.formaat === f ? "active amber" : ""}
                               onClick={() =>
-                                wijzigBlok(gekozenBlok, (b) => {
+                                wijzigBlok((b) => {
                                   if (b.soort.blok !== "Kabinetsteller") return;
                                   b.soort.formaat = f;
                                   b.plek = { ...(f === "Klein" ? KLEINE_TELLER : GROTE_TELLER) };
@@ -864,7 +741,7 @@ function SjabloonEditor() {
                           type="checkbox"
                           checked={actiefBlok.soort.tweede_kamer}
                           onChange={(e) =>
-                            wijzigBlok(gekozenBlok, (b) => {
+                            wijzigBlok((b) => {
                               if (b.soort.blok === "Kabinetsteller") b.soort.tweede_kamer = e.target.checked;
                             })
                           }
@@ -876,7 +753,7 @@ function SjabloonEditor() {
                           type="checkbox"
                           checked={actiefBlok.soort.verschil}
                           onChange={(e) =>
-                            wijzigBlok(gekozenBlok, (b) => {
+                            wijzigBlok((b) => {
                               if (b.soort.blok === "Kabinetsteller") b.soort.verschil = e.target.checked;
                             })
                           }
@@ -908,7 +785,7 @@ function SjabloonEditor() {
                       value={"Stijl" in actiefBlok.kleur ? `Stijl:${actiefBlok.kleur.Stijl}` : "Eigen"}
                       onChange={(e) => {
                         const v = e.target.value;
-                        wijzigBlok(gekozenBlok, (b) => {
+                        wijzigBlok((b) => {
                           if (v.startsWith("Stijl:")) b.kleur = { Stijl: v.slice(6) as Extract<Kleurkeuze, { Stijl: unknown }>["Stijl"] };
                           else b.kleur = { Eigen: "#F0B44C" };
                         });
@@ -927,7 +804,7 @@ function SjabloonEditor() {
                       type="color"
                       value={actiefBlok.kleur.Eigen}
                       onChange={(e) =>
-                        wijzigBlok(gekozenBlok, (b) => {
+                        wijzigBlok((b) => {
                           b.kleur = { Eigen: e.target.value };
                         })
                       }
@@ -946,7 +823,7 @@ function SjabloonEditor() {
                         max={100}
                         value={actiefBlok.soort.dekking}
                         onChange={(e) =>
-                          wijzigBlok(gekozenBlok, (b) => {
+                          wijzigBlok((b) => {
                             if (b.soort.blok === "Vlak" || b.soort.blok === "Verloopgrafiek") b.soort.dekking = Number(e.target.value);
                           })
                         }
@@ -969,7 +846,7 @@ function SjabloonEditor() {
                       className="select sm"
                       value={actiefBlok.animatie.erin}
                       onChange={(e) =>
-                        wijzigBlok(gekozenBlok, (b) => {
+                        wijzigBlok((b) => {
                           b.animatie.erin = e.target.value as Erin;
                         })
                       }
@@ -985,7 +862,7 @@ function SjabloonEditor() {
                       className="select sm"
                       value={actiefBlok.animatie.eruit}
                       onChange={(e) =>
-                        wijzigBlok(gekozenBlok, (b) => {
+                        wijzigBlok((b) => {
                           b.animatie.eruit = e.target.value as Eruit;
                         })
                       }
@@ -1007,7 +884,7 @@ function SjabloonEditor() {
                       step={50}
                       value={actiefBlok.animatie.start_na_ms}
                       onChange={(e) =>
-                        wijzigBlok(gekozenBlok, (b) => {
+                        wijzigBlok((b) => {
                           b.animatie.start_na_ms = Number(e.target.value);
                         })
                       }
@@ -1032,7 +909,7 @@ function SjabloonEditor() {
                           className="input sm mono"
                           value={actiefBlok.plek[k]}
                           onChange={(e) =>
-                            wijzigBlok(gekozenBlok, (b) => {
+                            wijzigBlok((b) => {
                               b.plek[k] = Math.max(0, Number(e.target.value) || 0);
                             })
                           }

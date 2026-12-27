@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { doorrekeningMelding, hoogsteSet, setsIn } from "../cijfers/onderdelen";
 import { Check, LogOut, RotateCcw } from "lucide-react";
 import { EK_MEERDERHEID, TK_MEERDERHEID, TK_ZETELS } from "../coalitie/meerderheid";
+import { useBouwer } from "../coalitie/useBouwer";
 import { RegieBron, useRegie } from "../regie/regie";
 import type { Toegang } from "../regie/regie";
 import { KAARTMODI, NEDERLAND, kaartbeeldCompleet, kaartbeeldNaam, provincieVan, provinciesleutel, wereldVan } from "../regie/kaart";
@@ -80,15 +81,6 @@ function TabletScherm() {
   );
 
   const ps = stand?.uitzendmodus === "ProvincialeStaten";
-  const kamerSets = stand ? setsIn(stand.cijfers, ps ? "EersteKamer" : "TweedeKamer") : [];
-  const coalitieSet = (ps ? hoogsteSet(kamerSets) : undefined) ?? kamerSets[0];
-  const gekozen = useMemo(() => {
-    const g = stand?.klaar?.graphic;
-    if (g && (g.sjabloon === "Coalitie" || g.sjabloon === "Coalitiebalk")) return g.partijen;
-    return [] as string[];
-  }, [stand?.klaar]);
-
-  const totaal = gekozen.reduce((s, k) => s + (coalitieSet?.zetels[k] ?? 0), 0);
 
   return (
     <div className="tablet-shell">
@@ -158,58 +150,60 @@ function TabletScherm() {
         ) : tab === "meerderheid" ? (
           <MeerderheidTab stand={stand} />
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 920, margin: "0 auto" }}>
-            <div className="deck-card">
-              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                  <span className="mono" style={{ fontSize: 36, fontWeight: 700, color: totaal >= TK_MEERDERHEID ? "var(--preview-bright)" : "var(--text)" }}>
-                    {totaal}
-                  </span>
-                  <span style={{ color: "var(--text-2)" }}>/ {TK_MEERDERHEID} zetels</span>
-                  {totaal >= TK_MEERDERHEID && (
-                    <span className="chip preview">
-                      <Check size={12} /> Meerderheid
-                    </span>
-                  )}
-                </div>
-                {gekozen.length > 0 && (
-                  <button type="button" className="btn sm" onClick={() => void regie.stuur({ soort: "ZetCoalitie", partijen: [] }, "tablet")}>
-                    Wis
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="partij-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(156px, 1fr))", gap: 10 }}>
-              {stand.cijfers.partijen
-                .filter((p) => (coalitieSet?.zetels[p.sleutel] ?? 0) > 0)
-                .sort((a, b) => (coalitieSet?.zetels[b.sleutel] ?? 0) - (coalitieSet?.zetels[a.sleutel] ?? 0))
-                .map((p) => {
-                  const z = coalitieSet?.zetels[p.sleutel] ?? 0;
-                  const aan = gekozen.includes(p.sleutel);
-                  return (
-                    <button
-                      key={p.sleutel}
-                      type="button"
-                      className={`partij-btn${aan ? " active" : ""}`}
-                      style={{ minHeight: 48, padding: "10px 12px", justifyContent: "space-between", fontSize: 14 }}
-                      onClick={() => {
-                        const nieuw = aan ? gekozen.filter((x) => x !== p.sleutel) : [...gekozen, p.sleutel];
-                        void regie.stuur({ soort: "ZetCoalitie", partijen: nieuw }, "tablet");
-                      }}
-                    >
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                        <span className="partij-swatch" style={{ background: p.kleur, width: 14, height: 14 }} />
-                        <span>{p.kort || p.naam}</span>
-                      </span>
-                      <span className="mono" style={{ fontWeight: 700 }}>{z}</span>
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
+          <CoalitieTab stand={stand} />
         )}
       </main>
+    </div>
+  );
+}
+
+/** Coalitiebouwer (Tweede Kamer): werkt de coalitie in beeld bij, ook als die al live is. */
+function CoalitieTab({ stand }: { stand: Stand }) {
+  const keuze = useBouwer(BIJ, false);
+  const bouwer = keuze.toon(setsIn(stand.cijfers, "TweedeKamer")[0]?.id);
+  if (!bouwer) return null;
+  const { partijen, zetels, volgorde, totaal } = bouwer;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 920, margin: "0 auto" }}>
+      <div className="deck-card">
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+            <span className="mono" style={{ fontSize: 36, fontWeight: 700, color: totaal >= TK_MEERDERHEID ? "var(--preview-bright)" : "var(--text)" }}>
+              {totaal}
+            </span>
+            <span style={{ color: "var(--text-2)" }}>/ {TK_MEERDERHEID} zetels</span>
+            {totaal >= TK_MEERDERHEID && (
+              <span className="chip preview">
+                <Check size={12} /> Meerderheid
+              </span>
+            )}
+          </div>
+          {partijen.length > 0 && (
+            <button type="button" className="btn sm" onClick={keuze.wis}>
+              Wis
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="partij-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(156px, 1fr))", gap: 10 }}>
+        {volgorde.map((p) => (
+          <button
+            key={p.sleutel}
+            type="button"
+            className={`partij-btn${partijen.includes(p.sleutel) ? " active" : ""}`}
+            style={{ minHeight: 48, padding: "10px 12px", justifyContent: "space-between", fontSize: 14 }}
+            onClick={() => keuze.tik(p.sleutel)}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <span className="partij-swatch" style={{ background: p.kleur, width: 14, height: 14 }} />
+              <span>{p.kort || p.naam}</span>
+            </span>
+            <span className="mono" style={{ fontWeight: 700 }}>{zetels[p.sleutel]}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

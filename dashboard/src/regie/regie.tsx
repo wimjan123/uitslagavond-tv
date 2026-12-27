@@ -62,7 +62,6 @@ export interface ConceptVraag {
 }
 
 export interface ConceptAntwoord {
-  blokken: unknown[];
   stoelkleuren: string[];
   fout?: string;
 }

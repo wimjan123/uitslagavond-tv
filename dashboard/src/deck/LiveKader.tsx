@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { ExternalLink, Maximize2, Minimize2, PanelLeft, Play, RefreshCw, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { Schets } from "../presets/Schets";
 import { kanVolledig } from "../regie/ar";
-import { ietsLive, liveTekst, volgendeTekst } from "../regie/beeldtekst";
+import { liveTekst, volgendeTekst } from "../regie/beeldtekst";
 import type { Beeldtekst } from "../regie/beeldtekst";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
 import { LiveBeeld } from "../regie/LiveBeeld";
@@ -14,6 +14,7 @@ import { openBeelden, sluitBeelden, useBeeldenLos } from "../regie/losvenster";
 import { useBeelden, useRegie } from "../regie/regie";
 import { useSvgkaart } from "../regie/svgkaart";
 import { allesUit, kan, voerUit } from "../regie/take";
+import { etherIsLeeg } from "../regie/uitzendmodus";
 import type { Stand } from "../typen/Stand";
 
 const geenFocus = (e: React.MouseEvent) => e.preventDefault();
@@ -138,7 +139,7 @@ function Knoppenbalk({ stand, los }: { stand: Stand; los: boolean }) {
         <button type="button" className="knop groot" disabled={!verbonden || !kan("UitBeeld", stand)} onMouseDown={geenFocus} onClick={() => voerUit(regie, "UitBeeld")} title="Haalt de tekst, de cijfers en het AR-paneel van tv. De camera en de kleuren blijven.">
           <Square size={18} /> Uit beeld <kbd className="key">X</kbd>
         </button>
-        <button type="button" className="knop groot" disabled={!verbonden || !ietsLive(stand)} onMouseDown={geenFocus} onClick={() => void allesUit(regie)} title="Haalt ook de kleuren van de stoelen en de kaart weg.">
+        <button type="button" className="knop groot" disabled={!verbonden || etherIsLeeg(stand)} onMouseDown={geenFocus} onClick={() => void allesUit(regie)} title="Haalt ook de kleuren van de stoelen en de kaart weg.">
           <Trash2 size={18} /> Alles uit
         </button>
       </div>

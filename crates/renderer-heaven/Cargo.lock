@@ -731,7 +731,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 [[package]]
 name = "heaven-asset"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven-engine?branch=master#9a97d4a09014a0ee3a231754c844c5fdab49578d"
+source = "git+https://github.com/wimjan123/heaven?branch=master#5ab5ddc273bc8e57a4ea2e8c61cb190093c4fc05"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -745,7 +745,7 @@ dependencies = [
 [[package]]
 name = "heaven-bake"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven-engine?branch=master#9a97d4a09014a0ee3a231754c844c5fdab49578d"
+source = "git+https://github.com/wimjan123/heaven?branch=master#5ab5ddc273bc8e57a4ea2e8c61cb190093c4fc05"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -762,7 +762,7 @@ dependencies = [
 [[package]]
 name = "heaven-gpu"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven-engine?branch=master#9a97d4a09014a0ee3a231754c844c5fdab49578d"
+source = "git+https://github.com/wimjan123/heaven?branch=master#5ab5ddc273bc8e57a4ea2e8c61cb190093c4fc05"
 dependencies = [
  "anyhow",
  "ash",
@@ -777,7 +777,7 @@ dependencies = [
 [[package]]
 name = "heaven-render"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven-engine?branch=master#9a97d4a09014a0ee3a231754c844c5fdab49578d"
+source = "git+https://github.com/wimjan123/heaven?branch=master#5ab5ddc273bc8e57a4ea2e8c61cb190093c4fc05"
 dependencies = [
  "anyhow",
  "ash",

@@ -7,8 +7,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 default-run = "uitslagavond-renderer"
 
-# Een eigen werkruimte: heaven-engine is nog niet openbaar, dus de werkruimte in de wortel moet
-# zonder deze crate bouwen.
+# Losse werkruimte voor de Heaven-renderer.
 [workspace]
 
 # Het programma van de uitzending, met dezelfde naam en opties als dat van `crates/renderer`.
@@ -29,13 +28,13 @@ raw-window-handle = "0.6"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 gedeeld = { path = "../gedeeld", features = ["volger"] }
 tracking = { path = "../tracking" }
-heaven-asset = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
-heaven-render = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
-heaven-gpu = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
-heaven-bake = { git = "https://github.com/wimjan123/heaven-engine", branch = "master" }
+heaven-asset = { git = "https://github.com/wimjan123/heaven", branch = "master" }
+heaven-render = { git = "https://github.com/wimjan123/heaven", branch = "master" }
+heaven-gpu = { git = "https://github.com/wimjan123/heaven", branch = "master" }
+heaven-bake = { git = "https://github.com/wimjan123/heaven", branch = "master" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
-# dezelfde versie als in heaven-engine
+# dezelfde versie als in heaven
 glam = "0.34"
 bytemuck = { version = "1", features = ["derive"] }
 # logo's, foto's en de vrijstaande portretten

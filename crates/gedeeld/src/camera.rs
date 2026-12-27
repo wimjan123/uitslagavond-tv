@@ -9,7 +9,7 @@ use ts_rs::TS;
 
 use crate::kaart::Wereld;
 use crate::onderdeel::Onderdeel;
-use crate::{Graphic, Stand, Weigering};
+use crate::{Stand, Weigering};
 
 /// Hoe vaak per seconde de server de camera uitrekent.
 pub const TIKKEN_PER_SECONDE: u32 = 100;
@@ -301,7 +301,7 @@ const SHOT_PLEK_X: f32 = -0.42;
 const SHOT_PLEK_Y: f32 = -0.65;
 
 /// Aanschuiven: de keuze in een Sjabloon, Graphic of Preset. Bij het tonen wordt dat de sleutel
-/// van het blok van de gekozen Partij ([`aanschuifsleutel`]); zonder Partij het Standpunt van de
+/// van het blok van de gekozen Partij ([`Partijbeweging::doelsleutel`]); zonder Partij het Standpunt van de
 /// soort Graphic.
 pub const AANSCHUIVEN: &str = "aanschuiven";
 /// Gerichte camerabewegingen naar het blok van een gekozen Partij.
@@ -343,7 +343,7 @@ pub const BLIJF: &str = "blijf";
 pub const AANSCHUIVEN_S: f32 = 8.0;
 
 /// De overgang van Aanschuiven: langzaam en zacht.
-pub fn aanschuif_overgang() -> CameraOvergang {
+pub(crate) fn aanschuif_overgang() -> CameraOvergang {
     CameraOvergang { duur_s: AANSCHUIVEN_S, ..CameraOvergang::default() }
 }
 
@@ -432,34 +432,13 @@ impl Partijbeweging {
         )
     }
 
-    /// De beweging bij een keuzesleutel (zoals `"aanschuiven"` of `"partij-boog"`).
-    pub fn uit_sleutel(sleutel: &str) -> Option<Self> {
-        Self::ALLE.into_iter().find(|b| b.sleutel() == sleutel)
-    }
-
     /// De concrete sleutel voor het blok `van..=tot` van links naar rechts, zoals
     /// `"aanschuiven-40-65"` of `"partij-boog-40-65"`.
     pub fn doelsleutel(self, van: usize, tot: usize) -> String {
         format!("{}-{van}-{tot}", self.sleutel())
     }
 
-    /// Beweging en plaatsen `van..=tot` bij een sleutel van [`Partijbeweging::doelsleutel`].
-    pub fn uit_doelsleutel(sleutel: &str) -> Option<(Self, usize, usize)> {
-        for b in Self::ALLE {
-            if let Some(rest) = sleutel.strip_prefix(b.sleutel()).and_then(|r| r.strip_prefix('-')) {
-                let (van, tot) = rest.split_once('-')?;
-                let (van, tot) = (van.parse().ok()?, tot.parse().ok()?);
-                return (van <= tot).then_some((b, van, tot));
-            }
-        }
-        None
-    }
-
     /// De camerastand op voortgang `t` (0 tot 1) voor het blok `van..=tot`.
-    pub fn stand_op(self, van: usize, tot: usize, t: f32) -> Option<Camerastand> {
-        self.stand_op_in(van, tot, t, &STANDAARD)
-    }
-
     pub fn stand_op_in(self, van: usize, tot: usize, t: f32, profiel: &Zaalprofiel) -> Option<Camerastand> {
         let s = zachte_voortgang(t, 1.0, 1.0);
         match self {
@@ -517,10 +496,6 @@ impl Partijbeweging {
     }
 
     /// De volledige baan van deze beweging (100 standen per seconde), voor ritten.
-    pub fn baan(self, van: usize, tot: usize) -> Option<crate::camerarit::Ritbaan> {
-        self.baan_in(van, tot, &STANDAARD)
-    }
-
     pub fn baan_in(self, van: usize, tot: usize, profiel: &Zaalprofiel) -> Option<crate::camerarit::Ritbaan> {
         if !self.is_rit() {
             return None;
@@ -604,11 +579,6 @@ impl Stoelbeweging {
         !matches!(self, Stoelbeweging::Shot)
     }
 
-    /// De beweging bij een keuzesleutel (zoals `"stoel-shot"` of `"stoel-langs"`).
-    pub fn uit_sleutel(sleutel: &str) -> Option<Self> {
-        Self::ALLE.into_iter().find(|b| b.sleutel() == sleutel)
-    }
-
     /// De concrete sleutel voor deze Stoel: voor [`Stoelbeweging::Shot`] blijft dat
     /// `"stoel-{vak}-{rij}-{nummer}"` ([`stoelsleutel`]), voor de andere
     /// `"{sleutel}-{vak}-{rij}-{nummer}"`.
@@ -619,28 +589,7 @@ impl Stoelbeweging {
         }
     }
 
-    /// Beweging en Stoel bij een sleutel van [`Stoelbeweging::doelsleutel`].
-    pub fn uit_doelsleutel(sleutel: &str) -> Option<(Self, crate::Stoel)> {
-        if let Some(stoel) = stoel_uit_sleutel(sleutel) {
-            return Some((Stoelbeweging::Shot, stoel));
-        }
-        for b in Self::ALLE {
-            if b == Stoelbeweging::Shot {
-                continue;
-            }
-            if let Some(rest) = sleutel.strip_prefix(b.sleutel()).and_then(|r| r.strip_prefix('-')) {
-                let stoel = parse_stoel_delen(rest)?;
-                return Some((b, stoel));
-            }
-        }
-        None
-    }
-
     /// De camerastand op voortgang `t` (0 tot 1) gericht op deze Stoel.
-    pub fn stand_op(self, stoel: crate::Stoel, t: f32) -> Option<Camerastand> {
-        self.stand_op_in(stoel, t, &STANDAARD)
-    }
-
     pub fn stand_op_in(self, stoel: crate::Stoel, t: f32, profiel: &Zaalprofiel) -> Option<Camerastand> {
         let plek = profiel.stoelen[profiel.index(stoel)?].positie;
         let s = zachte_voortgang(t, 1.0, 1.0);
@@ -686,10 +635,6 @@ impl Stoelbeweging {
     }
 
     /// De volledige baan van deze beweging (100 standen per seconde), voor ritten.
-    pub fn baan(self, stoel: crate::Stoel) -> Option<crate::camerarit::Ritbaan> {
-        self.baan_in(stoel, &STANDAARD)
-    }
-
     pub fn baan_in(self, stoel: crate::Stoel, profiel: &Zaalprofiel) -> Option<crate::camerarit::Ritbaan> {
         if !self.is_rit() {
             return None;
@@ -902,23 +847,11 @@ impl Zaalbeweging {
         }
     }
 
-    pub fn uit_sleutel(sleutel: &str) -> Option<Self> {
-        Self::ALLE.into_iter().find(|b| b.sleutel() == sleutel)
-    }
-
     /// De camerastand op voortgang `t` (0 tot 1). Voor [`Zaalbeweging::Opbouw`] is dit de push-in
     /// over [`Zaalbeweging::duur_s`]; met echte zetelkleuren gebruikt de server
     /// [`Zaalbeweging::baan_voor_opbouw`], even lang als de Opbouw.
-    pub fn stand_op(self, t: f32) -> Camerastand {
-        self.stand_op_in(t, &STANDAARD)
-    }
-
     pub fn stand_op_in(self, t: f32, profiel: &Zaalprofiel) -> Camerastand {
         profiel.stand_op_baan(self.sleutel(), t, 0.0, "A")
-    }
-
-    pub fn baan(self) -> crate::camerarit::Ritbaan {
-        self.baan_in(&STANDAARD)
     }
 
     pub fn baan_in(self, profiel: &Zaalprofiel) -> crate::camerarit::Ritbaan {
@@ -1002,23 +935,11 @@ impl Coalitiebeweging {
         }
     }
 
-    pub fn uit_sleutel(sleutel: &str) -> Option<Self> {
-        Self::ALLE.into_iter().find(|b| b.sleutel() == sleutel)
-    }
-
     /// De camerastand op voortgang `t` (0 tot 1) voor een coalitie van `zetels` zetels (0..=150).
-    pub fn stand_op(self, zetels: u16, t: f32) -> Camerastand {
-        self.stand_op_in(zetels, t, &STANDAARD)
-    }
-
     pub fn stand_op_in(self, zetels: u16, t: f32, profiel: &Zaalprofiel) -> Camerastand {
         let referentie = (profiel.stoelaantal as f32 * 0.8).max(1.0);
         let deel = f32::from(zetels).clamp(referentie / 12.0, referentie) / referentie;
         profiel.stand_op_baan(self.sleutel(), t, deel, "A")
-    }
-
-    pub fn baan(self, zetels: u16) -> crate::camerarit::Ritbaan {
-        self.baan_in(zetels, &STANDAARD)
     }
 
     pub fn baan_in(self, zetels: u16, profiel: &Zaalprofiel) -> crate::camerarit::Ritbaan {
@@ -1069,20 +990,8 @@ impl Paneelbeweging {
         }
     }
 
-    pub fn uit_sleutel(sleutel: &str) -> Option<Self> {
-        Self::ALLE.into_iter().find(|b| b.sleutel() == sleutel)
-    }
-
-    pub fn stand_op(self, t: f32) -> Camerastand {
-        self.stand_op_in(t, &STANDAARD)
-    }
-
     pub fn stand_op_in(self, t: f32, profiel: &Zaalprofiel) -> Camerastand {
         profiel.stand_op_baan(self.sleutel(), t, 0.0, BOVEN_HET_PANEEL)
-    }
-
-    pub fn baan(self) -> crate::camerarit::Ritbaan {
-        self.baan_in(&STANDAARD)
     }
 
     pub fn baan_in(self, profiel: &Zaalprofiel) -> crate::camerarit::Ritbaan {
@@ -1224,20 +1133,6 @@ impl CameraProfiel {
     }
 }
 
-/// De sleutel van Aanschuiven naar de Stoelen op plaats `van` tot en met `tot` van links naar
-/// rechts ([`crate::uitslagindeling::stoelen_van_links_naar_rechts`]), zoals "aanschuiven-40-65".
-pub fn aanschuifsleutel(van: usize, tot: usize) -> String {
-    Partijbeweging::Aanschuiven.doelsleutel(van, tot)
-}
-
-/// De plaatsen van links naar rechts bij een sleutel van [`aanschuifsleutel`].
-pub fn aanschuif_uit_sleutel(sleutel: &str) -> Option<(usize, usize)> {
-    match Partijbeweging::uit_doelsleutel(sleutel) {
-        Some((Partijbeweging::Aanschuiven, van, tot)) => Some((van, tot)),
-        _ => None,
-    }
-}
-
 /// Het midden en de halve breedte van het blok Stoelen `van..=tot`.
 fn blok_midden_en_breedte(van: usize, tot: usize, profiel: &Zaalprofiel) -> Option<([f32; 3], f32)> {
     let plekken: Vec<[f32; 3]> = profiel.stoelvolgorde.get(van..=tot)?.iter().map(|&i| profiel.stoelen[i].positie).collect();
@@ -1348,10 +1243,6 @@ fn partij_langs_stand(van: usize, tot: usize, s: f32, profiel: &Zaalprofiel) -> 
 
 /// Waar Aanschuiven eindigt: schuin van voren op het blok, vanaf de kant van de Voorzitter, zo ver
 /// dat het hele blok in beeld past, en hoog genoeg om over de banken ervoor te kijken.
-pub fn aanschuif_stand(van: usize, tot: usize) -> Option<Camerastand> {
-    aanschuif_stand_in(van, tot, &STANDAARD)
-}
-
 fn aanschuif_stand_in(van: usize, tot: usize, profiel: &Zaalprofiel) -> Option<Camerastand> {
     let (midden, breed) = blok_midden_en_breedte(van, tot, profiel)?;
     let kant = if midden[0] >= 0.0 { -1.0 } else { 1.0 };
@@ -1391,17 +1282,6 @@ const AANSCHUIF_VULLING: f32 = 0.5;
 /// Standpunt ([`CameraOvergang::default`]).
 pub fn stoelsleutel(stoel: crate::Stoel) -> String {
     format!("stoel-{}-{}-{}", stoel.vak, stoel.rij, stoel.nummer)
-}
-
-fn parse_stoel_delen(rest: &str) -> Option<crate::Stoel> {
-    let mut d = rest.split('-').map(str::parse::<u8>);
-    let stoel = crate::Stoel { vak: d.next()?.ok()?, rij: d.next()?.ok()?, nummer: d.next()?.ok()? };
-    (d.next().is_none() && stoel.vak > 0 && stoel.rij > 0 && stoel.nummer > 0).then_some(stoel)
-}
-
-/// De Stoel bij een sleutel van [`stoelsleutel`].
-pub fn stoel_uit_sleutel(sleutel: &str) -> Option<crate::Stoel> {
-    parse_stoel_delen(sleutel.strip_prefix("stoel-")?)
 }
 
 /// Een camerastand gericht op een Stoel, vanaf schuin voor de Stoel naar de middenlijn van de Zaal,
@@ -1445,7 +1325,7 @@ fn stand_op_stoel(
 /// de Zaal waar het Kamerlid naartoe kijkt, met de Stoel links in beeld (de kaart staat rechts).
 /// Het is een stand als die van een Standpunt; de server rekent de overgang erheen uit.
 pub fn shot_op_stoel(stoel: crate::Stoel) -> Option<Camerastand> {
-    Stoelbeweging::Shot.stand_op(stoel, 1.0)
+    Stoelbeweging::Shot.stand_op_in(stoel, 1.0, &STANDAARD)
 }
 
 impl Standpunt {
@@ -1460,107 +1340,8 @@ impl Standpunt {
     }
 }
 
-/// Waar een Standpunt gebruikt wordt; zolang er iets is, kan het niet gewist worden.
-/// Sjablonen (#42) komen hier bij als ze een eigen Standpunt kunnen kiezen.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StandpuntGebruik {
-    KlaargezetteGraphic { naam: String },
-    GraphicInEther { naam: String },
-    Preset { nummer: u16, naam: String },
-    /// De camera van de Ether staat erop of gaat erheen (niet als de Vrije camera aan staat).
-    CameraVanDeEther,
-    /// De camera van het Voorbeeld staat erop klaar voor Take.
-    CameraVanHetVoorbeeld,
-}
-
-impl std::fmt::Display for StandpuntGebruik {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            StandpuntGebruik::KlaargezetteGraphic { naam } => write!(f, "de klaargezette Graphic {naam}"),
-            StandpuntGebruik::GraphicInEther { naam } => write!(f, "de Graphic in de Ether {naam}"),
-            StandpuntGebruik::Preset { nummer, naam } => write!(f, "Preset {nummer} {naam}"),
-            StandpuntGebruik::CameraVanDeEther => write!(f, "de camera van de Ether"),
-            StandpuntGebruik::CameraVanHetVoorbeeld => write!(f, "de klaargezette camera van het Voorbeeld"),
-        }
-    }
-}
-
-/// Een naam voor de Regie, zoals `Titelkaart "Uitslag"`.
-fn graphic_naam(g: &Graphic) -> String {
-    let sjabloon = match g {
-        Graphic::Titelkaart { .. } => "Titelkaart",
-        Graphic::UitslagStemming { .. } => "Uitslag van een Stemming",
-        Graphic::HoofdelijkeStemming { .. } => "Hoofdelijke stemming",
-        Graphic::FractiesVoorEnTegen { .. } => "Fracties voor en tegen",
-        Graphic::Zetelverdeling { .. } => "Zetelverdeling",
-        Graphic::Persoonskaart { .. } => "Persoonskaart",
-        Graphic::Zetelbalk { .. } => "Zetelbalk",
-        Graphic::TweeSets { .. } => "Twee sets naast elkaar",
-        Graphic::UitslagPerPartij { .. } => "Uitslag per Partij",
-        Graphic::WinstEnVerlies { .. } => "Winst en verlies",
-        Graphic::PartijUitgelicht { .. } => "Partij uitgelicht",
-        Graphic::Coalitie { .. } => "Coalitie in de Zaal",
-        Graphic::Coalitiebalk { .. } => "Coalitiebalk",
-        Graphic::Kabinetsstand { .. } => "Kabinetsstand",
-        Graphic::Duiding { soort, .. } => soort.naam(),
-        Graphic::Eigen { id, .. } => id,
-    };
-    let kop = match g {
-        Graphic::Titelkaart { kop, .. } => kop.clone(),
-        Graphic::UitslagStemming { uitslag }
-        | Graphic::HoofdelijkeStemming { uitslag }
-        | Graphic::FractiesVoorEnTegen { uitslag } => uitslag.samenvatting(),
-        Graphic::Zetelverdeling { set, cijfers, .. }
-        | Graphic::Zetelbalk { set, cijfers, .. }
-        | Graphic::TweeSets { set, cijfers, .. }
-        | Graphic::UitslagPerPartij { set, cijfers, .. }
-        | Graphic::WinstEnVerlies { set, cijfers, .. }
-        | Graphic::PartijUitgelicht { set, cijfers, .. }
-        | Graphic::Coalitie { set, cijfers, .. }
-        | Graphic::Coalitiebalk { set, cijfers, .. }
-        | Graphic::Kabinetsstand { set, cijfers } => {
-            cijfers.as_ref().map_or(set.clone(), |c| c.set.label.clone())
-        }
-        Graphic::Persoonskaart { wie, gegevens, .. } => gegevens.as_ref().map_or_else(
-            || match wie {
-                crate::persoonskaart::Wie::Kamerlid { id } | crate::persoonskaart::Wie::Eigen { id } => id.clone(),
-            },
-            |g| g.naam.clone(),
-        ),
-        Graphic::Duiding { inhoud, .. } => inhoud.as_ref().map(|d| d.regel.clone()).unwrap_or_default(),
-        Graphic::Eigen { velden, .. } => velden.values().find(|v| !v.trim().is_empty()).cloned().unwrap_or_default(),
-    };
-    format!("{sjabloon} \"{kop}\"")
-}
-
 /// Eigen Standpunten: bewaren, hernoemen, overschrijven, een toets geven en wissen (#44).
 impl Stand {
-    /// Alles wat dit Standpunt gebruikt. Leeg: het mag weg.
-    pub fn gebruik_van_standpunt(&self, letter: &str) -> Vec<StandpuntGebruik> {
-        let mut gebruik = Vec::new();
-        if let Some(k) = self.klaar.as_ref().filter(|k| k.standpunt() == letter) {
-            gebruik.push(StandpuntGebruik::KlaargezetteGraphic { naam: graphic_naam(&k.graphic) });
-        }
-        if let Some(e) = self.ether.as_ref().filter(|e| e.standpunt() == letter) {
-            gebruik.push(StandpuntGebruik::GraphicInEther { naam: graphic_naam(&e.graphic) });
-        }
-        for p in self.presets.iter().filter(|p| p.standpunt() == letter) {
-            let naam = if p.zonder_graphic {
-                p.naam.clone().unwrap_or_else(|| "Stoelbeeld".into())
-            } else {
-                graphic_naam(&p.graphic)
-            };
-            gebruik.push(StandpuntGebruik::Preset { nummer: p.nummer, naam });
-        }
-        if !self.camera.vrij && self.camera.standpunt == letter {
-            gebruik.push(StandpuntGebruik::CameraVanDeEther);
-        }
-        if self.camera.klaar_standpunt.as_deref() == Some(letter) {
-            gebruik.push(StandpuntGebruik::CameraVanHetVoorbeeld);
-        }
-        gebruik
-    }
-
     pub(crate) fn bewaar_standpunt(&mut self, naam: &str, stand: Option<Camerastand>) -> Result<(), Weigering> {
         let naam = geldige_naam(naam)?;
         let stand = geldige_stand(stand)?;
@@ -1599,23 +1380,6 @@ impl Stand {
         }
         standpunt.stand = stand;
         Ok(())
-    }
-
-    /// De wereld van een Standpunt of Camerarit, en op de Kaart de opgetilde Provincie. Een
-    /// gerichte beweging of onbekende sleutel hoort bij de Zaal.
-    pub fn wereld_en_provincie_van(&self, letter: &str) -> (Wereld, Option<Onderdeel>) {
-        let letter = if letter == BLIJF { self.camera.standpunt.as_str() } else { letter };
-        if let Some(s) = self.standpunt(letter) {
-            (s.wereld, s.provincie)
-        } else if let Some(r) = self.camerarit(letter) {
-            (r.wereld, None)
-        } else {
-            (Wereld::Zaal, None)
-        }
-    }
-
-    pub fn wereld_van(&self, letter: &str) -> Wereld {
-        self.wereld_en_provincie_van(letter).0
     }
 
     /// Haalt de vaste Kaart-Standpunten weg en zet ze in Provinciale Staten opnieuw neer, zoals
