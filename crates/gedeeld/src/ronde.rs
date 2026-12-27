@@ -67,6 +67,7 @@ impl Stand {
             o,
             Opdracht::Toon { .. } | Opdracht::UitBeeld | Opdracht::AllesUit | Opdracht::TerugInBeeld { .. }
                 | Opdracht::KiesStandpunt { .. } | Opdracht::ZetUitzendmodus { .. }
+                | Opdracht::ZetStoelbeeldDirect { .. } | Opdracht::ZetKaartbeeldDirect { .. } | Opdracht::KleurUit
         )
     }
 
@@ -154,21 +155,16 @@ impl Stand {
             nu.pas_opdracht_toe(&Opdracht::ZetProvincieKlaar { provincie }, h)?;
             // dezelfde kleuring als op het paneel: zo vliegt het land er zonder kleurwissel heen
             let vol = provincie.is_none();
-            nu.klaar_kaartbeeld = Some(Kaartbeeld { labels: vol, legenda: vol, ..plek.kaartbeeld().unwrap_or_default() });
+            nu.zet_kaart_klaar(Some(Kaartbeeld { labels: vol, legenda: vol, ..plek.kaartbeeld().unwrap_or_default() }));
         }
         nu.pas_opdracht_toe(&Opdracht::Toon { versie: None }, h)?;
         // heel Nederland heeft geen eigen Graphic: die van de vorige Provincie gaat weg
         if provincie.is_none() && !op_tafel {
-            nu.ether = None;
+            nu.uit_beeld();
         }
         nu.camera.overgang = self.camera.overgang;
         if self.kan_tonen() {
-            nu.klaar.clone_from(&self.klaar);
-            nu.klaar_ar.clone_from(&self.klaar_ar);
-            nu.klaar_kaartbeeld.clone_from(&self.klaar_kaartbeeld);
-            nu.klaar_stoelbeeld.clone_from(&self.klaar_stoelbeeld);
-            nu.klaar_stoelkleuren.clone_from(&self.klaar_stoelkleuren);
-            nu.camera.klaar_standpunt.clone_from(&self.camera.klaar_standpunt);
+            nu.zet_voorbeeldlagen(self.voorbeeldlagen());
         }
         *self = nu;
         Ok(())

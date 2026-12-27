@@ -256,3 +256,35 @@ fn een_rustige_beweging_door_de_zaal_vloeit_over_naar_haar_eerste_beeld() {
         assert_eq!(p.stand.camera.overvloei_sinds, voor, "Knippen blijft knippen");
     }
 }
+
+#[test]
+fn bijwerken_laat_een_los_stoelbeeld_dat_live_is_ongemoeid() {
+    let mut p = Proef::nieuw();
+    p.lees_invoer();
+    let zetels = |namen| Graphic::Zetelverdeling {
+        set: "exitpoll".into(), indeling: Indeling::Uitslagindeling, namen, zetels: true,
+        restzetel_voetnoot: false, kabinetsteller: false, cijfers: None,
+    };
+    p.doe(Opdracht::ZetKlaar { graphic: zetels(true), standpunt: None }).unwrap();
+    p.doe(Opdracht::Toon { versie: None }).unwrap();
+    let stoelbeeld = Stoelbeeld {
+        bron: Stoelbron::Partijen { set: "exitpoll".into(), partijen: vec!["alfa".into()] },
+        overgang: None,
+        kleurkracht: Some(85),
+        label: Some("Alfa uitgelicht".into()),
+    };
+    p.doe(Opdracht::ZetStoelbeeldDirect { stoelbeeld }).unwrap();
+    let stoelen = |s: &Stand| (s.stoelkleuren.clone(), s.kleurovergang, s.ether_stoelbeeld.clone(), s.ether_kleurkracht);
+    let voor = stoelen(&p.stand);
+
+    let id = p.stand.klaar.as_ref().unwrap().id;
+    p.doe(Opdracht::WijzigKlaar { id, graphic: zetels(false), standpunt: None }).unwrap();
+    p.doe(Opdracht::Bijwerken).unwrap();
+    assert!(matches!(p.stand.ether.as_ref().unwrap().graphic, Graphic::Zetelverdeling { namen: false, .. }));
+    assert_eq!(stoelen(&p.stand), voor);
+
+    // losse kleuren vervangen het Stoelbeeld wel
+    let kleuren = vec![Kleur { r: 1, g: 2, b: 3 }; gedeeld::zaalprofiel::STANDAARD.stoelaantal];
+    p.doe(Opdracht::ZetStoelkleuren { kleuren: kleuren.clone() }).unwrap();
+    assert_eq!(stoelen(&p.stand), (kleuren, p.stand.stijl_van_ether().kleurovergang, None, None));
+}

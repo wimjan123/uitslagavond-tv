@@ -14,6 +14,7 @@ mod graphic_stroom;
 mod kaart;
 mod kabinetsteller;
 mod kamer;
+mod lagen;
 mod meerderheid;
 mod persoonskaart;
 mod presets;

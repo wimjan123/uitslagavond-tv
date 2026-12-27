@@ -5,7 +5,7 @@ use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::{Fractie, Kamerlid};
 use gedeeld::sjabloon::{Getalwaarde, Inhoud, Zeteldeel, vast_sjabloon};
 use gedeeld::uitslagindeling::{HUIDIGE_KAMER, Uitslagvolgorde, stoelen_van_links_naar_rechts};
-use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Overgang, Stand, Weigering};
+use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Overgang, Stand, Stoelbeeld, Stoelbron, Weigering};
 
 struct Proef {
     stand: Stand,
@@ -174,6 +174,29 @@ fn een_partij_erbij_werkt_de_coalitie_in_de_ether_direct_bij_zonder_bijwerken() 
         &p.stand.klaar.as_ref().unwrap().graphic,
         Graphic::Coalitie { partijen, .. } if partijen == &["blauw", "groen"]
     ));
+}
+
+#[test]
+fn een_partij_erbij_laat_een_los_stoelbeeld_dat_live_is_ongemoeid() {
+    let mut p = Proef::new();
+    p.toon(coalitie("exitpoll", &["blauw"]));
+    p.doe(Opdracht::ZetStoelbeeldDirect {
+        stoelbeeld: Stoelbeeld {
+            bron: Stoelbron::Partijen { set: "exitpoll".into(), partijen: vec!["rood".into()] },
+            overgang: None,
+            kleurkracht: Some(85),
+            label: Some("Rood uitgelicht".into()),
+        },
+    })
+    .unwrap();
+    let stoelen = |s: &Stand| (s.stoelkleuren.clone(), s.kleurovergang, s.ether_stoelbeeld.clone(), s.ether_kleurkracht);
+    let voor = stoelen(&p.stand);
+    p.zet(&["blauw", "groen"]).unwrap();
+    assert!(matches!(
+        &p.stand.ether.as_ref().unwrap().graphic,
+        Graphic::Coalitie { partijen, .. } if partijen == &["blauw", "groen"]
+    ));
+    assert_eq!(stoelen(&p.stand), voor);
 }
 
 #[test]

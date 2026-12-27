@@ -119,22 +119,10 @@ impl Stand {
             self.presets = bewaard.presets;
         }
         self.wis_klaar();
-        self.ether_stoelbeeld = None;
-        self.ether_kleurkracht = None;
-        self.ether_kaartbeeld = None;
-        self.ether_ar = None;
+        self.wis_ether();
         self.camera = Default::default();
         self.ververs_kaartstandpunten();
         Ok(())
-    }
-
-    /// Of er niets in de Ether staat: geen Graphic, geen Stoelbeeld en geen Kaartbeeld.
-    pub fn ether_is_leeg(&self) -> bool {
-        self.ether.is_none()
-            && self.stoelkleuren.is_empty()
-            && self.ether_stoelbeeld.is_none()
-            && self.ether_kaartbeeld.is_none()
-            && self.ether_ar.is_none()
     }
 
     pub(crate) fn alleen_provinciale_staten(&self) -> Result<(), Weigering> {
