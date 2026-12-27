@@ -1312,14 +1312,15 @@ impl Stand {
                 }
                 let stoelen = p.stoelbeeld.map(|sb| KlareStoelen::van(sb, self)).transpose()?;
                 self.controleer_standpunt(p.standpunt.as_deref())?;
+                // het Standpunt hoort bij de Graphic, of is zonder Graphic een eigen laag
+                let (los_standpunt, standpunt) = if p.zonder_graphic { (p.standpunt, None) } else { (None, p.standpunt) };
+                let los_standpunt = los_standpunt.map(|l| self.doel_zonder_klaar(&l)).transpose()?;
                 if let Some(ov) = p.overgang {
                     self.camera.overgang = Some(ov);
                 }
                 if let Some(ms) = p.overvloei_ms {
                     self.camera.overvloei_ms = ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS);
                 }
-                // het Standpunt hoort bij de Graphic, of is zonder Graphic een eigen laag
-                let (los_standpunt, standpunt) = if p.zonder_graphic { (p.standpunt, None) } else { (None, p.standpunt) };
                 let los = LosseLagen { stoelen, kaartbeeld: p.kaartbeeld, standpunt: los_standpunt, ..Default::default() };
                 self.zet_voorbeeldlagen(Voorbeeldlagen { graphic: None, los });
                 if !p.zonder_graphic {

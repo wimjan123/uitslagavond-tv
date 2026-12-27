@@ -6,7 +6,8 @@
 //! Een beweging naar een Partij of een Stoel heeft twee vormen: de keuze ("partij-boog") en ingevuld
 //! met waar die Partij zit ("partij-boog-40-65"). Alleen de ingevulde vorm is een plek waar de camera
 //! heen kan. [`Graphic::standpunt_bij`] vult in, en [`Stand::doel_voor_ether`],
-//! [`Stand::doel_voor_voorbeeld`] en [`Stand::doel_om_te_proberen`] kiezen bij welke Graphic.
+//! [`Stand::doel_voor_voorbeeld`], [`Stand::doel_zonder_klaar`] en [`Stand::doel_om_te_proberen`]
+//! kiezen bij welke Graphic.
 //!
 //! Een nieuwe soort beweging begint hier, in [`Gericht`]. De tabel in
 //! `tests/integratie/cameradoel.rs` legt van elke soort vast wat eruit komt.
@@ -360,9 +361,18 @@ impl Stand {
     /// Waar de camera na Take heen gaat bij deze keuze. Een gerichte beweging gaat naar de Graphic die
     /// klaarstaat, want die toont Take, en anders naar die in de Ether.
     pub(crate) fn doel_voor_voorbeeld(&self, letter: &str) -> Result<String, Weigering> {
+        self.doel_na_take(letter, self.klaar.as_ref().map(|k| &k.graphic))
+    }
+
+    /// [`Stand::doel_voor_voorbeeld`], voor een Preset die de camera klaarzet zonder Graphic: wat er nu
+    /// klaarstaat, gaat dan weg.
+    pub(crate) fn doel_zonder_klaar(&self, letter: &str) -> Result<String, Weigering> {
+        self.doel_na_take(letter, None)
+    }
+
+    fn doel_na_take(&self, letter: &str, klaar: Option<&Graphic>) -> Result<String, Weigering> {
         let doel = self.bekend_doel(letter)?;
         let Some(mikpunt) = doel.zoekt() else { return Ok(letter.into()) };
-        let klaar = self.klaar.as_ref().map(|k| &k.graphic);
         let ether = self.ether.as_ref().map(|e| &e.graphic);
         klaar.into_iter().chain(ether).find(|g| mikpunt.staat_in(g))
             .map(|g| g.standpunt_bij(Some(letter)).into_owned())

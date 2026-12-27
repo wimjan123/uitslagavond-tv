@@ -333,6 +333,33 @@ fn een_klaargezette_beweging_gaat_naar_de_partij_of_stoel_van_de_graphic() {
     assert_eq!(p.0.camera.klaar_standpunt, None);
 }
 
+/// Een Preset zonder Graphic haalt weg wat er klaarstond, dus Take gaat naar de Graphic die al live is.
+#[test]
+fn een_preset_zonder_graphic_vult_haar_beweging_in_bij_de_ether() {
+    let mut p = Proef::new(Uitzendmodus::TweedeKamer).met_ether(partij_uitgelicht()).met_klaar(titelkaart());
+    p.doe(Opdracht::BewaarPresetUitgebreid {
+        naam: Some("Boog".into()),
+        graphic: None,
+        standpunt: Some(camera::PARTIJ_BOOG.into()),
+        stoelbeeld: None,
+        kaartbeeld: None,
+        ar: None,
+        nieuwste_cijfers: false,
+        overgang: None,
+        overvloei_ms: None,
+    }).unwrap();
+    let zet_klaar = Opdracht::ZetPresetKlaar { nummer: 1 };
+    let na = p.na(zet_klaar.clone()).unwrap();
+    assert!(na.klaar.is_none());
+    let ingevuld = na.camera.klaar_standpunt.unwrap();
+    assert!(ingevuld.starts_with("partij-boog-"), "{ingevuld}");
+
+    // alleen wat klaarstaat heeft een Partij, en dat gaat weg
+    p.doe(Opdracht::AllesUit).unwrap();
+    let p = p.met_klaar(partij_uitgelicht());
+    assert!(matches!(p.na(zet_klaar), Err(Weigering::BewegingZonderDoel { .. })));
+}
+
 #[test]
 fn een_standpunt_of_camerarit_van_een_sjabloon_kan_niet_weg() {
     for letter in ["E1", "R1"] {
