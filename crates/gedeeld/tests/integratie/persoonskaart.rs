@@ -5,7 +5,7 @@ use gedeeld::camera::{shot_op_stoel, stoelsleutel};
 use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::{Foto, Fractie, Kamerlid};
 use gedeeld::persoonskaart::{EigenPersoon, Extra, Persoonsgegevens, Wie};
-use gedeeld::sjabloon::{Inhoud, Stijl, vast_sjabloon};
+use gedeeld::sjabloon::Inhoud;
 use gedeeld::stoelenplan::{Bezetting, Stoelenplan};
 use gedeeld::{Graphic, Herkomst, Kleur, Opdracht, Stand, Stoel, Weigering};
 
@@ -244,10 +244,7 @@ fn de_standaardvinkjes_staan_in_de_stand() {
 fn het_sjabloon_toont_naam_foto_partij_functie_en_regels() {
     let mut p = Proef::new();
     p.zet_klaar(kamerlid("sanne"), "Eerste spreker in het debat").unwrap();
-    let graphic = &p.stand.klaar.as_ref().unwrap().graphic;
-    let invulling = graphic.invulling();
-    assert_eq!(invulling.sjabloon, "persoonskaart");
-    let blokken = vast_sjabloon("persoonskaart").unwrap().vul_in_voor(&invulling, &p.stand.cijfers, &Stijl::default(), &gedeeld::zaalprofiel::STANDAARD);
+    let blokken = p.stand.blokken_in_beeld(true, &p.stand.zaalprofiel);
     let teksten: Vec<&str> = blokken
         .iter()
         .filter_map(|b| match &b.inhoud {
@@ -270,8 +267,7 @@ fn het_sjabloon_toont_naam_foto_partij_functie_en_regels() {
 
     // zonder vrije regel verdwijnt ook het oranje streepje ervoor
     p.zet_klaar(kamerlid("sanne"), "").unwrap();
-    let invulling = p.stand.klaar.as_ref().unwrap().graphic.invulling();
-    let zonder = vast_sjabloon("persoonskaart").unwrap().vul_in_voor(&invulling, &p.stand.cijfers, &Stijl::default(), &gedeeld::zaalprofiel::STANDAARD);
+    let zonder = p.stand.blokken_in_beeld(true, &p.stand.zaalprofiel);
     assert_eq!(streepjes_zichtbaar(&zonder), met_regel - 1);
 }
 
