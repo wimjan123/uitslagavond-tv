@@ -260,6 +260,19 @@ fn een_eigen_sjabloon_in_een_preset_mag_niet_weg() {
 }
 
 #[test]
+fn een_eigen_sjabloon_in_een_preset_van_de_andere_uitzendmodus_mag_niet_weg() {
+    let mut p = Proef::new();
+    p.door("Vormgeving", Opdracht::ZetSjabloon { sjabloon: eigen_sjabloon() }).unwrap();
+    p.door("Regie", Opdracht::BewaarPreset { graphic: eigen_graphic("Bewaard"), standpunt: None }).unwrap();
+    p.door("Regie", Opdracht::ZetUitzendmodus { modus: gedeeld::Uitzendmodus::ProvincialeStaten }).unwrap();
+    assert!(p.stand.presets.is_empty());
+    assert!(matches!(
+        p.door("Vormgeving", Opdracht::WisSjabloon { id: "eigen-opkomst".into() }),
+        Err(Weigering::SjabloonInGebruik(_))
+    ));
+}
+
+#[test]
 fn stoelen_uit_in_een_sjabloon_geeft_de_stoelen_hun_eigen_leer_met_de_overgang_van_het_sjabloon() {
     let mut p = Proef::new();
     p.stand.stoelkleuren = vec!["#123456".parse().unwrap(); gedeeld::zaalprofiel::STANDAARD.stoelaantal];
