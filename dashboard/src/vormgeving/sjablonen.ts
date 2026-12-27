@@ -294,39 +294,3 @@ export function benodigd(s: Sjabloon): { velden: string[]; set: boolean; partij:
   }
   return { velden, set, partij };
 }
-
-/** De verwijzingen van een Vlak naar andere Blokken (om de tekst, bij een tekst) omgezet met `nieuw`;
- * `null` uit `nieuw`: de verwijzing valt weg. */
-function verwijs(s: Sjabloon, nieuw: (i: number) => number | null): Sjabloon {
-  const blokken = s.blokken.map((b) => {
-    if (b.soort.blok !== "Vlak") return b;
-    const soort = { ...b.soort };
-    if (soort.om_tekst) {
-      const blokken = soort.om_tekst.blokken.map(nieuw).filter((i): i is number => i !== null);
-      soort.om_tekst = blokken.length ? { ...soort.om_tekst, blokken } : undefined;
-    }
-    if (soort.bij_tekst != null) soort.bij_tekst = nieuw(soort.bij_tekst) ?? undefined;
-    return { ...b, soort };
-  });
-  return { ...s, blokken };
-}
-
-/** Het Sjabloon zonder Blok `i`. Een naambalk om dat Blok past daarna om de rest. */
-export function wisBlok(s: Sjabloon, i: number): Sjabloon {
-  const zonder = { ...s, blokken: s.blokken.filter((_, n) => n !== i) };
-  return verwijs(zonder, (n) => (n === i ? null : n > i ? n - 1 : n));
-}
-
-/** Het Sjabloon met Blok `van` op plaats `naar` (0 ligt achteraan). Verwijzingen schuiven mee. */
-export function verplaatsBlok(s: Sjabloon, van: number, naar: number): Sjabloon {
-  if (naar < 0 || naar >= s.blokken.length || van === naar) return s;
-  const blokken = [...s.blokken];
-  const [blok] = blokken.splice(van, 1);
-  blokken.splice(naar, 0, blok);
-  return verwijs({ ...s, blokken }, (n) => {
-    if (n === van) return naar;
-    if (van < naar && n > van && n <= naar) return n - 1;
-    if (naar < van && n >= naar && n < van) return n + 1;
-    return n;
-  });
-}
