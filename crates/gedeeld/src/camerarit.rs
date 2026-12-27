@@ -417,32 +417,11 @@ impl Stand {
     }
 
     pub(crate) fn probeer(&mut self, letter: &str, h: &Herkomst) -> Result<(), Weigering> {
-        let opgelost = if crate::camera::Partijbeweging::uit_sleutel(letter).is_some()
-            || crate::camera::Stoelbeweging::uit_sleutel(letter).is_some()
-        {
-            self.klaar
-                .as_ref()
-                .map(|k| k.graphic.standpunt_bij(Some(letter)).into_owned())
-                .or_else(|| self.ether.as_ref().map(|e| e.graphic.standpunt_bij(Some(letter)).into_owned()))
-                .ok_or_else(|| Weigering::OnbekendStandpunt(letter.into()))?
-        } else {
-            let bekend = self.standpunt(letter).is_some()
-                || self.camerarit(letter).is_some()
-                || letter == crate::camera::BOVEN_HET_PANEEL
-                || crate::camera::Partijbeweging::uit_doelsleutel(letter).is_some()
-                || crate::camera::Stoelbeweging::uit_doelsleutel(letter).is_some()
-                || crate::camera::Zaalbeweging::uit_sleutel(letter).is_some()
-                || crate::camera::Coalitiebeweging::uit_sleutel(letter).is_some()
-                || crate::camera::Paneelbeweging::uit_sleutel(letter).is_some();
-            if !bekend {
-                return Err(Weigering::OnbekendStandpunt(letter.into()));
-            }
-            letter.into()
-        };
+        let letter = self.doel_om_te_proberen(letter)?;
         if self.camera.opname.is_some() {
             return Err(Weigering::OpnameLoopt);
         }
-        self.camera.proef = Some(Proef { letter: opgelost, sinds: h.volgnummer });
+        self.camera.proef = Some(Proef { letter, sinds: h.volgnummer });
         Ok(())
     }
 

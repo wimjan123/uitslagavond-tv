@@ -89,13 +89,11 @@ fn partij_uitgelicht_kan_meerdere_bewegingen_naar_die_partij_kiezen() {
     for b in Partijbeweging::ALLE {
         p.doe(Opdracht::ZetKlaar { graphic: partij_uitgelicht("rood"), standpunt: Some(b.sleutel().into()) })
             .unwrap();
-        let klaar = p.stand.klaar.as_ref().unwrap();
-        let (herkend, van, tot) = Partijbeweging::uit_doelsleutel(&klaar.standpunt()).expect("uitgevulde sleutel");
-        assert_eq!(herkend, b);
-        assert_eq!(tot - van + 1, 40, "precies de 40 zetels van Rood");
+        let sleutel = b.doelsleutel(0, 39);
+        assert_eq!(p.stand.klaar.as_ref().unwrap().standpunt(), sleutel, "precies de 40 zetels van Rood");
 
         p.doe(Opdracht::Toon { versie: None }).unwrap();
-        assert_eq!(p.stand.camera.standpunt, b.doelsleutel(van, tot));
+        assert_eq!(p.stand.camera.standpunt, sleutel);
         assert!(p.stand.camerastand_van(&p.stand.camera.standpunt).is_some());
     }
     // ook overzicht A, G en Blijft staan passen bij Partij uitgelicht

@@ -3,6 +3,7 @@
 mod afgeleid;
 mod ar;
 mod camera_blijft;
+mod cameradoel;
 mod cameraritten;
 mod cijfers;
 mod coalitie;

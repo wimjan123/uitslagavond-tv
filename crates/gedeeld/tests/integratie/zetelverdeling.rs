@@ -2,7 +2,7 @@
 //! kleuren de Stoelen in de Uitslagindeling.
 
 use gedeeld::cijfers::Invoer;
-use gedeeld::uitslagindeling::{Uitslagvolgorde, Zetelstand, zaal_voor_set};
+use gedeeld::uitslagindeling::{Uitslagvolgorde, Zetelstand};
 use gedeeld::{Graphic, Herkomst, Indeling, Opdracht, Stand, Weigering};
 
 struct Proef {
@@ -53,7 +53,7 @@ impl Proef {
 
     /// De Stoelen in de vaste volgorde van de Uitslagindeling.
     fn vaste_zaal(&self, set: &str) -> Vec<gedeeld::Kleur> {
-        zaal_voor_set(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap()
+        Zetelstand::van(&self.stand.uitslagindeling, &self.stand.cijfers, set).unwrap().stoelkleuren_in(&self.stand.zaalprofiel)
     }
 }
 
