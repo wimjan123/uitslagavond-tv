@@ -5,38 +5,26 @@
 // - 1-klik vergroten, pop-out (/monitors), ▶ Test rit en versleepbare hoogte
 import { LiveBeeld } from "../regie/LiveBeeld";
 import { useEffect, useRef, useState } from "react";
-import { Camera, ExternalLink, Layers, Map as KaartIcoon, Maximize2, Minimize2, Play, Sparkles } from "lucide-react";
-import { graphicTekst, sjabloonNaam, takeStandpunt } from "../graphic";
-import { cameraNaam } from "../regie/beeldtekst";
+import { Camera, ExternalLink, Layers, Map as KaartIcoon, Maximize2, Minimize2, Play, Sparkles, Table2 } from "lucide-react";
+import { ietsKlaar, leesLagen } from "../regie/lagen";
+import type { Beeld, Laagsoort } from "../regie/lagen";
 import { openBeelden } from "../regie/losvenster";
-import { CAMERA, heeftIetsKlaar, klaarStaatInBeeld } from "../regie/take";
-import { BLIJF, kaartbeeldNaam, middelsteLaag } from "../regie/kaart";
+import { CAMERA } from "../regie/take";
+import { etherIsLeeg } from "../regie/uitzendmodus";
 import { useBeelden, useRegie } from "../regie/regie";
-import type { Stand } from "../typen/Stand";
 import { Schets } from "../presets/Schets";
 import { useSvgkaart } from "../regie/svgkaart";
 
-function stoelenLabel(stand: Stand, soort: "preview" | "live"): string | null {
-  if (soort === "preview") {
-    if (stand.klaar_stoelbeeld) {
-      if (stand.klaar_stoelbeeld.bron.soort === "Uit") return "Stoelen uit";
-      return stand.klaar_stoelbeeld.label?.trim() || "Stoelbeeld";
-    }
-    if (stand.klaar && "cijfers" in stand.klaar.graphic && stand.klaar.graphic.cijfers) {
-      return stand.klaar.graphic.cijfers.set.label;
-    }
-    if (stand.klaar && "uitslag" in stand.klaar.graphic) {
-      return "Stemming";
-    }
-    return null;
-  }
-  if (stand.stoelkleuren.length === 0) return null;
-  if (stand.ether_stoelbeeld?.label?.trim()) return stand.ether_stoelbeeld.label.trim();
-  if (stand.ether && "cijfers" in stand.ether.graphic && stand.ether.graphic.cijfers) {
-    return stand.ether.graphic.cijfers.set.label;
-  }
-  return "Gekleurd";
-}
+type Losselaag = "stoelen" | "kaartbeeld" | "ar";
+const LOS: Record<Losselaag, { Icoon: typeof Camera; actief: string; blijft: string; leeg: string }> = {
+  stoelen: { Icoon: Sparkles, actief: "Stoelen actief", blijft: "Stoelen blijven", leeg: "Stoelen uit" },
+  kaartbeeld: { Icoon: KaartIcoon, actief: "Kaartbeeld actief", blijft: "Kaartbeeld blijft", leeg: "Kaart neutraal" },
+  ar: { Icoon: Table2, actief: "AR actief", blijft: "AR blijft", leeg: "Geen AR" },
+};
+// De middelste laag volgt de wereld van de camera: Stoelen in de Zaal, Kaartbeeld op de Kaart, AR in de Studio
+const MIDDEN: Record<Beeld["wereld"], Losselaag> = { Zaal: "stoelen", Kaart: "kaartbeeld", Studio: "ar" };
+
+const graphicLabel = (b: Beeld | undefined) => (b?.graphic ? [b.graphic.sjabloon, b.graphic.tekst].filter(Boolean).join(" · ") : null);
 
 interface MonitorenProps {
   hoogte: number;
@@ -82,31 +70,18 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
   }
 
 
-  const klaarVoorTake = heeftIetsKlaar(stand);
-  const graphicVerandert = !!(stand?.klaar && !klaarStaatInBeeld(stand));
-  const stoelenVeranderen = !!stand?.klaar_stoelbeeld;
-
-  const pCamLetter = stand ? takeStandpunt(stand) : BLIJF;
-  const cameraVerandert =
-    !!stand &&
-    ((!!stand.camera.klaar_standpunt && stand.camera.klaar_standpunt !== BLIJF) ||
-      (graphicVerandert && pCamLetter !== BLIJF && pCamLetter !== stand.camera.standpunt));
-
-  const pCam = stand ? cameraNaam(stand, pCamLetter) : null;
-  const lCam = stand ? (stand.camera.vrij ? { naam: "Vrije camera", isRit: false, letter: "V" } : cameraNaam(stand, stand.camera.standpunt)) : null;
-
-  const pStoelen = stand ? stoelenLabel(stand, "preview") : null;
-  const lStoelen = stand ? stoelenLabel(stand, "live") : null;
-  // De middelste laag volgt de wereld van de camera: Stoelen in de Zaal, Kaartbeeld op de Kaart
-  const pKaart = !!stand && middelsteLaag(stand, pCamLetter) === "Kaartbeeld";
-  const lKaart = !!stand && !stand.camera.vrij && middelsteLaag(stand, stand.camera.standpunt) === "Kaartbeeld";
-  const partijen = stand?.cijfers.partijen ?? [];
-  const pKaartbeeld = stand?.klaar_kaartbeeld ? kaartbeeldNaam(stand.klaar_kaartbeeld, partijen) : null;
-  const lKaartbeeld = stand?.ether_kaartbeeld ? kaartbeeldNaam(stand.ether_kaartbeeld, partijen) : null;
-
-  const pGraphic = stand?.klaar ? `${sjabloonNaam(stand.klaar.graphic, stand.sjablonen)} · ${graphicTekst(stand.klaar.graphic)}` : null;
-  const lGraphic = stand?.ether ? `${sjabloonNaam(stand.ether.graphic, stand.sjablonen)} · ${graphicTekst(stand.ether.graphic)}` : null;
-  const ietsOpZender = !!(stand?.ether || (stand?.stoelkleuren.length ?? 0) > 0 || stand?.ether_kaartbeeld);
+  const klaarVoorTake = ietsKlaar(stand);
+  const lagen = stand && leesLagen(stand);
+  const { volgende, live } = lagen ?? {};
+  const verandert = (l: Laagsoort) => !!lagen?.verandert.includes(l);
+  const pGraphic = graphicLabel(volgende);
+  const lGraphic = graphicLabel(live);
+  // wat Take buiten de wereld van de camera verandert, staat er ook bij, net als op de Take-knop
+  const pMidden = (["stoelen", "kaartbeeld", "ar"] as const).filter((l) => l === MIDDEN[volgende?.wereld ?? "Zaal"] || verandert(l));
+  const lMidden = MIDDEN[live?.wereld ?? "Zaal"];
+  const lLaag = live?.[lMidden];
+  const LiveIcoon = LOS[lMidden].Icoon;
+  const ietsOpZender = !!stand && !etherIsLeeg(stand);
 
   const toonPreview = focus === "geen" || focus === "Voorbeeld";
   const toonLive = focus === "geen" || focus === "Ether";
@@ -133,12 +108,12 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   {stand?.camera.opname && <span className="chip live" style={{ height: 19, fontSize: 12 }}>Opname</span>}
                 </div>
                 <div className="monitor-actions">
-                  {pCam?.isRit && (
+                  {verandert("camera") && volgende?.camera.isRit && (
                     <button
                       type="button"
                       className="btn sm preview"
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => void regie.stuur({ soort: "ProbeerInVoorbeeld", letter: pCam.letter }, CAMERA)}
+                      onClick={() => void regie.stuur({ soort: "ProbeerInVoorbeeld", letter: volgende.camera.letter }, CAMERA)}
                       title="Camerarit proefdraaien in Preview (zonder Live te raken)"
                     >
                       <Play size={12} />
@@ -183,25 +158,25 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
               </div>
 
               <div className="monitor-layers">
-                <span className={`layer-chip${cameraVerandert ? " staged" : " empty"}`} title={pCam?.naam}>
+                <span className={`layer-chip${verandert("camera") ? " staged" : " empty"}`} title={volgende?.camera.naam}>
                   <Camera size={12} />
-                  <span className="layer-val">{cameraVerandert ? `→ ${pCam?.naam}` : "Camera loopt door"}</span>
+                  <span className="layer-val">{verandert("camera") ? `→ ${volgende?.camera.naam}` : "Camera loopt door"}</span>
                 </span>
-                {pKaart ? (
-                  <span className={`layer-chip${pKaartbeeld ? " staged" : lKaartbeeld ? "" : " empty"}`} title={pKaartbeeld ?? "Kaartbeeld blijft gelijk"}>
-                    <KaartIcoon size={12} />
-                    <span className="layer-val">{pKaartbeeld ?? lKaartbeeld ?? "Kaartbeeld blijft"}</span>
-                  </span>
-                ) : (
-                  <span className={`layer-chip${stoelenVeranderen ? " staged" : pStoelen ? "" : " empty"}`} title={pStoelen ?? "Stoelen blijven gelijk"}>
-                    <Sparkles size={12} />
-                    <span className="layer-val">{pStoelen ?? "Stoelen blijven"}</span>
-                  </span>
-                )}
-                <span className={`layer-chip${graphicVerandert ? " staged" : " empty"}`} title={pGraphic ?? "Geen nieuwe Graphic"}>
+                {pMidden.map((l) => {
+                  const { Icoon, blijft, leeg } = LOS[l];
+                  const naam = volgende?.[l]?.naam;
+                  const label = naam ?? (verandert(l) ? leeg : blijft);
+                  return (
+                    <span key={l} className={`layer-chip${verandert(l) ? " staged" : naam ? "" : " empty"}`} title={label}>
+                      <Icoon size={12} />
+                      <span className="layer-val">{label}</span>
+                    </span>
+                  );
+                })}
+                <span className={`layer-chip${verandert("graphic") ? " staged" : " empty"}`} title={pGraphic ?? "Geen Graphic"}>
                   <Layers size={12} />
                   <span className="layer-val">
-                    {graphicVerandert ? pGraphic : pGraphic ? "Zelfde als Live" : "Geen Graphic"}
+                    {pGraphic && !verandert("graphic") ? "Zelfde als Live" : (pGraphic ?? "Geen Graphic")}
                   </span>
                 </span>
               </div>
@@ -215,11 +190,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   <span className="dot live" />
                   <span>LIVE · OP ZENDER</span>
                   <span className={`chip ${ietsOpZender ? "live" : ""}`} style={{ height: 19, fontSize: 12, textTransform: "none", letterSpacing: 0 }}>
-                    {stand?.ether
-                      ? "Graphic actief"
-                      : lKaart
-                        ? (lKaartbeeld ? "Kaartbeeld actief" : "Alleen Kaart")
-                        : (stand?.stoelkleuren.length ?? 0) > 0 ? "Stoelen actief" : "Alleen Zaal"}
+                    {!live?.voorop ? `Alleen ${live?.wereld ?? "Zaal"}` : live.voorop === "graphic" ? "Graphic actief" : LOS[live.voorop].actief}
                   </span>
                 </div>
                 <div className="monitor-actions">
@@ -247,7 +218,7 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
                   </div>
                 ) : (
                   <div className="monitor-placeholder">
-                    <span>Zaal live (geen Graphic)</span>
+                    <span>{live?.wereld ?? "Zaal"} live (geen Graphic)</span>
                   </div>
                 )}
                 {fadeKey > 0 && (
@@ -260,21 +231,14 @@ export function Monitoren({ hoogte, opHoogte, popout = false }: MonitorenProps) 
               </div>
 
               <div className="monitor-layers">
-                <span className="layer-chip onair" title={lCam?.naam}>
+                <span className="layer-chip onair" title={live?.camera.naam}>
                   <Camera size={12} />
-                  <span className="layer-val">{lCam?.naam ?? "—"}</span>
+                  <span className="layer-val">{live?.camera.naam ?? "Geen camera"}</span>
                 </span>
-                {lKaart ? (
-                  <span className={`layer-chip${lKaartbeeld ? " onair" : " empty"}`} title={lKaartbeeld ?? "Kaart neutraal"}>
-                    <KaartIcoon size={12} />
-                    <span className="layer-val">{lKaartbeeld ?? "Kaart neutraal"}</span>
-                  </span>
-                ) : (
-                  <span className={`layer-chip${lStoelen ? " onair" : " empty"}`} title={lStoelen ?? "Stoelen uit"}>
-                    <Sparkles size={12} />
-                    <span className="layer-val">{lStoelen ?? "Stoelen uit"}</span>
-                  </span>
-                )}
+                <span className={`layer-chip${lLaag ? " onair" : " empty"}`} title={lLaag?.naam ?? LOS[lMidden].leeg}>
+                  <LiveIcoon size={12} />
+                  <span className="layer-val">{lLaag?.naam ?? LOS[lMidden].leeg}</span>
+                </span>
                 <span className={`layer-chip${lGraphic ? " onair" : " empty"}`} title={lGraphic ?? "Geen Graphic live"}>
                   <Layers size={12} />
                   <span className="layer-val">{lGraphic ?? "Geen Graphic"}</span>

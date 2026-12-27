@@ -20,7 +20,7 @@ Gekozen en opnieuw vanaf nul opgebouwd als **DaVinci Deck** (vervangt de oudere 
    - In Uitzending, AR en Redactie zijn knoppen en vakjes minstens 36 px hoog (hoofdacties 60 px) en letters minstens 12 px, lopende tekst vanaf 14 px. In Voorbereiden zijn gewone knoppen 32 px.
 3. **Voorbereiden: OBS Studio Mode-transport:**
    - Edge-to-edge twin **720p Preview & Live monitoren** (`1280×720`) met versleepbare hoogte, 1-klik vergroten en los pop-out venster (`/monitors`).
-   - Direct onder elke monitor staan 3 statuschips (`Camera · Stoelen · Graphic`) zodat zonder uitlegteksten direct helder is wat er in Preview klaarstaat en wat er Live op zender staat.
+   - Direct onder elke monitor staan 3 statuschips (`Camera · Stoelen · Graphic`; op de Kaart staat in het midden het Kaartbeeld, in de Studio het AR-paneel) zodat zonder uitlegteksten direct helder is wat er in Preview klaarstaat en wat er Live op zender staat.
    - Eén horizontale transportbalk: **`Beweeg | Fade (duur) | Knip`** · **`TAKE (Spatie)`** · **`Uit beeld (X)`** · **`Kleur uit (Z)`** · **`▾ Meer`** · 20 seconden herstel (`Ctrl+Z`). De status, de Videowand en de klok staan in de schermbalk.
 4. **Maken direct in Presets + intuïtieve editor in Vormgeving:**
    - Geen losse `Maken`-tab: in `Presets` staat de **Media Pool (Presets)** links (visuele 16:9 kaarten + 1-klik lijst, drag-and-drop herordenen voor `1–9`, schone contextmenu's) direct naast de **Inspector** rechts (met privé-**Conceptbeeld** over het echte 3D-Zaalbeeld).
