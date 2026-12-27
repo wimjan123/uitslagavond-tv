@@ -1,7 +1,7 @@
 // Het Inspectorconcept: laden, wijzigen en verzenden, voor elke soort Graphic. VOORBEELDGEGEVENS.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beginConcept, bekijk, bewaren, klaarzetten, laadPreset, laatLos, laadProvincie, nieuwConcept, wijzig } from "./inspectorconcept.ts";
+import { beginConcept, bekijk, bewaren, klaarzetten, laadPreset, laadProvincie, nieuwConcept, volgPresets, wijzig } from "./inspectorconcept.ts";
 import type { Inspectorconcept, Inspectorstand, Sjabloonkeuze, Wijziging } from "./inspectorconcept.ts";
 import { presetInhoud } from "./presets.ts";
 import type { Cijferset } from "../typen/Cijferset";
@@ -305,11 +305,22 @@ test("Nieuw maakt de Inspector leeg en laat de Preset los", () => {
 test("een gewiste Preset blijft open als nieuwe, met alles erin", () => {
   for (const p of [PRESETS["alle lagen"], PRESETS["AR-beeld"], preset(GRAPHICS.Coalitie)]) {
     const { nummer: _, zonder_graphic: __, ...inhoud } = zelfde(p);
-    assert.deepEqual(kaal(bewaren(laatLos(laad(p), p.nummer), tk)), { ...inhoud, soort: "BewaarPresetUitgebreid" });
-    assert.deepEqual(kaal(bewaren(laatLos(laad(p), 99), tk)), zelfde(p));
+    assert.deepEqual(kaal(bewaren(volgPresets(laad(p), [p], []), tk)), { ...inhoud, soort: "BewaarPresetUitgebreid" });
+    assert.deepEqual(kaal(bewaren(volgPresets(laad(p), [p, { ...p, nummer: 99 }], [p]), tk)), zelfde(p));
   }
   const ar = PRESETS["AR-beeld"];
-  assert.deepEqual(kaal(klaarzetten(laatLos(laad(ar), ar.nummer), tk)), [{ soort: "ZetArKlaar", ar: ar.ar, standpunt: "studio-2" }]);
+  assert.deepEqual(kaal(klaarzetten(volgPresets(laad(ar), [ar], []), tk)), [{ soort: "ZetArKlaar", ar: ar.ar, standpunt: "studio-2" }]);
+});
+
+test("een versleepte Preset blijft open onder zijn nieuwe nummer", () => {
+  const [a, b, x] = [GRAPHICS.Titelkaart, GRAPHICS.Zetelbalk, GRAPHICS.TweeSets].map((g, i) => ({ ...preset(g), nummer: i + 1 }));
+  const nummers = (...p: Preset[]) => p.map((q, i) => ({ ...q, nummer: i + 1 }));
+  const nummerVan = (open: Preset, nu: Preset[]) => bekijk(volgPresets(laad(open), [a, b, x], nu), tk).nummer;
+  assert.equal(nummerVan(a, nummers(b, x, a)), 3, "zelf versleept");
+  assert.equal(nummerVan(b, nummers(x, a, b)), 3, "opgeschoven door een andere");
+  assert.equal(nummerVan(a, nummers(a, x, b)), 1, "niet geraakt");
+  assert.equal(nummerVan(a, nummers({ ...a, naam: "Anders" }, b, x)), 1, "bijgewerkt op zijn plek");
+  assert.equal(nummerVan(b, [a, x]), null, "gewist");
 });
 
 test("de provinciebalk opent de Provincie als nieuwe Graphic, of alleen de zoom", () => {

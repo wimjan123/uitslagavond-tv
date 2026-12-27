@@ -3,6 +3,7 @@
 // bewaar je hem zonder iets te wijzigen, dan is hij gelijk. Daarom gaat wat je niet aanraakt letterlijk
 // terug zoals het geladen is, ook als de Inspector er geen veld voor heeft.
 import { DOORREKENING, doorrekeningMelding, hoogsteSet, onderdelen, setsIn } from "../cijfers/onderdelen.ts";
+import { diepGelijk } from "../gelijk.ts";
 import { sjabloonId, sjabloonNaam, standaardStandpunt } from "../graphic.ts";
 import { kabinetsregel, kabinetstelling, kanKabinetsteller } from "../kabinet/kabinetsteller.ts";
 import { naamVan, stoelVan } from "../persoonskaart/persoonskaart.ts";
@@ -118,9 +119,18 @@ export function nieuwConcept(c: Inspectorconcept): Inspectorconcept {
   };
 }
 
-/** Preset `nummer` is gewist: staat hij open, dan blijft zijn inhoud staan als nieuwe Preset. */
-export function laatLos(c: Inspectorconcept, nummer: number): Inspectorconcept {
-  return c.bron.nummer === nummer ? { ...c, bron: { ...c.bron, nummer: undefined } } : c;
+/** Houdt de open Preset vast bij een nieuwe Stand. Na verslepen krijgen Presets een ander nummer; is de open Preset
+ * gewist, dan blijft zijn inhoud staan als nieuwe Preset. `vorige` zijn de Presets van de Stand ervoor. */
+export function volgPresets(c: Inspectorconcept, vorige: readonly Preset[], nu: readonly Preset[]): Inspectorconcept {
+  const { nummer } = c.bron;
+  const was = vorige.find((p) => p.nummer === nummer);
+  if (nummer === undefined || !was) return c;
+  const isWas = (p: Preset) => diepGelijk({ ...p, nummer }, was);
+  const opNummer = nu.find((p) => p.nummer === nummer);
+  if (opNummer && isWas(opNummer)) return c;
+  // niet verplaatst, maar wel een ander op zijn plek: dan is de Preset zelf bijgewerkt
+  const nieuw = nu.find(isWas) ?? opNummer;
+  return { ...c, bron: { ...c.bron, nummer: nieuw?.nummer } };
 }
 
 /** Opent een Preset om hem te bewerken. */
