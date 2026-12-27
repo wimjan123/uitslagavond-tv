@@ -327,7 +327,10 @@ impl Schermapp {
                 u.uit().toon(keten, &plek)
             }
             // niemand ziet het venster nu; de Stand volgen gaat door
-            Ok(Turn::Hidden) => Ok(true),
+            Ok(Turn::Hidden) => {
+                std::thread::sleep(ZONDER_BEELD);
+                Ok(true)
+            }
             Ok(Turn::Changed) => Ok(false),
             Err(fout) => Err(fout),
         };
