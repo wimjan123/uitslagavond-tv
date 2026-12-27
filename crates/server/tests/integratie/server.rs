@@ -958,27 +958,45 @@ async fn de_videowand_herstelt_na_een_herstart_meteen_naar_de_laatste_stand() {
     assert_eq!(eerste.stand.videowand.kaartbeeld.modus, Kaartmodus::Binnen);
 }
 
+async fn conceptbeeld(server: &Server, vraag: serde_json::Value) -> (u16, serde_json::Value) {
+    let antwoord = http()
+        .post(format!("http://{}/api/conceptbeeld", server.adres()))
+        .bearer_auth(SLEUTEL)
+        .json(&vraag)
+        .send()
+        .await
+        .unwrap();
+    (antwoord.status().as_u16(), antwoord.json().await.unwrap())
+}
+
+/// Het Conceptbeeld gebruikt de Uitzendmodus en de gegevens van nu, weigert met dezelfde tekst als Zet
+/// klaar en raakt de Stand niet.
 #[tokio::test]
-async fn het_conceptbeeld_van_een_los_sjabloon_volgt_de_zaal_van_de_uitzendmodus() {
+async fn het_conceptbeeld_weigert_zoals_zet_klaar_en_laat_de_stand_staan() {
     let map = tempfile::tempdir().unwrap();
     let server = start(map.path()).await;
     let mut regie = dashboard(&server, "Regie").await;
-    stuur(&mut regie, &BerichtAanServer::Opdracht {
-        opdracht: Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten },
-    })
-    .await;
-    assert!(matches!(antwoord(&mut regie).await, BerichtVanServer::Uitgevoerd { .. }));
-    let sjabloon = gedeeld::sjabloon::vast_sjabloon(gedeeld::sjabloon::ZETELBALK).unwrap();
-    let antwoord: serde_json::Value = http()
-        .post(format!("http://{}/api/conceptbeeld", server.adres()))
-        .bearer_auth(SLEUTEL)
-        .json(&serde_json::json!({ "sjabloon": sjabloon }))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let teksten: Vec<&str> = antwoord["blokken"].as_array().unwrap().iter().filter_map(|b| b["tekst"].as_str()).collect();
-    assert!(teksten.contains(&"75 zetels · meerderheid 38"), "{teksten:?}");
+    voer_uit(&mut regie, Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }).await;
+    let voor = huidige_stand(&server).await;
+
+    for graphic in [
+        serde_json::json!({"sjabloon": "Titelkaart", "kop": "", "regel": ""}),
+        serde_json::json!({"sjabloon": "Kabinetsstand", "set": "bestaat-niet"}),
+        serde_json::json!({"sjabloon": "Persoonskaart", "wie": {"soort": "Eigen", "id": "weg"}, "regel": "", "extra": gedeeld::persoonskaart::Extra::default()}),
+        serde_json::json!({"sjabloon": "Eigen", "id": "eigen-weg"}),
+    ] {
+        let opdracht = Opdracht::ZetKlaar { graphic: serde_json::from_value(graphic.clone()).unwrap(), standpunt: None };
+        stuur(&mut regie, &BerichtAanServer::Opdracht { opdracht }).await;
+        let BerichtVanServer::Geweigerd { reden } = antwoord(&mut regie).await else { panic!("{graphic} hoort niet te kunnen") };
+        let (status, concept) = conceptbeeld(&server, serde_json::json!({ "graphic": graphic })).await;
+        assert_eq!((status, &concept), (422, &serde_json::json!({ "fout": reden })), "{graphic}");
+    }
+
+    let stoelbeeld = serde_json::json!({"bron": {"soort": "Los", "kleuren": vec!["#d4202c"; 75]}});
+    let (status, concept) = conceptbeeld(&server, serde_json::json!({
+        "graphic": {"sjabloon": "Titelkaart", "kop": "Concept", "regel": ""}, "stoelbeeld": stoelbeeld,
+    })).await;
+    let verwacht = serde_json::json!({ "stoelkleuren": vec!["#d4202c"; 75] });
+    assert_eq!((status, &concept), (200, &verwacht));
+    assert_eq!(huidige_stand(&server).await, voor);
 }

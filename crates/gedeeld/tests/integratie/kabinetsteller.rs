@@ -46,10 +46,7 @@ fn proef() -> Stand {
 
 /// De Kabinetstellers van de klaargezette Graphic, ingevuld met haar eigen cijfers.
 fn tellers(stand: &Stand) -> Vec<(Tellerformaat, Vec<Kamerteller>)> {
-    let g = &stand.klaar.as_ref().unwrap().graphic;
-    let i = g.invulling();
-    stand.sjabloon(&i.sjabloon).unwrap()
-        .vul_in_voor(&i, &g.cijfers().unwrap(), &stand.stijl, &stand.zaalprofiel)
+    stand.blokken_in_beeld(true, &stand.zaalprofiel)
         .into_iter()
         .filter_map(|b| match b.inhoud {
             Inhoud::Kabinetsteller { formaat, kamers, .. } => Some((formaat, kamers)),
@@ -77,13 +74,6 @@ fn de_kleine_kabinetsteller_op_de_zetelbalk_telt_het_kabinet_in_beide_kamers() {
     assert_eq!(kort(&t[0].1), [kamer("Eerste Kamer", 27, 38), kamer("Tweede Kamer", 62, 76)]);
 }
 
-/// De ingevulde Blokken van de klaargezette Graphic.
-fn ingevuld(stand: &Stand) -> Vec<gedeeld::sjabloon::IngevuldBlok> {
-    let g = &stand.klaar.as_ref().unwrap().graphic;
-    let i = g.invulling();
-    stand.sjabloon(&i.sjabloon).unwrap().vul_in_voor(&i, &g.cijfers().unwrap(), &stand.stijl, &stand.zaalprofiel)
-}
-
 /// De dekking van de waas achter de kleine Kabinetsteller (het Vlak bovenin dat bij de teller hoort).
 fn waas_bij_teller(blokken: &[gedeeld::sjabloon::IngevuldBlok]) -> u8 {
     let teller = blokken.iter().position(|b| matches!(b.inhoud, Inhoud::Kabinetsteller { .. })).unwrap();
@@ -100,11 +90,11 @@ fn zonder_schakelaar_blijven_teller_en_waas_uit_beeld() {
         let json = format!(r#"{{"soort":"ZetKlaar","graphic":{{"sjabloon":"{sjabloon}","set":"ek","namen":true,"zetels":true}}}}"#);
         doe(&mut s, opdracht(&json), 4 + n as u64 * 2);
         assert_eq!(tellers(&s), [(Tellerformaat::Klein, vec![])], "{sjabloon}");
-        assert_eq!(waas_bij_teller(&ingevuld(&s)), 0, "{sjabloon}");
+        assert_eq!(waas_bij_teller(&s.blokken_in_beeld(true, &s.zaalprofiel)), 0, "{sjabloon}");
         let json = format!(r#"{{"soort":"ZetKlaar","graphic":{{"sjabloon":"{sjabloon}","set":"ek","namen":true,"zetels":true,"kabinetsteller":true}}}}"#);
         doe(&mut s, opdracht(&json), 5 + n as u64 * 2);
         assert_eq!(kort(&tellers(&s)[0].1), [kamer("Eerste Kamer", 27, 38), kamer("Tweede Kamer", 62, 76)], "{sjabloon}");
-        assert!(waas_bij_teller(&ingevuld(&s)) > 0, "{sjabloon}");
+        assert!(waas_bij_teller(&s.blokken_in_beeld(true, &s.zaalprofiel)) > 0, "{sjabloon}");
     }
 }
 
@@ -137,7 +127,7 @@ fn de_kabinetsstand_toont_de_eerste_kamer_met_verschil_tegen_2023_en_de_tweede_k
     assert_eq!(ek.verschilregel().as_deref(), Some("+3 tegenover 2023"));
     assert_eq!(ek.regel(), "11 tekort voor 38");
     assert_eq!((tk.zetels, tk.totaal, tk.drempel, tk.verschil.clone()), (62, 150, 76, None));
-    let regels: Vec<String> = ingevuld(&s).into_iter().filter_map(|b| match b.inhoud {
+    let regels: Vec<String> = s.blokken_in_beeld(true, &s.zaalprofiel).into_iter().filter_map(|b| match b.inhoud {
         Inhoud::Tekst { tekst, .. } => Some(tekst),
         _ => None,
     }).collect();
@@ -287,7 +277,7 @@ fn de_kleinste_letter_van_teller_en_verloopgrafiek_komt_uit_de_stijl() {
     stijl.kleinste_letter = 30;
     doe(&mut s, Opdracht::ZetStijl { stijl }, 4);
     doe(&mut s, opdracht(r#"{"soort":"ZetKlaar","graphic":{"sjabloon":"Zetelbalk","set":"ek","kabinetsteller":true}}"#), 5);
-    let letters: Vec<u16> = ingevuld(&s)
+    let letters: Vec<u16> = s.blokken_in_beeld(true, &s.zaalprofiel)
         .into_iter()
         .filter_map(|b| match b.inhoud {
             Inhoud::Kabinetsteller { kleinste_letter, .. } => Some(kleinste_letter),

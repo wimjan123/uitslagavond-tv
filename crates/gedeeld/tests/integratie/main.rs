@@ -13,6 +13,7 @@ mod drie_lagen;
 mod duiding;
 mod gerichte_camera;
 mod graphic_stroom;
+mod invullen;
 mod kaart;
 mod kabinetsteller;
 mod kamer;

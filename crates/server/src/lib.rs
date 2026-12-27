@@ -442,7 +442,7 @@ async fn loop_ronde(g: Arc<Gedeeld>) {
             _ = gestopt.changed() => return,
             _ = klok.tick() => {}
         }
-        let nu = u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(0);
+        let nu = nu_ms();
         let om = standen.borrow().stand.stand.ronde.is_om(nu);
         if let Some(index) = om
             && let Err(e) = g.voer_uit(&afzender, &Opdracht::RondeVerder { index }).await
@@ -560,7 +560,7 @@ impl Gedeeld {
         let herkomst = Herkomst {
             door: &naam,
             volgnummer,
-            tijd_ms: u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(0),
+            tijd_ms: nu_ms(),
         };
         // De tablet van de Presentator zet alleen klaar; de server weigert de rest.
         let uitkomst = match stand.controleer_afzender(afzender, opdracht).and_then(|()| stand.voer_uit(opdracht, &herkomst)) {
@@ -652,6 +652,11 @@ fn gelijk(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// Milliseconden sinds 1970 (UTC).
+fn nu_ms() -> u64 {
+    u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(0)
+}
+
 async fn stand(State(g): State<Arc<Gedeeld>>) -> impl IntoResponse {
     let json = g.uitzending.borrow().stand_json.clone();
     ([(header::CONTENT_TYPE, "application/json")], json)
@@ -703,112 +708,17 @@ async fn zaalbeeld(
     StatusCode::NO_CONTENT.into_response()
 }
 
-#[derive(Deserialize)]
-struct ConceptVraag {
-    graphic: Option<gedeeld::Graphic>,
-    stoelbeeld: Option<gedeeld::Stoelbeeld>,
-    sjabloon: Option<gedeeld::sjabloon::Sjabloon>,
-    stijl: Option<gedeeld::sjabloon::Stijl>,
-}
-
 /// Rekent een privé-Conceptbeeld uit voor één Werkplek zonder de gedeelde Stand te wijzigen
-/// (ADR 0001 / ADR 0005): geeft de ingevulde Blokken (1920×1080) en eventuele stoelkleuren terug.
-async fn conceptbeeld(
-    State(g): State<Arc<Gedeeld>>,
-    Json(vraag): Json<ConceptVraag>,
-) -> Response {
-    let gs = g.uitzending.borrow().stand.clone();
-    let stand = &gs.stand;
-    let stijl = vraag.stijl.unwrap_or_else(|| stand.stijl.clone());
-    let mut stoelkleuren: Vec<gedeeld::Kleur> = Vec::new();
-    if let Some(sb) = &vraag.stoelbeeld {
-        match sb.bereken_kleuren(&stand) {
-            Ok(k) => stoelkleuren = k,
-            Err(e) => {
-                return (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    Json(serde_json::json!({ "fout": e.to_string() })),
-                )
-                    .into_response();
-            }
+/// (ADR 0001 / ADR 0005): de stoelkleuren van een Stoelbeeld, of de `fout` waarmee Zet klaar het
+/// zou weigeren.
+async fn conceptbeeld(State(g): State<Arc<Gedeeld>>, Json(vraag): Json<gedeeld::Conceptvraag>) -> Response {
+    let stand = g.uitzending.borrow().stand.clone();
+    match stand.stand.conceptbeeld(&vraag, nu_ms()) {
+        Ok(concept) => Json(serde_json::json!({ "stoelkleuren": concept.stoelkleuren })).into_response(),
+        Err(w) => {
+            (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "fout": w.to_string() }))).into_response()
         }
     }
-    let blokken = if let Some(graphic) = &vraag.graphic {
-        if let Err(e) = graphic.controleer().and_then(|()| stand.controleer_doorrekening_graphic(graphic)) {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "fout": e.to_string() })),
-            )
-                .into_response();
-        }
-        let invulling = graphic.invulling();
-        let sjabloon = vraag
-            .sjabloon
-            .or_else(|| stand.sjabloon(&graphic.sjabloon_id()).map(|s| s.into_owned()));
-        match sjabloon {
-            Some(s) => {
-                let cijfers = graphic.cijfers().unwrap_or_else(|| stand.cijfers.clone());
-                s.met_achtergrond().vul_in_voor(&invulling, &cijfers, &stijl, &stand.zaalprofiel)
-            }
-            None => Vec::new(),
-        }
-    } else if let Some(s) = &vraag.sjabloon {
-        let g = gedeeld::Graphic::Titelkaart { kop: s.naam.clone(), regel: "Voorbeeldtekst".into() };
-        let invulling = g.invulling();
-        s.met_achtergrond().vul_in_voor(&invulling, &stand.cijfers, &stijl, &stand.zaalprofiel)
-    } else {
-        Vec::new()
-    };
-    let blokken_json: Vec<serde_json::Value> = blokken
-        .into_iter()
-        .map(|b| {
-            let (soort, tekst) = match &b.inhoud {
-                gedeeld::sjabloon::Inhoud::Vlak { .. } => ("Vlak", String::new()),
-                gedeeld::sjabloon::Inhoud::Tekst { tekst, .. } => ("Tekst", tekst.clone()),
-                gedeeld::sjabloon::Inhoud::Getal { waarde, .. } => ("Getal", waarde.tekst()),
-                gedeeld::sjabloon::Inhoud::Lijn { .. } => ("Lijn", String::new()),
-                gedeeld::sjabloon::Inhoud::Glasplaten { .. } => ("Glasplaten", String::new()),
-                gedeeld::sjabloon::Inhoud::Zetelbalk { .. } => ("Zetelbalk", String::new()),
-                gedeeld::sjabloon::Inhoud::Uitslaggrafiek { .. } => ("Uitslaggrafiek", String::new()),
-                gedeeld::sjabloon::Inhoud::Partijlogo { kort, .. } => ("Partijlogo", kort.clone()),
-                gedeeld::sjabloon::Inhoud::Foto { naam, .. } => ("Foto", naam.clone()),
-                gedeeld::sjabloon::Inhoud::Partijregel { kort, tekst, .. } => ("Partijregel", format!("{kort} {tekst}")),
-                gedeeld::sjabloon::Inhoud::Programmalogo { tekst, .. } => ("Programmalogo", tekst.clone()),
-                gedeeld::sjabloon::Inhoud::Afbeelding { bestand, .. } => ("Afbeelding", bestand.clone()),
-                gedeeld::sjabloon::Inhoud::Partijlabels { .. } => ("Partijlabels", String::new()),
-                gedeeld::sjabloon::Inhoud::Opbouwlabel { .. } => ("Opbouwlabel", String::new()),
-                gedeeld::sjabloon::Inhoud::Stemmingsbalk { voor, tegen, .. } => ("Stemmingsbalk", format!("{voor} / {tegen}")),
-                gedeeld::sjabloon::Inhoud::Uitkomst { tekst, .. } => ("Uitkomst", tekst.clone()),
-                gedeeld::sjabloon::Inhoud::Fractielijst { .. } => ("Fractielijst", String::new()),
-                gedeeld::sjabloon::Inhoud::Namenlijst { .. } => ("Namenlijst", String::new()),
-                gedeeld::sjabloon::Inhoud::Zetelstrook { .. } => ("Zetelstrook", String::new()),
-                gedeeld::sjabloon::Inhoud::Kolommengrafiek { .. } => ("Kolommengrafiek", String::new()),
-                gedeeld::sjabloon::Inhoud::Verloopgrafiek { kolommen, .. } => (
-                    "Verloopgrafiek",
-                    kolommen.iter().map(|k| format!("{} {}", k.jaar, k.zetels)).collect::<Vec<_>>().join(" · "),
-                ),
-                gedeeld::sjabloon::Inhoud::Duidingsgrafiek { rijen, .. } => (
-                    "Duidingsgrafiek",
-                    rijen.iter().map(|r| format!("{} {}", r.naam, r.getal)).collect::<Vec<_>>().join(" · "),
-                ),
-                gedeeld::sjabloon::Inhoud::Kabinetsteller { kamers, .. } => (
-                    "Kabinetsteller",
-                    kamers.iter().map(|k| format!("{} {} / {}", k.naam, k.zetels, k.drempel)).collect::<Vec<_>>().join(" · "),
-                ),
-            };
-            serde_json::json!({
-                "plek": b.plek,
-                "kleur": b.kleur,
-                "soort": soort,
-                "tekst": tekst,
-            })
-        })
-        .collect();
-    Json(serde_json::json!({
-        "blokken": blokken_json,
-        "stoelkleuren": stoelkleuren,
-    }))
-    .into_response()
 }
 
 /// Een lettertype, logo of foto voor een Renderer. Alleen namen die in de map blijven.

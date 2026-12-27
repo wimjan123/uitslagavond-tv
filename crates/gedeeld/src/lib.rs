@@ -21,6 +21,7 @@ pub mod coalitie;
 pub mod kaart;
 pub mod kaartbeeld;
 mod graphic;
+mod invullen;
 pub mod kamer;
 mod lagen;
 pub mod opbouw;
@@ -55,6 +56,7 @@ pub use graphic::{
     Graphic, GraphicInBeeld, Indeling, KlaargezetteGraphic, MAX_KOP, MAX_REGEL, Overgang, VELD_FUNCTIE,
     VELD_GEGEVENS, VELD_NAMEN, VELD_VRIJE_REGEL, VELD_ZETELS,
 };
+pub use invullen::{Conceptbeeld, Conceptvraag, Vertoning};
 use crate::persoonskaart::{EigenPersoon, Extra};
 use crate::kamer::{Foto, Fractie, Kamer, KamerWeigering, Kamerlid};
 use crate::lagen::{KlareStoelen, LosseLagen, Voorbeeldlagen};
@@ -62,7 +64,7 @@ use crate::presets::Preset;
 use crate::stemmingen::{Lijstpunt, OpgehaaldeUitslag, Stemgedrag, StemmingWeigering, Stemmingen};
 pub use crate::stoelbeeld::{Stoelbeeld, Stoelbron};
 pub use crate::kaartbeeld::{Kaartbeeld, Kaartmodus};
-use crate::uitslagindeling::{Uitslagvolgorde, Volgorde, Zetelstand};
+use crate::uitslagindeling::{Uitslagvolgorde, Volgorde};
 use crate::stoelenplan::{Stoelenplan, ZaalWeigering, Zaalmelding};
 
 /// Versie van het systeem: de versie uit Cargo.toml plus de commit, zoals `0.1.0+4a46080` (zie
@@ -1028,26 +1030,16 @@ impl Stand {
         match opdracht {
             Opdracht::ZetUitzendmodus { modus } => self.zet_uitzendmodus(*modus)?,
             Opdracht::ZetKlaar { graphic, standpunt } => {
-                graphic.controleer()?;
-                self.controleer_sjabloon_van(graphic)?;
-                self.controleer_standpunt(standpunt.as_deref())?;
-                let graphic = self.vul_cijfers_in(graphic, h.tijd_ms)?;
-                self.controleer_standpunt_voor(self.camera_profiel(&graphic), standpunt.as_deref())?;
+                let graphic = self.vul_in(graphic, standpunt.as_deref(), h.tijd_ms)?;
                 self.zet_klaar(graphic, standpunt.clone(), h);
             }
             Opdracht::KiesGraphic { graphic } => {
-                graphic.controleer()?;
-                self.controleer_sjabloon_van(graphic)?;
-                let graphic = self.vul_cijfers_in(graphic, h.tijd_ms)?;
+                let graphic = self.vul_in(graphic, None, h.tijd_ms)?;
                 self.wis_klaar();
                 self.zet_klaar(graphic, None, h);
             }
             Opdracht::WijzigKlaar { id, graphic, standpunt } => {
-                graphic.controleer()?;
-                self.controleer_sjabloon_van(graphic)?;
-                self.controleer_standpunt(standpunt.as_deref())?;
-                let graphic = &self.vul_cijfers_in(graphic, h.tijd_ms)?;
-                self.controleer_standpunt_voor(self.camera_profiel(graphic), standpunt.as_deref())?;
+                let graphic = &self.vul_in(graphic, standpunt.as_deref(), h.tijd_ms)?;
                 let klaar = self.klaar.as_mut().ok_or(Weigering::NietsKlaar)?;
                 if klaar.id != *id {
                     return Err(Weigering::AndereGraphicKlaar(klaar.klaargezet_door.clone()));
@@ -1078,11 +1070,7 @@ impl Stand {
                 if self.ether.is_some() {
                     return Err(Weigering::EtherNietLeeg);
                 }
-                graphic.controleer()?;
-                self.controleer_doorrekening_graphic(graphic)?;
-                self.controleer_sjabloon_van(graphic)?;
-                self.controleer_zetelstand(graphic.zetelstand())?;
-                self.controleer_standpunt_voor(self.camera_profiel(graphic), standpunt.as_deref())?;
+                self.controleer_terug_in_beeld(graphic, standpunt.as_deref())?;
                 // Een nieuw id: wat klaarstaat is niet deze Graphic, dus Bijwerken of de stempels
                 // van een Preset horen er niet bij.
                 let ether = self.in_beeld(h.volgnummer, h.volgnummer, graphic, standpunt, h);
@@ -1270,11 +1258,7 @@ impl Stand {
             }
             Opdracht::OnzeInvoerKlopt { stemming } => self.stemmingen.onze_invoer_klopt(stemming, h.door)?,
             Opdracht::BewaarPreset { graphic, standpunt } => {
-                graphic.controleer()?;
-                self.controleer_sjabloon_van(graphic)?;
-                self.controleer_standpunt(standpunt.as_deref())?;
-                let graphic = &self.vul_cijfers_in(graphic, h.tijd_ms)?;
-                self.controleer_standpunt_voor(self.camera_profiel(graphic), standpunt.as_deref())?;
+                let graphic = &self.vul_in(graphic, standpunt.as_deref(), h.tijd_ms)?;
                 let nummer = presets::eerste_vrije_nummer(&self.presets);
                 // Bewaar je wat klaarstaat of in beeld staat, dan krijgt de Preset meteen de
                 // stempel Klaar of Live, alsof hij uit deze Preset kwam.
@@ -1324,16 +1308,7 @@ impl Stand {
                     return Ok(());
                 }
                 if !p.zonder_graphic {
-                    if p.nieuwste_cijfers {
-                        p.graphic = self.met_nieuwste_cijfers(&p.graphic, h.tijd_ms)?;
-                    }
-                    if self.uitzendmodus == Uitzendmodus::ProvincialeStaten {
-                        self.controleer_sjabloon_van(&p.graphic)?;
-                        self.controleer_zetelstand(p.graphic.zetelstand())?;
-                    }
-                    if p.graphic.gebruikt_doorrekening() {
-                        p.graphic = self.vul_cijfers_in(&p.graphic, h.tijd_ms)?;
-                    }
+                    p.graphic = self.vul_preset_in(&p, h.tijd_ms)?;
                 }
                 let stoelen = p.stoelbeeld.map(|sb| KlareStoelen::van(sb, self)).transpose()?;
                 self.controleer_standpunt(p.standpunt.as_deref())?;
@@ -1466,13 +1441,7 @@ impl Stand {
                     sb.bereken_kleuren(self)?;
                 }
                 let (zonder_graphic, g) = match graphic {
-                    Some(g) => {
-                        g.controleer()?;
-                        self.controleer_sjabloon_van(g)?;
-                        let ingevuld = self.vul_cijfers_in(g, h.tijd_ms)?;
-                        self.controleer_standpunt_voor(self.camera_profiel(&ingevuld), standpunt.as_deref())?;
-                        (false, ingevuld)
-                    }
+                    Some(g) => (false, self.vul_in(g, standpunt.as_deref(), h.tijd_ms)?),
                     None => (
                         true,
                         Graphic::Titelkaart {
@@ -1540,13 +1509,7 @@ impl Stand {
                     sb.bereken_kleuren(self)?;
                 }
                 let ingevuld = match graphic {
-                    Some(g) if !zonder_graphic => {
-                        g.controleer()?;
-                        self.controleer_sjabloon_van(g)?;
-                        let g = self.vul_cijfers_in(g, h.tijd_ms)?;
-                        self.controleer_standpunt_voor(self.camera_profiel(&g), standpunt.as_deref())?;
-                        Some(g)
-                    }
+                    Some(g) if !zonder_graphic => Some(self.vul_in(g, standpunt.as_deref(), h.tijd_ms)?),
                     _ => None,
                 };
                 let p = self.preset_mut(*nummer)?;
@@ -1653,17 +1616,6 @@ impl Stand {
         }
     }
 
-    pub fn controleer_doorrekening_graphic(&self, graphic: &Graphic) -> Result<(), Weigering> {
-        if graphic.gebruikt_doorrekening() {
-            self.cijfers.beschikbare_doorrekening()?;
-        }
-        Ok(())
-    }
-
-    pub fn graphic_voor_voorbeeld(&self) -> Option<&KlaargezetteGraphic> {
-        self.klaar.as_ref().filter(|k| self.controleer_doorrekening_graphic(&k.graphic).is_ok())
-    }
-
     /// Het Kaartbeeld dat het Voorbeeld toont: wat na Toon in de Ether zou staan. Een los
     /// klaargezet Kaartbeeld, anders dat van de klaargezette Graphic ([`Graphic::kaartbeeld_in`]),
     /// anders dat van de Ether.
@@ -1676,23 +1628,6 @@ impl Stand {
             k.graphic.kaartbeeld_in(stoelen)
         });
         van_graphic.or_else(|| self.ether_kaartbeeld.clone())
-    }
-
-    /// De ingevulde Blokken van de Graphic in de Ether, of met `voorbeeld` die van de
-    /// klaargezette Graphic, zoals de Renderer ze tekent: in de Ether met de Stijl en het Sjabloon
-    /// van het moment van Toon. Zonder de achtergrond van het Sjabloon.
-    pub fn blokken_in_beeld(&self, voorbeeld: bool, profiel: &zaalprofiel::Zaalprofiel) -> Vec<sjabloon::IngevuldBlok> {
-        let (graphic, sjabloon, stijl) = if voorbeeld {
-            let Some(k) = self.graphic_voor_voorbeeld() else { return Vec::new() };
-            (&k.graphic, self.sjabloon(&k.graphic.sjabloon_id()), &self.stijl)
-        } else {
-            let Some(e) = &self.ether else { return Vec::new() };
-            let sjabloon = e.sjabloon.as_ref().map(Cow::Borrowed).or_else(|| self.sjabloon(&e.graphic.sjabloon_id()));
-            (&e.graphic, sjabloon, &e.stijl)
-        };
-        let Some(sjabloon) = sjabloon else { return Vec::new() };
-        let cijfers = graphic.cijfers();
-        sjabloon.vul_in_voor(&graphic.invulling(), cijfers.as_ref().unwrap_or(&self.cijfers), stijl, profiel)
     }
 
     /// Wat er bij een opgetilde Provincie in de Ether (of met `voorbeeld` in het Voorbeeld) over
@@ -1725,175 +1660,6 @@ impl Stand {
         self.klaar_stoelbeeld.as_ref().filter(|s| s.controleer_doorrekening(self).is_ok())
     }
 
-    /// De Graphic met de cijfers van nu erin, voor een Sjabloon dat zijn cijfers vasthoudt, of
-    /// met de gegevens van de persoon op de dag van `tijd_ms` (Persoonskaart).
-    fn vul_cijfers_in(&self, graphic: &Graphic, tijd_ms: u64) -> Result<Graphic, Weigering> {
-        self.controleer_doorrekening_graphic(graphic)?;
-        let mut g = graphic.clone();
-        if let Graphic::Duiding { soort, inhoud } = &mut g {
-            *inhoud = Some(self.duiding(*soort)?);
-        }
-        if let Graphic::Persoonskaart { wie, gegevens, .. } = &mut g {
-            *gegevens = Some(self.persoonsgegevens(wie, tijd_ms)?);
-        }
-        let volgorde = self.uitslagvolgorde.bepaal(&self.cijfers);
-        if let Graphic::Zetelverdeling { set, indeling, cijfers, .. } = &mut g {
-            *cijfers = Some(match indeling {
-                // van groot naar klein, anders dan de vaste volgorde van de andere Graphics
-                Indeling::Uitslagindeling => Zetelstand::van_in_vaste_volgorde(&volgorde, &self.cijfers, set)
-                    .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?
-                    .op_grootte(),
-                Indeling::VasteUitslagvolgorde => Zetelstand::van_in_vaste_volgorde(&volgorde, &self.cijfers, set)
-                    .ok_or_else(|| CijferWeigering::OnbekendeSet(set.clone()))?,
-                Indeling::Stoelenplan => {
-                    Zetelstand::van_zaal(&volgorde, &self.cijfers, &self.kamer, &self.stoelenplan)
-                }
-            });
-        }
-        let onbekend = |set: &str| Weigering::from(CijferWeigering::OnbekendeSet(set.into()));
-        match &mut g {
-            Graphic::Zetelbalk { set, cijfers, .. } => {
-                *cijfers = Some(Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?);
-            }
-            // met de vergelijkingsset als `vorige`: de Kolommengrafiek toont die als omtrek
-            Graphic::UitslagPerPartij { set, cijfers, .. } => {
-                let tegen = self.cijfers.vergelijkingsset_voor(set);
-                *cijfers = Some(match tegen.and_then(|v| Zetelstand::tegen(&volgorde, &self.cijfers, set, &v.id)) {
-                    Some(stand) => stand,
-                    None => Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?,
-                });
-            }
-            Graphic::PartijUitgelicht { set, partij, cijfers, .. } => {
-                let p = self.cijfers.partij(partij).ok_or_else(|| CijferWeigering::OnbekendePartij(partij.clone()))?;
-                let mut stand = Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?;
-                stand.historie = self.cijfers.historie_van(&stand.set);
-                // ook zonder Zetels in deze set: haar naam staat in beeld
-                if !stand.partijen.iter().any(|q| q.sleutel == p.sleutel) {
-                    stand.partijen.push(p.clone());
-                }
-                *cijfers = Some(stand);
-            }
-            Graphic::WinstEnVerlies { set, vergelijk_met, cijfers } => {
-                let actueel = self.cijfers.set(set).ok_or_else(|| onbekend(set))?;
-                let tegen = match vergelijk_met {
-                    Some(id) => self.cijfers.controleer_onderdeel(id, actueel.onderdeel)?,
-                    None => self.cijfers.vergelijkingsset(actueel.onderdeel)
-                        .ok_or(Weigering::GeenVergelijkingsset)?,
-                };
-                if tegen.id == *set {
-                    return Err(Weigering::TweeKeerDezelfdeSet);
-                }
-                *cijfers = Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen.id);
-            }
-            Graphic::Kabinetsstand { set, cijfers } => {
-                self.cijfers.controleer_onderdeel(set, Onderdeel::EersteKamer)
-                    .map_err(|_| Weigering::KabinetAlleenEersteKamer)?;
-                if self.kabinet.is_empty() {
-                    return Err(Weigering::GeenKabinet);
-                }
-                // met de vergelijkingsset als `vorige`: het verschil tegen 2023
-                let mut stand = self.cijfers.vergelijkingsset_voor(set)
-                    .and_then(|v| Zetelstand::tegen(&volgorde, &self.cijfers, set, &v.id))
-                    .or_else(|| Zetelstand::van(&volgorde, &self.cijfers, set))
-                    .ok_or_else(|| onbekend(set))?;
-                self.met_kabinet(&mut stand);
-                *cijfers = Some(stand);
-            }
-            Graphic::Coalitie { set, cijfers, .. } | Graphic::Coalitiebalk { set, cijfers, .. } => {
-                let ps = self.uitzendmodus == Uitzendmodus::ProvincialeStaten;
-                if ps {
-                    self.cijfers.controleer_onderdeel(set, Onderdeel::EersteKamer)
-                        .map_err(|_| Weigering::AlleenEersteKamerSet)?;
-                }
-                let mut zetels = if set == crate::uitslagindeling::HUIDIGE_KAMER {
-                    Zetelstand::van_kamer(&volgorde, &self.cijfers, &self.kamer)
-                } else {
-                    Zetelstand::van(&volgorde, &self.cijfers, set).ok_or_else(|| onbekend(set))?
-                };
-                if ps {
-                    zetels.zetelaantal = Some(self.zaalprofiel.stoelaantal as u16);
-                    zetels.coalitiecontext = self.coalitiecontext.clone().map(Box::new);
-                }
-                *cijfers = Some(zetels);
-            }
-            Graphic::TweeSets { set, tweede, cijfers, .. } => {
-                let actueel = self.cijfers.set(set).ok_or_else(|| onbekend(set))?;
-                self.cijfers.controleer_onderdeel(tweede, actueel.onderdeel)?;
-                *cijfers = Zetelstand::van_twee(&volgorde, &self.cijfers, set, tweede);
-            }
-            Graphic::Eigen { id, set: Some(set), partij, cijfers, .. } => {
-                // met de vergelijkingsset, zodat een Getal met winst of verlies iets toont
-                let mut stand = match self.cijfers.vergelijkingsset_voor(set) {
-                    Some(tegen) => Zetelstand::tegen(&volgorde, &self.cijfers, set, &tegen.id),
-                    None => Zetelstand::van(&volgorde, &self.cijfers, set),
-                }
-                .ok_or_else(|| onbekend(set))?;
-                stand.historie = self.cijfers.historie_van(&stand.set);
-                if let Some(p) = partij.as_deref() {
-                    let p = self.cijfers.partij(p).ok_or_else(|| CijferWeigering::OnbekendePartij(p.into()))?;
-                    if !stand.partijen.iter().any(|q| q.sleutel == p.sleutel) {
-                        stand.partijen.push(p.clone());
-                    }
-                }
-                // een los geplaatste Kabinetsteller telt het Kabinet in een Eerste Kamer-set
-                let met_teller = self.sjabloon(id).is_some_and(|s| {
-                    s.blokken.iter().any(|b| matches!(b.soort, sjabloon::Bloksoort::Kabinetsteller { .. }))
-                });
-                if met_teller && stand.set.onderdeel == Onderdeel::EersteKamer {
-                    self.met_kabinet(&mut stand);
-                }
-                *cijfers = Some(stand);
-            }
-            Graphic::Eigen { set: None, partij: Some(p), .. } => {
-                self.cijfers.partij(p).ok_or_else(|| CijferWeigering::OnbekendePartij(p.clone()))?;
-            }
-            _ => {}
-        }
-        if let Graphic::Zetelverdeling { kabinetsteller: true, cijfers: Some(stand), .. }
-        | Graphic::Zetelbalk { kabinetsteller: true, cijfers: Some(stand), .. } = &mut g
-        {
-            if stand.set.onderdeel != Onderdeel::EersteKamer {
-                return Err(Weigering::KabinetAlleenEersteKamer);
-            }
-            self.met_kabinet(stand);
-        }
-        self.controleer_zetelstand(g.zetelstand())?;
-        Ok(g)
-    }
-
-    /// Dezelfde Graphic met de betrouwbaarste set van hetzelfde onderdeel, opnieuw ingevuld. Een
-    /// onderdeel zonder actuele cijfers houdt de set die de Graphic had.
-    fn met_nieuwste_cijfers(&self, graphic: &Graphic, tijd_ms: u64) -> Result<Graphic, Weigering> {
-        let mut g = graphic.clone();
-        if let Some(set) = g.onderdeel().and_then(|o| self.cijfers.hoogste_set(o)).map(|s| s.id.clone()) {
-            g.zet_set(&set);
-        }
-        self.vul_cijfers_in(&g, tijd_ms)
-    }
-
-    /// Geeft de kopie van de cijfers het Kabinet van nu, met de koppelingen en de Tweede Kamer
-    /// van de Meerderheidsbouwer, voor een Kabinetsteller. Zonder Kabinet blijft hij leeg.
-    fn met_kabinet(&self, stand: &mut Zetelstand) {
-        stand.kabinet = (!self.kabinet.is_empty()).then(|| self.kabinet.clone());
-        stand.coalitiecontext = self.coalitiecontext.clone().map(Box::new);
-    }
-
-    pub(crate) fn controleer_zetelstand(&self, cijfers: Option<&Zetelstand>) -> Result<(), Weigering> {
-        for set in cijfers.into_iter().flat_map(|z| std::iter::once(&z.set).chain(z.vorige.iter())) {
-            self.cijfers.controleer_doorrekening_set(&set.id)?;
-        }
-        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten && let Some(cijfers) = cijfers {
-            for set in std::iter::once(&cijfers.set).chain(cijfers.vorige.iter()) {
-                let zetels = set.zetels.values().copied().map(u32::from).sum::<u32>();
-                let maximum = self.zaalprofiel.stoelaantal;
-                if zetels as usize > maximum {
-                    return Err(Weigering::TeVeelZetelsVoorZaal { set: set.label.clone(), zetels, maximum });
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// Het Sjabloon met dit `id` zoals het nu geldt: bewerkt door de omroep, anders het vaste.
     pub fn sjabloon(&self, id: &str) -> Option<Cow<'_, sjabloon::Sjabloon>> {
         match self.bewerkt(id) {
@@ -1905,39 +1671,6 @@ impl Stand {
     /// Het bewerkte Sjabloon met dit `id`, als de omroep het aanpaste of maakte.
     pub fn bewerkt(&self, id: &str) -> Option<&sjabloon::BewerktSjabloon> {
         self.sjablonen.iter().find(|b| b.sjabloon.id == id)
-    }
-
-    fn controleer_sjabloon_van(&self, graphic: &Graphic) -> Result<(), Weigering> {
-        let id = graphic.sjabloon_id();
-        if matches!(graphic, Graphic::Duiding { .. }) {
-            self.alleen_provinciale_staten()?;
-        }
-        if sjabloon::is_stemmingssjabloon(&id)
-            || matches!(graphic, Graphic::Zetelverdeling { indeling: Indeling::Stoelenplan, .. }
-                | Graphic::Persoonskaart { wie: persoonskaart::Wie::Kamerlid { .. }, .. })
-        {
-            self.alleen_tweede_kamer()?;
-        }
-        if self.uitzendmodus == Uitzendmodus::ProvincialeStaten
-            && matches!(graphic, Graphic::Coalitie { .. } | Graphic::Coalitiebalk { .. })
-            && let Some(zetels) = graphic.zetelstand()
-            && zetels.set.onderdeel != Onderdeel::EersteKamer
-        {
-            return Err(Weigering::AlleenEersteKamerSet);
-        }
-        // Provinciale Staten hebben geen eigen Zaal: een Provincie hoort op de Kaart.
-        if let Graphic::Zetelverdeling { set, indeling, cijfers, .. } = graphic
-            && *indeling != Indeling::Stoelenplan
-            && cijfers.as_ref().map(|c| c.set.onderdeel)
-                .or_else(|| self.cijfers.set(set).map(|s| s.onderdeel))
-                .is_some_and(|o| o.is_provincie())
-        {
-            return Err(Weigering::ZetelverdelingNietOpDeKaart);
-        }
-        match self.sjabloon(&id) {
-            Some(_) => Ok(()),
-            None => Err(Weigering::OnbekendSjabloon(id.into_owned())),
-        }
     }
 
     /// Zet het standaard Standpunt van het Sjabloon bij de klaargezette Graphic.
@@ -2001,49 +1734,6 @@ impl Stand {
         self.sjablonen.remove(i);
         self.nieuwe_vorm_voor_klaar(id, h);
         Ok(())
-    }
-
-    /// Of er nieuwere cijfers zijn dan die waarmee deze Graphic is ingevuld (het label
-    /// "nieuwere cijfers" in het dashboard). De Ether verandert pas na Bijwerken.
-    pub fn nieuwere_cijfers(&self, graphic: &Graphic) -> bool {
-        let context_gewijzigd = match graphic {
-            Graphic::Coalitie { zonder_tk_context, cijfers: Some(c), .. }
-            | Graphic::Coalitiebalk { zonder_tk_context, cijfers: Some(c), .. }
-                if let Some(oud) = &c.coalitiecontext => {
-                    self.coalitiecontext.as_ref().is_some_and(|nu| {
-                        oud.koppelingen != nu.koppelingen
-                            || (!zonder_tk_context && oud.tweede_kamer != nu.tweede_kamer)
-                    })
-                }
-            // de rijen hangen ook af van de Provincies en het Kabinet
-            Graphic::Duiding { soort, inhoud } => inhoud.as_ref().is_some_and(|i| i.stempel != self.duidingstempel(*soort)),
-            _ => false,
-        };
-        // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast
-        let kabinet_gewijzigd = graphic.zetelstand().is_some_and(|c| {
-            c.kabinet.as_ref().is_some_and(|k| {
-                *k != self.kabinet || c.coalitiecontext.as_deref() != self.coalitiecontext.as_ref()
-            })
-        });
-        context_gewijzigd || kabinet_gewijzigd || graphic
-            .cijfersets()
-            .into_iter()
-            .any(|(set, versie)| self.cijfers.nieuwere_cijfers(set, versie))
-    }
-
-    /// Bij Bijwerken: staat de klaargezette Graphic ook in de Ether en zijn er nieuwere cijfers,
-    /// dan krijgt hij die, als nieuwe versie.
-    fn ververs_cijfers_van_klaar(&mut self, h: &Herkomst) {
-        let Some(klaar) = &self.klaar else { return };
-        let zelfde = self.ether.as_ref().is_some_and(|e| e.id == klaar.id);
-        if !zelfde || !self.nieuwere_cijfers(&klaar.graphic) {
-            return;
-        }
-        let Ok(graphic) = self.vul_cijfers_in(&klaar.graphic, h.tijd_ms) else { return };
-        let klaar = self.klaar.as_mut().expect("net gezien");
-        klaar.graphic = graphic;
-        klaar.versie = h.volgnummer;
-        klaar.gewijzigd_door = h.door.into();
     }
 
     /// Zet de gekozen Partijen in de Coalitie die klaarstaat en in die in de Ether, met een nieuwe
@@ -2313,7 +2003,7 @@ impl Stand {
             grootste: None,
             cijfers: None,
         };
-        self.vul_cijfers_in(&graphic, h.tijd_ms).map(Some)
+        self.vul_in(&graphic, None, h.tijd_ms).map(Some)
     }
 
     /// De Zetelbalk met de hoogste actuele uitslag van de Provincie, of `None` zonder cijfers.
@@ -2326,7 +2016,7 @@ impl Stand {
             grootste: None,
             cijfers: None,
         };
-        self.vul_cijfers_in(&graphic, h.tijd_ms).map(Some)
+        self.vul_in(&graphic, None, h.tijd_ms).map(Some)
     }
 
     /// Partijsterkte en Winst en verlies hebben een Partij uit de partijlijst nodig.

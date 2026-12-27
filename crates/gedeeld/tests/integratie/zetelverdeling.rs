@@ -238,13 +238,11 @@ fn de_opbouw_kan_niet_in_de_stijl() {
 /// vakjes gelijk met de Stoelen vullen.
 #[test]
 fn elk_label_van_de_opbouw_hoort_bij_een_kleur_in_de_zaal() {
-    use gedeeld::sjabloon::{Inhoud, vast_sjabloon};
+    use gedeeld::sjabloon::Inhoud;
     let mut p = Proef::new();
     p.doe(Opdracht::ZetKlaar { graphic: zetelverdeling("prognose"), standpunt: None }).unwrap();
     p.doe(Opdracht::Toon { versie: None }).unwrap();
-    let g = p.stand.ether.clone().unwrap().graphic;
-    let invulling = g.invulling();
-    let blokken = vast_sjabloon(&invulling.sjabloon).unwrap().vul_in_voor(&invulling, &g.cijfers().unwrap(), &p.stand.stijl, &p.stand.zaalprofiel);
+    let blokken = p.stand.blokken_in_beeld(false, &p.stand.zaalprofiel);
     let (labels, delen) = blokken
         .into_iter()
         .find_map(|b| match b.inhoud {
