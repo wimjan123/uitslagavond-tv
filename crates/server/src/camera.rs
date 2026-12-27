@@ -2822,4 +2822,33 @@ mod tests {
         assert!(regie.beeld(120 * T).ether.stand.beeldhoek > vast.beeldhoek);
         assert_eq!(regie.beeld(120 * T).ether.snede, snede, "geen knip");
     }
+
+    /// Wat de Stand over een camerasleutel zegt, is wat de camera doet. Anders blijft hij stil staan.
+    #[test]
+    fn het_voorbeeld_begint_voor_elke_sleutel_waar_de_stand_zegt() {
+        let toets = |stand: Stand, mut v: u64, r: Ruimte, sleutels: &[&str]| {
+            for sleutel in sleutels {
+                let mut stand = stand.clone();
+                let mut regie = Cameraregie::nieuw(&stand, 0, r.clone());
+                doe(&mut stand, &mut v, Opdracht::ZetCameraKlaar { letter: Some((*sleutel).into()) });
+                regie.volg(&stand, 1);
+                let begin = stand.camerastand_van(sleutel).unwrap();
+                let b = regie.beeld(1).voorbeeld;
+                assert!(ongeveer(b.stand, begin), "{sleutel}: {:?} in plaats van {begin:?}", b.stand);
+                assert_eq!((b.wereld, b.provincie), stand.wereld_en_provincie_van(sleutel), "{sleutel}");
+            }
+        };
+        let families = [
+            "A", "G", "E1", "Q", "boven-het-paneel", "aanschuiven-10-20", "partij-vast-10-20", "partij-boog-10-20", "partij-langs-10-20",
+            "zaal-opbouw", "zaal-veeg", "coalitie-grens", "coalitie-langs", "paneel-zweef", "paneel-indalen",
+        ];
+        let plek = Some(Camerastand::uit_graden([1.0, 2.5, -4.0], 10.0, -8.0, 50.0));
+        let (mut stand, mut v) = (Stand::default(), 0);
+        doe(&mut stand, &mut v, Opdracht::BewaarStandpunt { naam: "Close-up".into(), stand: plek });
+        toets(stand.clone(), v, ruimte(), &families);
+        toets(stand, v, ruimte(), &["stoel-2-3-1", "stoel-langs-2-3-1", "stoel-indalen-2-3-1"]);
+        let (mut stand, mut v, regie) = ps();
+        doe(&mut stand, &mut v, Opdracht::BewaarStandpunt { naam: "Close-up".into(), stand: plek });
+        toets(stand, v, regie.ruimte, &[&families[..], &["kaart-NL", "kaart-PV26"]].concat());
+    }
 }
