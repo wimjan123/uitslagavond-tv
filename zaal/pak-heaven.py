@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Pak een geëxporteerde Zaal zonder lichtkaarten. Vereist numpy, Pillow en renderer-heaven."""
+"""Pak een Zaal uit `export.py` in voor de Renderer. Vereist numpy, Pillow en het programma renderer-heaven."""
 
 import argparse
+import hashlib
 import io
 import json
 import struct
@@ -309,6 +310,16 @@ class Pakket:
             raise ValueError(f"Ontbrekende Stoelen: {list(stoelen)}")
 
 
+def schrijf_manifest(doel):
+    """De sha256 van elk bestand in het pakket, voor `uitrol/controleer-zaal.sh`."""
+    bestanden = {}
+    for pad in sorted(doel.rglob("*")):
+        if pad.is_file():
+            with pad.open("rb") as f:
+                bestanden[pad.relative_to(doel).as_posix()] = hashlib.file_digest(f, "sha256").hexdigest()
+    (doel / "manifest.json").write_text(json.dumps({"bestanden": bestanden}, indent=1) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bron", type=Path)
@@ -336,6 +347,7 @@ def main():
     schrijf(args.doel / "zaal.heav", "zaal", kop)
     (args.doel / "zaal.json").write_text(json.dumps(profiel))
     subprocess.run([args.renderer, "pak", args.doel], check=True)
+    schrijf_manifest(args.doel)
 
 
 if __name__ == "__main__":

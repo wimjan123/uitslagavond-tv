@@ -10,9 +10,9 @@ Live tv-graphics van de Tweede Kamer. Woorden en keuzes: [GLOSSARY.md](GLOSSARY.
 | --- | --- |
 | `crates/gedeeld` | De Stand, de Opdrachten en de berichten. De TypeScript-typen van het dashboard komen hieruit. Met feature `volger`: de client die de Stand volgt. |
 | `crates/server` | De server (`uitslagavond-server`): de enige bron van de Stand. WebSocket op `/ws`, HTTP op `/api/opdracht` en `/api/stand`, het dashboard op `/`. |
-| `crates/renderer` | De Renderer (`uitslagavond-renderer`, Bevy 0.20.1): tekent één beeld met een rol (Ether, Reserve of Voorbeeld). |
+| `crates/renderer` | De Renderer (`uitslagavond-renderer`, op [heaven-engine](https://github.com/wimjan123/heaven)): tekent één beeld met een rol (Ether, Reserve, Voorbeeld of Videowand). |
 | `uitrol/` | Installeren op de studiomachines: pakket, opstartbestanden voor Ubuntu 26.04 en de gamepad. Zie [uitrol/INSTALLEREN.md](uitrol/INSTALLEREN.md). |
-| `zaal/` | De exportstap van de Zaal: model van de Tweede Kamerzaal (niet openbaar), licht gebakken in Blender. Zie [zaal/README.md](zaal/README.md). |
+| `zaal/` | De exportstap van de Zaal: model van de Tweede Kamerzaal (niet openbaar) uit Blender, ingepakt voor de Renderer. Zie [zaal/README.md](zaal/README.md). |
 | `crates/tracking` | Tracking op beeld voor AR: rekent uit videobeeld uit waar de camera staat, hoe hij kijkt en hoe ver hij inzoomt. |
 | `dashboard` | Het dashboard van de Regie (TypeScript en React), uitgeleverd door de server. `src/typen` is gegenereerd. |
 
@@ -20,8 +20,11 @@ Live tv-graphics van de Tweede Kamer. Woorden en keuzes: [GLOSSARY.md](GLOSSARY.
 
 Nodig: Rust (stable), Node 24, en op Linux `libwayland-dev` en `libxkbcommon-dev` voor de Renderer en `libudev-dev` voor de gamepad van de server.
 
+De Renderer draait op een videokaart met **Vulkan 1.3, ray queries en mesh shaders** (zoals een Nvidia RTX) en vertaalt zijn shaders met Slang. Zet die compiler één keer per machine klaar met `python3 tools/setup.py --no-dlss` uit een checkout van [heaven-engine](https://github.com/wimjan123/heaven); hij komt in `~/.cache/heaven-engine/sdk`. Bouwen en de gewone tests kunnen zonder. Het [pakket voor de studio](uitrol/INSTALLEREN.md) heeft de compiler aan boord.
+
 ```sh
-cargo build -p server -p renderer
+cargo build -p server
+cargo build -p renderer
 (cd dashboard && npm ci && npm run build)
 ```
 
@@ -66,7 +69,7 @@ target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --vol
 - **Vormgeving > Stijl** in het dashboard: de vijf kleuren, de drie lettertypes (ingebouwd of een eigen TTF of OTF), het programmalogo (een eigen PNG of JPEG, of alleen tekst) en de snelheid. De Beweging (de tijden en maten van de animaties) staat ook in de Stijl en verander je met `ZetStijl`. Een wijziging geldt na **Opslaan**: het Voorbeeld toont hem meteen, de Graphic in de Ether houdt haar vorm tot de volgende Toon. De klaargezette Graphic telt dan als net veranderd, dus een Toon van een ander scherm dat nog de oude vorm liet zien, weigert. **Standaard-Stijl** zet de standaard-Stijl terug in het formulier. Een geplaatst logo of lettertype krijgt een eigen naam bij zijn inhoud in `data/bestanden/` (`POST /api/bestand`), zodat een Renderer nooit een oude kopie toont. Een `stand.json` met de eerste standaardstijl (van vóór 22 november 2026) krijgt bij het starten de huidige standaard; een zelf aangepaste Stijl blijft.
 - **Vormgeving > Sjablonen** in het dashboard: één blokkeneditor voor vaste en eigen Sjablonen. Per Blok plek, grootte, kleur, lettertype en animatie in en uit met "start na"; per Sjabloon de achtergrond, wat de Stoelen doen, het standaard Standpunt en de snelheid. Een vast Sjabloon heeft **Terug naar standaard**; komt een nieuwe versie met een andere standaard, dan blijft de aanpassing en meldt de tab dat. Een eigen Sjabloon zet je klaar onder Maken. Net als bij de Stijl geldt een wijziging na Opslaan en in de Ether pas bij de volgende Toon. Zie [docs/vormgeving.md](docs/vormgeving.md#sjablonen-bewerken).
 - Lettertypes, logo's en foto's legt de omroep in `data/bestanden/` (bijvoorbeeld `data/bestanden/logos/pvv.png`; de Stijl en het invoerbestand noemen ze met dat pad). De Renderers halen ze bij de server en bewaren een kopie in `~/.cache/uitslagavond-tv/bestanden` (andere map: `--kopie`). Ontbreekt een partijlogo, dan staat de korte naam op die plek.
-- Renderer zonder venster: `--zonder-venster --beeld ether.png` slaat het beeld op zodra de Stand binnen is. `scripts/renderer-beeld.sh` doet de hele keten (server, Opdracht, Renderer) en werkt ook met software-Vulkan zonder GPU.
+- Renderer zonder venster: `--zonder-venster --beeld ether.png` slaat het beeld op zodra de Stand binnen is. `scripts/renderer-beeld.sh` doet de hele keten (server, Opdracht, Renderer).
 - De Stoelen krijgen hun kleur met de Opdracht `ZetStoelkleuren`: 150 hexcodes in de volgorde vak, rij, nummer (zie `Stoel::alle` in `crates/gedeeld`). Een lege lijst geeft ze hun eigen blauwe leer terug.
 - **Kleur uit** (knop onder Uit beeld, toets Z, Opdracht `KleurUit`): de Stoelen in de Ether krijgen direct hun eigen blauwe leer terug; de Graphic blijft staan. De volgende Graphic die de Stoelen kleurt, zet de kleuren weer aan. Een Sjabloon kan dat ook zelf: Stoelen "Uit".
 - **Kleurovergang**: de Stoelen wisselen van kleur als **Golf** van links naar rechts (standaard 1 seconde) of door **Vervagen**, alle tegelijk (standaard 1,5 seconde). Je kiest hem onder Vormgeving > Stijl; een Sjabloon kan een eigen Kleurovergang hebben, ook de **Opbouw**.
@@ -211,33 +214,33 @@ Werkt de controller niet: op Linux moet de gebruiker van de server `/dev/input/e
 ## Testen
 
 ```sh
-cargo test --workspace                    # Rust-tests, ook de server van buiten via WebSocket en HTTP
+cargo test --locked -p gedeeld -p server  # de Stand, en de server van buiten via WebSocket en HTTP
+cargo test --locked -p tracking
+cargo test --locked -p renderer           # de Renderer, zonder videokaart
 (cd dashboard && npm run typecheck && npm test)
+
+# met een videokaart (zie Bouwen)
 scripts/renderer-beeld.sh renderer-beeld  # beeld uit de Renderer zonder venster
-
-# met Vulkan (GPU of lavapipe), zonder Zaal: de Titelkaart in een andere Stijl, en tekst die
-# scherp blijft tijdens het invliegen. Beeldenreeksen van alle animaties: scripts/animaties-video.sh
-cargo test -p renderer -- --ignored proef_beeld
-
-# met een GPU en de Zaal uit zaal/maak.sh: alle 150 Stoelen wisselen in het volgende beeld, en
-# drie Standpunten als PNG om naast de Cycles-beelden te leggen (zie zaal/README.md)
-UITSLAGAVOND_ZAAL=/pad/naar/zaal UITSLAGAVOND_BEWIJS=bewijs \
-  cargo test -p renderer -- --ignored --test-threads 1
+python3 scripts/beeldproeven.py volledig  # alle beeldproeven, ook die van renderer-beeld.sh
+UITSLAGAVOND_ZAAL=/pad/naar/zaal python3 scripts/beeldproeven.py volledig   # ook met de Zaal uit zaal/maak.sh
 ```
+
+Beeldenreeksen van de animaties maakt `scripts/animaties-video.sh`.
 
 ### Welke controles draaien er?
 
-Bij elke PR naar `main` controleert [CI](.github/workflows/ci.yml) de Rust-code, de gegenereerde typen, het dashboard en de gegevensbestanden. **Renderer-beeld** bekijkt de hele wijziging. Voor een PR die alleen het dashboard of de documentatie raakt, is de check na die selectie klaar. Je ziet de gekozen groepen in de samenvatting van de run.
+Bij elke PR naar `main` controleert [CI](.github/workflows/ci.yml) de Rust-code, de gegenereerde typen, het dashboard en de gegevensbestanden. Voor een PR die alleen het dashboard of de documentatie raakt, slaat CI de Rust-controles over.
 
-Bij wijzigingen aan het tv-beeld draait [de selectie](scripts/beeldproeven.py) gerichte proeven. Een wijziging aan de kaart test bijvoorbeeld de provinciezoom, de zetelbalk en de labels. Voor wijzigingen aan de koppeling tussen server en Renderer start de ketenproef beide programma's. De gemaakte beelden staan in het artifact `renderer-beeld`.
+**De beelden zelf controleert CI niet**: runners van GitHub hebben geen videokaart die ray queries en mesh shaders kan. De check **Renderer-beeld** draait daarom Clippy op de Renderer en de tests van de scripts. Verander je iets aan het tv-beeld, draai dan zelf de beeldproeven op een machine met zo'n kaart. [Het script](scripts/beeldproeven.py) kiest de groepen bij je wijziging:
 
 ```sh
 python3 scripts/beeldproeven.py --basis origin/main  # toon de selectie voor de commits op deze branch
-python3 scripts/beeldproeven.py kaart labels         # teken lokaal met Vulkan
+python3 scripts/beeldproeven.py kaart labels         # teken die groepen
 python3 scripts/beeldproeven.py volledig             # alle proeven, inclusief de keten
+python3 scripts/beeldproeven.py --release snelheid   # tijdmetingen, op een machine die verder niets doet
 ```
 
-Bij een versietag (`v*`), een handmatige CI-run en vóór het [inpakken van een release](uitrol/INSTALLEREN.md) draait de uitgebreide set. GitHub gebruikt software-Vulkan. De vijf proeven met het externe zaalmodel draaien aanvullend op een GPU-machine met `UITSLAGAVOND_ZAAL` ingesteld. Lokaal komen de beelden in `target/renderer-beeld` of in de map die je opgeeft met `UITSLAGAVOND_BEWIJS`.
+Vóór het [inpakken van een release](uitrol/INSTALLEREN.md) draait de volledige set vanzelf. De twee proeven met het zaalmodel draaien mee als `UITSLAGAVOND_ZAAL` naar een ingepakte Zaal wijst. De beelden komen in `target/renderer-beeld` of in de map die je opgeeft met `UITSLAGAVOND_BEWIJS`. Een nieuwe beeldproef krijgt `#[ignore]` en draait daarna mee in `volledig`.
 
 ## Licentie
 

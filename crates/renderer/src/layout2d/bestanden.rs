@@ -99,7 +99,7 @@ mod tests {
         let Ok(Bestand::Beeld(b)) = lees_bestand("logos/a.jpg", logo.clone()) else { panic!("geen beeld") };
         assert_eq!(b.size(), [8, 4]);
         assert_eq!(b.mips().len(), 4, "met kleinere kopieën, zodat een groot logo klein scherp is");
-        let letter = include_bytes!("../../../renderer/assets/fonts/DejaVuSerif-Bold.ttf").to_vec();
+        let letter = include_bytes!("../../assets/fonts/DejaVuSerif-Bold.ttf").to_vec();
         assert_eq!(lees_bestand("kop.ttf", letter.clone()), Ok(Bestand::Letter(letter)));
         assert!(lees_bestand("logos/kapot.png", b"geen beeld".to_vec()).is_err());
     }

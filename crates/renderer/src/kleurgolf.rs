@@ -82,8 +82,7 @@ impl Opbouw {
     pub fn nieuw(naar: &[Option<Kleur>], rang: &[usize], per_stap: f32, wijze: Opbouwwijze) -> Self {
         let groepen = gedeeld::opbouw::groepen(naar, rang);
         let stappen: Vec<_> = groepen.iter().map(|&(kleur, n, _)| (kleur, n)).collect();
-        let stap_van =
-            naar.iter().map(|k| k.and_then(|k| stappen.iter().position(|&(kleur, _)| kleur == k))).collect();
+        let stap_van = naar.iter().map(|k| k.and_then(|k| stappen.iter().position(|&(kleur, _)| kleur == k))).collect();
         Self::bouw(&stappen, stap_van, rang, per_stap, wijze, Vec::new())
     }
 
@@ -405,15 +404,18 @@ mod tests {
         assert!(over > 0.0 && over < 2.0 * binnen, "{binnen} {over}");
         // elke Stoel vloeit lang over: er zijn er meer tegelijk onderweg
         let t = begin[2] + 0.1;
-        let onderweg = (0..5)
-            .filter(|&i| matches!(o.deel(i, t), Opbouwdeel::Oplichten(x) if x > 0.0 && x < 1.0))
-            .count();
+        let onderweg = (0..5).filter(|&i| matches!(o.deel(i, t), Opbouwdeel::Oplichten(x) if x > 0.0 && x < 1.0)).count();
         assert!(onderweg >= 3, "{onderweg}");
         // de Zetelstrook loopt gelijk op met de Stoelen
-        assert!((o.vak(0, 0.5, begin[1] + 0.3) - match o.deel(1, begin[1] + 0.3) {
-            Opbouwdeel::Oplichten(x) => x,
-            _ => panic!(),
-        }).abs() < 1e-5);
+        assert!(
+            (o.vak(0, 0.5, begin[1] + 0.3)
+                - match o.deel(1, begin[1] + 0.3) {
+                    Opbouwdeel::Oplichten(x) => x,
+                    _ => panic!(),
+                })
+            .abs()
+                < 1e-5
+        );
     }
 
     #[test]
@@ -443,8 +445,7 @@ mod eerste_kamer {
         }
         let rood: Kleur = "#cc0000".parse().unwrap();
         let blauw: Kleur = "#0044cc".parse().unwrap();
-        let naar: Vec<_> = profiel.verdeel([(rood, 1), (blauw, 73), (rood, 1)])
-            .into_iter().map(Some).collect();
+        let naar: Vec<_> = profiel.verdeel([(rood, 1), (blauw, 73), (rood, 1)]).into_iter().map(Some).collect();
         let eerste = profiel.stoelvolgorde[0];
         let laatste = profiel.stoelvolgorde[74];
         for wijze in [Opbouwwijze::Samen, Opbouwwijze::Vullen, Opbouwwijze::Vloeiend] {

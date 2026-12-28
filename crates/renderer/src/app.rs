@@ -17,7 +17,33 @@ use heaven_gpu::{Gpu, Next, Swapchain};
 use heaven_render::{Base, Frame, MaterialId, Plane, RenderConfig, Renderer, Settle, ShapeId, Thing, Timing};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use serde::Deserialize;
-use std::{collections::BTreeMap, path::Path, sync::Arc, time::Instant};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Instant,
+};
+
+/// De instelling van de engine voor elke uitgang, met de shaders en de kleurtabellen van de plek waar het programma staat.
+pub fn instelling(maat: [u32; 2], methode: Settle) -> RenderConfig {
+    let programma = std::env::current_exe().ok();
+    instelling_bij(programma.as_deref().and_then(Path::parent), maat, methode)
+}
+
+/// In een pakket van `uitrol/maak-pakket.sh` staan `shaders/app`, `shaders/engine` en `assets` naast `bin/`. Wat daar niet
+/// staat, komt uit de broncode waarmee dit programma gebouwd is.
+fn instelling_bij(bin: Option<&Path>, maat: [u32; 2], methode: Settle) -> RenderConfig {
+    let ernaast = |naam: &str| -> Option<PathBuf> { bin.map(|b| b.join("..").join(naam)).filter(|map| map.is_dir()) };
+    let eigen = ernaast("shaders/app").unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders"));
+    let mut config = RenderConfig::new(maat, methode).with_extra_shaders(eigen);
+    if let Some(map) = ernaast("shaders/engine") {
+        config = config.with_shaders(map);
+    }
+    if let Some(map) = ernaast("assets") {
+        config = config.with_assets(map);
+    }
+    config
+}
 
 #[derive(Deserialize)]
 struct Pakket {
@@ -145,8 +171,7 @@ impl Uitgang {
     /// Zoals [`Self::zonder_zaal`], met `scherm` om in een venster te kunnen tekenen.
     pub fn voor_scherm(scherm: Option<RawDisplayHandle>, maat: [u32; 2], methode: Settle) -> Result<Self> {
         let mut gpu = Gpu::new(scherm)?;
-        let config = RenderConfig::new(maat, methode).with_extra_shaders(Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders"));
-        let mut renderer = Renderer::with_config(&mut gpu, config)?;
+        let mut renderer = Renderer::with_config(&mut gpu, instelling(maat, methode))?;
         let voeten = renderer.plane(&gpu, [MASKER as u32; 2], Plane::Rgba8Srgb)?;
         renderer.name_image("voeten", voeten)?;
         Ok(Self {
@@ -431,4 +456,46 @@ fn keep_vereist_een_gelukt_beeld_op_deze_maat() {
     assert!(matches!(b.kies(maat, true), Base::Keep));
     assert!(matches!(b.kies([1280, 720], true), Base::Trace));
     assert!(matches!(b.kies(maat, false), Base::Trace));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use heaven_render::{Quality, engine_assets_dir, engine_shaders_dir};
+    use std::fs;
+
+    const MAAT: [u32; 2] = [1920, 1080];
+    const METHODE: Settle = Settle::Own(Quality::Quality);
+
+    #[test]
+    fn een_pakket_gebruikt_zijn_eigen_shaders_en_kleurtabellen() {
+        let pakket = tempfile::tempdir().unwrap();
+        let bin = pakket.path().join("bin");
+        for map in ["bin", "shaders/app", "shaders/engine", "assets"] {
+            fs::create_dir_all(pakket.path().join(map)).unwrap();
+        }
+        let config = instelling_bij(Some(&bin), MAAT, METHODE);
+        let echt = |map: &Path| map.canonicalize().unwrap();
+        let wil = |map: &str| echt(&pakket.path().join(map));
+        assert_eq!(config.extra_shaders.iter().map(|m| echt(m)).collect::<Vec<_>>(), [wil("shaders/app")]);
+        assert_eq!(echt(&config.shaders), wil("shaders/engine"));
+        assert_eq!(echt(&config.assets), wil("assets"));
+        assert_eq!(config.size, MAAT);
+    }
+
+    #[test]
+    fn zonder_pakket_komt_alles_uit_de_broncode() {
+        let leeg = tempfile::tempdir().unwrap();
+        for bin in [None, Some(leeg.path())] {
+            let config = instelling_bij(bin, MAAT, METHODE);
+            let [eigen] = &config.extra_shaders[..] else { panic!("één map met eigen shaders") };
+            assert!(eigen.join("looks/zaal.slang").is_file(), "{}", eigen.display());
+            assert_eq!(config.shaders, engine_shaders_dir());
+            assert_eq!(config.assets, engine_assets_dir());
+        }
+        // De bestanden die het pakketscript meeneemt.
+        for naam in ["agx.heav", "film.heav"] {
+            assert!(engine_assets_dir().join(naam).is_file(), "{naam}");
+        }
+    }
 }

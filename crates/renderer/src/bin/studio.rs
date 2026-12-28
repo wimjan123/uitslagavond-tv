@@ -22,11 +22,12 @@ use gedeeld::{GenummerdeStand, Herkomst, Opdracht, Rol, Stand, Uitzendmodus};
 use glam::vec2;
 use heaven_asset::{App, Blending};
 use heaven_gpu::Gpu;
-use heaven_render::{Base, Frame, ImageId, Quality, RenderConfig, Renderer, Settle};
-use renderer_heaven::ar::{Ar, Bron, Studiomoment, Uitzicht};
-use renderer_heaven::kaart::{Kaart, Kaartmiddelen, Kaartmoment, Overvloei};
-use renderer_heaven::klok::Beeldklok;
-use renderer_heaven::layout2d::{Beeld, Beelden, Bestand, Letterkast, lees_bestand};
+use heaven_render::{Base, Frame, ImageId, Quality, Renderer, Settle};
+use renderer::app::instelling;
+use renderer::ar::{Ar, Bron, Studiomoment, Uitzicht};
+use renderer::kaart::{Kaart, Kaartmiddelen, Kaartmoment, Overvloei};
+use renderer::klok::Beeldklok;
+use renderer::layout2d::{Beeld, Beelden, Bestand, Letterkast, lees_bestand};
 
 const MAAT: [u32; 2] = [1920, 1080];
 const BEELD: Duration = Duration::from_millis(20);
@@ -53,9 +54,7 @@ struct Proef {
 impl Proef {
     fn open(pakket: &Path, cijfers: &Path) -> Result<Self> {
         let mut gpu = Gpu::new(None)?;
-        let shaders = Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders");
-        let mut r =
-            Renderer::with_config(&mut gpu, RenderConfig::new(MAAT, Settle::Own(Quality::Quality)).with_extra_shaders(shaders))?;
+        let mut r = Renderer::with_config(&mut gpu, instelling(MAAT, Settle::Own(Quality::Quality)))?;
         let mut letters = Letterkast::ingebouwd();
         let mut beelden = Beelden::new();
         let mut stand = Stand::default();

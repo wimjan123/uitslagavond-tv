@@ -8,7 +8,7 @@ use heaven_asset::{FontId, Fonts, Hand};
 
 macro_rules! letter {
     ($bestand:literal) => {
-        include_bytes!(concat!("../../../renderer/assets/fonts/", $bestand))
+        include_bytes!(concat!("../../assets/fonts/", $bestand))
     };
 }
 

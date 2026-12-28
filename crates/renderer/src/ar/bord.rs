@@ -6,17 +6,16 @@
 //!
 //! De maten op het glas komen uit [`super::podium`], zodat de tekst precies bij de staven en stippen past.
 
-use bevy::prelude::*;
-use bevy::ui::UiTransform;
 use gedeeld::Kleur;
 use gedeeld::cijfers::Partij;
 use gedeeld::podiumbeeld::{Bord, GELIJK, Kaarttekst, Podiumbeeld, Poster, Posterinhoud, Staaf, VERLIES, WINST, met_teken};
-use gedeeld::sjabloon::{GRIJS, LETTER_VET, Stijl};
+use gedeeld::sjabloon::{GRIJS, LETTER_VET, Stijl, Uitlijning as Kant};
+use glam::Vec2;
+use heaven_asset::{Border, Fill, Gradient, Ink, Mix, Place, Rect, Stroke};
 
 use super::podium::{self, B, BALK, BOOG, BREED, DEEL_STAVEN, H, HOOG, KAART, PPM};
-use crate::bestanden::Bestanden;
-use crate::blokken::{beeld_deel, leesbaar_op};
-use crate::kaart::{srgb, tekst};
+use crate::layout2d::leesbaar_op;
+use crate::layout2d::vel::{Beeld, Vel, inkt, met_dekking, vak};
 
 /// De ledwand met de achterwand links en rechts ervan, in meters.
 pub const WAND_M: Vec2 = Vec2::new(6.0, 2.035);
@@ -41,6 +40,10 @@ const WINSTVLAK: Kleur = Kleur { r: 0x17, g: 0x9a, b: 0x50 };
 const POSTERVLAK: Kleur = Kleur { r: 0x17, g: 0x15, b: 0x3a };
 const GAT: Kleur = Kleur { r: 0x12, g: 0x0e, b: 0x33 };
 
+fn srgb(k: Kleur) -> Ink {
+    inkt(k, 1.0)
+}
+
 /// Het deel van het beeld als uv: links, boven, rechts en onder.
 pub fn uv([x, y, b, h]: [f32; 4]) -> [f32; 4] {
     let (breed, hoog) = (MAAT.0 as f32, MAAT.1 as f32);
@@ -59,21 +62,13 @@ pub fn uv_glas([x0, y0, x1, y1]: [f32; 4]) -> [f32; 4] {
     uv([(x0 + BREED / 2.0) * PPM, (HOOG - y1) * PPM, (x1 - x0) * PPM, (y1 - y0) * PPM])
 }
 
-pub struct Tekenaar<'a, 'w, 's> {
-    pub commands: &'a mut Commands<'w, 's>,
-    pub bestanden: &'a mut Bestanden,
-    pub beelden: &'a Assets<Image>,
-    pub stijl: &'a Stijl,
-    /// Hoeveel UI-pixels een pixel van het ontwerp is.
-    pub s: f32,
-    pub wortel: Entity,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Kant {
-    Links,
-    Midden,
-    Rechts,
+/// Tekent op een deel van het beeld, in pixels van het ontwerp van dat deel.
+struct Tekenaar<'a, 'v> {
+    vel: &'a mut Vel<'v>,
+    stijl: &'a Stijl,
+    /// Waar 0 van het ontwerp ligt, en hoeveel pixels van het beeld een pixel van het ontwerp is.
+    hoek: Vec2,
+    s: f32,
 }
 
 /// Een regel tekst: het midden van zijn hoogte, waar hij begint, ophoudt of om heen staat, en hoe breed hij
@@ -84,7 +79,7 @@ struct Regel {
     maat: f32,
     ruimte: f32,
     kant: Kant,
-    kleur: Color,
+    kleur: Ink,
     vet: bool,
 }
 
@@ -93,67 +88,40 @@ const OMHOOG: &str = "▲";
 const OMLAAG: &str = "▼";
 const PIJL: &str = "→";
 
-impl Tekenaar<'_, '_, '_> {
-    /// Tekent alles opnieuw. `kaart` is het beeld van de kaart op de ledwand.
-    pub fn alles(&mut self, p: &Podiumbeeld, kaart: Option<Handle<Image>>) {
-        let (hier, s) = (self.wortel, self.s);
-        self.commands.entity(hier).despawn_related::<Children>();
-        for (vak, wat) in [(GLAS, 0), (WAND, 1), (POSTER, 2), (SCHERM, 3)] {
-            self.wortel = self.vak(hier, vak, None);
-            match wat {
-                0 => self.glas(p),
-                1 => {
-                    self.s = s * WAND[2] / WAND_PX.x;
-                    self.wand(p, kaart.clone());
-                }
-                2 => {
-                    self.s = s * POSTER[2] / POSTER_PX.x;
-                    if let Some(poster) = &p.poster {
-                        self.poster(poster, POSTER_PX, false);
-                    }
-                }
-                _ => {
-                    self.s = s * SCHERM[2] / SCHERM_PX.x;
-                    if let Some(poster) = &p.poster {
-                        self.poster(poster, SCHERM_PX, true);
-                    }
-                }
-            }
-            self.s = s;
-        }
-        self.wortel = hier;
+/// Alles wat bij een Podiumbeeld in het beeld van [`MAAT`] hoort. `kaart` is het beeld van de kaart op de ledwand.
+pub fn alles(vel: &mut Vel, stijl: &Stijl, p: &Podiumbeeld, kaart: Option<Beeld>) {
+    let mut deel = |[x, y, b, h]: [f32; 4], ontwerp: f32, teken: &dyn Fn(&mut Tekenaar)| {
+        vel.geknipt(vak(x, y, b, h), 0.0, |vel| {
+            teken(&mut Tekenaar { vel, stijl, hoek: Vec2::new(x, y), s: b / ontwerp });
+        });
+    };
+    deel(GLAS, B, &|t| t.glas(p));
+    deel(WAND, WAND_PX.x, &|t| t.wand(p, kaart));
+    if let Some(poster) = &p.poster {
+        deel(POSTER, POSTER_PX.x, &|t| t.poster(poster, POSTER_PX, false));
+        deel(SCHERM, SCHERM_PX.x, &|t| t.poster(poster, SCHERM_PX, true));
     }
+}
 
-    fn vak(&mut self, ouder: Entity, [x, y, b, h]: [f32; 4], kleur: Option<Color>) -> Entity {
+impl Tekenaar<'_, '_> {
+    fn op(&self, [x, y, b, h]: [f32; 4]) -> Rect {
         let s = self.s;
-        let mut e = self.commands.spawn((
-            ChildOf(ouder),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(x * s),
-                top: Val::Px(y * s),
-                width: Val::Px(b * s),
-                height: Val::Px(h * s),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ));
-        if let Some(kleur) = kleur {
-            e.insert(BackgroundColor(kleur));
-        }
-        e.id()
+        vak(self.hoek.x + x * s, self.hoek.y + y * s, b * s, h * s)
     }
 
-    fn vlak(&mut self, vak: [f32; 4], kleur: Color) -> Entity {
-        self.vak(self.wortel, vak, Some(kleur))
+    fn vlak(&mut self, v: [f32; 4], kleur: Ink) {
+        self.vel.vlak(self.op(v), kleur);
     }
 
-    fn verloop(&mut self, vak: [f32; 4], hoek: f32, van: Color, naar: Color) {
-        let e = self.vak(self.wortel, vak, None);
-        self.commands.entity(e).insert(BackgroundGradient::from(LinearGradient::new(
-            hoek.to_radians(),
-            vec![ColorStop::percent(van, 0.0), ColorStop::percent(naar, 100.0)],
-        )));
+    /// Een vlak met ronde einden.
+    fn rond(&mut self, v: [f32; 4], kleur: Ink) {
+        let v = self.op(v);
+        self.vel.rond(v, v.size().min_element() / 2.0, Fill::Ink(kleur));
+    }
+
+    fn verloop(&mut self, v: [f32; 4], hoek: f32, van: Ink, naar: Ink) {
+        let stops = vec![(0.0, van), (1.0, naar)];
+        self.vel.rond(self.op(v), 0.0, Fill::Gradient(Gradient { angle: hoek.to_radians(), stops, mix: Mix::Oklab }));
     }
 
     fn schrijf(&mut self, t: &str, r: Regel) {
@@ -167,85 +135,65 @@ impl Tekenaar<'_, '_, '_> {
 
     /// Tekst met een teken ervoor.
     fn schrijf_met(&mut self, teken: &str, t: &str, r: Regel) {
-        // een letter is gemiddeld iets meer dan een halve letterhoogte breed
-        let breed = t.chars().map(|c| if c.is_uppercase() { 0.74 } else if "il., '".contains(c) { 0.34 } else { 0.62 }).sum::<f32>();
-        let breed = breed + if teken.is_empty() { 0.0 } else { 0.72 };
-        let maat = r.maat.min(r.ruimte / breed.max(0.1));
-        let links = match r.kant {
-            Kant::Links => r.x,
-            Kant::Midden => r.x - r.ruimte / 2.0,
-            Kant::Rechts => r.x - r.ruimte,
-        };
-        let vak = self.vak(self.wortel, [links, r.y - r.maat, r.ruimte, r.maat * 2.0], None);
-        self.commands.entity(vak).entry::<Node>().and_modify(move |mut n| {
-            n.align_items = AlignItems::Center;
-            n.justify_content = match r.kant {
-                Kant::Links => JustifyContent::FlexStart,
-                Kant::Midden => JustifyContent::Center,
-                Kant::Rechts => JustifyContent::FlexEnd,
+        let letters = &self.stijl.lettertypes;
+        let maat = r.maat * self.s;
+        let l = self.vel.letter(if r.vet { &letters.cijfers } else { &letters.tekst }, maat, r.kleur);
+        let voor = self.vel.letter(LETTER_VET, maat * 0.74, r.kleur);
+        let breed = self.vel.breed(teken, voor) + self.vel.breed(t, l);
+        let kleiner = (r.ruimte * self.s / breed.max(1.0)).min(1.0);
+        let (l, voor) = (l.op(maat * kleiner), voor.op(maat * 0.74 * kleiner));
+        let (voorbreed, tekstbreed) = (self.vel.breed(teken, voor), self.vel.breed(t, l));
+        let x = self.hoek.x + r.x * self.s
+            - match r.kant {
+                Kant::Links => 0.0,
+                Kant::Midden => (voorbreed + tekstbreed) / 2.0,
+                Kant::Rechts => voorbreed + tekstbreed,
             };
-            n.overflow = Overflow::visible();
-        });
-        if !teken.is_empty() {
-            let e = tekst(self.commands, self.bestanden, vak, LETTER_VET, maat * 0.74 * self.s, r.kleur);
-            self.commands.entity(e).insert(Text::new(teken));
-        }
-        if t.is_empty() {
-            return;
-        }
-        let letter = if r.vet { &self.stijl.lettertypes.cijfers } else { &self.stijl.lettertypes.tekst };
-        let e = tekst(self.commands, self.bestanden, vak, letter, maat * self.s, r.kleur);
-        self.commands.entity(e).insert(Text::new(t));
+        let midden = self.hoek.y + r.y * self.s;
+        self.vel.schrijf(x, midden - voor.regel() / 2.0, teken, voor);
+        self.vel.schrijf(x + voorbreed, midden - l.regel() / 2.0, t, l);
     }
 
     /// Het logo van een Partij, of haar korte naam op haar kleur.
     fn logo(&mut self, p: &Partij, x: f32, y: f32, r: f32) {
-        let vak = self.vak(self.wortel, [x - r, y - r, 2.0 * r, 2.0 * r], None);
-        let logo = p.logo.as_deref().and_then(|l| {
-            self.bestanden.vraag(l);
-            self.bestanden.beeld(l)
-        });
-        if let Some(logo) = logo {
-            let maat = 2.0 * r * self.s;
-            beeld_deel(self.commands, vak, logo, self.beelden, maat, maat, false, 1.0, 1.0);
+        let v = self.op([x - r, y - r, 2.0 * r, 2.0 * r]);
+        if let Some(logo) = self.vel.beeld(p.logo.as_deref()) {
+            self.vel.passend_beeld(v, logo, Kant::Midden, 1.0);
             return;
         }
         let kleur: Kleur = p.kleur.parse().unwrap_or(GRIJS);
-        let rand = Val::Px(r * 0.07 * self.s);
-        self.commands.entity(vak).insert((BackgroundColor(srgb(kleur)), BorderColor::all(Color::srgba(0.86, 0.87, 0.96, 0.85)))).entry::<Node>().and_modify(move |mut n| {
-            n.border = UiRect::all(rand);
-            n.border_radius = BorderRadius::MAX;
-        });
-        self.schrijf(&p.kort, Regel { x, y, maat: r * 0.72, ruimte: r * 1.6, kant: Kant::Midden, kleur: leesbaar_op(kleur), vet: true });
+        let border = Some(Border { wide: r * 0.07 * self.s, ink: [0.86, 0.87, 0.96, 0.85] });
+        let radii = [r * self.s; 4];
+        self.vel.streken.push(Stroke::Card { rect: v, radii, fill: Fill::Ink(inkt(kleur, 1.0)), border });
+        let regel = Regel { x, y, maat: r * 0.72, ruimte: r * 1.6, kant: Kant::Midden, kleur: leesbaar_op(kleur), vet: true };
+        self.schrijf(&p.kort, regel);
     }
 
-    fn wit(&self) -> Color {
+    fn wit(&self) -> Ink {
         srgb(self.stijl.kleuren.tekst)
     }
 
-    fn hoofd(&self) -> Color {
+    fn hoofd(&self) -> Ink {
         srgb(self.stijl.kleuren.hoofd)
     }
 
     /// Tekst om (x, y), ernaast beginnend of ervoor eindigend, met een maat in pixels.
     #[expect(clippy::too_many_arguments, reason = "een plek, een maat en hoe hij eruitziet")]
-    fn t(&mut self, t: &str, x: f32, y: f32, maat: f32, ruimte: f32, kant: Kant, kleur: Color, vet: bool) {
+    fn t(&mut self, t: &str, x: f32, y: f32, maat: f32, ruimte: f32, kant: Kant, kleur: Ink, vet: bool) {
         self.schrijf(t, Regel { x, y, maat, ruimte, kant, kleur, vet });
     }
 
-    /// Een rechte lijn van punt naar punt.
-    fn lijn(&mut self, van: Vec2, naar: Vec2, dik: f32, kleur: Color) {
-        let (d, m) = (naar - van, (van + naar) / 2.0);
-        let lang = d.length() + dik;
-        let e = self.vlak([m.x - lang / 2.0, m.y - dik / 2.0, lang, dik], kleur);
-        self.commands.entity(e).insert(UiTransform { rotation: Rot2::radians(d.y.atan2(d.x)), ..default() });
+    /// Een rechte lijn van punt naar punt, die aan beide kanten een halve dikte doorloopt.
+    fn lijn(&mut self, van: Vec2, naar: Vec2, dik: f32, kleur: Ink) {
+        let langs = (naar - van).normalize_or_zero() * dik / 2.0;
+        let op = |p: Vec2| self.hoek + p * self.s;
+        self.vel.streken.push(Stroke::line(op(van - langs), op(naar + langs), dik * self.s, kleur));
     }
 
     /// Een plaatje met ronde einden, met tekst.
-    fn pil(&mut self, t: &str, x: f32, y: f32, maat: f32, ruimte: f32, kleur: Color) {
+    fn pil(&mut self, t: &str, x: f32, y: f32, maat: f32, ruimte: f32, kleur: Ink) {
         let b = (t.chars().count() as f32 * maat * 0.56 + maat * 1.4).min(ruimte);
-        let e = self.vlak([x - b / 2.0, y - maat * 0.9, b, maat * 1.8], srgb(POSTERVLAK).with_alpha(0.82));
-        self.commands.entity(e).entry::<Node>().and_modify(|mut n| n.border_radius = BorderRadius::MAX);
+        self.rond([x - b / 2.0, y - maat * 0.9, b, maat * 1.8], inkt(POSTERVLAK, 0.82));
         self.t(t, x, y, maat, b - maat * 0.6, Kant::Midden, kleur, true);
     }
 
@@ -258,7 +206,16 @@ impl Tekenaar<'_, '_, '_> {
             Bord::Leeg => {}
             Bord::Staven { staven, rest } => {
                 for (v, s) in podium::staafplekken(staven, !rest.is_empty()).into_iter().zip(staven) {
-                    self.t(&s.zetels.to_string(), v.x, v.voet - v.hoog - v.maat * 0.50, v.maat, v.vak * 1.05, Kant::Midden, wit, true);
+                    self.t(
+                        &s.zetels.to_string(),
+                        v.x,
+                        v.voet - v.hoog - v.maat * 0.50,
+                        v.maat,
+                        v.vak * 1.05,
+                        Kant::Midden,
+                        wit,
+                        true,
+                    );
                     self.logo(&s.partij, v.x, v.logo[0], v.logo[1]);
                 }
                 if !rest.is_empty() {
@@ -267,13 +224,14 @@ impl Tekenaar<'_, '_, '_> {
             }
             Bord::Verschil { verlies, winst } => {
                 // zonder verliezers of zonder winnaars krijgt de andere kant het hele glas
-                let kanten = [("Verlies", verlies, VERLIESVLAK), ("Winst", winst, WINSTVLAK)].into_iter().filter(|k| !k.1.is_empty());
+                let kanten =
+                    [("Verlies", verlies, VERLIESVLAK), ("Winst", winst, WINSTVLAK)].into_iter().filter(|k| !k.1.is_empty());
                 // binnen de rand van het glas, want de tekst staat er een paar centimeter voor
                 const RAND: f32 = 22.0;
                 let breed = if verlies.is_empty() || winst.is_empty() { B - 2.0 * RAND } else { B / 2.0 - RAND };
                 for (i, (kop, staven, kleur)) in kanten.enumerate() {
                     let links = RAND + breed * i as f32;
-                    self.vlak([links, RAND, breed, H - 2.0 * RAND], srgb(kleur).with_alpha(0.30));
+                    self.vlak([links, RAND, breed, H - 2.0 * RAND], inkt(kleur, 0.30));
                     self.vlak([links, RAND, breed, 150.0 - RAND], srgb(kleur));
                     self.t(kop, links + breed / 2.0, 86.0, 108.0, breed * 0.9, Kant::Midden, wit, true);
                     self.verschillen(staven, links, breed);
@@ -295,17 +253,31 @@ impl Tekenaar<'_, '_, '_> {
                 let (eind, streep) = (op(*zetels), op(*drempel));
                 if zetels < drempel {
                     // wat er nog ontbreekt: gestreept, dus duidelijk leeg
-                    let vak = self.vlak([eind + 6.0, y, streep - eind - 17.0, hoog], srgb(GAT).with_alpha(0.70));
-                    let hier = std::mem::replace(&mut self.wortel, vak);
-                    let mut x = -hoog;
-                    while x < streep - eind {
-                        self.lijn(Vec2::new(x, hoog + 10.0), Vec2::new(x + hoog + 20.0, -10.0), 9.0, wit.with_alpha(0.30));
+                    let [x0, breed] = [eind + 6.0, streep - eind - 17.0];
+                    self.vlak([x0, y, breed, hoog], inkt(GAT, 0.70));
+                    let clip = Place::clipped(self.op([x0, y, breed, hoog]));
+                    let buiten = std::mem::take(&mut self.vel.streken);
+                    let mut x = x0 - hoog;
+                    while x < x0 + breed {
+                        let schuin = [Vec2::new(x, y + hoog + 10.0), Vec2::new(x + hoog + 20.0, y - 10.0)];
+                        self.lijn(schuin[0], schuin[1], 9.0, met_dekking(wit, 0.30));
                         x += 46.0;
                     }
-                    self.wortel = hier;
+                    let strokes = std::mem::replace(&mut self.vel.streken, buiten);
+                    self.vel.streken.push(Stroke::Group { place: clip, strokes });
                 }
-                self.rij(&[(&zetels.to_string(), 214.0, wit), ("zetels", 122.0, wit)], eind.max(links + 640.0), y - 112.0, Kant::Rechts);
-                self.rij(&[(&drempel.to_string(), 176.0, accent), ("nodig", 122.0, accent)], streep + 11.0, y + hoog + 112.0, Kant::Rechts);
+                self.rij(
+                    &[(&zetels.to_string(), 214.0, wit), ("zetels", 122.0, wit)],
+                    eind.max(links + 640.0),
+                    y - 112.0,
+                    Kant::Rechts,
+                );
+                self.rij(
+                    &[(&drempel.to_string(), 176.0, accent), ("nodig", 122.0, accent)],
+                    streep + 11.0,
+                    y + hoog + 112.0,
+                    Kant::Rechts,
+                );
                 self.t("Eerste Kamer", links, y + hoog + 122.0, 122.0, 900.0, Kant::Links, hoofd, true);
             }
             Bord::Winnaars { partijen, gelijk, .. } => {
@@ -315,7 +287,16 @@ impl Tekenaar<'_, '_, '_> {
                 }
                 if *gelijk > 0 {
                     let [x, y, b, h] = podium::strook(vak);
-                    self.t(&format!("{gelijk} keer gelijk"), x + b / 2.0, y + h / 2.0, 78.0, b * 0.92, Kant::Midden, leesbaar_op(GELIJK), true);
+                    self.t(
+                        &format!("{gelijk} keer gelijk"),
+                        x + b / 2.0,
+                        y + h / 2.0,
+                        78.0,
+                        b * 0.92,
+                        Kant::Midden,
+                        leesbaar_op(GELIJK),
+                        true,
+                    );
                 }
             }
             Bord::Kaart { tekst, .. } => self.kaarttekst(tekst),
@@ -323,21 +304,15 @@ impl Tekenaar<'_, '_, '_> {
     }
 
     /// Een paar stukken tekst naast elkaar op één regel, met hun eigen maat.
-    fn rij(&mut self, delen: &[(&str, f32, Color)], x: f32, y: f32, kant: Kant) {
-        let maat = delen.iter().map(|d| d.1).fold(0.0, f32::max);
-        let ruimte = 1400.0;
-        let links = if kant == Kant::Rechts { x - ruimte } else { x };
-        let vak = self.vak(self.wortel, [links, y - maat, ruimte, maat * 2.0], None);
-        let s = self.s;
-        self.commands.entity(vak).entry::<Node>().and_modify(move |mut n| {
-            n.align_items = AlignItems::Center;
-            n.justify_content = if kant == Kant::Rechts { JustifyContent::FlexEnd } else { JustifyContent::FlexStart };
-            n.column_gap = Val::Px(maat * 0.16 * s);
-            n.overflow = Overflow::visible();
-        });
-        for (t, m, kleur) in delen {
-            let e = tekst(self.commands, self.bestanden, vak, &self.stijl.lettertypes.cijfers, m * s, *kleur);
-            self.commands.entity(e).insert(Text::new(*t));
+    fn rij(&mut self, delen: &[(&str, f32, Ink)], x: f32, y: f32, kant: Kant) {
+        let gat = delen.iter().map(|d| d.1).fold(0.0, f32::max) * 0.16 * self.s;
+        let cijfers = &self.stijl.lettertypes.cijfers;
+        let delen: Vec<_> = delen.iter().map(|(t, maat, kleur)| (*t, self.vel.letter(cijfers, maat * self.s, *kleur))).collect();
+        let breed = delen.iter().map(|(t, l)| self.vel.breed(t, *l)).sum::<f32>() + gat * (delen.len() - 1) as f32;
+        let mut links = self.hoek.x + x * self.s - if kant == Kant::Rechts { breed } else { 0.0 };
+        for (t, l) in delen {
+            self.vel.schrijf(links, self.hoek.y + y * self.s - l.regel() / 2.0, t, l);
+            links += self.vel.breed(t, l) + gat;
         }
     }
 
@@ -345,7 +320,7 @@ impl Tekenaar<'_, '_, '_> {
     fn kleine_partijen(&mut self, rest: &[Staaf]) {
         let links = B * DEEL_STAVEN;
         let (wit, hoofd) = (self.wit(), self.hoofd());
-        self.vlak([links + 2.0, 50.0, 4.0, H - 100.0], hoofd.with_alpha(0.7));
+        self.vlak([links + 2.0, 50.0, 4.0, H - 100.0], met_dekking(hoofd, 0.7));
         let kolommen = rest.len().div_ceil(2);
         let stap = (B - links - 30.0) / kolommen as f32;
         let r = (stap * 0.40).min(96.0);
@@ -410,7 +385,16 @@ impl Tekenaar<'_, '_, '_> {
         self.logo(p, links + 150.0 * k, midden, 150.0 * k);
         self.t(&getal, links + 344.0 * k + breed / 2.0, midden, maat, breed * 1.3, Kant::Midden, kleur, true);
         if hoog {
-            self.t(if n == 1 { "provincie" } else { "provincies" }, cx, cy + 172.0 * k, 132.0 * k, b * 0.94, Kant::Midden, kleur, true);
+            self.t(
+                if n == 1 { "provincie" } else { "provincies" },
+                cx,
+                cy + 172.0 * k,
+                132.0 * k,
+                b * 0.94,
+                Kant::Midden,
+                kleur,
+                true,
+            );
         }
     }
 
@@ -431,10 +415,18 @@ impl Tekenaar<'_, '_, '_> {
                     let knik = Vec2::new(TX - 110.0, if (punt.y - y).abs() < 45.0 { punt.y } else { y });
                     self.lijn(punt, knik, 8.0, wit);
                     self.lijn(knik, Vec2::new(TX - 40.0, knik.y), 8.0, wit);
-                    let stip = self.vlak([punt.x - 16.0, punt.y - 16.0, 32.0, 32.0], wit);
-                    self.commands.entity(stip).entry::<Node>().and_modify(|mut n| n.border_radius = BorderRadius::MAX);
+                    self.rond([punt.x - 16.0, punt.y - 16.0, 32.0, 32.0], wit);
                     self.t(&gedeeld::ar::provincienaam(o), TX, y - 82.0 * k, 140.0 * k, B - TX - 40.0, Kant::Links, wit, true);
-                    self.t(&format!("{n} {}", if n == 1 { "zetel" } else { "zetels" }), TX, y + 72.0 * k, 200.0 * k, B - TX - 40.0, Kant::Links, srgb(*kleur), true);
+                    self.t(
+                        &format!("{n} {}", if n == 1 { "zetel" } else { "zetels" }),
+                        TX,
+                        y + 72.0 * k,
+                        200.0 * k,
+                        B - TX - 40.0,
+                        Kant::Links,
+                        srgb(*kleur),
+                        true,
+                    );
                 }
             }
             Kaarttekst::Som(0, sinds) => {
@@ -443,14 +435,35 @@ impl Tekenaar<'_, '_, '_> {
             }
             Kaarttekst::Som(som, sinds) => {
                 let kleur = srgb(if *som > 0 { WINST } else { VERLIES });
-                self.pijl(*som, Regel { x: 900.0, y: 195.0, maat: 400.0, ruimte: B - 940.0, kant: Kant::Links, kleur, vet: true });
+                self.pijl(
+                    *som,
+                    Regel { x: 900.0, y: 195.0, maat: 400.0, ruimte: B - 940.0, kant: Kant::Links, kleur, vet: true },
+                );
                 let zetels = if som.abs() == 1 { "zetel" } else { "zetels" };
-                self.t(&format!("{zetels} {}", if *som > 0 { "erbij" } else { "kwijt" }), 900.0, 450.0, 176.0, B - 940.0, Kant::Links, wit, true);
+                self.t(
+                    &format!("{zetels} {}", if *som > 0 { "erbij" } else { "kwijt" }),
+                    900.0,
+                    450.0,
+                    176.0,
+                    B - 940.0,
+                    Kant::Links,
+                    wit,
+                    true,
+                );
                 self.t(sinds, 900.0, 620.0, 120.0, B - 940.0, Kant::Links, hoofd, false);
             }
             Kaarttekst::Totaal(n) => {
                 self.t(&n.to_string(), 900.0, 230.0, 400.0, B - 940.0, Kant::Links, wit, true);
-                self.t(if *n == 1 { "Statenzetel" } else { "Statenzetels" }, 900.0, 500.0, 176.0, B - 940.0, Kant::Links, wit, true);
+                self.t(
+                    if *n == 1 { "Statenzetel" } else { "Statenzetels" },
+                    900.0,
+                    500.0,
+                    176.0,
+                    B - 940.0,
+                    Kant::Links,
+                    wit,
+                    true,
+                );
             }
             Kaarttekst::Namen { kop, namen } => {
                 let stap = (540.0 / namen.len().max(1) as f32).min(132.0);
@@ -467,12 +480,11 @@ impl Tekenaar<'_, '_, '_> {
 
     /// De boodschap, bovenaan zodat niemand aan tafel ervoor zit. Bij één Provincie met de kaart eronder; anders blijft
     /// de achtergrond van de studio staan.
-    fn wand(&mut self, p: &Podiumbeeld, kaart: Option<Handle<Image>>) {
+    fn wand(&mut self, p: &Podiumbeeld, kaart: Option<Beeld>) {
         let Vec2 { x: b, y: h } = WAND_PX;
         let (wit, hoofd, ruimte) = (self.wit(), self.hoofd(), b - 240.0);
         if let Some(kaart) = kaart {
-            let vak = self.vak(self.wortel, [0.0, 0.0, b, h], None);
-            self.commands.entity(vak).insert(ImageNode { image: kaart, image_mode: NodeImageMode::Stretch, ..default() });
+            self.vel.deel_van_beeld(self.op([0.0, 0.0, b, h]), kaart, Rect::new(Vec2::ZERO, Vec2::ONE), 1.0);
             let hoog = if p.zeker.is_empty() { 192.0 } else { 288.0 };
             self.vlak([0.0, 0.0, b, hoog], srgb(TITELVLAK));
             self.vlak([0.0, hoog, b, 8.0], hoofd);
@@ -491,7 +503,7 @@ impl Tekenaar<'_, '_, '_> {
         self.vlak([0.0, 0.0, b, h], srgb(kleur.unwrap_or(POSTERVLAK)));
         let (m, ruimte) = (b / 2.0, b * 0.90);
         if let Some(partij) = &p.partij {
-            self.verloop([0.0, 0.0, b, h], 165.0, Color::WHITE.with_alpha(0.16), Color::BLACK.with_alpha(0.32));
+            self.verloop([0.0, 0.0, b, h], 165.0, [1.0, 1.0, 1.0, 0.16], [0.0, 0.0, 0.0, 0.32]);
             self.logo(partij, m, h * 0.25, b * if groot { 0.36 } else { 0.40 });
         }
         // de hoogte van het getal en van het woord, en hoe groot ze zijn
@@ -511,7 +523,19 @@ impl Tekenaar<'_, '_, '_> {
                 let (links, rechts) = (toen.len() as f32 * maat * 0.58, nu.len() as f32 * maat * groei * 0.58);
                 let x = m - (links + b * 0.18 + rechts) / 2.0;
                 self.t(&toen, x, y, maat, links * 1.2, Kant::Links, letters, true);
-                self.schrijf_met(PIJL, "", Regel { x: x + links + b * 0.09, y, maat: b * 0.24, ruimte: b * 0.3, kant: Kant::Midden, kleur: letters, vet: true });
+                self.schrijf_met(
+                    PIJL,
+                    "",
+                    Regel {
+                        x: x + links + b * 0.09,
+                        y,
+                        maat: b * 0.24,
+                        ruimte: b * 0.3,
+                        kant: Kant::Midden,
+                        kleur: letters,
+                        vet: true,
+                    },
+                );
                 self.t(&nu, x + links + b * 0.18, y, maat * groei, rechts * 1.2, Kant::Links, letters, true);
                 self.t("zetels", m, woord, b * woordmaat, ruimte, Kant::Midden, letters, true);
             }
@@ -529,7 +553,16 @@ impl Tekenaar<'_, '_, '_> {
                     let y = zichtbaar * (i as f32 + 0.5);
                     let straal = (zichtbaar * 0.30).min(b * 0.23);
                     self.logo(&r.partij, b * 0.30, y - zichtbaar * 0.10, straal);
-                    self.t(&r.getal.to_string(), b * 0.73, y - zichtbaar * 0.10, straal * 2.1, b * 0.5, Kant::Midden, letters, true);
+                    self.t(
+                        &r.getal.to_string(),
+                        b * 0.73,
+                        y - zichtbaar * 0.10,
+                        straal * 2.1,
+                        b * 0.5,
+                        Kant::Midden,
+                        letters,
+                        true,
+                    );
                     self.t(naam, m, y + zichtbaar * 0.30, (zichtbaar * 0.17).min(b * 0.20), ruimte, Kant::Midden, letters, true);
                 }
             }
@@ -547,7 +580,7 @@ impl Tekenaar<'_, '_, '_> {
             if p.partij.is_some() {
                 let kleur = match p.bij.chars().next() {
                     Some('+') => srgb(WINST),
-                    Some('−') => Color::srgb_u8(0xff, 0x8b, 0x96),
+                    Some('−') => srgb(Kleur { r: 0xff, g: 0x8b, b: 0x96 }),
                     _ => self.wit(),
                 };
                 self.pil(&p.bij, m, h * 0.835, b * 0.105, ruimte, kleur);

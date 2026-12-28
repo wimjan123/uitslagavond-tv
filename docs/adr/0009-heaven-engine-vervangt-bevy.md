@@ -1,6 +1,8 @@
 # De Renderer op heaven-engine vervangt die op Bevy
 
-De Renderer op heaven-engine (`crates/renderer-heaven`) komt in de plaats van de Renderer op Bevy (`crates/renderer`). Na de verkiezingen van 17 maart 2027 blijven ze niet naast elkaar bestaan. Tot de overstap draait de uitzending op Bevy. Besloten door William op 27 december 2026.
+De Renderer op heaven-engine komt in de plaats van de Renderer op Bevy. Na de verkiezingen van 17 maart 2027 blijven ze niet naast elkaar bestaan. Besloten door William op 27 december 2026.
+
+De overstap is gedaan: `crates/renderer` is de Renderer op heaven-engine, en Bevy en het vooraf bakken van het licht in Blender zijn weg.
 
 ## Considered Options
 
@@ -8,6 +10,6 @@ De Renderer op heaven-engine (`crates/renderer-heaven`) komt in de plaats van de
 
 ## Consequences
 
-- Dubbele code in de twee Renderers is tijdelijk en geaccepteerd. Een wijziging aan het beeld die vóór de overstap in de uitzending moet, komt in beide.
-- Een nieuwe module in `crates/gedeeld` hoeft alleen door de Renderer op heaven-engine gebruikt te worden.
-- Wanneer Bevy precies weggaat, is nog niet afgesproken.
+- De Renderer heeft een videokaart met Vulkan 1.3, ray queries en mesh shaders nodig. Software-Vulkan werkt niet meer, dus de beeldproeven draaien niet in CI maar op een eigen machine en vóór elk pakket.
+- De Renderer leest zijn shaders van schijf en vertaalt ze met Slang. Het pakket voor de studio neemt de shaders, de kleurtabellen en de compiler mee.
+- Een Zaal voor de oude Renderer werkt niet meer: maak hem opnieuw met `zaal/maak.sh`.

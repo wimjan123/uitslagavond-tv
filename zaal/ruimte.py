@@ -15,8 +15,8 @@ Draaien op de uitvoer van `maak.sh`:
     blender -b --factory-startup --python-exit-code 1 --python zaal/ruimte.py -- \\
         /pad/naar/zaal/zaal.glb crates/gedeeld/src/ruimte.json /pad/naar/uitmap
 
-Assen van Bevy: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan de kant van +x. Blender
-heeft z omhoog: Bevy (x, y, z) is Blender (x, -z, y).
+Assen van glTF: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan de kant van +x. Blender
+heeft z omhoog: glTF (x, y, z) is Blender (x, -z, y).
 """
 import json
 import math
@@ -48,7 +48,7 @@ LOS = re.compile(r".*(Mic|Plaatje|Scherm|Hanglamp|Spot).*")
 KATHEDER = (3.19, 2.21, 0.8)
 
 
-def bevy(p):
+def gltf(p):
     return (p.x, p.z, -p.y)
 
 
@@ -106,7 +106,7 @@ d_voor = min(voorwand) - WANDMARGE
 
 # Plafond: onder de laagste hanglamp en onder het plafond zelf.
 lampen = [o for o in meshes if re.fullmatch(r"Hanglamp_\d+", o.name)]
-lamp_onder = min(min(bevy(o.matrix_world @ Vector(c))[1] for c in o.bound_box) for o in lampen)
+lamp_onder = min(min(gltf(o.matrix_world @ Vector(c))[1] for c in o.bound_box) for o in lampen)
 plafond_zelf = min(
     d for d in (straal((x, 2.0, z), (0.0, 1.0, 0.0)) for x in range(-8, 9, 2) for z in (-6, -3, 0, 2))
     if d is not None

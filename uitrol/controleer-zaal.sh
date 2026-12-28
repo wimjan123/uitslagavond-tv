@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Controleert een gekopieerde Zaal tegen zijn manifest.json: elk bestand moet dezelfde sha256
-# hebben als bij het bakken. Zo weet je dat Ether, Reserve en Voorbeeld dezelfde Zaal tekenen.
+# hebben als bij het inpakken. Zo weet je dat Ether, Reserve en Voorbeeld dezelfde Zaal tekenen.
 #
 #   ./controleer-zaal.sh ~/uitslagavond/zaal
 set -euo pipefail

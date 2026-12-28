@@ -3,8 +3,6 @@
 # Stand in <uitmap>/stand.json. Zonder meer: de eindstand van de Zetelverdeling (Opbouw overgeslagen).
 # Met KLEUREN='[...150 kleuren...]' die Stoelkleuren, met GRAPHIC='{...}' die Graphic.
 # gebruik: W=<repo> ZAAL=<zaalmap> STAND=<stand.json> POORT=<poort> render.sh <uitmap>
-# De kalibratie van het leer verander je zonder bouwen met UITSLAGAVOND_KAL en UITSLAGAVOND_KAL_PER
-# (zie Kalibratie in crates/renderer/src/zaal.rs).
 set -euo pipefail
 W=${W:?}; ZAAL=${ZAAL:-$HOME/.local/share/uitslagavond-tv/zaal}; POORT=${POORT:-7432}; BIN=${BIN:-$W/target/release}
 UIT=$1; rm -rf "$UIT"; mkdir -p "$UIT/reeks"

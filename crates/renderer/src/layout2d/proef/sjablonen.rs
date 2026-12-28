@@ -129,7 +129,7 @@ fn de_titelkaart_neemt_de_kleur_en_de_letter_van_de_stijl() {
     let (reserve, inkt) = kop(&mut b, &stand).unwrap();
     assert_eq!(reserve, b.kast.nummer(LETTER_VET), "de ingebouwde letter tot de eigen letter binnen is");
     assert_eq!(inkt, [224.0 / 255.0, 0.0, 224.0 / 255.0, 1.0]);
-    b.kast.leg_erbij("Eigen.ttf", include_bytes!("../../../../renderer/assets/fonts/DejaVuSerif-Bold.ttf").to_vec()).unwrap();
+    b.kast.leg_erbij("Eigen.ttf", include_bytes!("../../../assets/fonts/DejaVuSerif-Bold.ttf").to_vec()).unwrap();
     let mut later = Beeldbuis { laag: Laag::ether(), ..b };
     let (eigen, _) = kop(&mut later, &stand).unwrap();
     assert!(eigen != reserve && eigen == later.kast.nummer("Eigen.ttf"));

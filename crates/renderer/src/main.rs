@@ -7,73 +7,33 @@
 //!     uitslagavond-renderer --rol voorbeeld --zaal <map> --server 127.0.0.1:7400
 //!     uitslagavond-renderer --rol ether --volledig-scherm --monitor HDMI-A-1 --beeldformaat 1080p50
 //!
-//! Zonder venster tekent hij in een beeld in het geheugen; met `--beeld` slaat hij dat op
-//! zodra de Stand binnen is en stopt dan. Met `--reeks <map>` slaat hij een reeks beelden op,
-//! zoals een camera-overgang (zie `scripts/camera-reeks.sh`). Met `--meet` meet hij de tijd per beeld.
-//! De map van `--zaal` maakt `zaal/maak.sh`; zonder `--zaal` is er geen Zaal in beeld.
-//! De rol Voorbeeld draait altijd zonder venster en stuurt kleine beelden naar het dashboard.
-//! De rol Videowand tekent het eigen beeld van de Videowand en stuurt elke tik als Opdracht:
+//! Zonder venster tekent hij in een beeld in het geheugen; met `--beeld` slaat hij dat op zodra de Stand binnen is en stopt
+//! dan. Met `--reeks <map>` slaat hij een reeks beelden op, zoals een camera-overgang (zie `scripts/camera-reeks.sh`). Met
+//! `--meet` meet hij de tijd per beeld. De map van `--zaal` is een zaalpakket dat met `renderer-heaven pak` is ingepakt;
+//! zonder `--zaal` is er geen Zaal in beeld. De rol Voorbeeld draait altijd zonder venster en stuurt kleine beelden naar het
+//! dashboard. De rol Videowand tekent het eigen beeld van de Videowand en stuurt elke tik als Opdracht:
 //!
 //!     uitslagavond-renderer --rol videowand --volledig-scherm --monitor HDMI-A-2
 
-mod afwerking;
-mod animatie;
-mod ar;
-mod beeld;
-mod bestanden;
-mod blokken;
-mod camera;
-mod gelijke_tred;
-mod glasplaten;
-mod graphic;
-mod kabinetsteller;
-mod kaart;
-mod kleurgolf;
-mod lens;
-mod lichtkaart;
-mod meting;
-mod occlusie;
-mod omgeving;
-mod opname;
-mod schil;
-mod scherm;
-mod stemmingsblokken;
-mod studio;
-mod videowand;
-mod volging;
-mod voorbeeld;
-mod vrijstaand;
-mod zaal;
-
-#[cfg(test)]
-mod proef_ar;
-#[cfg(test)]
-mod proef_beeld;
-#[cfg(test)]
-mod proef_gpu;
-#[cfg(test)]
-mod proef_kaart;
-#[cfg(test)]
-mod proef_provincie;
-#[cfg(test)]
-mod proef_videowand;
-
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Duration;
 
-use bevy::app::ScheduleRunnerPlugin;
-use bevy::prelude::*;
-use bevy::render::RenderPlugin;
-use bevy::window::ExitCondition;
-use bevy::winit::WinitPlugin;
+use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use gedeeld::Rol;
+use heaven_asset::App;
+use renderer::bestanden::standaard_kopie;
+use renderer::opname::{self, Reeks, in_tempo};
+use renderer::scherm::{self, Beeldformaat, Monitorkeuze, Schermkeuze};
+use renderer::uitzending::{Instelling, Uitzending, foutcode};
+use renderer::voorbeeld;
 
-/// Breedte en hoogte van het beeld (1080p).
-pub const BREEDTE: u32 = 1920;
-pub const HOOGTE: u32 = 1080;
+/// Het beeld zonder venster: 1080p, 50 per seconde.
+const MAAT: [u32; 2] = [1920, 1080];
+const TEMPO: f64 = 50.0;
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum RolKeuze {
     Ether,
     Reserve,
@@ -81,8 +41,8 @@ enum RolKeuze {
     Videowand,
 }
 
-#[derive(Parser)]
-#[command(version = gedeeld::VERSIE, about = "De Renderer van uitslagavond-tv")]
+#[derive(Debug, Parser)]
+#[command(name = "uitslagavond-renderer", version = gedeeld::VERSIE, about = "De Renderer van uitslagavond-tv")]
 struct Opties {
     /// Welk beeld deze Renderer tekent.
     #[arg(long, value_enum)]
@@ -139,159 +99,133 @@ struct Opties {
     /// Monitor voor `--volledig-scherm`: `hoofdscherm`, een nummer of een naam zoals `HDMI-A-1`.
     /// De Renderer noemt de monitors bij de start in het logboek.
     #[arg(long, env = "UITSLAGAVOND_MONITOR", default_value = "hoofdscherm")]
-    monitor: scherm::Monitorkeuze,
+    monitor: Monitorkeuze,
     /// Het beeld van het venster, zoals `1080p50` of `720p59.94`. Zet dezelfde verversing in de
     /// scherminstellingen; wijkt het scherm af, dan meldt de Renderer dat in het logboek.
     #[arg(long, env = "UITSLAGAVOND_BEELDFORMAAT", default_value = "1080p50")]
-    beeldformaat: scherm::Beeldformaat,
+    beeldformaat: Beeldformaat,
 }
 
-/// Wat elke Renderer-app nodig heeft, met of zonder server: zo bouwen ook de tests hem.
-pub struct Instelling {
-    pub rol: Rol,
-    pub zonder_venster: bool,
-    pub info: bool,
-    pub zaal: Option<PathBuf>,
-    /// Map voor de eigen kopie van lettertypes, logo's en foto's.
-    pub kopie: PathBuf,
-    /// De server waar de bestanden vandaan komen; zonder server alleen de eigen kopie.
-    pub bron: Option<bestanden::Bron>,
-}
-
-/// De Renderer zonder verbinding met de server en zonder lus.
-pub fn maak_app(i: &Instelling) -> App {
-    let zaal = i.zaal.as_ref().map(|m| {
-        std::fs::canonicalize(m).unwrap_or_else(|e| panic!("--zaal {}: {e}", m.display()))
-    });
-    let profiel = zaal.as_deref().map(gedeeld::zaalprofiel::Zaalprofiel::laad).transpose()
-        .unwrap_or_else(|fout| panic!("{fout}")).unwrap_or_else(gedeeld::zaalprofiel::standaard);
-    let assets = AssetPlugin {
-        file_path: zaal
-            .as_ref()
-            .map_or_else(|| "assets".to_string(), |m| m.to_string_lossy().into_owned()),
-        ..default()
-    };
-    let mut app = App::new();
-    if i.zonder_venster || i.rol == Rol::Voorbeeld {
-        app.add_plugins(
-            DefaultPlugins
-                .set(assets)
-                .set(WindowPlugin {
-                    primary_window: None,
-                    exit_condition: ExitCondition::DontExit,
-                    ..default()
-                })
-                .set(RenderPlugin {
-                    render_creation: scherm::wgpu_instelling().into(),
-                    synchronous_pipeline_compilation: true,
-                    ..default()
-                })
-                .disable::<WinitPlugin>(),
-        );
-        let grootte = if i.rol == Rol::Voorbeeld { voorbeeld::KLEIN } else { (BREEDTE, HOOGTE) };
-        let doel = opname::maak_doel(&mut app, grootte);
-        app.insert_resource(doel);
-    } else {
-        let render = RenderPlugin { render_creation: scherm::wgpu_instelling().into(), ..default() };
-        app.add_plugins(DefaultPlugins.set(assets).set(render).set(WindowPlugin {
-            primary_window: Some(Window {
-                title: format!("Renderer: {:?}", i.rol),
-                resolution: (BREEDTE, HOOGTE).into(),
-                ..default()
-            }),
-            ..default()
-        }));
+impl Opties {
+    fn rol(&self) -> Rol {
+        match self.rol {
+            RolKeuze::Ether => Rol::Ether,
+            RolKeuze::Reserve => Rol::Reserve,
+            RolKeuze::Voorbeeld => Rol::Voorbeeld,
+            RolKeuze::Videowand => Rol::Videowand,
+        }
     }
-    app.insert_resource(zaal::Profiel(profiel))
-        .insert_resource(volging::VastZaalpakket(zaal.is_some()));
-    app.insert_resource(Rolinfo {
-        rol: i.rol,
-        info: i.info,
-    })
-    .init_resource::<volging::Standen>()
-    .init_resource::<volging::Verbinding>()
-    .add_plugins((
-        bestanden::BestandenPlugin { kopie: i.kopie.clone(), bron: i.bron.clone() },
-        beeld::BeeldPlugin,
-        graphic::GraphicPlugin,
-        glasplaten::GlasplatenPlugin,
-        zaal::ZaalPlugin { map: zaal },
-        kaart::KaartPlugin,
-        videowand::VideowandPlugin { aanraking: i.rol == Rol::Videowand },
-    ));
-    app
+
+    fn zonder_venster(&self) -> bool {
+        self.zonder_venster || self.rol == RolKeuze::Voorbeeld
+    }
 }
 
-/// Instellingen die de systemen nodig hebben.
-#[derive(Resource, Clone)]
-pub struct Rolinfo {
-    pub rol: Rol,
-    pub info: bool,
-}
-
-fn main() -> AppExit {
+fn main() -> ExitCode {
     let o = Opties::parse();
-    let rol = match o.rol {
-        RolKeuze::Ether => Rol::Ether,
-        RolKeuze::Reserve => Rol::Reserve,
-        RolKeuze::Voorbeeld => Rol::Voorbeeld,
-        RolKeuze::Videowand => Rol::Videowand,
-    };
-
-    let zonder_venster = o.zonder_venster || rol == Rol::Voorbeeld;
-    if o.beeld.is_some() && !zonder_venster {
+    if o.beeld.is_some() && !o.zonder_venster() {
         eprintln!("--beeld werkt alleen met --zonder-venster.");
-        return AppExit::from_code(2);
+        return ExitCode::from(2);
     }
-    let mut app = maak_app(&Instelling {
+    heaven_asset::configure(App::new("uitslagavond-tv", "Uitslagavond"));
+    draai(o).unwrap_or_else(|fout| foutcode(&fout))
+}
+
+fn draai(o: Opties) -> Result<ExitCode> {
+    let (rol, zonder_venster) = (o.rol(), o.zonder_venster());
+    let is_voorbeeld = rol == Rol::Voorbeeld;
+    let maat = match (is_voorbeeld, zonder_venster) {
+        (true, _) => voorbeeld::KLEIN,
+        (false, true) => MAAT,
+        (false, false) => [o.beeldformaat.breedte, o.beeldformaat.hoogte],
+    };
+    // het Voorbeeld staat op gewone beeldschermen van 60 Hz, de Ether is 50 beelden per seconde
+    let tempo = o.tempo.unwrap_or(if is_voorbeeld { voorbeeld::PER_SECONDE } else { TEMPO });
+    let i = Instelling {
         rol,
-        zonder_venster,
-        info: o.info,
-        zaal: o.zaal,
-        kopie: o.kopie.unwrap_or_else(bestanden::standaard_kopie),
-        bron: Some(bestanden::Bron { adres: o.server.clone(), sleutel: o.sleutel.clone() }),
-    });
-    if !zonder_venster {
-        app.add_plugins(scherm::SchermPlugin {
-            formaat: o.beeldformaat,
-            monitor: o.monitor,
-            volledig_scherm: o.volledig_scherm,
-        });
-    }
-    app.add_plugins((camera::CameraPlugin, ar::ArPlugin { studio: o.studio }));
-    app.add_plugins(volging::VolgingPlugin {
         server: o.server,
         sleutel: o.sleutel,
-        rol,
-    });
-    if let Some(seconden) = o.meet {
-        app.set_runner(meting::runner(Duration::from_secs(seconden), o.uitslag));
-    } else if zonder_venster {
-        // het Voorbeeld staat op gewone beeldschermen van 60 Hz, de Ether is 50 beelden per seconde
-        let tempo = o.tempo.unwrap_or(if rol == Rol::Voorbeeld { voorbeeld::PER_SECONDE } else { 50.0 }).max(0.2);
-        app.add_plugins((
-            ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / tempo)),
-            gelijke_tred::GelijkeTredPlugin,
-        ));
+        zaal: o.zaal,
+        studio: o.studio,
+        kopie: o.kopie.unwrap_or_else(standaard_kopie),
+        info: o.info,
+        maat,
+    };
+    if !zonder_venster {
+        let keuze = Schermkeuze { formaat: o.beeldformaat, monitor: o.monitor, volledig_scherm: o.volledig_scherm };
+        return scherm::draai(&i, keuze);
     }
-    if rol == Rol::Voorbeeld {
-        // met --beeld of --reeks vangt de opname het beeld, niet het Voorbeeld zelf
-        let stuur_beelden = o.beeld.is_none() && o.reeks.is_none();
-        app.add_plugins(voorbeeld::VoorbeeldPlugin { stuur_beelden });
+    if is_voorbeeld && o.beeld.is_none() && o.reeks.is_none() && o.meet.is_none() {
+        voorbeeld::draai(&i, tempo)?;
+        return Ok(ExitCode::SUCCESS);
     }
-    if let Some(map) = o.reeks {
-        app.add_plugins(opname::ReeksPlugin {
-            map,
-            volgnummer: o.volgnummer,
-            elke: Duration::from_millis(o.reeks_elke_ms),
-            seconden: Duration::from_secs(o.reeks_seconden),
-        });
-    }
+    let mut u = Uitzending::open(&i, None)?;
+    let mut op_tijd = true;
     if let Some(pad) = o.beeld {
-        app.add_plugins(opname::OpnamePlugin {
-            pad,
-            volgnummer: o.volgnummer,
-        });
+        opname::neem_beeld(&mut u, maat, tempo, o.volgnummer, &pad)?;
+    } else if let Some(map) = o.reeks {
+        let (elke, duur) = (Duration::from_millis(o.reeks_elke_ms), Duration::from_secs(o.reeks_seconden));
+        opname::neem_reeks(&mut u, maat, tempo, &Reeks { map, volgnummer: o.volgnummer, elke, duur })?;
+    } else if let Some(seconden) = o.meet {
+        op_tijd = opname::meet(&mut u, Duration::from_secs(seconden), o.uitslag.as_deref())?;
+    } else {
+        in_tempo(tempo, |nu| u.beeld(nu).map(|_| true))?;
     }
-    app.run()
+    u.sluit();
+    Ok(if op_tijd { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lees(opties: &str) -> Result<Opties, clap::Error> {
+        Opties::try_parse_from(format!("uitslagavond-renderer --sleutel geheim {opties}").split_whitespace())
+    }
+
+    #[test]
+    fn de_opties_van_de_scripts_en_de_diensten_werken() {
+        let o = lees("--rol ether --volledig-scherm").unwrap();
+        assert_eq!((o.rol(), o.volledig_scherm, o.zonder_venster()), (Rol::Ether, true, false));
+        let o = lees("--rol voorbeeld").unwrap();
+        assert!(o.zonder_venster() && !o.zonder_venster, "het Voorbeeld heeft nooit een venster");
+        let o = lees("--rol ether --server 127.0.0.1:7401 --zonder-venster --info --beeld uit/ether.png --volgnummer 2").unwrap();
+        assert_eq!((o.server.as_str(), o.info, o.volgnummer), ("127.0.0.1:7401", true, 2));
+        let o = lees("--rol ether --zaal z --zonder-venster --reeks uit --volgnummer 2 --reeks-elke-ms 40 --reeks-seconden 5");
+        let o = o.unwrap();
+        assert_eq!((o.reeks_elke_ms, o.reeks_seconden), (40, 5));
+        assert!(lees("--rol ether --zaal z --zonder-venster --meet 600 --uitslag uit/meting.json").is_ok());
+        let o = lees("--rol videowand --volledig-scherm --monitor HDMI-A-2 --beeldformaat 720p59.94").unwrap();
+        assert_eq!((o.monitor, o.beeldformaat.breedte), (Monitorkeuze::Naam("HDMI-A-2".into()), 1280));
+    }
+
+    #[test]
+    fn de_standaarden_zijn_die_van_de_uitzending() {
+        // de omgeving van deze machine telt niet mee
+        for naam in ["UITSLAGAVOND_SERVER", "UITSLAGAVOND_MONITOR", "UITSLAGAVOND_BEELDFORMAAT"] {
+            if std::env::var_os(naam).is_some() {
+                return;
+            }
+        }
+        let o = lees("--rol reserve").unwrap();
+        assert_eq!((o.server.as_str(), o.monitor), ("127.0.0.1:7400", Monitorkeuze::Hoofdscherm));
+        assert_eq!((o.beeldformaat.to_string(), o.reeks_elke_ms, o.reeks_seconden), ("1080p50".to_string(), 100, 3));
+        assert_eq!((o.tempo, o.volgnummer), (None, 0));
+    }
+
+    #[test]
+    fn opties_die_niet_samengaan_zijn_een_fout() {
+        for fout in [
+            "",
+            "--rol ether --meet 10",
+            "--rol ether --reeks uit",
+            "--rol ether --zonder-venster --volledig-scherm",
+            "--rol ether --zonder-venster --meet 10 --beeld a.png",
+            "--rol ether --zonder-venster --reeks uit --meet 10",
+            "--rol ether --reeks-elke-ms 20",
+            "--rol ether --beeldformaat 1080i50",
+        ] {
+            assert!(lees(fout).is_err(), "{fout}");
+        }
+    }
 }

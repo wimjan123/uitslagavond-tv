@@ -1,210 +1,321 @@
-//! De rol Voorbeeld: draait op de regie-pc zonder venster en stuurt kleine beelden naar het
-//! dashboard. Hij tekent drie beelden: de klaargezette Graphic (het Voorbeeld), de Graphic
-//! in de Ether zoals de Ether hem tekent, en het eigen beeld van de Videowand (voor de
-//! Videowand-lade, #74). Een beeld gaat alleen weg als het veranderd is.
+//! De rol Voorbeeld: draait op de regie-pc zonder venster en stuurt kleine beelden naar het dashboard. Hij heeft drie
+//! beelden: de klaargezette Graphic (het Voorbeeld), de Graphic in de Ether zoals de Ether hem tekent, en het eigen beeld
+//! van de Videowand (voor de Videowand-lade, #74).
+//!
+//! Hij tekent een beeld alleen als er iets aan verandert, en wacht niet tot het van de videokaart terug is. Staat alles
+//! stil, dan doet de videokaart niets.
+//!
+//! De Ether en het Voorbeeld kunnen tegelijk door de Zaal bewegen, en de Zaal heeft voor een rustig beeld haar vorige
+//! beelden nodig. Daarom heeft het Voorbeeld een eigen kant op de videokaart voor zijn Zaal.
 
-use std::sync::mpsc::SyncSender;
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+use std::time::{Duration, Instant};
 
-use bevy::camera::RenderTarget;
-use bevy::prelude::*;
-use bevy::render::gpu_readback::{Readback, ReadbackComplete};
-use bevy::render::render_resource::TextureUsages;
-use gedeeld::Monitor;
+use anyhow::Result;
+use gedeeld::camera::Camerapunt;
+use gedeeld::kaart::Wereld;
+use gedeeld::volger::{Beeldzender, Volger};
+use gedeeld::{Monitor, Rol};
+use heaven_render::Readbacks;
 
-use crate::beeld::{Doel, Wandtempo, lege_zaalcamera, zaalcamera};
-use crate::camera::EtherCamera;
-use crate::graphic::Bron;
-use crate::opname::maak_doel;
-use crate::volging::{Standen, Zender};
+use crate::klok::{Beeldduur, Beeldklok};
+use crate::opname::in_tempo;
+use crate::samenstelling::{Getekend, Samensteller, Tijdstip, Werk};
+use crate::uitzending::{Instelling, Kant, Mislukt, uitzendtijd};
+use crate::volging::Ontvangst;
 
 /// Grootte van de beelden voor het dashboard: scherp 720p (ADR 0005).
-pub const KLEIN: (u32, u32) = (1280, 720);
-/// Hoeveel beelden per seconde het Voorbeeld tekent en verstuurt: zoveel als een gewoon beeldscherm
-/// toont. Een stilstaand beeld gaat dankzij de vingerafdruk niet opnieuw weg.
+pub const KLEIN: [u32; 2] = [1280, 720];
+/// Hoeveel beelden per seconde het Voorbeeld hooguit tekent en verstuurt: zoveel als een gewoon beeldscherm toont.
 pub const PER_SECONDE: f64 = 60.0;
-/// De Videowand staat meestal dicht in het dashboard. Dan is één op de zoveel beelden genoeg; na een
-/// wijziging op de wand gaat hij [`WAND_VLOT`] lang op volle snelheid.
+/// De Videowand staat meestal dicht in het dashboard. Dan is één op de zoveel beelden genoeg; na een wijziging op de wand
+/// gaat hij [`WAND_VLOT`] lang op volle snelheid.
 const WAND_DEELT: u32 = 12;
 const WAND_VLOT: Duration = Duration::from_secs(4);
-/// Zoveel beelden per Monitor mogen op hun JPEG wachten: meer, en het beeld loopt achter. Een beeld dat
-/// er niet bij past, valt weg; het volgende komt een tel later.
+/// Zoveel beelden per Monitor mogen op hun JPEG wachten: meer, en het beeld loopt achter.
 const WACHTRIJ: usize = 2;
-/// De videokaart levert rijen in veelvouden van 256 bytes. Deze breedte past precies.
-const _: () = assert!(KLEIN.0 * 4 % 256 == 0);
+/// Zoveel beelden per kant mogen onderweg zijn van de videokaart.
+const TERUGWEG: usize = 6;
 /// Kwaliteit van de JPEG (1 tot 100).
 const KWALITEIT: u8 = 82;
+/// Zo lang na de laatste verandering rekent hij nog elk beeld uit. Daarna kijkt hij alleen elke [`RUST_KIJKT`] of een
+/// animatie verdergaat; alles wat van de server komt, begint meteen.
+const DRUK: Duration = Duration::from_secs(2);
+const RUST_KIJKT: Duration = Duration::from_millis(100);
 
-pub struct VoorbeeldPlugin {
-    /// Of het Voorbeeld zijn kleine beelden naar de server stuurt. Niet met `--beeld` of
-    /// `--reeks`: die vangen zelf het beeld van het Voorbeeld, en twee vangsten van hetzelfde
-    /// beeld in één ronde laten Bevy er één weggooien ("Duplicate render target"), waarna de
-    /// Renderer bleef wachten.
-    pub stuur_beelden: bool,
+/// Zo lang na het laatste nieuws van de server beweegt ook de achtergrond nog vloeiend. Daarna gaat wat eindeloos draait
+/// (de zee, de Glasplaten) nog [`KALM_PER_S`] keer per seconde verder: elk beeld is weer een JPEG. Animaties, camera's en
+/// video blijven op volle snelheid.
+const KALM_NA: Duration = Duration::from_secs(5);
+const KALM_PER_S: f64 = 12.0;
+
+/// Tekent en verstuurt tot het programma stopt.
+pub fn draai(i: &Instelling, tempo: f64) -> Result<()> {
+    let mut v = Voorbeeld::open(i)?;
+    in_tempo(tempo, |nu| v.beeld(nu).map(|_| true))
 }
 
-impl Plugin for VoorbeeldPlugin {
-    fn build(&self, app: &mut App) {
-        // De Graphics zijn ontworpen voor 1080p; zo passen ze precies in het kleine beeld.
-        app.insert_resource(UiScale(KLEIN.0 as f32 / crate::BREEDTE as f32));
-        let handle = app.world().resource::<Doel>().0.clone();
-        maak_leesbaar(app, &handle);
-        let ether = maak_doel(app, KLEIN);
-        let wand = maak_doel(app, KLEIN);
-        maak_leesbaar(app, &ether.0);
-        maak_leesbaar(app, &wand.0);
-        app.insert_resource(EtherDoel(ether))
-            .insert_resource(WandDoel(wand))
-            .add_systems(Startup, (maak_ether_camera, maak_wand_camera));
-        if self.stuur_beelden {
-            let vangsten = Vangsten::nieuw(app.world().resource::<Zender>());
-            app.insert_resource(vangsten).add_systems(Startup, maak_vangsten).add_systems(Update, kies_wandtempo).add_systems(Last, vang);
+const HOOFD: usize = 0;
+const ZAAL: usize = 1;
+
+struct Voorbeeld {
+    volger: Volger,
+    ontvangst: Ontvangst,
+    klok: Beeldklok,
+    duur: Beeldduur,
+    /// [`HOOFD`] voor de Ether, de Videowand en alles van het Voorbeeld buiten de Zaal; [`ZAAL`] alleen met een zaalpakket.
+    kanten: Vec<Leeskant>,
+    /// In de volgorde van [`BEELDEN`].
+    beelden: Vec<Kleinbeeld>,
+    rust: Rust,
+    wand: Wandtempo,
+    mislukt: Mislukt,
+}
+
+const BEELDEN: [(Rol, Monitor); 3] =
+    [(Rol::Voorbeeld, Monitor::Voorbeeld), (Rol::Ether, Monitor::Ether), (Rol::Videowand, Monitor::Videowand)];
+
+/// Een kant van de videokaart, met de beelden die nog terug moeten komen: welk beeld het is en zijn nummer.
+struct Leeskant {
+    kant: Kant,
+    onderweg: VecDeque<(usize, u64)>,
+}
+
+struct Kleinbeeld {
+    rol: Rol,
+    samen: Samensteller,
+    getekend: Getekend,
+    /// Het nummer van het laatst getekende en het laatst doorgegeven beeld.
+    nummer: u64,
+    door: u64,
+    pers: Pers,
+}
+
+impl Voorbeeld {
+    fn open(i: &Instelling) -> Result<Self> {
+        let volger = i.volg();
+        let mut kanten = Vec::new();
+        for n in HOOFD..=if i.zaal.is_some() { ZAAL } else { HOOFD } {
+            let mut kant = Kant::open(i, None, n == HOOFD)?;
+            let (gpu, renderer) = kant.uit.kaart();
+            renderer.readbacks = Readbacks::new(gpu, KLEIN, TERUGWEG)?;
+            kanten.push(Leeskant { kant, onderweg: VecDeque::new() });
+        }
+        let klok = Beeldklok::default();
+        let leeg = kanten[HOOFD].kant.lege_stand();
+        let beelden = BEELDEN.map(|(rol, monitor)| {
+            let mut samen = Samensteller::nieuw(rol);
+            samen.volg(&leeg, &klok);
+            let pers = Pers::nieuw(monitor, volger.beeldzender());
+            Kleinbeeld { rol, samen, getekend: Getekend::default(), nummer: 0, door: 0, pers }
+        });
+        Ok(Self {
+            volger,
+            ontvangst: Ontvangst::default(),
+            klok,
+            duur: Beeldduur::default(),
+            kanten,
+            beelden: beelden.into(),
+            rust: Rust::nieuw(Instant::now()),
+            wand: Wandtempo::default(),
+            mislukt: Mislukt::default(),
+        })
+    }
+
+    /// Eén stap van de klok, en wat er dan te tekenen is.
+    fn beeld(&mut self, nu: Instant) -> Result<()> {
+        self.klok.stap(self.duur.tot(nu));
+        self.haal_op();
+        let eerste = self.ontvangst.huidig.is_none();
+        let nieuw = self.ontvangst.ontvang(&self.volger.gebeurtenissen, self.kanten[HOOFD].kant.profiel())?;
+        if let Some(s) = self.ontvangst.huidig.as_ref().filter(|_| nieuw) {
+            for k in &mut self.kanten {
+                k.kant.middelen.bestanden.volg(&s.stand);
+            }
+            for b in &mut self.beelden {
+                if eerste {
+                    b.samen = Samensteller::nieuw(b.rol);
+                }
+                b.samen.volg(&s.stand, &self.klok);
+            }
+            self.wand.volg(s.stand.videowand.sinds, nu);
+        }
+        let mut anders = nieuw;
+        for k in &mut self.kanten {
+            let (gpu, renderer) = k.kant.uit.kaart();
+            anders |= k.kant.middelen.bestanden.ontvang(gpu, renderer);
+        }
+        let punten = BEELDEN.map(|(rol, _)| self.ontvangst.punt(rol, nu));
+        if !self.rust.kijk(nu, anders, punten) {
+            return Ok(());
+        }
+        let mee = [true, true, self.wand.beurt(nu)];
+        for kant in 0..self.kanten.len() {
+            let hier: Vec<usize> = (0..BEELDEN.len()).filter(|n| mee[*n] && self.kant_van(*n, &punten) == kant).collect();
+            let uitkomst = self.teken(kant, &hier, &punten, nu);
+            if self.mislukt.vang(uitkomst)?.unwrap_or(true) {
+                self.rust.druk(nu);
+            }
+        }
+        Ok(())
+    }
+
+    fn kant_van(&self, n: usize, punten: &[Option<Camerapunt>; 3]) -> usize {
+        let in_zaal = BEELDEN[n].0 == Rol::Voorbeeld && punten[n].is_none_or(|p| p.wereld == Wereld::Zaal);
+        if in_zaal && self.kanten.len() > ZAAL { ZAAL } else { HOOFD }
+    }
+
+    /// Tekent van deze beelden, allemaal op deze kant, wat er veranderde. Geeft of er nog werk aan is.
+    fn teken(&mut self, kant: usize, hier: &[usize], punten: &[Option<Camerapunt>; 3], nu: Instant) -> Result<bool> {
+        let Leeskant { kant, onderweg } = &mut self.kanten[kant];
+        if kant.uit.kaart().1.readbacks.available() < hier.len() {
+            return Ok(true);
+        }
+        let uitzendtijd = self.rust.uitzendtijd(uitzendtijd(&self.ontvangst, nu), nu);
+        let tijdstip = |n: usize| Tijdstip { klok: &self.klok, uitzendtijd, punt: punten[n] };
+        let Kant { uit, zaal, middelen } = kant;
+        let mut uitzichten = Vec::new();
+        for &n in hier {
+            uitzichten.push(self.beelden[n].samen.stap(&tijdstip(n), middelen, zaal.as_ref()));
+        }
+        let te_zien: Vec<_> = uitzichten.iter().flatten().copied().collect();
+        let volgende = punten[BEELDEN.iter().position(|b| b.0 == Rol::Voorbeeld).unwrap_or(0)];
+        let mut studios = middelen.studios(uit, self.ontvangst.huidig.as_ref(), &self.klok, volgende, &te_zien)?.into_iter();
+        if let Some(melding) = middelen.trackingmelding() {
+            self.volger.trackingzender().stuur(melding);
+        }
+        let mut werk_te_doen = false;
+        for (&n, uitzicht) in hier.iter().zip(&uitzichten) {
+            let b = &mut self.beelden[n];
+            let studio = uitzicht.and_then(|_| studios.next()).flatten();
+            let mut beeld = b.samen.beeld(&tijdstip(n), &mut kant.middelen, kant.zaal.as_ref(), studio);
+            beeld.frame_mut().readbacks = vec![None];
+            if kant.teken(&mut b.getekend, beeld, false)?.0 != Werk::Niets {
+                b.nummer += 1;
+                onderweg.push_back((n, b.nummer));
+                werk_te_doen = true;
+            }
+        }
+        Ok(werk_te_doen)
+    }
+
+    /// Geeft door wat er van de videokaart terug is, zonder te wachten.
+    fn haal_op(&mut self) {
+        for Leeskant { kant, onderweg } in &mut self.kanten {
+            let (gpu, renderer) = kant.uit.kaart();
+            while let Some(terug) = renderer.readbacks.poll(gpu) {
+                let Some((n, nummer)) = onderweg.pop_front() else { continue };
+                let b = &mut self.beelden[n];
+                // van de andere kant kan al een nieuwer beeld binnen zijn
+                if nummer > b.door {
+                    b.door = nummer;
+                    b.pers.neem(terug.pixels.to_vec());
+                }
+            }
+        }
+        for b in &mut self.beelden {
+            b.pers.probeer();
         }
     }
 }
 
-#[derive(Resource)]
-struct EtherDoel(Doel);
+/// Wanneer er gerekend moet worden: elk beeld zolang er iets beweegt, en anders bijna nooit.
+struct Rust {
+    nieuws: Instant,
+    druk_tot: Instant,
+    volgende: Instant,
+    punten: [Option<Camerapunt>; 3],
+}
 
-#[derive(Resource)]
-struct WandDoel(Doel);
+impl Rust {
+    fn nieuw(nu: Instant) -> Self {
+        Self { nieuws: nu, druk_tot: nu + DRUK, volgende: nu, punten: [None; 3] }
+    }
 
-#[derive(Component)]
-struct Wandcamera;
+    fn druk(&mut self, nu: Instant) {
+        self.druk_tot = nu + DRUK;
+    }
 
-/// Per Monitor de draad die er JPEG's van maakt. Eén draad per Monitor houdt de beelden op volgorde en
-/// even ver uit elkaar.
-#[derive(Resource)]
-struct Vangsten([SyncSender<Vec<u8>>; 3]);
+    /// `anders`: er kwam iets nieuws binnen. Geeft of de beelden nu uitgerekend moeten worden.
+    fn kijk(&mut self, nu: Instant, anders: bool, punten: [Option<Camerapunt>; 3]) -> bool {
+        if std::mem::replace(&mut self.punten, punten) != punten || anders {
+            self.nieuws = nu;
+            self.druk(nu);
+        }
+        if nu >= self.druk_tot && nu < self.volgende {
+            return false;
+        }
+        self.volgende = nu + RUST_KIJKT;
+        true
+    }
 
-impl Vangsten {
-    fn nieuw(zender: &Zender) -> Self {
-        Vangsten(std::array::from_fn(|i| {
-            let (werk, binnen) = std::sync::mpsc::sync_channel::<Vec<u8>>(WACHTRIJ);
-            let zender = zender.0.clone();
-            std::thread::Builder::new()
-                .name(format!("jpeg-{i}"))
-                .spawn(move || {
-                    let mut vorige = None;
-                    while let Ok(rgba) = binnen.recv() {
-                        if let Some(jpeg) = maak_jpeg(&rgba, KLEIN, &mut vorige) {
-                            zender.stuur(MONITORS[i], jpeg);
-                        }
+    /// De tijd voor wat eindeloos beweegt.
+    fn uitzendtijd(&self, echt: f64, nu: Instant) -> f64 {
+        let kalm = nu.saturating_duration_since(self.nieuws) >= KALM_NA;
+        if kalm { (echt * KALM_PER_S).floor() / KALM_PER_S } else { echt }
+    }
+}
+
+/// Of de Videowand dit beeld meedoet.
+#[derive(Default)]
+struct Wandtempo {
+    sinds: Option<u64>,
+    vlot_tot: Option<Instant>,
+    teller: u32,
+}
+
+impl Wandtempo {
+    fn volg(&mut self, sinds: u64, nu: Instant) {
+        if self.sinds.replace(sinds) != Some(sinds) {
+            self.vlot_tot = Some(nu + WAND_VLOT);
+        }
+    }
+
+    fn beurt(&mut self, nu: Instant) -> bool {
+        self.teller = (self.teller + 1) % WAND_DEELT;
+        self.teller == 0 || self.vlot_tot.is_some_and(|tot| nu < tot)
+    }
+}
+
+/// Maakt op een eigen draad JPEG's van de beelden van één Monitor, op volgorde.
+struct Pers {
+    werk: SyncSender<Vec<u8>>,
+    /// Het nieuwste beeld dat nog niet in de wachtrij paste. Als er daarna niets meer beweegt, moet juist dat nog weg.
+    wacht: Option<Vec<u8>>,
+}
+
+impl Pers {
+    fn nieuw(monitor: Monitor, zender: Beeldzender) -> Self {
+        Self::met(monitor, move |jpeg| zender.stuur(monitor, jpeg))
+    }
+
+    fn met(monitor: Monitor, stuur: impl Fn(Vec<u8>) + Send + 'static) -> Self {
+        let (werk, binnen) = sync_channel::<Vec<u8>>(WACHTRIJ);
+        std::thread::Builder::new()
+            .name(format!("jpeg-{monitor:?}"))
+            .spawn(move || {
+                let mut vorige = None;
+                for rgba in binnen {
+                    if let Some(jpeg) = maak_jpeg(&rgba, KLEIN, &mut vorige) {
+                        stuur(jpeg);
                     }
-                })
-                .expect("een draad voor de kleine beelden");
-            werk
-        }))
+                }
+            })
+            .expect("een draad voor de kleine beelden");
+        Self { werk, wacht: None }
     }
-}
 
-/// Laat het beeld van dit doel teruglezen naar het geheugen.
-fn maak_leesbaar(app: &mut App, doel: &RenderTarget) {
-    let mut beelden = app.world_mut().resource_mut::<Assets<Image>>();
-    if let Some(mut beeld) = beelden.get_mut(&beeld_van(doel)) {
-        beeld.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    fn neem(&mut self, rgba: Vec<u8>) {
+        self.wacht = Some(rgba);
+        self.probeer();
     }
-}
 
-fn beeld_van(doel: &RenderTarget) -> Handle<Image> {
-    let RenderTarget::Image(beeld) = doel else {
-        unreachable!("het Voorbeeld tekent altijd in een beeld")
-    };
-    beeld.handle.clone()
-}
-
-/// Leest het beeld van deze Monitor terug zolang hij een [`Readback`] heeft. Bevy gebruikt daarvoor
-/// steeds dezelfde paar buffers. Een `Screenshot` maakt er elke keer nieuwe, en bij 120 per seconde
-/// liep het geheugen vol.
-#[derive(Component)]
-struct Vangst(usize);
-
-fn maak_vangsten(mut commands: Commands) {
-    for i in 0..MONITORS.len() {
-        commands.spawn(Vangst(i)).observe(
-            move |mut gelezen: On<ReadbackComplete>, vangsten: Res<Vangsten>| {
-                let _ = vangsten.0[i].try_send(std::mem::take(&mut gelezen.data));
-            },
-        );
-    }
-}
-
-const MONITORS: [Monitor; 3] = [Monitor::Voorbeeld, Monitor::Ether, Monitor::Videowand];
-
-fn maak_ether_camera(
-    mut commands: Commands,
-    doel: Res<EtherDoel>,
-    vast: Option<Res<crate::volging::VastZaalpakket>>,
-) {
-    if vast.is_some_and(|v| v.0) {
-        commands.spawn((
-            EtherCamera,
-            zaalcamera(),
-            Camera { order: 1, ..default() },
-            doel.0.0.clone(),
-            Bron::Ether,
-        ));
-    } else {
-        commands.spawn((
-            EtherCamera,
-            lege_zaalcamera(),
-            Camera { order: 1, ..default() },
-            doel.0.0.clone(),
-            Bron::Ether,
-        ));
-    }
-}
-
-/// De camera van de Videowand: geen Zaal, alleen de eigen Kaart en de laag van de wand.
-fn maak_wand_camera(mut commands: Commands, doel: Res<WandDoel>) {
-    commands.spawn((
-        Camera3d::default(),
-        Camera { order: 2, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
-        bevy::core_pipeline::tonemapping::Tonemapping::None,
-        bevy::core_pipeline::tonemapping::DebandDither::Disabled,
-        Msaa::Off,
-        doel.0.0.clone(),
-        bevy::camera::visibility::RenderLayers::layer(31),
-        Bron::Videowand,
-        Wandcamera,
-    ));
-}
-
-/// Bepaalt vóór het tekenen of de Videowand dit beeld meedoet.
-fn kies_wandtempo(
-    standen: Res<Standen>,
-    tijd: Res<Time>,
-    mut tempo: ResMut<Wandtempo>,
-    mut wand: Query<&mut Camera, With<Wandcamera>>,
-    mut klok: Local<(u64, Duration, u32)>,
-) {
-    let sinds = standen.huidig.as_ref().map_or(0, |s| s.stand.videowand.sinds);
-    if klok.0 != sinds {
-        (klok.0, klok.1) = (sinds, tijd.elapsed() + WAND_VLOT);
-    }
-    klok.2 = klok.2.wrapping_add(1);
-    tempo.overslaan = tijd.elapsed() >= klok.1 && klok.2 % WAND_DEELT != 0;
-    for mut camera in &mut wand {
-        if camera.is_active == tempo.overslaan {
-            camera.is_active = !tempo.overslaan;
-        }
-    }
-}
-
-/// De Videowand alleen als hij dit beeld getekend is, de andere twee altijd.
-fn vang(
-    mut commands: Commands,
-    (voorbeeld, ether, wand): (Res<Doel>, Res<EtherDoel>, Res<WandDoel>),
-    tempo: Res<Wandtempo>,
-    vangsten: Query<(Entity, &Vangst, Has<Readback>)>,
-) {
-    for (entiteit, vangst, leest) in &vangsten {
-        let wil = MONITORS[vangst.0] != Monitor::Videowand || tempo.aan();
-        if wil && !leest {
-            let doel = [&voorbeeld.0, &ether.0.0, &wand.0.0][vangst.0];
-            commands.entity(entiteit).insert(Readback::texture(beeld_van(doel)));
-        } else if !wil && leest {
-            commands.entity(entiteit).remove::<Readback>();
+    fn probeer(&mut self) {
+        if let Some(rgba) = self.wacht.take()
+            && let Err(TrySendError::Full(rgba)) = self.werk.try_send(rgba)
+        {
+            self.wacht = Some(rgba);
         }
     }
 }
@@ -238,7 +349,7 @@ fn vingerafdruk(bytes: &[u8]) -> u64 {
 }
 
 /// Maakt van een vangst een JPEG, als het beeld anders is dan het vorige.
-fn maak_jpeg(rgba: &[u8], (breedte, hoogte): (u32, u32), vorige: &mut Option<u64>) -> Option<Vec<u8>> {
+fn maak_jpeg(rgba: &[u8], [breedte, hoogte]: [u32; 2], vorige: &mut Option<u64>) -> Option<Vec<u8>> {
     let afdruk = vingerafdruk(rgba);
     if vorige.replace(afdruk) == Some(afdruk) {
         return None;
@@ -247,7 +358,7 @@ fn maak_jpeg(rgba: &[u8], (breedte, hoogte): (u32, u32), vorige: &mut Option<u64
     let mut encoder = jpeg_encoder::Encoder::new(&mut jpeg, KWALITEIT);
     encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
     if let Err(e) = encoder.encode(rgba, breedte as u16, hoogte as u16, jpeg_encoder::ColorType::Rgba) {
-        error!("klein beeld niet te maken: {e}");
+        eprintln!("ERROR klein beeld niet te maken: {e}");
         return None;
     }
     Some(jpeg)
@@ -256,11 +367,12 @@ fn maak_jpeg(rgba: &[u8], (breedte, hoogte): (u32, u32), vorige: &mut Option<u64
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::channel;
 
     #[test]
     fn alleen_een_ander_beeld_gaat_weg() {
         let beeld = |kleur: u8| [kleur, 0, 0, 255].repeat(32 * 16);
-        let maat = (32, 16);
+        let maat = [32, 16];
         let mut vorige = None;
         let jpeg = maak_jpeg(&beeld(10), maat, &mut vorige).expect("het eerste beeld");
         assert_eq!(jpeg[..2], [0xff, 0xd8]);
@@ -277,5 +389,66 @@ mod tests {
             b[plek] ^= 1;
             assert_ne!(vingerafdruk(&a), vingerafdruk(&b), "{plek}");
         }
+    }
+
+    #[test]
+    fn het_laatste_beeld_gaat_altijd_weg_ook_als_de_pers_achterloopt() {
+        let (zend, binnen) = channel();
+        let mut pers = Pers::met(Monitor::Ether, move |jpeg| {
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = zend.send(jpeg);
+        });
+        let beeld = |i: u8| [i * 20, 0, 0, 255].repeat((KLEIN[0] * KLEIN[1]) as usize);
+        for i in 0..10 {
+            pers.neem(beeld(i));
+        }
+        let mut laatste = Vec::new();
+        let tot = Instant::now() + Duration::from_secs(20);
+        while pers.wacht.is_some() && Instant::now() < tot {
+            pers.probeer();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        drop(pers);
+        while let Ok(jpeg) = binnen.recv() {
+            laatste = jpeg;
+        }
+        assert_eq!(Some(laatste), maak_jpeg(&beeld(9), KLEIN, &mut None));
+    }
+
+    #[test]
+    fn in_rust_rekent_hij_bijna_niets_en_iets_nieuws_begint_meteen() {
+        let begin = Instant::now();
+        let op = |ms| begin + Duration::from_millis(ms);
+        let mut r = Rust::nieuw(begin);
+        let geen = [None; 3];
+        let beurten = |r: &mut Rust, van: u64| (0..60).filter(|i| r.kijk(op(van + i * 1000 / 60), false, geen)).count();
+        assert_eq!(beurten(&mut r, 0), 60);
+        assert!(beurten(&mut r, 5000) <= 10);
+        assert!(r.kijk(op(6001), true, geen));
+        assert_eq!(beurten(&mut r, 6010), 60);
+    }
+
+    #[test]
+    fn de_achtergrond_gaat_pas_rustiger_lopen_als_er_een_tijd_niets_kwam() {
+        let begin = Instant::now();
+        let mut r = Rust::nieuw(begin);
+        let anders = |r: &Rust, na: Duration| {
+            let tijden: Vec<_> = (0..60).map(|i| r.uitzendtijd(1000.0 + f64::from(i) / 60.0, begin + na)).collect();
+            tijden.windows(2).filter(|w| w[0] != w[1]).count()
+        };
+        assert_eq!(anders(&r, Duration::ZERO), 59);
+        assert!(anders(&r, KALM_NA) <= 12);
+        r.kijk(begin + KALM_NA, true, [None; 3]);
+        assert_eq!(anders(&r, KALM_NA), 59);
+    }
+
+    #[test]
+    fn de_videowand_gaat_na_een_wijziging_even_op_volle_snelheid() {
+        let (mut w, nu) = (Wandtempo::default(), Instant::now());
+        w.volg(3, nu);
+        assert!((0..24).all(|_| w.beurt(nu)));
+        let later = nu + WAND_VLOT;
+        w.volg(3, later);
+        assert_eq!((0..24).filter(|_| w.beurt(later)).count(), 2);
     }
 }

@@ -9,7 +9,7 @@ use gedeeld::{
 };
 use heaven_asset::App;
 use heaven_render::{Base, Frame, Quality, Settle};
-use renderer_heaven::{
+use renderer::{
     app::{Uitgang, pak},
     camera::{assen, projecteer},
     klok::Beeldklok,

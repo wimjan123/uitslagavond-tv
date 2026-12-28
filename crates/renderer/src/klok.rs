@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 /// Een kopie om naar terug te gaan bestaat niet, en een [`Beeldtijd`] komt alleen van een klok:
 ///
 /// ```compile_fail
-/// let terug = renderer_heaven::klok::Beeldklok::default().clone();
+/// let terug = renderer::klok::Beeldklok::default().clone();
 /// ```
 /// ```compile_fail
-/// let vroeger = renderer_heaven::klok::Beeldtijd(std::time::Duration::ZERO);
+/// let vroeger = renderer::klok::Beeldtijd(std::time::Duration::ZERO);
 /// ```
 #[derive(Debug, Default)]
 pub struct Beeldklok(Duration);

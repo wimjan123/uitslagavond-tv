@@ -12,20 +12,32 @@ De laptops van de Regie openen het dashboard op `http://<regie-pc>:7400/`. Alle 
 
 ## 1. Eén pakket maken
 
-De bouwmachine heeft Rust (stable), Node 24, Python 3.9 of hoger, `curl`, `jq`, `libwayland-dev`, `libxkbcommon-dev`, `libudev-dev` en een Vulkan-driver nodig. Zonder GPU kun je op Ubuntu `libvulkan1` en `mesa-vulkan-drivers` gebruiken.
+De bouwmachine heeft Rust (stable), Node 24, Python 3.9 of hoger, `curl`, `jq`, `libwayland-dev`, `libxkbcommon-dev`, `libudev-dev` en de Slang-compiler van heaven-engine nodig. Die zet je één keer klaar met `python3 tools/setup.py --no-dlss` uit een checkout van [heaven-engine](https://github.com/wimjan123/heaven). Voor de beeldproeven heeft de bouwmachine ook een videokaart met Vulkan 1.3, ray queries en mesh shaders nodig, net als de studiomachines. Software-Vulkan werkt niet.
 
-Het script test de gebouwde server en Renderer en draait de uitgebreide beeldproeven vóór het inpakken. Bij een fout stopt het zonder een nieuw pakket te schrijven. Voor de extra proeven met de echte Zaal stel je op een GPU-machine `UITSLAGAVOND_ZAAL` in op het absolute pad van de zaalexport. De serverproef gebruikt lokaal poort 7400. Kies met `POORT` een vrije poort als die bezet is.
+Het script test de gebouwde server en Renderer en draait de uitgebreide beeldproeven vóór het inpakken. Daarna tekent het nog een beeld met het pakket zelf, met een lege cache. Bij een fout stopt het zonder een nieuw pakket te schrijven. `ZONDER_BEELDPROEF=1` slaat beide over, bijvoorbeeld op een bouwmachine zonder videokaart; gebruik zo'n pakket niet voor een uitzending voordat je het op een studiomachine hebt gecontroleerd. Voor de extra proeven met de echte Zaal stel je `UITSLAGAVOND_ZAAL` in op het absolute pad van het zaalpakket. De serverproef gebruikt lokaal poort 7400. Kies met `POORT` een vrije poort als die bezet is.
 
 ```sh
 uitrol/maak-pakket.sh ~/pakketten     # geeft uitslagavond-tv-<versie>-linux-x86_64.tar.gz
 ```
+
+In het pakket staan naast de programma's de bestanden die de Renderer bij het starten leest. Laat ze bij elkaar staan:
+
+| Map | Inhoud |
+|---|---|
+| `bin/` | `uitslagavond-server` en `uitslagavond-renderer` |
+| `shaders/app`, `shaders/engine` | de shaders van de Renderer en van heaven-engine |
+| `assets/` | de kleurtabellen `agx.heav` en `film.heav` |
+| `sdk/` | de Slang-compiler; de opstartbestanden wijzen `HEAVEN_SDK` ernaar |
+| `dashboard/`, `start/`, `linux/` | het dashboard, de startbestanden en de opstartbestanden |
+
+Start je de Renderer met de hand, geef dan `HEAVEN_SDK=~/uitslagavond/programma/sdk` mee.
 
 Gebruik **hetzelfde pakket op alle drie de machines**: de server weigert een Renderer met een andere versie. Bouw op Ubuntu 24.04 of 26.04, niet op een nieuwer systeem, anders vraagt het programma een nieuwere glibc dan Ubuntu 26.04 heeft.
 
 ## 2. Ubuntu 26.04 klaarzetten (elke machine)
 
 1. Installeer **Ubuntu 26.04 LTS Desktop** (GNOME op Wayland) met een gebruiker `uitslagavond`.
-2. Videokaart: `sudo ubuntu-drivers install`, herstart, en kijk met `nvidia-smi` of de kaart er is.
+2. Videokaart: `sudo ubuntu-drivers install`, herstart, en kijk met `nvidia-smi` of de kaart er is. De Renderer heeft een kaart met Vulkan 1.3, ray queries en mesh shaders nodig, zoals een Nvidia RTX.
 3. **Automatisch inloggen**: Instellingen, Systeem, Gebruikers, Automatisch inloggen aan. De Renderers op de beeldmachines hebben de GNOME-sessie nodig.
 4. Geen zwart scherm, slot of meldingen tijdens de uitzending (als `uitslagavond`):
 
@@ -87,13 +99,15 @@ Dat zet het programma in `~/uitslagavond/programma`, maakt `~/uitslagavond/data`
 
 De Renderer draait randloos op volledig scherm, met vsync (`Fifo`), zonder muispijl. Staat het scherm niet in het Beeldformaat (een andere maat of 60 Hz in plaats van 50 Hz), dan staat dat als fout in het logboek: `het scherm ververst op 60 Hz, het Beeldformaat 1080p50 vraagt 50 Hz`. De Renderer tekent dan wel, maar de mixer krijgt het verkeerde beeld.
 
+**Start elke nieuwe versie ruim voor de uitzending een keer, met de Zaal erbij.** De eerste keer vertaalt de Renderer zijn shaders en bewaart ze in `~/.cache/uitslagavond-tv`; dat kan tientallen seconden duren. Daarna start hij snel.
+
 ## 5. De Zaal op een machine zetten
 
-De gebakken Zaal (ongeveer 340 MB) staat niet in Git, zie [zaal/README.md](../zaal/README.md). Bak hem één keer en zet **dezelfde Zaal** op alle drie de machines, zodat Ether, Reserve en Voorbeeld hetzelfde beeld tekenen.
+Het zaalpakket staat niet in Git, zie [zaal/README.md](../zaal/README.md). Maak hem één keer en zet **dezelfde Zaal** op alle drie de machines, zodat Ether, Reserve en Voorbeeld hetzelfde beeld tekenen.
 
-1. Bak hem op een machine met een Nvidia-kaart en Blender 5.2: `ZAAL_MODEL=/pad/naar/model zaal/maak.sh /pad/naar/zaal` (het model is niet openbaar, zie [zaal/README.md](../zaal/README.md); op een RTX PRO 6000 bijna 3 minuten). Een beeldmachine met een RTX 5070 Ti kan het ook, als Blender erop staat.
+1. Maak hem op een machine met Blender 5.2, Rust en Python met NumPy en Pillow: `ZAAL_MODEL=/pad/naar/model zaal/maak.sh /pad/naar/zaal` (het model is niet openbaar). Een videokaart is daarvoor niet nodig. Een Zaal van een versie met `lichtkaart.bin` werkt niet meer.
 2. Kopieer de map naar elke machine: `rsync -a /pad/naar/zaal/ uitslagavond@<machine>:uitslagavond/zaal/` (of met een USB-stick).
-3. Controleer op elke machine of hij gelijk is aan de bak: `~/uitslagavond/programma/controleer-zaal.sh ~/uitslagavond/zaal`. Elke regel moet `goed` zijn.
+3. Controleer op elke machine of hij gelijk is aan het origineel: `~/uitslagavond/programma/controleer-zaal.sh ~/uitslagavond/zaal`. Elke regel moet `goed` zijn.
 4. Haal in `~/.config/uitslagavond/omgeving` het `#` weg voor `UITSLAGAVOND_ZAAL` en herstart de Renderer. Zonder Zaal tekent hij alleen de graphics op een effen achtergrond; staat de regel aan terwijl de map leeg is, dan stopt de Renderer meteen (en start steeds opnieuw).
 
 ## 6. Bijwerken en terugzetten
@@ -106,11 +120,11 @@ mv ~/uitslagavond/programma.vorige ~/uitslagavond/programma
 systemctl --user restart 'uitslagavond-*'
 ```
 
-## 7. Reserve: Windows met DirectX 12
+## 7. Reserve: Windows
 
-Werkt Ubuntu niet op een beeldmachine, dan is Windows 11 LTSC de reserve (#19). CI bouwt de server en de Renderer voor Windows (check **Windows-build (DirectX 12)**). Op Windows kiest de Renderer zelf DirectX 12, niet Vulkan (Vulkan op Windows heeft fout bevy#18898); `WGPU_BACKEND` gaat voor.
+Werkt Ubuntu niet op een beeldmachine, dan is Windows 11 LTSC de reserve (#19). CI controleert alleen of de server en de Renderer op Windows **bouwen** (check **Windows-build (Vulkan)**). Ook daar tekent de Renderer met Vulkan, via de driver van de videokaart. **Of hij daar draait, is niet geprobeerd.** Het pakket van `maak-pakket.sh` is alleen voor Linux, dus de Slang-compiler moet er op Windows apart bij komen.
 
-- Bouwen op Windows: `cargo build --release -p server -p renderer`.
+- Bouwen op Windows: `cargo build --release -p server` en `cargo build --release -p renderer`.
 - Starten met de pc: een snelkoppeling in `shell:startup` naar
   `uitslagavond-renderer.exe --rol reserve --volledig-scherm --server <regie-pc>:7400`, met `UITSLAGAVOND_SLEUTEL` en `UITSLAGAVOND_ZAAL` als omgevingsvariabelen van de gebruiker.
 - Zet in Windows de uitgang op 1920 x 1080, 50 Hz, en zet updates en meldingen uit.
@@ -118,6 +132,8 @@ Werkt Ubuntu niet op een beeldmachine, dan is Windows 11 LTSC de reserve (#19). 
 Er is geen installatiescript voor Windows en het is nog niet op een echte Windows-pc geprobeerd.
 
 ## Wat getest is
+
+Deze proeven zijn gedaan met de vorige Renderer, op Bevy. Herhaal ze met het eerste pakket op heaven-engine.
 
 - **Ubuntu 26.04.1 zonder scherm** (de cloud-image van Ubuntu, geboot met `systemd-nspawn` en systemd 259 als init, zonder netwerk naar buiten): `installeer.sh regie` als gewone gebruiker; de server en de Renderer Voorbeeld starten, ook na een herstart zonder inlog; de server weigert zonder sleutel (401), geeft met sleutel de Stand (200) en het dashboard; met de startbestanden leest hij de cijfers en het Stoelenplan in (logboek: `LeesInvoer`, `LeesStoelenplan`); `systemctl --user stop` stopt hem netjes; `systemd-analyze --user verify` vindt niets. Het Voorbeeld tekende daar met software-Vulkan (Mesa, zoals op Ubuntu Desktop), zonder Zaal.
 - **`installeer.sh ether`** zet de Renderer aan voor de GNOME-sessie; zonder sessie blijft hij uit, zoals bedoeld.

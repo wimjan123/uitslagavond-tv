@@ -12,11 +12,12 @@ use gedeeld::kaart::{DIKTE, LIFT, NEDERLAND, naar_kaart};
 use gedeeld::videowand::Wandstand;
 use heaven_asset::Blending;
 use heaven_gpu::Gpu;
-use heaven_render::{Base, Fill, Frame, ImageId, Quality, Rect, RenderConfig, Renderer, Settle, Stroke};
+use heaven_render::{Base, Fill, Frame, ImageId, Quality, Rect, Renderer, Settle, Stroke};
 use image::RgbImage;
 
 use super::super::{Kaartmiddelen, eindkleur};
 use super::*;
+use crate::app::instelling;
 use crate::layout2d::{Beelden, Moment};
 use crate::videowand::Videowand;
 
@@ -37,9 +38,7 @@ impl Scherm {
     fn open() -> Result<Self> {
         let mut gpu = Gpu::new(None)?;
         let letters = Letterkast::ingebouwd();
-        let config = RenderConfig::new(MAAT, Settle::Own(Quality::Quality))
-            .with_fonts(letters.fonts().clone())
-            .with_extra_shaders(Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders"));
+        let config = instelling(MAAT, Settle::Own(Quality::Quality)).with_fonts(letters.fonts().clone());
         let mut r = Renderer::with_config(&mut gpu, config)?;
         r.draw(&mut gpu, &Frame { base: Base::Clear(ONDER), ..Default::default() })?;
         let zonder = gpu.memory();

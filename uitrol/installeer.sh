@@ -23,7 +23,8 @@ thuis=$HOME/uitslagavond
 instellingen=${XDG_CONFIG_HOME:-$HOME/.config}/uitslagavond
 units_map=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 
-for nodig in bin/uitslagavond-server bin/uitslagavond-renderer dashboard/index.html linux/omgeving.voorbeeld; do
+for nodig in bin/uitslagavond-server bin/uitslagavond-renderer dashboard/index.html linux/omgeving.voorbeeld \
+  shaders/app/looks/zaal.slang shaders/engine/shade.slang assets/agx.heav assets/film.heav sdk; do
   [[ -e "$pakket/$nodig" ]] || { echo "$nodig ontbreekt in $pakket: is dit een pakket van maak-pakket.sh?" >&2; exit 1; }
 done
 

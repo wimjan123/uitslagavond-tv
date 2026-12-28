@@ -1,204 +1,328 @@
-//! Zonder venster: tekenen in een beeld in het geheugen, en dat beeld opslaan als PNG.
+//! Beelden zonder venster: een draaiboek van Standen op een vaste klok van 50 beelden per seconde ([`Opname`]), en van een
+//! [`Uitzending`] die de server volgt één beeld (`--beeld`), een reeks (`--reeks`) of een meting (`--meet`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::RenderTarget;
-use bevy::prelude::*;
-use bevy::render::render_resource::TextureFormat;
-use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+use anyhow::{Context, Result, ensure};
+use gedeeld::{Rol, Stand};
+use heaven_render::{Ink, Settle, Timing};
+use serde::{Deserialize, Serialize};
 
-use crate::beeld::Doel;
-use crate::volging::Standen;
-use crate::zaal::ZaalKlaar;
+use crate::app::Uitgang;
+use crate::klok::Beeldklok;
+use crate::samenstelling::{Middelen, Samengesteld, Samensteller, Tijdstip, Werk};
+use crate::uitzending::Uitzending;
+use crate::volging::zonder_camera;
+use crate::zaal::Zaal;
 
-/// Hoe lang de Renderer op een Stand wacht voordat hij opgeeft.
-const GEDULD: Duration = Duration::from_secs(60);
-/// Beelden tussen de Stand en de opname, zodat letters en balk zeker getekend zijn.
-const OPWARMEN: u32 = 10;
+/// Hoe lang één beeld duurt.
+pub const BEELD: Duration = Duration::from_millis(20);
+/// De uitzendtijd van het eerste beeld, in seconden: vast, zodat dezelfde opname steeds dezelfde beelden geeft.
+const UITZENDTIJD: f64 = 1_800_000_000.0;
+/// Zo lang wacht een opname op haar lettertypes, logo's en foto's.
+const GEDULD: Duration = Duration::from_secs(30);
 
-/// Een beeld in het geheugen als doel voor de camera.
-pub fn maak_doel(app: &mut App, (breedte, hoogte): (u32, u32)) -> Doel {
-    let mut beeld =
-        Image::new_target_texture(breedte, hoogte, TextureFormat::Rgba8UnormSrgb, None);
-    beeld.asset_usage = RenderAssetUsages::RENDER_WORLD;
-    let handle = app.world_mut().resource_mut::<Assets<Image>>().add(beeld);
-    Doel(RenderTarget::from(handle))
+/// Wat er wanneer gebeurt. De eerste Stand staat er meteen, zoals bij het starten van de Renderer; elke volgende komt met
+/// haar animatie in beeld.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Draaiboek {
+    /// Hoe lang de opname duurt, in seconden.
+    pub duur_s: f64,
+    pub stappen: Vec<Stap>,
 }
 
-pub struct OpnamePlugin {
-    pub pad: PathBuf,
-    pub volgnummer: u64,
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Stap {
+    pub op_s: f64,
+    /// Zoals `stand` in het antwoord van `GET /api/stand`.
+    pub stand: Stand,
 }
 
-impl Plugin for OpnamePlugin {
-    fn build(&self, app: &mut App) {
-        app.insert_resource(Opname {
-            pad: self.pad.clone(),
-            volgnummer: self.volgnummer,
-            opgewarmd: 0,
-            genomen: false,
-            begin: Instant::now(),
-        })
-        .add_systems(Last, neem_opname);
+/// Een uitgang van de Ether die in het geheugen tekent.
+pub struct Opname {
+    uit: Uitgang,
+    zaal: Option<Zaal>,
+    pub klok: Beeldklok,
+    samen: Samensteller,
+    pub middelen: Middelen,
+    stand: Option<Stand>,
+    /// Vanaf hier keek de camera in het vorige beeld van de Zaal.
+    vorig_standpunt: Option<String>,
+}
+
+impl Opname {
+    /// Met de Zaal uit de map `zaal`, of zonder. `kopie` is de map met bestanden ([`crate::bestanden`]).
+    pub fn open(zaal: Option<PathBuf>, kopie: PathBuf, maat: [u32; 2], methode: Settle) -> Result<Self> {
+        let mut uit = Uitgang::zonder_zaal(maat, methode)?;
+        let zaal = zaal.map(|map| uit.laad_zaal(&map)).transpose()?;
+        let middelen = Middelen::laad(&mut uit, maat, kopie, None)?;
+        let mut samen = Samensteller::nieuw(Rol::Ether);
+        samen.leeg = [0.0, 0.0, 0.0, 1.0];
+        Ok(Self { uit, zaal, klok: Beeldklok::default(), samen, middelen, stand: None, vorig_standpunt: None })
     }
-}
 
-#[derive(Resource)]
-struct Opname {
-    pad: PathBuf,
-    volgnummer: u64,
-    opgewarmd: u32,
-    genomen: bool,
-    begin: Instant,
-}
-
-fn neem_opname(
-    mut commands: Commands,
-    mut opname: ResMut<Opname>,
-    standen: Res<Standen>,
-    zaal: Res<ZaalKlaar>,
-    doel: Res<Doel>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    if opname.genomen {
-        return;
+    /// Wat er zonder Zaal achter de Graphics staat.
+    pub fn leeg(&mut self, inkt: Ink) {
+        self.samen.leeg = inkt;
     }
-    let klaar = standen
-        .huidig
-        .as_ref()
-        .is_some_and(|s| s.volgnummer >= opname.volgnummer)
-        && zaal.0;
-    if !klaar {
-        if opname.begin.elapsed() > GEDULD {
-            error!(
-                "geen Stand met volgnummer {} of geen Zaal binnen {GEDULD:?}",
-                opname.volgnummer
-            );
-            exit.write(AppExit::error());
+
+    /// Volgt een nieuwe Stand en wacht tot de bestanden die zij noemt er zijn.
+    pub fn volg(&mut self, stand: &Stand) -> Result<()> {
+        let mut stand = stand.clone();
+        if let Some(zaal) = &self.zaal {
+            stand.zaalprofiel = zaal.profiel.clone();
         }
-        return;
+        let bestanden = &mut self.middelen.bestanden;
+        bestanden.volg(&stand);
+        let (gpu, renderer) = self.uit.kaart();
+        ensure!(bestanden.wacht(gpu, renderer, GEDULD), "niet alle bestanden zijn klaar");
+        self.samen.volg(&stand, &self.klok);
+        self.stand = Some(stand);
+        Ok(())
     }
-    opname.opgewarmd += 1;
-    if opname.opgewarmd < OPWARMEN {
-        return;
+
+    /// Tekent het beeld van dit moment. Geeft wat de videokaart per onderdeel nam, van een beeld kort hiervoor.
+    pub fn teken(&mut self) -> Result<Vec<Timing>> {
+        let (gpu, renderer) = self.uit.kaart();
+        self.middelen.bestanden.ontvang(gpu, renderer);
+        let nu = Tijdstip {
+            klok: &self.klok,
+            uitzendtijd: UITZENDTIJD + f64::from(self.klok.nu().sinds(Beeldklok::default().nu())),
+            punt: self.stand.as_ref().and_then(|s| zonder_camera(s, Rol::Ether)),
+        };
+        self.samen.stap(&nu, &mut self.middelen, self.zaal.as_ref());
+        let mut samengesteld = self.samen.beeld(&nu, &mut self.middelen, self.zaal.as_ref(), None);
+        let standpunt = match &samengesteld {
+            Samengesteld::Zaal(_) => self.stand.as_ref().map(|s| s.camera.standpunt.clone()),
+            Samengesteld::Ander(_) => None,
+        };
+        if let Samengesteld::Zaal(beeld) = &mut samengesteld
+            && self.vorig_standpunt != standpunt
+        {
+            self.uit.warm(beeld)?;
+            beeld.frame.cut = false;
+        }
+        self.vorig_standpunt = standpunt;
+        samengesteld.teken(&mut self.uit, Werk::Alles)
     }
-    opname.genomen = true;
-    let RenderTarget::Image(beeld) = &doel.0 else {
-        unreachable!("zonder venster is het doel een beeld")
-    };
-    let pad = opname.pad.clone();
-    commands.spawn(Screenshot::image(beeld.handle.clone())).observe(
-        move |vangst: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
-            let opgeslagen = vangst
-                .image
-                .clone()
-                .try_into_dynamic()
-                .map_err(|e| e.to_string())
-                .and_then(|b| b.to_rgb8().save(&pad).map_err(|e| e.to_string()));
-            match opgeslagen {
-                Ok(()) => {
-                    info!("beeld opgeslagen: {}", pad.display());
-                    exit.write(AppExit::Success);
-                }
-                Err(e) => {
-                    error!("beeld niet opgeslagen: {e}");
-                    exit.write(AppExit::error());
-                }
+
+    /// Hoeveel Stoelen de Zaal heeft.
+    pub fn stoelen(&self) -> Option<usize> {
+        self.zaal.as_ref().map(|z| z.profiel.stoelaantal)
+    }
+
+    /// Het laatste beeld: vier bytes per pixel, van boven naar beneden.
+    pub fn lees(&mut self) -> Result<Vec<u8>> {
+        self.uit.wacht();
+        self.uit.lees()
+    }
+
+    /// Speelt het draaiboek af en geeft elk beeld aan `per_beeld`, met zijn nummer en de tijden van [`Self::teken`].
+    pub fn speel(
+        &mut self,
+        boek: &Draaiboek,
+        mut per_beeld: impl FnMut(&mut Self, usize, Vec<Timing>) -> Result<()>,
+    ) -> Result<()> {
+        let beelden = (boek.duur_s / BEELD.as_secs_f64()).ceil() as usize + 1;
+        let mut stappen = boek.stappen.iter().peekable();
+        for i in 0..beelden {
+            while let Some(stap) = stappen.next_if(|s| s.op_s <= i as f64 * BEELD.as_secs_f64()) {
+                self.volg(&stap.stand)?;
             }
-        },
-    );
+            let tijden = self.teken()?;
+            per_beeld(self, i, tijden)?;
+            self.klok.stap(BEELD);
+        }
+        Ok(())
+    }
+
+    pub fn sluit(self) {
+        self.uit.sluit();
+    }
 }
 
-/// Een reeks beelden voor bewijs, zoals een camera-overgang: vanaf de Stand met `volgnummer`
-/// elke `elke` een PNG, `seconden` lang, dan stoppen. De beelden heten `000.png`, `001.png`, ...
-pub struct ReeksPlugin {
+/// Zo lang wacht een opname op een Stand van de server.
+const WACHT_OP_STAND: Duration = Duration::from_secs(60);
+/// Beelden tussen de Stand en `--beeld`, tot de ruis in de Zaal weg is.
+const TOT_BEELD: u32 = 50;
+/// Beelden die bij een meting niet meetellen.
+const OPWARMEN: u32 = 120;
+
+/// Roept `per_beeld` steeds `tempo` keer per seconde aan tot die `false` geeft. Een beeld dat te lang duurt, schuift de
+/// volgende op en haalt niets in.
+pub fn in_tempo(tempo: f64, mut per_beeld: impl FnMut(Instant) -> Result<bool>) -> Result<()> {
+    let duur = Duration::from_secs_f64(1.0 / tempo.max(0.2));
+    let mut volgende = Instant::now();
+    loop {
+        let nu = Instant::now();
+        if !per_beeld(nu)? {
+            return Ok(());
+        }
+        volgende = volgend_beeld(volgende, duur, Instant::now());
+        std::thread::sleep(volgende.saturating_duration_since(Instant::now()));
+    }
+}
+
+/// Wanneer het volgende beeld begint. Duurde dit beeld te lang, dan meteen, zonder de gemiste beelden in te halen.
+fn volgend_beeld(vorige: Instant, duur: Duration, nu: Instant) -> Instant {
+    (vorige + duur).max(nu)
+}
+
+/// Tekent tot de Stand met minstens dit volgnummer binnen is.
+fn tot_volgnummer(u: &mut Uitzending, tempo: f64, volgnummer: u64) -> Result<()> {
+    let begin = Instant::now();
+    in_tempo(tempo, |nu| {
+        ensure!(begin.elapsed() < WACHT_OP_STAND, "geen Stand met volgnummer {volgnummer} binnen {WACHT_OP_STAND:?}");
+        u.beeld(nu)?;
+        Ok(u.volgnummer().is_none_or(|v| v < volgnummer))
+    })?;
+    u.wacht_op_stand(GEDULD)
+}
+
+fn als_png(rgba: Vec<u8>, [breed, hoog]: [u32; 2], pad: &Path) -> Result<()> {
+    let beeld = image::RgbaImage::from_raw(breed, hoog, rgba).context("een heel beeld")?;
+    image::DynamicImage::ImageRgba8(beeld).to_rgb8().save(pad).with_context(|| pad.display().to_string())
+}
+
+/// `--beeld`: één beeld zodra de Stand binnen is.
+pub fn neem_beeld(u: &mut Uitzending, maat: [u32; 2], tempo: f64, volgnummer: u64, pad: &Path) -> Result<()> {
+    tot_volgnummer(u, tempo, volgnummer)?;
+    let mut nog = TOT_BEELD;
+    in_tempo(tempo, |nu| {
+        nog -= u32::from(u.beeld(nu)?.is_some());
+        Ok(nog > 0)
+    })?;
+    als_png(u.uit().lees()?, maat, pad)?;
+    eprintln!("INFO beeld opgeslagen: {}", pad.display());
+    Ok(())
+}
+
+/// Wat `--reeks` opslaat.
+pub struct Reeks {
     pub map: PathBuf,
     pub volgnummer: u64,
     pub elke: Duration,
-    pub seconden: Duration,
+    pub duur: Duration,
 }
 
-impl Plugin for ReeksPlugin {
-    fn build(&self, app: &mut App) {
-        std::fs::create_dir_all(&self.map)
-            .unwrap_or_else(|e| panic!("{}: {e}", self.map.display()));
-        app.insert_resource(Reeks {
-            map: self.map.clone(),
-            volgnummer: self.volgnummer,
-            elke: self.elke,
-            seconden: self.seconden,
-            begin: None,
-            genomen: 0,
-            schrijvers: Vec::new(),
-            gestart: Instant::now(),
+/// `--reeks`: vanaf de Stand met het volgnummer steeds een PNG. Ze heten `000.png`, `001.png`, ...
+pub fn neem_reeks(u: &mut Uitzending, maat: [u32; 2], tempo: f64, reeks: &Reeks) -> Result<()> {
+    std::fs::create_dir_all(&reeks.map).with_context(|| reeks.map.display().to_string())?;
+    tot_volgnummer(u, tempo, reeks.volgnummer)?;
+    let begin = Instant::now();
+    let mut schrijvers = Vec::new();
+    in_tempo(tempo, |nu| {
+        u.beeld(nu)?;
+        if begin.elapsed() >= reeks.elke * schrijvers.len() as u32 {
+            let (rgba, pad) = (u.uit().lees()?, reeks.map.join(format!("{:03}.png", schrijvers.len())));
+            // een PNG schrijven duurt lang: dat gebeurt naast het tekenen
+            schrijvers.push(std::thread::spawn(move || als_png(rgba, maat, &pad)));
+        }
+        Ok(begin.elapsed() <= reeks.duur)
+    })?;
+    let aantal = schrijvers.len();
+    for s in schrijvers {
+        s.join().map_err(|_| anyhow::anyhow!("een beeld is niet opgeslagen"))??;
+    }
+    eprintln!("INFO {aantal} beelden in {}", reeks.map.display());
+    Ok(())
+}
+
+/// Het rapport van `--meet`.
+#[derive(Serialize, Debug)]
+pub struct Rapport {
+    pub beelden: usize,
+    pub seconden: f64,
+    pub gemiddeld_ms: f64,
+    pub p50_ms: f64,
+    pub p99_ms: f64,
+    pub p999_ms: f64,
+    pub max_ms: f64,
+    pub boven_20ms: usize,
+}
+
+/// Percentielen van de tijden in milliseconden (dichtstbijzijnde rang).
+pub fn rapport(tijden_ms: &[f64]) -> Option<Rapport> {
+    let mut s = tijden_ms.to_vec();
+    s.sort_by(f64::total_cmp);
+    let max_ms = *s.last()?;
+    let p = |q: f64| s[((s.len() as f64 * q).ceil() as usize).clamp(1, s.len()) - 1];
+    let som: f64 = s.iter().sum();
+    Some(Rapport {
+        beelden: s.len(),
+        seconden: som / 1000.0,
+        gemiddeld_ms: som / s.len() as f64,
+        p50_ms: p(0.5),
+        p99_ms: p(0.99),
+        p999_ms: p(0.999),
+        max_ms,
+        boven_20ms: s.iter().filter(|t| **t > 20.0).count(),
+    })
+}
+
+/// `--meet`: beelden zo snel als het kan, en na elk beeld wachten tot de videokaart klaar is. Elk beeld wordt helemaal
+/// doorgerekend, ook als de Zaal stilstaat. Geeft of 99% van de beelden op tijd was voor 50 per seconde.
+pub fn meet(u: &mut Uitzending, duur: Duration, uitslag: Option<&Path>) -> Result<bool> {
+    u.altijd_alles = true;
+    let (mut tijden, mut begin, mut vorige) = (Vec::new(), None, Instant::now());
+    let mut opgewarmd = 0;
+    while begin.is_none_or(|b: Instant| b.elapsed() < duur) {
+        ensure!(u.beeld(Instant::now())?.is_some(), "een beeld van de meting is mislukt");
+        u.uit().wacht();
+        let nu = Instant::now();
+        if begin.is_some() {
+            tijden.push((nu - vorige).as_secs_f64() * 1000.0);
+        } else {
+            opgewarmd += 1;
+            if opgewarmd == OPWARMEN {
+                eprintln!("INFO meting gestart: {duur:?}");
+                begin = Some(nu);
+            }
+        }
+        vorige = nu;
+    }
+    let rapport = rapport(&tijden).context("geen enkel beeld gemeten")?;
+    let json = serde_json::to_string_pretty(&rapport)?;
+    println!("{json}");
+    if let Some(pad) = uitslag {
+        std::fs::write(pad, &json).with_context(|| pad.display().to_string())?;
+    }
+    Ok(rapport.p99_ms < 20.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentielen_van_een_bekende_reeks_en_een_uitschieter() {
+        // 1000 beelden van 1 tot 1000 ms / 100: p99 is het 990e beeld, 9,90 ms
+        let r = rapport(&(1..=1000).map(|i| f64::from(i) / 100.0).collect::<Vec<_>>()).unwrap();
+        assert_eq!((r.beelden, r.p50_ms, r.p99_ms, r.p999_ms, r.max_ms, r.boven_20ms), (1000, 5.0, 9.9, 9.99, 10.0, 0));
+        let mut t = vec![10.0; 199];
+        t.push(31.0);
+        let r = rapport(&t).unwrap();
+        assert_eq!((r.p99_ms, r.max_ms, r.boven_20ms), (10.0, 31.0, 1));
+        assert!(rapport(&[]).is_none());
+    }
+
+    #[test]
+    fn een_beeld_dat_te_lang_duurt_haalt_niets_in() {
+        let (begin, duur) = (Instant::now(), Duration::from_millis(10));
+        let ms = |n| begin + Duration::from_millis(n);
+        // op tijd klaar: het volgende beeld begint op de tik
+        assert_eq!(volgend_beeld(ms(0), duur, ms(4)), ms(10));
+        // een beeld van 60 ms: meteen verder, en daarna weer in het gewone tempo
+        assert_eq!(volgend_beeld(ms(10), duur, ms(70)), ms(70));
+        assert_eq!(volgend_beeld(ms(70), duur, ms(73)), ms(80));
+
+        let mut beelden = 0;
+        in_tempo(1000.0, |_| {
+            beelden += 1;
+            Ok(beelden < 5)
         })
-        .add_systems(Last, neem_reeks);
+        .unwrap();
+        assert_eq!(beelden, 5);
     }
-}
-
-#[derive(Resource)]
-struct Reeks {
-    map: PathBuf,
-    volgnummer: u64,
-    elke: Duration,
-    seconden: Duration,
-    begin: Option<Instant>,
-    genomen: u32,
-    /// PNG schrijven duurt lang: dat gebeurt naast het tekenen.
-    schrijvers: Vec<std::thread::JoinHandle<()>>,
-    gestart: Instant,
-}
-
-fn neem_reeks(
-    mut commands: Commands,
-    mut reeks: ResMut<Reeks>,
-    standen: Res<Standen>,
-    zaal: Res<ZaalKlaar>,
-    doel: Res<Doel>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    let Some(begin) = reeks.begin else {
-        let klaar = standen.huidig.as_ref().is_some_and(|s| s.volgnummer >= reeks.volgnummer) && zaal.0;
-        if klaar {
-            reeks.begin = Some(Instant::now());
-        } else if reeks.gestart.elapsed() > GEDULD {
-            error!("geen Stand met volgnummer {} of geen Zaal binnen {GEDULD:?}", reeks.volgnummer);
-            exit.write(AppExit::error());
-        }
-        return;
-    };
-    if begin.elapsed() > reeks.seconden {
-        for s in reeks.schrijvers.drain(..) {
-            let _ = s.join();
-        }
-        info!("{} beelden in {}", reeks.genomen, reeks.map.display());
-        exit.write(AppExit::Success);
-        return;
-    }
-    if begin.elapsed() < reeks.elke * reeks.genomen {
-        return;
-    }
-    let RenderTarget::Image(beeld) = &doel.0 else {
-        unreachable!("zonder venster is het doel een beeld")
-    };
-    let pad = reeks.map.join(format!("{:03}.png", reeks.genomen));
-    reeks.genomen += 1;
-    commands.spawn(Screenshot::image(beeld.handle.clone())).observe(
-        move |vangst: On<ScreenshotCaptured>, mut reeks: ResMut<Reeks>| {
-            let beeld = vangst.image.clone();
-            let pad = pad.clone();
-            reeks.schrijvers.push(std::thread::spawn(move || {
-                match beeld.try_into_dynamic() {
-                    Ok(b) => {
-                        if let Err(e) = b.to_rgb8().save(&pad) {
-                            error!("{}: {e}", pad.display());
-                        }
-                    }
-                    Err(e) => error!("{}: {e}", pad.display()),
-                }
-            }));
-        },
-    );
 }

@@ -5,7 +5,8 @@
 #
 #   scripts/renderer-beeld.sh [uitmap]        (bouw eerst: cargo build -p server && cargo build -p renderer)
 #
-# Zonder GPU (zoals in CI) werkt het met software-Vulkan (lavapipe uit mesa-vulkan-drivers).
+# Nodig: een videokaart met Vulkan 1.3, ray queries en mesh shaders. Software-Vulkan (lavapipe) kan dit niet, dus
+# CI draait dit script niet. Zet BIN op de map `bin` van een uitgepakt pakket om dat pakket te proberen.
 set -euo pipefail
 
 uit=${1:-renderer-beeld}

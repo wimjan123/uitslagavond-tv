@@ -23,8 +23,8 @@ De uitslagen en Persoonskaart zijn proefgegevens. De 2D-laag, foto, HDMI en het 
 
 ## Zelf draaien
 
-Gebruik de SDK van de engine met Slang en voor DLSS ook de gedeelde bibliotheken op het zoekpad. De crate heeft een
-eigen werkruimte. Bouw met `cargo build --manifest-path crates/renderer-heaven/Cargo.toml --release --locked`.
+Gebruik de SDK van de engine met Slang en voor DLSS ook de gedeelde bibliotheken op het zoekpad. Bouw met
+`cargo build --release --locked -p renderer`.
 Voor het inpakken zijn Python met NumPy en Pillow en het lettertype DejaVu Sans Bold nodig. Voor de reeks is
 ook ffmpeg met libx264 nodig. Geef alle uitvoermappen buiten de werkboom op. Gebruik een nieuwe map per proef.
 
@@ -36,18 +36,18 @@ python3 zaal/pak-heaven.py "$BRON" "$PAK" --renderer "$BIN"
 for proef in kleurgolf opbouw rit knip persoon coalitie titel vervagen
 do
     "$BIN" reeks "$PAK" "$proef" "$UIT/$proef"
-    python3 crates/renderer-heaven/proef/reeks.py "$UIT/$proef"
+    python3 crates/renderer/proef/reeks.py "$UIT/$proef"
 done
 for methode in dlss dlss-reset volledig
 do
     ZAAL_RECONSTRUCTIE="$methode" "$BIN" reeks "$PAK" kleurgolf "$UIT/$methode"
-    python3 crates/renderer-heaven/proef/reeks.py "$UIT/$methode"
+    python3 crates/renderer/proef/reeks.py "$UIT/$methode"
 done
 for ronde in 1 2 3
 do
     for proef in rit kleurgolf persoon
     do
-        python3 crates/renderer-heaven/proef/meting.py "$BIN" "$PAK" "$proef" "$UIT/$proef-$ronde"
+        python3 crates/renderer/proef/meting.py "$BIN" "$PAK" "$proef" "$UIT/$proef-$ronde"
     done
 done
 ```
@@ -58,7 +58,7 @@ komen beelden van beide Monitors en `rapport.json` met de tijd per beeld en het 
 Renderer uit dezelfde commit, anders weigert de server hem.
 
 ```sh
-python3 crates/renderer-heaven/proef/uitzending.py "$SERVER" "$CARGO_TARGET_DIR/release/uitslagavond-renderer" \
+python3 crates/renderer/proef/uitzending.py "$SERVER" "$CARGO_TARGET_DIR/release/uitslagavond-renderer" \
     "$UIT/uitzending" tk --zaal "$PAK"
 ```
 

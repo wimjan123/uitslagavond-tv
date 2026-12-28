@@ -24,7 +24,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ### Compute and build caches
 
-Build and test commands without double-Bevy rebuilds or worktree lock waits. See `docs/agents/compute.md`.
+Build and test commands without double engine builds or worktree lock waits, and the GPU tests that CI cannot run. See `docs/agents/compute.md`.
 
 ## Design
 
@@ -36,12 +36,12 @@ Build and test commands without double-Bevy rebuilds or worktree lock waits. See
 | Regel | Afdwinging |
 | --- | --- |
 | Kies automatisch alleen actuele uitslagen met zetels. Bij Meerderheid op de Videowand en tablet gaat de Doorrekening voor. | `Cijfers::hoogste_set` en `hoogsteSet`. CI draait `crates/gedeeld/tests/integratie/videowand.rs` en `dashboard/src/tablet/tablet.test.ts`. |
-| Gebruik het actieve zaalprofiel voor Sjablonen en Stoelkleuren. De zittende Tweede Kamer uit Open Data heeft haar eigen vaste omvang. | `vul_in_voor` en `stoelkleuren_voor` vereisen het profiel. `Kamerteller::zittende_tweede_kamer` levert teller en schaal samen. CI draait `stemming_sjablonen.rs`, `videowand.rs` en de beeldproef voor Meerderheid. |
+| Gebruik het actieve zaalprofiel voor Sjablonen en Stoelkleuren. De zittende Tweede Kamer uit Open Data heeft haar eigen vaste omvang. | `vul_in_voor` en `stoelkleuren_voor` vereisen het profiel. `Kamerteller::zittende_tweede_kamer` levert teller en schaal samen. CI draait `stemming_sjablonen.rs` en `videowand.rs`. De beeldproef `de_videowand_toont_de_kaart_de_zetelbalk_en_de_meerderheid` draait op een GPU-machine en vóór elk pakket. |
 | Zet een provincie met haar uitslag in één opdracht klaar. Geef bij Take vanuit de Regie de versie van het hele Voorbeeld mee. | `ZetProvincieKlaar` koppelt zoom, partijkleur en Provincie in staven. `RegieOpdracht` vereist een versie en `Stand::voer_uit` controleert die. CI test dit in `ar.rs`, `tablet.rs`, `drie_lagen.rs`, `videowand.rs` en `knoppen.rs`. |
 | Zet de camera in de virtuele studio nooit van zijn plek: het beeld uit het Studiopakket klopt alleen vanaf dat punt. | `NaAankomst::Statief`, `studiobeweging` en `op_statief` in `crates/gedeeld/src/ar.rs`. CI draait `crates/gedeeld/tests/integratie/ar.rs`. |
 | Toon geen AR-paneel als de tracking de camera kwijt is, ook niet na een knip. | `Status::Kwijt` in `crates/tracking`. CI draait `crates/tracking/tests/studio.rs`. |
-| Laat bij de wissel tussen het AR-paneel en de Kaart het land zelf vliegen, zonder zichtbare overname, in beide richtingen. | `vlucht` in `crates/renderer/src/ar.rs` en `ZetArVolledig` in `crates/gedeeld/src/ar.rs`. CI draait `crates/gedeeld/tests/integratie/ar.rs`, de tests in `ar.rs` en de beeldproef `proef_ar.rs`. |
+| Laat bij de wissel tussen het AR-paneel en de Kaart het land zelf vliegen, zonder zichtbare overname, in beide richtingen. | `vlucht` in `crates/renderer/src/ar/vlucht.rs` en `ZetArVolledig` in `crates/gedeeld/src/ar.rs`. CI draait `crates/gedeeld/tests/integratie/ar.rs`, de tests in `vlucht.rs` en `ar::proef`. De beeldproef in `crates/renderer/src/bin/studio.rs` draait op een GPU-machine en vóór elk pakket. |
 | Laat elke camerabeweging in elke Zaal echt en rustig bewegen: binnen de ruimte, onder 2,5 m per seconde en zonder zwaai naar het beginpunt. | `Zaalprofiel::eigen_baan` in `crates/gedeeld/src/camera.rs` en `kies_standpunt` in `crates/gedeeld/src/lib.rs`. CI draait `ook_zonder_banen_in_het_zaalprofiel_beweegt_elke_camerabeweging_rustig` en `crates/gedeeld/tests/integratie/drie_lagen.rs`. |
 | Stop het Provincierondje zodra de Regie zelf iets live zet of uit beeld haalt. | `Stand::stopt_ronde` in `crates/gedeeld/src/ronde.rs`. CI draait `crates/gedeeld/tests/integratie/ronde.rs`. |
 | Laat een vaste studiocamera hooguit langzaam één kant op zoomen en dan stilstaan, zoals een cameraman. Nooit heen en weer, en geen sprong terug bij Take op dezelfde camera. | `studiobeweging` in `crates/gedeeld/src/ar.rs` en `Spoor::blijf_op_statief` in `crates/server/src/camera.rs`. CI draait `crates/gedeeld/tests/integratie/ar.rs` en de tests in `camera.rs`. |
-| Laat op een podiumcamera niets van het Podiumbeeld boven het tafelblad uitkomen: de presentator en de gasten blijven in beeld. | `Indeling` in `crates/renderer/src/ar/podium.rs`. CI draait de tests in `podium.rs` en de beeldproef `proef_ar.rs`. |
+| Laat op een podiumcamera niets van het Podiumbeeld boven het tafelblad uitkomen: de presentator en de gasten blijven in beeld. | `Indeling` in `crates/renderer/src/ar/podium.rs`. CI draait de tests in `podium.rs` en `ar::proef`. De beeldproef in `crates/renderer/src/bin/studio.rs` draait op een GPU-machine en vóór elk pakket. |
