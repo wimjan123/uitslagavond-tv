@@ -1,6 +1,6 @@
 //! Gemaakt door `zaal/zaalkaart.py` uit `zaal.glb`; niet met de hand wijzigen.
 //!
-//! Assen van Bevy in meter: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan de kant van +x.
+//! Assen van glTF in meter: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan de kant van +x.
 
 /// Per Stoel, in de volgorde van [`crate::Stoel::alle`]: het midden van de bovenrand van de
 /// rugleuning.

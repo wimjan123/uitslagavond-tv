@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/gedeeld", "crates/server", "crates/renderer", "crates/tracking"]
-# eigen werkruimte, zolang heaven-engine niet openbaar is
-exclude = ["crates/renderer-heaven"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,7 +28,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 tempfile = "3"
-bevy = { version = "0.20.1", default-features = false }
 
 # zonder debuginfo in het dev-profiel (ook voor dependencies): voorkomt gigabytes aan DWARF
 # in target/ en verkort koude builds en links aanzienlijk

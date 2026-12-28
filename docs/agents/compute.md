@@ -1,56 +1,67 @@
 # Compute and build cache guidelines
 
-How agents and developers should build and test `uitslagavond-tv` without triggering avoidable
-full Bevy rebuilds or Cargo lock contention.
+How agents and developers should build and test `uitslagavond-tv` without avoidable rebuilds or Cargo lock contention.
 
-## 1. Never mix `server` and `renderer` in one Cargo invocation
+There is one Cargo workspace: `crates/gedeeld`, `crates/server`, `crates/tracking` and `crates/renderer`. The Renderer
+draws with [heaven-engine](https://github.com/wimjan123/heaven), a Git dependency on `master` that `Cargo.lock` pins to one
+commit. Move to a newer engine with `cargo update heaven-asset heaven-bake heaven-gpu heaven-render`, and run the GPU tests afterwards.
 
-Cargo unifies dependency features across every `-p` passed in one command. Combining `server`
-with `renderer` (or running `cargo test --workspace` and then `cargo test -p renderer`) turns
-on extra features on 13 shared crates (`tracing`, `serde_core`, `futures-util`, `rand`,
-`zerocopy`, `base64`, `cc`, `digest`, `nix`, `sha1`, and others) and forces Cargo to recompile
-all ~600 Bevy crates a second time (~6 minutes on 8 cores).
+## 1. Build `server` and `renderer` in separate Cargo invocations
 
-Use these feature-consistent command groups instead:
+Cargo unifies dependency features across every `-p` passed in one command. Combining `server` with `renderer` turns on
+extra features on shared crates, and then `cargo test -p renderer` compiles those crates again. These groups keep the
+features the same:
 
 ```bash
-# Fast state and server checks (~15 s incremental)
+# Fast state and server checks
 cargo test --locked -p gedeeld -p server
 
-# Renderer unit tests and builds (matches CI Rust-tests step 2 and Renderer-beeld)
+# Renderer unit tests and builds
 cargo test --locked -p renderer
-cargo build --locked -p renderer
-
-# Building both binaries cleanly (two commands, zero double-Bevy compile)
 cargo build --locked -p server
 cargo build --locked -p renderer
 
 # Tracking tests
 cargo test --locked -p tracking
+
+# What CI checks in Renderer-beeld
+cargo clippy --locked -p renderer --all-targets -- -D warnings
 ```
 
-`crates/renderer-heaven` is a workspace of its own while its engine is not public, so the root workspace and CI build
-without it. Its tests need no GPU and run in under a second:
+None of these need a GPU or the Slang SDK. `crates/renderer` has its own `rustfmt.toml`: format it with
+`cargo fmt -p renderer`.
+
+## 2. GPU tests
+
+The engine needs a Vulkan 1.3 GPU with ray queries and mesh shaders, and compiles its shaders with the Slang SDK in
+`~/.cache/heaven-engine/sdk`. Prepare the SDK once per machine, from a checkout of the engine:
 
 ```bash
-cd crates/renderer-heaven
-../../scripts/cargo-werk.sh test --locked
-# the time per frame, without other work on the machine
-../../scripts/cargo-werk.sh test --locked --release -- --ignored --nocapture snelheid
-# every fixed Sjabloon as a PNG, to look at
-UITSLAGAVOND_BEWIJS=<folder> ../../scripts/cargo-werk.sh test --locked --release -- --ignored beelden::
+python3 tools/setup.py --no-dlss
 ```
 
-Avoid running `cargo test --workspace` and then `cargo test -p renderer` against the same
-`CARGO_TARGET_DIR`.
-
-## 2. Targeted visual tests
-
-For software-Vulkan (lavapipe) visual tests, use `scripts/beeldproeven.py` to select only the
-affected visual groups instead of running the full `volledig` suite:
+GitHub runners have no such GPU and lavapipe cannot stand in for one, so CI skips every test marked `#[ignore]`. After a
+change to the picture, run the affected groups on a GPU machine and say in the PR which ones ran:
 
 ```bash
-python3 scripts/beeldproeven.py --basis origin/main
+python3 scripts/beeldproeven.py --basis origin/main       # name the groups for the commits on this branch
+python3 scripts/beeldproeven.py kaart labels              # draw those
+UITSLAGAVOND_ZAAL=<zaalpakket> python3 scripts/beeldproeven.py volledig   # everything, as before a release
+python3 scripts/beeldproeven.py --release snelheid        # timings, only on a machine that does nothing else
+```
+
+`volledig` covers `graphic::proef::`, `kaart::proef::gpu::`, the tests in `src/bin/studio.rs` and
+`scripts/renderer-beeld.sh` (server and Renderer together). Pictures land in `target/renderer-beeld`, or in
+`UITSLAGAVOND_BEWIJS`. A single test:
+
+```bash
+cargo test --locked -p renderer --lib -- --ignored --nocapture --test-threads 1 kaart::proef::gpu::de_kaart_komt
+```
+
+Every fixed Sjabloon as a PNG, without a GPU:
+
+```bash
+UITSLAGAVOND_BEWIJS=<folder> cargo test --locked -p renderer --release --lib -- --ignored layout2d::proef::beelden::
 ```
 
 ## 3. Parallel local worktrees

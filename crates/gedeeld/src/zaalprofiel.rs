@@ -125,7 +125,7 @@ pub enum Cameraopstelling {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stoelplek {
     pub stoel: Stoel,
-    /// Midden bovenaan de rugleuning, in meters in glTF/Bevy-assen.
+    /// Midden bovenaan de rugleuning, in meters in de assen van glTF.
     pub positie: [f32; 3],
 }
 

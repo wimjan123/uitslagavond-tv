@@ -2,9 +2,6 @@
 //! gemeente een bovenvlak, en per Provincie een schuine rand, zijwanden en de gemeentegrenzen. De
 //! Provincies zijn iets kleiner en ronder dan in het kaartbestand, met een naad ertussen.
 
-use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::prelude::*;
 use gedeeld::kaart::DIKTE;
 
 const VORMEN: &[u8] = include_bytes!("../../../../assets/kaartvorm-2027.bin");
@@ -13,6 +10,7 @@ const EENHEID: f32 = 0.0125;
 /// Zo diep onder de bovenkant (in meter) begint wat op de vloer hoort te staan.
 const VOET: i16 = -1000;
 
+/// Een deel van een gebied, met zijn eigen kleur.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Soort {
     Boven,
@@ -21,7 +19,7 @@ pub enum Soort {
     Groeven,
 }
 
-pub struct Vorm {
+pub(super) struct Vorm {
     /// De code van een gemeente of Provincie, of `BUREN`.
     pub naam: String,
     pub soort: Soort,
@@ -30,43 +28,8 @@ pub struct Vorm {
     pub driehoeken: Vec<u32>,
 }
 
-impl Vorm {
-    /// Voegt een andere vorm toe, zodat ze samen één mesh zijn.
-    pub fn voeg_toe(&mut self, v: Vorm) {
-        let begin = self.punten.len() as u32;
-        self.punten.extend(v.punten);
-        self.normalen.extend(v.normalen);
-        self.driehoeken.extend(v.driehoeken.iter().map(|i| i + begin));
-    }
-
-    pub fn mesh(self) -> Mesh {
-        let licht: Vec<_> = self.punten.iter().zip(&self.normalen).map(|(p, n)| licht(self.soort, p[1], Vec3::from(*n))).collect();
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.punten)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normalen)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, licht)
-            .with_inserted_indices(Indices::U32(self.driehoeken))
-    }
-}
-
-/// Het vaste studiolicht, van linksboven. Het bovenvlak blijft precies in de partijkleur; de rand
-/// vangt het licht en de zijwand loopt naar de voet donker weg.
-fn licht(soort: Soort, y: f32, n: Vec3) -> [f32; 4] {
-    let sleutel = n.dot(Vec3::new(-0.42, 0.80, -0.43)).max(0.0);
-    let [r, g, b] = match soort {
-        Soort::Boven | Soort::Groeven => [1.0; 3],
-        // met een smalle glans waar de rand het licht recht vangt
-        Soort::Rand => [0.66 + 0.34 * sleutel + 0.45 * sleutel.powi(14); 3],
-        Soort::Zij => {
-            let l = (0.36 + 0.34 * sleutel - 0.08 * n.x) * (0.34 + 0.66 * (y / DIKTE).clamp(0.0, 1.0));
-            [l * 0.96, l * 0.97, l * 1.10]
-        }
-    };
-    [r, g, b, 1.0]
-}
-
 /// Leest het ingebouwde bestand. Het formaat staat in `scripts/kaartbestand.md`.
-pub fn lees() -> Vec<Vorm> {
+pub(super) fn lees() -> Vec<Vorm> {
     let mut b = Lezer(VORMEN);
     assert_eq!(b.neem(4), b"KV01", "kaartvorm");
     let aantal = b.u32();
@@ -82,7 +45,7 @@ pub fn lees() -> Vec<Vorm> {
                 normalen: Vec::with_capacity(punten),
                 driehoeken: Vec::with_capacity(hoeken),
             };
-            for p in b.neem(punten * 10).chunks_exact(10) {
+            for p in b.neem(punten * 10).as_chunks::<10>().0 {
                 let i = |k: usize| i16::from_le_bytes([p[k], p[k + 1]]);
                 let n = |k: usize| f32::from(p[k] as i8) / 127.0;
                 let y = if i(4) < VOET { 0.0 } else { DIKTE + f32::from(i(4)) / 1000.0 };
@@ -90,7 +53,7 @@ pub fn lees() -> Vec<Vorm> {
                 v.punten.push([f32::from(i(0)) * EENHEID, y, -f32::from(i(2)) * EENHEID]);
                 v.normalen.push([n(6), n(8), -n(7)]);
             }
-            v.driehoeken.extend(b.neem(hoeken * 2).chunks_exact(2).map(|h| u32::from(u16::from_le_bytes([h[0], h[1]]))));
+            v.driehoeken.extend(b.neem(hoeken * 2).as_chunks().0.iter().map(|h| u32::from(u16::from_le_bytes(*h))));
             v
         })
         .collect()
@@ -115,6 +78,7 @@ mod tests {
     use super::*;
     use gedeeld::kaart::{KAARTBESTAND, indeling, naar_kaart};
     use gedeeld::onderdeel::Onderdeel;
+    use glam::Vec3;
 
     #[test]
     fn elke_gemeente_en_provincie_uit_het_kaartbestand_heeft_een_vorm() {

@@ -16,7 +16,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Bevy en wgpu bouwen sneller zonder debug-info; CI heeft die niet nodig.
+  # Bouwt sneller zonder debug-info; CI heeft die niet nodig.
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
@@ -48,7 +48,7 @@ jobs:
           fi
           echo "draaien=$draaien" >> "$GITHUB_OUTPUT"
           echo "Rust-tests: $([[ "$draaien" == true ]] && echo uitvoeren || echo 'overgeslagen (geen Rust-wijzigingen)')" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Systeembibliotheken voor Bevy, gamepad en mold
+      - name: Systeembibliotheken voor de Renderer, gamepad en mold
         if: steps.wijziging.outputs.draaien == 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libudev-dev mold
       - uses: dtolnay/rust-toolchain@stable
@@ -60,7 +60,9 @@ jobs:
       - name: Test de Stand en de server
         if: steps.wijziging.outputs.draaien == 'true'
         run: cargo test --locked -p gedeeld -p server
-      - if: steps.wijziging.outputs.draaien == 'true'
+      # Zonder de proeven die een videokaart nodig hebben: die staan op #[ignore], zie scripts/beeldproeven.py.
+      - name: Test de Renderer en de tracking
+        if: steps.wijziging.outputs.draaien == 'true'
         run: cargo test --workspace --locked --exclude gedeeld --exclude server
       - name: TypeScript-typen zijn bijgewerkt
         if: steps.wijziging.outputs.draaien == 'true'
@@ -143,6 +145,9 @@ jobs:
       - if: steps.wijziging.outputs.draaien == 'true'
         run: uv run --script scripts/test-kiesraad-naar-invoer.py
 
+  # De engine tekent met ray queries en mesh shaders. GitHub-runners hebben geen videokaart en lavapipe kan dit niet,
+  # dus de beeldproeven zelf draaien op een eigen machine met scripts/beeldproeven.py, ook vóór elk pakket
+  # (uitrol/maak-pakket.sh). Hier alleen wat zonder videokaart te controleren is.
   renderer-beeld:
     name: Renderer-beeld
     env:
@@ -151,61 +156,45 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # Bij een PR bevat de mergecommit ook de volledige wijziging t.o.v. de basis.
           fetch-depth: 2
-      - run: python3 -B scripts/test-beeldproeven.py
-      - name: Kies beeldproeven
-        id: beeld
+      - name: Test de keuze van de beeldproeven
+        run: python3 -B scripts/test-beeldproeven.py
+      - name: Bepaal of de controle van de Rust-code nodig is
+        id: wijziging
         env:
           BASIS: ${{ github.event.pull_request.base.sha || github.event.before }}
           VOLLEDIG: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
         run: |
           if [[ "$VOLLEDIG" == true ]]; then
-            groepen=volledig
+            draaien=true
           else
-            # Bij een push met meerdere commits ontbreekt de oude tip soms lokaal.
             if [[ "$BASIS" =~ [1-9a-f] ]] && ! git cat-file -e "$BASIS^{commit}"; then
               git fetch --no-tags --depth=1 origin "$BASIS"
             fi
-            groepen=$(python3 scripts/beeldproeven.py --basis "$BASIS")
+            draaien=$(python3 -B scripts/ci-wijzigingen.py --basis "$BASIS" rust)
           fi
-          echo "groepen=$groepen" >> "$GITHUB_OUTPUT"
-          echo "Beeldproeven: ${groepen:-geen wijzigingen aan het tv-beeld}" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Software-Vulkan, systeembibliotheken en mold
-        if: steps.beeld.outputs.groepen != ''
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libwayland-dev libxkbcommon-dev libudev-dev jq mold
+          echo "draaien=$draaien" >> "$GITHUB_OUTPUT"
+          echo "Clippy voor de Renderer: $([[ "$draaien" == true ]] && echo uitvoeren || echo 'overgeslagen (geen Rust-wijzigingen)')" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Systeembibliotheken, mold, NumPy en Pillow
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev mold python3-numpy python3-pil
+      # /usr/bin/python3: daar hoort python3-numpy bij
+      - name: Test het inpakken van de Zaal
+        run: /usr/bin/python3 -m unittest discover -s zaal/tests
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.beeld.outputs.groepen != ''
+        if: steps.wijziging.outputs.draaien == 'true'
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-        if: steps.beeld.outputs.groepen != ''
+        if: steps.wijziging.outputs.draaien == 'true'
         with:
-          shared-key: "linux-rust-mold"
-      - name: Teken de gekozen beelden met lavapipe
-        if: steps.beeld.outputs.groepen != ''
-        env:
-          GROEPEN: ${{ steps.beeld.outputs.groepen }}
-          WGPU_BACKEND: vulkan
-          UITSLAGAVOND_BEWIJS: ${{ github.workspace }}/renderer-beeld
-        run: |
-          drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
-          test -f "${drivers[0]}"
-          export VK_ICD_FILENAMES="${drivers[0]}"
-          read -ra selectie <<< "$GROEPEN"
-          python3 scripts/beeldproeven.py "${selectie[@]}"
-      - uses: actions/upload-artifact@v5
-        if: steps.beeld.outputs.groepen != ''
-        with:
-          name: renderer-beeld
-          # Losse animatieframes zijn samen ruim 1 GB. Bewaar de controlebeelden.
-          path: |
-            renderer-beeld/
-            !renderer-beeld/animaties/**
-          if-no-files-found: error
+          shared-key: "linux-clippy-mold"
+      - name: Clippy voor de Renderer
+        if: steps.wijziging.outputs.draaien == 'true'
+        run: cargo clippy --locked -p renderer --all-targets -- -D warnings
 
-  # Reserve-OS van de beeldmachines (#19, #64): Windows met DirectX 12. Alleen bouwen, geen tests;
-  # de Renderer kiest DX12 op Windows zelf (scherm::wgpu_instelling).
-  windows-dx12:
-    name: Windows-build (DirectX 12)
+  # Reserve-OS van de beeldmachines (#19, #64): Windows met Vulkan via heaven-gpu. Alleen bouwen, geen tests.
+  windows-build:
+    name: Windows-build (Vulkan)
     # Windows-minuten tellen dubbel en een koude build duurt bijna een uur: alleen op main of met de hand.
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: windows-latest

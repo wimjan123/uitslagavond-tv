@@ -1,31 +1,34 @@
 //! De Videowand (#74, ADR 0001): een zelfstandig beeld met directe aanraking, los van de Ether.
 //!
 //! Het beeld volgt `Stand::videowand`. In stand Kaart kijkt een eigen camera naar heel Nederland
-//! of naar de opgetilde Provincie met haar PS-zetelbalk (de Graphic-laag met [`Bron::Videowand`]);
+//! of naar de opgetilde Provincie met haar PS-zetelbalk (een [`Laag`] uit [`crate::layout2d`]);
 //! een kleine `NL`-knop linksboven en vier subtiele hoekknoppen rechtsboven wisselen terug en
 //! tussen de kleurmodi. In stand Meerderheid liggen grote partijtegels met de tellers van de
 //! Eerste en Tweede Kamer en `Herstel Kabinet` over een donkere Kaart.
 //!
 //! De Renderer houdt zelf niets bij: een tik wordt via [`tik`] een gewone Opdracht naar de server,
 //! en het beeld verandert pas als de nieuwe Stand binnenkomt. De camera van de wand rekent de
-//! server uit, net als die van de Ether (ADR 0002); hij komt in [`Cameraplekken::videowand`].
+//! server uit, net als die van de Ether (ADR 0002).
 
-use bevy::input::touch::{TouchInput, TouchPhase};
-use bevy::prelude::*;
-use gedeeld::camera::{Camerapunt, Camerastand};
-use gedeeld::kaart::{self, DIKTE, LIFT, Wereld};
+use std::collections::BTreeMap;
+
+use gedeeld::camera::Camerastand;
+use gedeeld::kaart::{self, DIKTE, LIFT};
 use gedeeld::onderdeel::Onderdeel;
-use gedeeld::sjabloon::{Kamerteller, Stijl};
+use gedeeld::sjabloon::{Kamerteller, Stijl, Uitlijning};
 use gedeeld::videowand::{Wandmeerderheid, Wandstand};
-use gedeeld::volger::Opdrachtzender;
-use gedeeld::{Graphic, Kaartmodus, Kleur, Opdracht, Stand, Uitzendmodus};
+use gedeeld::zaalprofiel::Zaalprofiel;
+use gedeeld::{Graphic, Kaartmodus, Kleur, Opdracht, Rol, Stand, Uitzendmodus};
+use glam::Vec2;
+use heaven_asset::{Border, Fill, Ink, Stroke};
+use heaven_render::{Base, Frame, ImageId};
 
-use crate::bestanden::Bestanden;
-use crate::camera::Cameraplekken;
-use crate::graphic::Bron;
-use crate::kaart::{srgb, tekst};
-use crate::volging::Standen;
-use crate::{BREEDTE, HOOGTE};
+use crate::kaart::{Kaart, Kaartmiddelen, Kaartmoment};
+use crate::layout2d::vel::{Vel, inkt, op_pixels, vak};
+use crate::layout2d::{self, Laag, Letterkast, Moment, Wens};
+
+const BREEDTE: f32 = 1920.0;
+const HOOGTE: f32 = 1080.0;
 
 // ======================= indeling (pixels van 1920 × 1080) =======================
 
@@ -97,7 +100,7 @@ pub fn zetelbalk(stand: &Stand) -> Option<&Graphic> {
 
 /// Het punt van het beeld (pixels) in de coördinaten van de camera (-1 tot 1, y omhoog).
 fn ndc([x, y]: [f32; 2]) -> [f32; 2] {
-    [x / BREEDTE as f32 * 2.0 - 1.0, 1.0 - y / HOOGTE as f32 * 2.0]
+    [x / BREEDTE * 2.0 - 1.0, 1.0 - y / HOOGTE * 2.0]
 }
 
 /// Welke Provincie onder een punt van het beeld ligt: van viewport naar wereld (het bovenvlak van
@@ -149,102 +152,52 @@ pub fn tik(stand: &Stand, camera: Option<&Camerastand>, punt: [f32; 2]) -> Optio
     }
 }
 
-// ======================= Bevy =======================
-
-pub struct VideowandPlugin {
-    /// Of deze Renderer de wand zelf is en aanraking leest (niet in het Voorbeeld).
-    pub aanraking: bool,
+/// Wat een vinger op het scherm doet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Raak {
+    Begin,
+    Beweegt,
+    Eind,
+    Afgebroken,
 }
 
-impl Plugin for VideowandPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<Wanduitgang>()
-            .init_resource::<Cameraplekken>()
-            .add_systems(Update, (maak_wandlaag, werk_wandlaag_bij).chain());
-        if self.aanraking {
-            app.add_systems(Update, lees_aanraking);
-        }
-    }
-}
+/// Verder dan dit, in pixels van 1920 × 1080, is het een veeg en geen tik.
+const TIK_SPELING: f32 = 40.0;
 
-/// Waar de Opdrachten van de wand heen gaan: naar de server, of (in proeven) in een lijst.
-#[derive(Resource, Default)]
-pub struct Wanduitgang {
-    zender: Option<Opdrachtzender>,
-    pub verstuurd: Vec<Opdracht>,
-}
+/// De vingers die nu op het scherm liggen.
+#[derive(Clone, Debug, Default)]
+pub struct Vingers(BTreeMap<u64, Vec2>);
 
-impl Wanduitgang {
-    pub fn naar(zender: Opdrachtzender) -> Self {
-        Wanduitgang { zender: Some(zender), verstuurd: Vec::new() }
-    }
-
-    fn stuur(&mut self, o: Opdracht) {
-        info!("tik op de Videowand: {o:?}");
-        if let Some(z) = &self.zender {
-            z.stuur(o.clone());
-        }
-        self.verstuurd.push(o);
-    }
-}
-
-/// Leest tikken (en een muisklik, om te proberen) en stuurt ze als Opdracht. Een tik telt bij het
-/// loslaten, als de vinger weinig bewoog.
-fn lees_aanraking(
-    mut aanraking: MessageReader<TouchInput>,
-    knoppen: Option<Res<ButtonInput<MouseButton>>>,
-    vensters: Query<&Window>,
-    standen: Res<Standen>,
-    plekken: Res<Cameraplekken>,
-    mut begin: Local<std::collections::BTreeMap<u64, Vec2>>,
-    mut uit: ResMut<Wanduitgang>,
-) {
-    let schaal = |venster: Option<&Window>, p: Vec2| -> [f32; 2] {
-        let s = venster.map_or(1.0, |v| BREEDTE as f32 / v.width().max(1.0));
-        [p.x * s, p.y * s]
-    };
-    let mut punten = Vec::new();
-    for t in aanraking.read() {
-        match t.phase {
-            TouchPhase::Started => {
-                begin.insert(t.id, t.position);
+impl Vingers {
+    /// Waar een tik was, in pixels van 1920 × 1080. Een tik telt bij het loslaten, als de vinger weinig bewoog. `plek` is
+    /// in pixels van een venster van `vensterbreedte`.
+    pub fn raak(&mut self, vinger: u64, raak: Raak, plek: [f32; 2], vensterbreedte: f32) -> Option<[f32; 2]> {
+        let plek = Vec2::from(plek) * (BREEDTE / vensterbreedte.max(1.0));
+        match raak {
+            Raak::Begin => {
+                self.0.insert(vinger, plek);
+                None
             }
-            TouchPhase::Ended => {
-                if let Some(b) = begin.remove(&t.id)
-                    && b.distance(t.position) < 40.0
-                {
-                    punten.push(schaal(vensters.get(t.window).ok(), t.position));
-                }
+            Raak::Eind => self.0.remove(&vinger).filter(|begin| begin.distance(plek) < TIK_SPELING).map(|_| plek.into()),
+            Raak::Afgebroken => {
+                self.0.remove(&vinger);
+                None
             }
-            TouchPhase::Canceled => {
-                begin.remove(&t.id);
-            }
-            TouchPhase::Moved => {}
-        }
-    }
-    if knoppen.is_some_and(|k| k.just_released(MouseButton::Left)) {
-        for v in &vensters {
-            if let Some(p) = v.cursor_position() {
-                punten.push(schaal(Some(v), p));
-            }
-        }
-    }
-    let Some(stand) = standen.huidig.as_ref().map(|s| &s.stand) else { return };
-    for p in punten {
-        if let Some(o) = tik(stand, plekken.videowand.map(|c| c.stand).as_ref(), p) {
-            uit.stuur(o);
+            Raak::Beweegt => None,
         }
     }
 }
 
-/// Wat de laag over de wand toont; bij een verandering bouwt hij hem opnieuw.
+// ======================= het beeld =======================
+
+/// Wat de laag met knoppen en tegels over de wand toont.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Wandbeeld {
-    pub stand: Wandstand,
-    pub modus: Kaartmodus,
-    pub ingezoomd: bool,
-    pub vergrendeld: bool,
-    pub meerderheid: Option<Wandmeerderheid>,
+struct Wandbeeld {
+    stand: Wandstand,
+    modus: Kaartmodus,
+    ingezoomd: bool,
+    vergrendeld: bool,
+    meerderheid: Option<Wandmeerderheid>,
     stijl: Stijl,
 }
 
@@ -254,40 +207,87 @@ impl Wandbeeld {
             return None;
         }
         let w = &stand.videowand;
-        let meerderheid = (w.stand == Wandstand::Meerderheid).then(|| stand.videowand_meerderheid());
         Some(Wandbeeld {
             stand: w.stand,
             modus: w.kaartbeeld.modus,
             ingezoomd: stand.wand_provincie().is_some(),
             vergrendeld: w.aanraking_vergrendeld,
-            meerderheid,
+            meerderheid: (w.stand == Wandstand::Meerderheid).then(|| stand.videowand_meerderheid()),
             stijl: stand.stijl.clone(),
         })
     }
 }
 
-/// De laag met knoppen en tegels over het beeld van een camera met [`Bron::Videowand`].
-#[derive(Component)]
-pub struct Wandlaag {
-    pub getoond: Option<Wandbeeld>,
+/// Zonder Provinciale Staten staat er niets op de wand.
+const LEEG: Ink = [13.0 / 255.0, 18.0 / 255.0, 32.0 / 255.0, 1.0];
+
+/// Het hele beeld van de wand in de tijd.
+#[derive(Clone, Debug)]
+pub struct Videowand {
+    pub kaart: Kaart,
+    zetelbalk: Laag,
+    beeld: Option<Wandbeeld>,
 }
 
-fn maak_wandlaag(mut commands: Commands, cameras: Query<(Entity, &Bron), Added<Bron>>) {
-    for (camera, bron) in &cameras {
-        if *bron != Bron::Videowand {
-            continue;
+impl Default for Videowand {
+    fn default() -> Self {
+        Self { kaart: Kaart::nieuw(Rol::Videowand), zetelbalk: Laag::ether(), beeld: None }
+    }
+}
+
+impl Videowand {
+    /// Roep aan bij elke nieuwe Stand, vóór de [`Videowand::stap`] van dat beeld.
+    pub fn volg(&mut self, stand: &Stand, profiel: &Zaalprofiel, klok: &crate::klok::Beeldklok) {
+        self.kaart.volg(stand, profiel);
+        self.beeld = Wandbeeld::van(stand);
+        let wens = zetelbalk(stand).and_then(|g| {
+            Some(Wens {
+                toon: stand.videowand.sinds,
+                versie: stand.videowand.sinds,
+                invulling: g.invulling(),
+                cijfers: g.cijfers(),
+                stijl: stand.stijl.clone(),
+                sjabloon: stand.sjabloon(&g.sjabloon_id())?.met_achtergrond(),
+            })
+        });
+        self.zetelbalk.toon(wens, &stand.cijfers, profiel, klok);
+    }
+
+    /// Eén beeld verder.
+    pub fn stap(&mut self, m: &Kaartmoment) {
+        self.kaart.stap(m);
+    }
+
+    /// Zet het hele beeld van de wand in `frame`: de Kaart, de zetelbalk en de knoppen of tegels. `doek` is alleen
+    /// nodig als een Graphic op Zaal donker staat ([`Kaartuitvoer::zet_in`](crate::kaart::Kaartuitvoer::zet_in)).
+    pub fn zet_in(
+        &self,
+        frame: &mut Frame,
+        middelen: &Kaartmiddelen,
+        letters: &mut Letterkast,
+        moment: &Moment,
+        maat: [u32; 2],
+        doek: Option<ImageId>,
+    ) {
+        let balk = layout2d::teken(&self.zetelbalk, letters, &Moment { breedte: maat[0], ..*moment });
+        frame.base = Base::Clear(LEEG);
+        self.kaart.teken(middelen, letters, maat, balk.wereld.onscherp_px).zet_in(frame, doek);
+        frame.words.extend(balk.streken);
+        frame.words.extend(self.bediening(letters, maat[0]));
+    }
+
+    /// De knoppen of de tegels over de Kaart, voor een beeld van deze breedte.
+    pub fn bediening(&self, letters: &mut Letterkast, breedte: u32) -> Vec<Stroke> {
+        let Some(b) = &self.beeld else { return Vec::new() };
+        let geen_beelden = layout2d::Beelden::new();
+        let mut t = Tekenaar { vel: Vel::nieuw(letters, &geen_beelden, None), stijl: &b.stijl };
+        match (&b.stand, &b.meerderheid) {
+            (Wandstand::Meerderheid, Some(m)) => t.meerderheid(m, b.vergrendeld),
+            _ => t.kaartknoppen(b),
         }
-        commands.spawn((
-            Wandlaag { getoond: None },
-            UiTargetCamera(camera),
-            GlobalZIndex(10),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-        ));
+        let mut streken = t.vel.streken;
+        op_pixels(&mut streken, breedte as f32 / BREEDTE);
+        streken
     }
 }
 
@@ -304,201 +304,118 @@ const ZETELS_DEKKING: (f32, f32) = (0.95, 0.65);
 /// Herstel Kabinet: het vlak en de rand in Hoofd.
 const HERSTEL_DEKKING: f32 = 0.95;
 const HERSTEL_RAND: f32 = 0.35;
+/// De rand van een gekozen tegel, de streep in de partijkleur, en waar de tekst begint.
+const TEGEL_RAND: f32 = 4.0;
+const TEGEL_STREEP: f32 = 16.0;
+const TEGEL_TEKST: f32 = 36.0;
+/// De ruimte tussen de naam, het getal en de balk van een teller.
+const TELLER_GAT: f32 = 6.0;
 
 /// Kiest de dekking bij gekozen of niet.
 fn naar(gekozen: bool, (ja, nee): (f32, f32)) -> f32 {
     if gekozen { ja } else { nee }
 }
 
-/// Een knoop op deze plek in beeld, zonder ronding (`docs/vormgeving.md`).
-fn plek(v: Vak) -> Node {
-    Node {
-        position_type: PositionType::Absolute,
-        left: Val::Px(v.x),
-        top: Val::Px(v.y),
-        width: Val::Px(v.b),
-        height: Val::Px(v.h),
-        ..default()
-    }
-}
-
-fn werk_wandlaag_bij(
-    mut commands: Commands,
-    standen: Res<Standen>,
-    mut bestanden: ResMut<Bestanden>,
-    mut lagen: Query<(Entity, &mut Wandlaag)>,
-) {
-    let standen_veranderd = standen.is_changed();
-    let mut beeld: Option<Option<Wandbeeld>> = None;
-    for (laag, mut w) in &mut lagen {
-        if !standen_veranderd && !w.is_added() {
-            continue;
-        }
-        let beeld = beeld.get_or_insert_with(|| standen.huidig.as_ref().and_then(|s| Wandbeeld::van(&s.stand)));
-        if w.getoond == *beeld {
-            continue;
-        }
-        commands.entity(laag).despawn_related::<Children>();
-        if let Some(b) = beeld {
-            let mut t = Tekenaar { commands: &mut commands, bestanden: &mut bestanden, stijl: &b.stijl };
-            match b.stand {
-                Wandstand::Kaart => t.kaartknoppen(laag, b),
-                Wandstand::Meerderheid => t.meerderheid(laag, b),
-            }
-        }
-        w.getoond = beeld.clone();
-    }
-}
-
-struct Tekenaar<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    bestanden: &'a mut Bestanden,
+struct Tekenaar<'a> {
+    vel: Vel<'a>,
     stijl: &'a Stijl,
 }
 
-impl Tekenaar<'_, '_, '_> {
-    /// Een knop of vlak op `v` met de tekst in het midden, en een rand van 3 px.
-    fn vak(&mut self, ouder: Entity, v: Vak, kleur: Color, rand: Option<Color>) -> Entity {
-        let node = Node {
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            border: UiRect::all(Val::Px(if rand.is_some() { 3.0 } else { 0.0 })),
-            ..plek(v)
-        };
-        self.vlak(ouder, node, kleur, rand)
+impl Tekenaar<'_> {
+    /// Een vlak met een rand erin, zonder ronding (`docs/vormgeving.md`).
+    fn vlak(&mut self, v: Vak, kleur: Ink, rand: Option<(f32, Ink)>) {
+        let rect = vak(v.x, v.y, v.b, v.h);
+        let border = rand.map(|(wide, ink)| Border { wide, ink });
+        self.vel.streken.push(Stroke::Card { rect, radii: [0.0; 4], fill: Fill::Ink(kleur), border });
     }
 
-    /// Een vlak met deze opbouw, kleur en eventueel een rand.
-    fn vlak(&mut self, ouder: Entity, node: Node, kleur: Color, rand: Option<Color>) -> Entity {
-        let mut e = self.commands.spawn((ChildOf(ouder), node, BackgroundColor(kleur)));
-        if let Some(r) = rand {
-            e.insert(BorderColor::all(r));
-        }
-        e.id()
-    }
-
-    fn tekst(&mut self, ouder: Entity, letter: &str, grootte: f32, kleur: Color, inhoud: String) -> Entity {
-        let e = tekst(self.commands, self.bestanden, ouder, letter, grootte, kleur);
-        self.commands.entity(e).insert(Text::new(inhoud));
-        e
-    }
-
-    fn kleur(&self, k: Kleur, dekking: f32) -> Color {
-        srgb(k).with_alpha(dekking)
+    fn tekst(&mut self, v: Vak, letter: &str, grootte: f32, kleur: Ink, inhoud: &str, uitlijning: Uitlijning) {
+        let l = self.vel.letter(letter, grootte, kleur);
+        self.vel.schrijf_in(vak(v.x, v.y, v.b, v.h), inhoud, l, uitlijning);
     }
 
     /// De `NL`-knop (alleen ingezoomd) en de vier hoekknoppen.
-    fn kaartknoppen(&mut self, laag: Entity, b: &Wandbeeld) {
-        let dekking = if b.vergrendeld { KNOP_VERGRENDELD } else { KNOP_DEKKING };
-        let vlak = self.kleur(self.stijl.kleuren.vlak, dekking);
-        let tekst_dekking = if b.vergrendeld { TEKST_VERGRENDELD } else { 1.0 };
-        let hoofd = self.kleur(self.stijl.kleuren.hoofd, tekst_dekking);
-        let accent = self.kleur(self.stijl.kleuren.accent, tekst_dekking);
-        let (kop, tekst) = (self.stijl.lettertypes.kop.clone(), self.stijl.lettertypes.tekst.clone());
+    fn kaartknoppen(&mut self, b: &Wandbeeld) {
+        let (k, l) = (&self.stijl.kleuren, &self.stijl.lettertypes);
+        let vlak = inkt(k.vlak, if b.vergrendeld { KNOP_VERGRENDELD } else { KNOP_DEKKING });
+        let dekking = if b.vergrendeld { TEKST_VERGRENDELD } else { 1.0 };
+        let (hoofd, accent) = (inkt(k.hoofd, dekking), inkt(k.accent, dekking));
         if b.ingezoomd {
-            let k = self.vak(laag, NL_KNOP, vlak, None);
-            self.tekst(k, &kop, 34.0, hoofd, "NL".into());
+            self.vlak(NL_KNOP, vlak, None);
+            self.tekst(NL_KNOP, &l.kop, 34.0, hoofd, "NL", Uitlijning::Midden);
         }
         for (i, modus) in Kaartmodus::ALLE.into_iter().enumerate() {
-            let actief = modus == b.modus;
-            let k = self.vak(laag, modusknop(i), vlak, actief.then_some(accent));
-            self.tekst(k, &tekst, 24.0, if actief { accent } else { hoofd }, MODUS_NAMEN[i].into());
+            let (v, actief) = (modusknop(i), modus == b.modus);
+            self.vlak(v, vlak, actief.then_some((3.0, accent)));
+            self.tekst(v, &l.tekst, 24.0, if actief { accent } else { hoofd }, MODUS_NAMEN[i], Uitlijning::Midden);
         }
     }
 
     /// Grote partijtegels, de tellers van beide Kamers en Herstel Kabinet over een donkere Kaart.
-    fn meerderheid(&mut self, laag: Entity, b: &Wandbeeld) {
-        let Some(m) = &b.meerderheid else { return };
-        let stijl: &Stijl = self.stijl;
-        let k = &stijl.kleuren;
-        let paneel = self.vak(laag, Vak::nieuw(0.0, 0.0, BREEDTE as f32, HOOGTE as f32), self.kleur(k.achtergrond, PANEEL_DEKKING), None);
-        self.teller(paneel, TELLER_EK, &m.ek);
+    fn meerderheid(&mut self, m: &Wandmeerderheid, vergrendeld: bool) {
+        let (k, l) = (&self.stijl.kleuren, &self.stijl.lettertypes);
+        self.vlak(Vak::nieuw(0.0, 0.0, BREEDTE, HOOGTE), inkt(k.achtergrond, PANEEL_DEKKING), None);
+        self.teller(TELLER_EK, &m.ek);
         if let Some(tk) = &m.tk {
-            self.teller(paneel, TELLER_TK, tk);
+            self.teller(TELLER_TK, tk);
         }
-        let (kop, letters) = (self.stijl.lettertypes.kop.clone(), self.stijl.lettertypes.tekst.clone());
         for (i, t) in m.tegels.iter().take(MAX_TEGELS).enumerate() {
-            let vlak = self.kleur(k.vlak, naar(t.gekozen, TEGEL_DEKKING));
-            let rand = t.gekozen.then(|| srgb(k.accent));
-            let node = Node {
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                padding: UiRect::left(Val::Px(36.0)),
-                border: UiRect::all(Val::Px(if t.gekozen { 4.0 } else { 0.0 })),
-                ..plek(tegel(i))
-            };
-            let e = self.vlak(paneel, node, vlak, rand);
+            let v = tegel(i);
+            let rand = if t.gekozen { TEGEL_RAND } else { 0.0 };
+            self.vlak(v, inkt(k.vlak, naar(t.gekozen, TEGEL_DEKKING)), t.gekozen.then_some((rand, inkt(k.accent, 1.0))));
             // zonder partijkleur in de partijlijst: Hoofd uit de Stijl
-            let partijkleur = t.kleur.parse::<Kleur>().map_or_else(|_| srgb(k.hoofd), srgb);
-            self.commands.spawn((
-                ChildOf(e),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    width: Val::Px(16.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
-                BackgroundColor(partijkleur.with_alpha(naar(t.gekozen, STREEP_DEKKING))),
-            ));
-            let tekstkleur = srgb(k.hoofd).with_alpha(naar(t.gekozen, NAAM_DEKKING));
-            self.tekst(e, &kop, 46.0, tekstkleur, t.kort.clone());
+            let partijkleur = t.kleur.parse::<Kleur>().unwrap_or(k.hoofd);
+            let streep = Vak::nieuw(v.x + rand, v.y + rand, TEGEL_STREEP, v.h - 2.0 * rand);
+            self.vlak(streep, inkt(partijkleur, naar(t.gekozen, STREEP_DEKKING)), None);
+
             let zetels = match m.tk {
                 Some(_) => format!("EK {}  ·  TK {}", t.ek, t.tk),
                 None => format!("EK {}", t.ek),
             };
-            self.tekst(e, &letters, 26.0, srgb(k.tekst).with_alpha(naar(t.gekozen, ZETELS_DEKKING)), zetels);
+            let links = v.x + rand + TEGEL_TEKST;
+            let ruimte = v.x + v.b - rand - 8.0 - links;
+            let naam = self.vel.letter(&l.kop, 46.0, inkt(k.hoofd, naar(t.gekozen, NAAM_DEKKING)));
+            let getal = self.vel.letter(&l.tekst, 26.0, inkt(k.tekst, naar(t.gekozen, ZETELS_DEKKING)));
+            let boven = v.y + (v.h - naam.regel() - getal.regel()) / 2.0;
+            // een lange naam past zich aan de tegel aan
+            let past = self.vel.passend(&t.kort, naam, ruimte);
+            self.vel.schrijf_in(vak(links, boven, ruimte, naam.regel()), &t.kort, past, Uitlijning::Links);
+            self.vel.schrijf_in(vak(links, boven + naam.regel(), ruimte, getal.regel()), &zetels, getal, Uitlijning::Links);
         }
-        let dekking = if b.vergrendeld { KNOP_VERGRENDELD } else { HERSTEL_DEKKING };
-        let herstel = self.vak(paneel, HERSTEL_KNOP, self.kleur(k.vlak, dekking), Some(srgb(k.hoofd).with_alpha(HERSTEL_RAND)));
-        let tekst_dekking = if b.vergrendeld { TEKST_VERGRENDELD } else { 1.0 };
-        self.tekst(herstel, &letters, 32.0, srgb(k.hoofd).with_alpha(tekst_dekking), "Herstel Kabinet".into());
+        let dekking = if vergrendeld { KNOP_VERGRENDELD } else { HERSTEL_DEKKING };
+        self.vlak(HERSTEL_KNOP, inkt(k.vlak, dekking), Some((3.0, inkt(k.hoofd, HERSTEL_RAND))));
+        let tekst = inkt(k.hoofd, if vergrendeld { TEKST_VERGRENDELD } else { 1.0 });
+        self.tekst(HERSTEL_KNOP, &l.tekst, 32.0, tekst, "Herstel Kabinet", Uitlijning::Midden);
     }
 
     /// Een teller: de naam van de Kamer, het aantal Zetels groot tegen de drempel, en een balk met
     /// de meerderheidslijn.
-    fn teller(&mut self, ouder: Entity, v: Vak, teller: &Kamerteller) {
+    fn teller(&mut self, v: Vak, teller: &Kamerteller) {
         let Kamerteller { zetels, drempel, totaal, .. } = *teller;
-        let stijl: &Stijl = self.stijl;
-        let k = &stijl.kleuren;
-        let (kop, letters, cijfers) =
-            (self.stijl.lettertypes.kop.clone(), self.stijl.lettertypes.tekst.clone(), self.stijl.lettertypes.cijfers.clone());
-        let node = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, row_gap: Val::Px(6.0), ..plek(v) };
-        let blok = self.vlak(ouder, node, Color::NONE, None);
-        self.tekst(blok, &letters, 30.0, srgb(k.tekst), teller.naam.clone());
-        let rij = self.commands.spawn((ChildOf(blok), Node { align_items: AlignItems::Baseline, column_gap: Val::Px(16.0), ..default() })).id();
+        let (k, l) = (&self.stijl.kleuren, &self.stijl.lettertypes);
         let meerderheid = zetels >= drempel;
-        self.tekst(rij, &cijfers, 112.0, srgb(if meerderheid { k.accent } else { k.hoofd }), zetels.to_string());
-        self.tekst(rij, &kop, 40.0, srgb(k.tekst), format!("/ {drempel}"));
+        let of = |anders: Kleur| inkt(if meerderheid { k.accent } else { anders }, 1.0);
+        let naam = self.vel.letter(&l.tekst, 30.0, inkt(k.tekst, 1.0));
+        self.vel.schrijf(v.x, v.y, &teller.naam, naam);
+
+        let rij = v.y + naam.regel() + TELLER_GAT;
         let regel = if meerderheid { "meerderheid".to_string() } else { format!("{} tekort", drempel - zetels) };
-        self.tekst(rij, &letters, 30.0, srgb(if meerderheid { k.accent } else { k.tekst }), regel);
-        let balk = self
-            .commands
-            .spawn((
-                ChildOf(blok),
-                Node { width: Val::Px(v.b), height: Val::Px(14.0), ..default() },
-                BackgroundColor(srgb(k.vlak)),
-            ))
-            .id();
-        let deel = |n: u32| (n as f32 / totaal.max(1) as f32).min(1.0) * 100.0;
-        self.commands.spawn((
-            ChildOf(balk),
-            Node { width: Val::Percent(deel(zetels)), height: Val::Percent(100.0), ..default() },
-            BackgroundColor(srgb(if meerderheid { k.accent } else { k.hoofd })),
-        ));
-        self.commands.spawn((
-            ChildOf(balk),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Percent(deel(drempel)),
-                top: Val::Px(-8.0),
-                width: Val::Px(3.0),
-                height: Val::Px(30.0),
-                ..default()
-            },
-            BackgroundColor(srgb(k.hoofd)),
-        ));
+        let (aantal, uit) = (zetels.to_string(), format!("/ {drempel}"));
+        let groot = self.vel.letter(&l.cijfers, 112.0, of(k.hoofd));
+        let stukken = [
+            (aantal.as_str(), groot),
+            (uit.as_str(), self.vel.letter(&l.kop, 40.0, inkt(k.tekst, 1.0))),
+            (regel.as_str(), self.vel.letter(&l.tekst, 30.0, of(k.tekst))),
+        ];
+        self.vel.schrijf_rij(v.x, rij, &stukken, 16.0);
+
+        let balk = Vak::nieuw(v.x, rij + groot.regel() + TELLER_GAT, v.b, 14.0);
+        let deel = |n: u32| (n as f32 / totaal.max(1) as f32).min(1.0) * v.b;
+        self.vlak(balk, inkt(k.vlak, 1.0), None);
+        if zetels > 0 {
+            self.vlak(Vak { b: deel(zetels), ..balk }, of(k.hoofd), None);
+        }
+        self.vlak(Vak::nieuw(v.x + deel(drempel), balk.y - 8.0, 3.0, 30.0), inkt(k.hoofd, 1.0), None);
     }
 }
 
@@ -526,8 +443,11 @@ mod tests {
         let mut s = Stand::default();
         let h = Herkomst { door: "Proef", volgnummer: 1, tijd_ms: 0 };
         s.voer_uit(&Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }, &h).unwrap();
-        s.voer_uit(&Opdracht::LeesInvoer { bestand: "p.json".into(), ontvangen: "nu".into(), invoer: Invoer::uit_json(CIJFERS) }, &h)
-            .unwrap();
+        s.voer_uit(
+            &Opdracht::LeesInvoer { bestand: "p.json".into(), ontvangen: "nu".into(), invoer: Invoer::uit_json(CIJFERS) },
+            &h,
+        )
+        .unwrap();
         s
     }
 
@@ -544,7 +464,7 @@ mod tests {
         let p = kaart::indeling().provincies.iter().find(|p| p.code == o).unwrap();
         let [x, z] = kaart::naar_kaart(p.labelpunt);
         let [nx, ny] = camera.in_beeld([x, hoogte, z]).unwrap();
-        [(nx + 1.0) / 2.0 * BREEDTE as f32, (1.0 - ny) / 2.0 * HOOGTE as f32]
+        [(nx + 1.0) / 2.0 * BREEDTE, (1.0 - ny) / 2.0 * HOOGTE]
     }
 
     #[test]
@@ -575,13 +495,18 @@ mod tests {
         assert_eq!(tik(&s, Some(&ingezoomd), NL_KNOP.midden()), Some(Opdracht::TikVideowandProvincie { provincie: None }));
         let naast = (0..40)
             .map(|i| [100.0 + i as f32 * 40.0, 150.0])
-            .find(|p| kaarttreffer(&ingezoomd, *p, Some(Onderdeel::PV26)).is_none() && !modusknop(0).bevat(*p) && !NL_KNOP.bevat(*p))
+            .find(|p| {
+                kaarttreffer(&ingezoomd, *p, Some(Onderdeel::PV26)).is_none() && !modusknop(0).bevat(*p) && !NL_KNOP.bevat(*p)
+            })
             .expect("een punt naast de Kaart");
         assert_eq!(tik(&s, Some(&ingezoomd), naast), Some(Opdracht::TikVideowandProvincie { provincie: None }));
         // een buur-Provincie (Gelderland) in beeld: daarheen
         let buur = labelpunt(&ingezoomd, Onderdeel::PV25, DIKTE);
-        if (0.0..BREEDTE as f32).contains(&buur[0]) && (0.0..ZETELBALK_BOVEN).contains(&buur[1]) {
-            assert_eq!(tik(&s, Some(&ingezoomd), buur), Some(Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV25) }));
+        if (0.0..BREEDTE).contains(&buur[0]) && (0.0..ZETELBALK_BOVEN).contains(&buur[1]) {
+            assert_eq!(
+                tik(&s, Some(&ingezoomd), buur),
+                Some(Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV25) })
+            );
         }
         // op de zetelbalk onderin gebeurt niets
         assert_eq!(tik(&s, Some(&ingezoomd), [960.0, 900.0]), None);
@@ -619,7 +544,7 @@ mod tests {
         let mut vakken = vec![NL_KNOP, HERSTEL_KNOP, TELLER_EK, TELLER_TK];
         vakken.extend((0..4).map(modusknop));
         for v in vakken.iter().chain((0..MAX_TEGELS).map(tegel).collect::<Vec<_>>().iter()) {
-            assert!(v.x >= 0.0 && v.y >= 0.0 && v.x + v.b <= BREEDTE as f32 && v.y + v.h <= HOOGTE as f32, "{v:?}");
+            assert!(v.x >= 0.0 && v.y >= 0.0 && v.x + v.b <= BREEDTE && v.y + v.h <= HOOGTE, "{v:?}");
         }
         let laatste = tegel(MAX_TEGELS - 1);
         assert!(laatste.y + laatste.h < HERSTEL_KNOP.y && TELLER_EK.y + TELLER_EK.h < tegel(0).y);
@@ -627,34 +552,21 @@ mod tests {
         assert!([NL_KNOP, modusknop(0)].iter().all(|v| v.b >= 64.0 && v.h >= 64.0));
     }
 
-    /// Een Renderer-app zonder GPU met alleen de aanraking: een gesimuleerde tik wordt een Opdracht.
     #[test]
-    fn een_gesimuleerde_tik_wordt_een_opdracht_voor_de_server() {
-        let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .add_message::<TouchInput>()
-            .init_resource::<Standen>()
-            .init_resource::<Cameraplekken>()
-            .init_resource::<Wanduitgang>()
-            .add_systems(Update, lees_aanraking);
-        let stand = ps();
+    fn een_tik_telt_bij_het_loslaten_en_een_veeg_niet() {
+        let s = ps();
         let nl = standpunt(kaart::NEDERLAND);
-        let utrecht = labelpunt(&nl, Onderdeel::PV26, DIKTE);
-        app.world_mut().resource_mut::<Standen>().huidig = Some(gedeeld::GenummerdeStand { volgnummer: 2, stand });
-        app.world_mut().resource_mut::<Cameraplekken>().videowand =
-            Some(Camerapunt { stand: nl, snede: 0, wereld: Wereld::Kaart, provincie: None, feed: None });
-        let venster = app.world_mut().spawn_empty().id();
-        let vinger = |phase, x: f32, y: f32| TouchInput { phase, position: Vec2::new(x, y), window: venster, force: None, id: 7 };
-        app.world_mut().write_message(vinger(TouchPhase::Started, utrecht[0], utrecht[1]));
-        app.world_mut().write_message(vinger(TouchPhase::Ended, utrecht[0] + 3.0, utrecht[1] - 2.0));
-        app.update();
-        // een veeg is geen tik
-        app.world_mut().write_message(vinger(TouchPhase::Started, 900.0, 500.0));
-        app.world_mut().write_message(vinger(TouchPhase::Ended, 1300.0, 500.0));
-        app.update();
-        assert_eq!(
-            app.world().resource::<Wanduitgang>().verstuurd,
-            [Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV26) }]
-        );
+        let [x, y] = labelpunt(&nl, Onderdeel::PV26, DIKTE);
+        let mut v = Vingers::default();
+        // een scherm van 3840 pixels breed
+        assert_eq!(v.raak(7, Raak::Begin, [2.0 * x, 2.0 * y], 3840.0), None);
+        assert_eq!(v.raak(7, Raak::Beweegt, [2.0 * x + 5.0, 2.0 * y], 3840.0), None);
+        let punt = v.raak(7, Raak::Eind, [2.0 * x + 6.0, 2.0 * y - 4.0], 3840.0).expect("een tik");
+        assert_eq!(tik(&s, Some(&nl), punt), Some(Opdracht::TikVideowandProvincie { provincie: Some(Onderdeel::PV26) }));
+        v.raak(7, Raak::Begin, [900.0, 500.0], BREEDTE);
+        assert_eq!(v.raak(7, Raak::Eind, [1300.0, 500.0], BREEDTE), None, "een veeg");
+        v.raak(7, Raak::Begin, [900.0, 500.0], BREEDTE);
+        v.raak(7, Raak::Afgebroken, [900.0, 500.0], BREEDTE);
+        assert_eq!(v.raak(7, Raak::Eind, [900.0, 500.0], BREEDTE), None, "losgelaten zonder begin");
     }
 }

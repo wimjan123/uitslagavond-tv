@@ -35,6 +35,7 @@ const OPDRACHT_GELDIG: Duration = Duration::from_secs(2);
 
 /// Wat de volger meldt.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)] // gaat één voor één door een kanaal
 pub enum Gebeurtenis {
     /// De server nam de Renderer aan; de hele Stand volgt meteen.
     Verbonden,

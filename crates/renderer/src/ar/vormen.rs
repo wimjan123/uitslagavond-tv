@@ -1,13 +1,15 @@
 //! De blokken op het glazen paneel bij beelden zonder land: de kleine Eerste Kamer, de staven en de balk van
-//! het Kabinet. De maten staan in pixels van het tekstbeeld ([`super::PANEEL_PX`] breed), zodat de tekst
-//! van [`super::bouw_tekst`] er precies bij past.
+//! het Kabinet. De maten staan in pixels van het tekstbeeld ([`super::paneel::PANEEL_PX`] breed), zodat de tekst
+//! van [`super::paneel`] er precies bij past.
 
-use bevy::prelude::*;
 use gedeeld::Kleur;
 use gedeeld::ar::{Arbeeld, Paneelbalk, Paneeltekst, STAVEN_OP_PANEEL};
 use gedeeld::sjabloon::{GRIJS, Stijl};
+use glam::{Affine3A, Quat, Vec2, Vec3};
 
-use super::{PANEEL_PX, VERHOUDING};
+use super::paneel::PANEEL_PX;
+use super::ruimte::Houding;
+use super::vlucht::VERHOUDING;
 
 /// De staven: links en onder in het tekstbeeld, hoe breed een vak is en hoe hoog de hoogste staaf.
 pub const STAAF_LINKS: f32 = 40.0;
@@ -49,7 +51,7 @@ pub struct Vorm {
 
 impl Vorm {
     /// Waar hij staat als hij voor `deel` (0 tot 1) gegroeid is.
-    pub fn plek(&self, deel: f32) -> Transform {
+    pub fn plek(&self, deel: f32) -> Houding {
         let d = deel.max(0.001);
         let groei = match self.groeit {
             Groeit::Omhoog => Vec3::new(1.0, d, 1.0),
@@ -57,14 +59,14 @@ impl Vorm {
             Groeit::NaarVoren => Vec3::new(1.0, 1.0, d),
             Groeit::Heel => Vec3::splat(d),
         };
-        Transform::from_translation(self.hoek).with_scale(self.maat * groei)
+        Houding::op(self.hoek).groot(self.maat * groei)
     }
 }
 
 /// De blokken en het vlak waar ze op staan, in de ruimte van het paneel.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Vormen {
-    pub vlak: Transform,
+    pub vlak: Affine3A,
     pub lijst: Vec<Vorm>,
 }
 
@@ -102,7 +104,7 @@ fn staven(tekst: &Paneeltekst, b: f32) -> Vormen {
         let (hoek, maat) = op_glas([x, STAAF_VOET - hoog, STAAF_BREED, hoog], b);
         Vorm { hoek, maat: maat.extend(b * 0.07), kleur: partijkleur(&r.partij), na: i as f32 * 0.09, groeit: Groeit::Omhoog }
     });
-    Vormen { vlak: Transform::IDENTITY, lijst: lijst.collect() }
+    Vormen { vlak: Affine3A::IDENTITY, lijst: lijst.collect() }
 }
 
 fn balk(tekst: &Paneeltekst, k: Paneelbalk, stijl: &Stijl, b: f32) -> Vormen {
@@ -121,15 +123,15 @@ fn balk(tekst: &Paneeltekst, k: Paneelbalk, stijl: &Stijl, b: f32) -> Vormen {
     }
     // de streep bij de Meerderheid steekt boven en onder uit
     lijst.push(deel(BALK_LINKS + f32::from(k.drempel) * px - 3.0, 6.0, 22.0, 0.075, stijl.kleuren.accent, 0.0));
-    Vormen { vlak: Transform::IDENTITY, lijst }
+    Vormen { vlak: Affine3A::IDENTITY, lijst }
 }
 
 impl Vormen {
     /// Schuin tegen het glas, met de onderkant op de tafel.
     fn op_het_glas(self, b: f32) -> Self {
         let diep = self.lijst.first().map_or(0.0, |v| v.maat.y);
-        let vlak = Transform::from_xyz(0.0, 0.012, ZAAL_VOOR * b).with_rotation(Quat::from_rotation_x((ZAAL_KANTEL - 90.0).to_radians()));
-        Self { vlak: vlak * Transform::from_xyz(0.0, diep / 2.0, 0.0), ..self }
+        let vlak = Houding::op([0.0, 0.012, ZAAL_VOOR * b]).gedraaid(Quat::from_rotation_x((ZAAL_KANTEL - 90.0).to_radians()));
+        Self { vlak: vlak.vorm() * Affine3A::from_translation(Vec3::Y * (diep / 2.0)), ..self }
     }
 }
 
@@ -177,7 +179,7 @@ fn zaal(stoelen: &[([f32; 2], Kleur)], stijl: &Stijl, vak: Vec2, dik: f32) -> Vo
             groeit: Groeit::NaarVoren,
         }
     }));
-    Vormen { vlak: Transform::IDENTITY, lijst }
+    Vormen { vlak: Affine3A::IDENTITY, lijst }
 }
 
 #[cfg(test)]
@@ -185,10 +187,13 @@ mod tests {
     use super::*;
 
     fn hoeken(v: &Vormen) -> Vec<Vec3> {
-        v.lijst.iter().flat_map(|f| {
-            let t = v.vlak * f.plek(1.0);
-            [Vec3::ZERO, Vec3::ONE, Vec3::X, Vec3::Y, Vec3::Z].map(|p| t.transform_point(p))
-        }).collect()
+        v.lijst
+            .iter()
+            .flat_map(|f| {
+                let t = v.vlak * f.plek(1.0).vorm();
+                [Vec3::ZERO, Vec3::ONE, Vec3::X, Vec3::Y, Vec3::Z].map(|p| t.transform_point3(p))
+            })
+            .collect()
     }
 
     #[test]
@@ -214,11 +219,16 @@ mod tests {
 
     #[test]
     fn de_balk_van_het_kabinet_haalt_de_streep_pas_bij_een_meerderheid() {
-        let partij = |sleutel: &str| gedeeld::cijfers::Partij { sleutel: sleutel.into(), kleur: "#ff0000".into(), ..Default::default() };
+        let partij =
+            |sleutel: &str| gedeeld::cijfers::Partij { sleutel: sleutel.into(), kleur: "#ff0000".into(), ..Default::default() };
         let regel = |getal: u16| gedeeld::ar::Paneelregel { partij: partij("p"), getal, tekst: getal.to_string() };
         for (a, b) in [(20, 17), (20, 18)] {
             let zetels = a + b;
-            let tekst = Paneeltekst { regels: vec![regel(a), regel(b)], balk: Some(Paneelbalk { zetels, drempel: 38, alle: 75 }), ..Default::default() };
+            let tekst = Paneeltekst {
+                regels: vec![regel(a), regel(b)],
+                balk: Some(Paneelbalk { zetels, drempel: 38, alle: 75 }),
+                ..Default::default()
+            };
             let v = vormen(&Arbeeld::Kabinet, &tekst, &[], &Stijl::default(), 0.8);
             let laatste = v.lijst[v.lijst.len() - 2];
             let streep = v.lijst.last().unwrap();

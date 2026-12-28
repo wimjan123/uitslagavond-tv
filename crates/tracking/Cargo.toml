@@ -6,7 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# dezelfde versie als in Bevy
 glam = "0.33"
 
 [dev-dependencies]

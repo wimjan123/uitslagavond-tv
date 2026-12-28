@@ -7,20 +7,20 @@
 //! De maten staan in `podium.json` in het Studiopakket. De Renderer leest dat bestand opnieuw zodra het
 //! verandert, dus je kunt het verschuiven terwijl het in beeld staat.
 
-use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::prelude::*;
 use gedeeld::Kleur;
 use gedeeld::kaart::{DIKTE, indeling, naar_kaart};
 use gedeeld::onderdeel::Onderdeel;
 use gedeeld::podiumbeeld::{Bord, GELIJK, Kaarttekst, Land, Podiumbeeld, STIL, Staaf, WACHT};
 use gedeeld::sjabloon::GRIJS;
+use glam::{Quat, Vec2, Vec3};
 use serde::Deserialize;
 
+use super::net::{self, Net};
+use super::ruimte::Houding;
+use super::vlucht::rechtop;
 use super::vormen::Groeit;
 
 /// Maten in meter, hoeken in graden. Het glas staat recht voor de tafel, om haar midden.
@@ -86,7 +86,7 @@ pub struct Bestand {
 
 impl Bestand {
     pub fn open(map: &Path) -> Self {
-        let mut b = Self { pad: map.join("podium.json"), versie: 1, ..default() };
+        let mut b = Self { pad: map.join("podium.json"), versie: 1, ..Self::default() };
         b.ververs(1.0);
         b
     }
@@ -114,7 +114,7 @@ impl Bestand {
                 self.versie += 1;
             }
             Ok(_) => {}
-            Err(e) => error!("{}: {e}", self.pad.display()),
+            Err(e) => eprintln!("{}: {e}", self.pad.display()),
         }
     }
 }
@@ -169,7 +169,15 @@ pub fn staafplekken(staven: &[Staaf], met_rest: bool) -> Vec<Staafplek> {
     staven
         .iter()
         .enumerate()
-        .map(|(i, s)| Staafplek { x: links + vak * i as f32, vak, breed: (vak * 0.70).min(170.0), voet, hoog: f32::from(s.zetels) * per_zetel, logo: [y, r], maat })
+        .map(|(i, s)| Staafplek {
+            x: links + vak * i as f32,
+            vak,
+            breed: (vak * 0.70).min(170.0),
+            voet,
+            hoog: f32::from(s.zetels) * per_zetel,
+            logo: [y, r],
+            maat,
+        })
         .collect()
 }
 /// Welk deel van het glas de staven krijgen als er nog kleinere Partijen naast staan.
@@ -251,24 +259,15 @@ pub fn punt_op_kaart(o: Onderdeel, vak: [f32; 4]) -> Vec2 {
 /// De kaart op het glas. Provincies die meedoen, komen naar voren uit de rest van het land.
 fn kaart(uit: &mut Vec<Stuk>, land: &Land, [x, y, b, h]: [f32; 4]) {
     let (midden, schaal) = passend([x, y, b / PPM, h / PPM]);
-    let r = Quat::from_rotation_x(FRAC_PI_2);
+    let r = rechtop();
     let hier = meter(x, y).extend(0.003) - r * (midden * schaal);
     for (i, (o, kleur)) in land.iter().enumerate() {
         let mee = *kleur != STIL && *kleur != WACHT;
         let dik = if mee { TEGELDIEP } else { 0.006 };
-        let plek = Transform { translation: hier, rotation: r, scale: Vec3::new(schaal, dik / DIKTE, schaal) };
+        let plek = Houding { plek: hier, draai: r, maat: Vec3::new(schaal, dik / DIKTE, schaal) };
         let na = if mee { 0.35 + i as f32 * 0.04 } else { 0.1 };
-        for (deel, kleur) in [(Landdeel::Vlak, *kleur), (Landdeel::Zij, *kleur), (Landdeel::Rand, WIT)] {
-            uit.push(Stuk { soort: Soort::Land(*o, deel), plek, kleur, na, groeit: Groeit::Omhoog });
-        }
+        uit.push(Stuk { soort: Soort::Land(*o), plek, kleur: *kleur, na, groeit: Groeit::Omhoog });
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Landdeel {
-    Vlak,
-    Zij,
-    Rand,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -277,8 +276,8 @@ pub enum Soort {
     Blok,
     /// Een stuk van een halve cirkel met straal 1: van en tot welke Zetel, en van hoeveel.
     Wig(u16, u16, u16),
-    /// De vorm van een Provincie, uit de Kaart.
-    Land(Onderdeel, Landdeel),
+    /// Een Provincie van de Kaart, met een witte rand.
+    Land(Onderdeel),
     /// Een streepje op de vloer: donkere zijkanten en een lichte bovenkant.
     Streepje,
     /// Het licht van een streepje op de vloer.
@@ -289,7 +288,7 @@ pub enum Soort {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stuk {
     pub soort: Soort,
-    pub plek: Transform,
+    pub plek: Houding,
     pub kleur: Kleur,
     pub na: f32,
     pub groeit: Groeit,
@@ -297,7 +296,7 @@ pub struct Stuk {
 
 impl Stuk {
     /// Waar hij staat als hij voor `deel` (0 tot 1) gegroeid is.
-    pub fn op(&self, plek: Transform, deel: f32) -> Transform {
+    pub fn op(&self, plek: Houding, deel: f32) -> Houding {
         let d = deel.max(0.001);
         let groei = match self.groeit {
             Groeit::Omhoog => Vec3::new(1.0, d, 1.0),
@@ -305,7 +304,7 @@ impl Stuk {
             Groeit::NaarVoren => Vec3::new(1.0, 1.0, d),
             Groeit::Heel => Vec3::splat(d),
         };
-        plek.with_scale(plek.scale * groei)
+        plek.groot(plek.maat * groei)
     }
 }
 
@@ -331,13 +330,13 @@ const UIT: Kleur = Kleur { r: 0x2b, g: 0x36, b: 0x66 };
 
 impl Glas {
     /// Van het ontwerp naar de studio: 0 is het midden van de voet van het glas.
-    pub fn plek(&self, vloer: f32) -> Transform {
-        Transform::from_xyz(self.x, vloer, self.z).with_scale(Vec3::new(self.breedte / BREED, self.hoogte / HOOG, self.breedte / BREED))
+    pub fn plek(&self, vloer: f32) -> Houding {
+        Houding::op([self.x, vloer, self.z]).groot(Vec3::new(self.breedte / BREED, self.hoogte / HOOG, self.breedte / BREED))
     }
 }
 
 fn lijn(x: [f32; 2], y: [f32; 2], z: f32, kleur: Kleur, na: f32) -> Stuk {
-    let plek = Transform::from_xyz((x[0] + x[1]) / 2.0, y[0], z).with_scale(Vec3::new(x[1] - x[0], y[1] - y[0], 0.004));
+    let plek = Houding::op([(x[0] + x[1]) / 2.0, y[0], z]).groot(Vec3::new(x[1] - x[0], y[1] - y[0], 0.004));
     Stuk { soort: Soort::Blok, plek, kleur, na, groeit: Groeit::Opzij }
 }
 
@@ -355,7 +354,7 @@ pub fn opstelling(p: &Podiumbeeld, i: &Indeling) -> (Opstelling, usize) {
     // een blok op het glas: links, boven, breed en hoog in pixels
     let blok = |[x, y, b, h]: [f32; 4], diep: f32, kleur: Kleur, na: f32, groeit: Groeit| {
         let voet = meter(x + b / 2.0, y + h).extend(0.004 + diep / 2.0);
-        Stuk { soort: Soort::Blok, plek: Transform::from_translation(voet).with_scale(Vec3::new(b / PPM, h / PPM, diep)), kleur, na, groeit }
+        Stuk { soort: Soort::Blok, plek: Houding::op(voet).groot(Vec3::new(b / PPM, h / PPM, diep)), kleur, na, groeit }
     };
     if p.bord != Bord::Leeg {
         uit.stroken.push(Strook { vak: [-b, 0.0, b, h], staaf: None });
@@ -368,11 +367,17 @@ pub fn opstelling(p: &Podiumbeeld, i: &Indeling) -> (Opstelling, usize) {
             for (n, (v, st)) in staafplekken(staven, !rest.is_empty()).into_iter().zip(staven).enumerate() {
                 let grens = meter(0.0, v.logo[0] - v.logo[1]).y;
                 if n == 0 {
-                    uit.stroken.push(Strook { vak: [-b, 0.0, if rest.is_empty() { b } else { meter(B * DEEL_STAVEN, 0.0).x }, grens], staaf: None });
+                    uit.stroken.push(Strook {
+                        vak: [-b, 0.0, if rest.is_empty() { b } else { meter(B * DEEL_STAVEN, 0.0).x }, grens],
+                        staaf: None,
+                    });
                 }
                 let top = meter(0.0, v.voet - v.hoog).y;
                 let (links, rechts) = (meter(v.x - v.vak / 2.0, 0.0).x, meter(v.x + v.vak / 2.0, 0.0).x);
-                uit.stroken.push(Strook { vak: [links.max(-b), top.max(grens), rechts, (top + v.maat * 1.05 / PPM).min(h)], staaf: Some(s.len()) });
+                uit.stroken.push(Strook {
+                    vak: [links.max(-b), top.max(grens), rechts, (top + v.maat * 1.05 / PPM).min(h)],
+                    staaf: Some(s.len()),
+                });
                 // de staaf loopt door tot achter het logo
                 let vlak = [v.x - v.breed / 2.0, v.voet - v.hoog, v.breed, v.hoog + v.logo[1]];
                 s.push(blok(vlak, DIEP, st.partij.kleur.parse().unwrap_or(GRIJS), 0.15 + n as f32 * 0.07, Groeit::Omhoog));
@@ -385,11 +390,17 @@ pub fn opstelling(p: &Podiumbeeld, i: &Indeling) -> (Opstelling, usize) {
         Bord::Wiggen(delen) => {
             let alle = delen.iter().map(|d| d.1).sum::<u16>();
             let [x, y, r, _] = BOOG;
-            let plek = Transform::from_translation(meter(x, y).extend(0.004)).with_scale(Vec3::new(r / PPM, r / PPM, DIEP));
+            let plek = Houding::op(meter(x, y).extend(0.004)).groot(Vec3::new(r / PPM, r / PPM, DIEP));
             let mut van = 0;
             for (n, (partij, zetels)) in delen.iter().enumerate() {
                 let kleur = partij.as_ref().map_or(OVERIG, |p| p.kleur.parse().unwrap_or(GRIJS));
-                s.push(Stuk { soort: Soort::Wig(van, van + zetels, alle), plek, kleur, na: 0.1 + n as f32 * 0.09, groeit: Groeit::Heel });
+                s.push(Stuk {
+                    soort: Soort::Wig(van, van + zetels, alle),
+                    plek,
+                    kleur,
+                    na: 0.1 + n as f32 * 0.09,
+                    groeit: Groeit::Heel,
+                });
                 van += zetels;
             }
         }
@@ -398,7 +409,13 @@ pub fn opstelling(p: &Podiumbeeld, i: &Indeling) -> (Opstelling, usize) {
             let mut van = 0;
             for (n, r) in partijen.iter().enumerate() {
                 let (x0, x1) = (op_balk(van, *zetels, *drempel), op_balk(van + r.getal, *zetels, *drempel));
-                s.push(blok([x0 + 3.0, y, (x1 - x0 - 6.0).max(2.0), hoog], DIEP, r.partij.kleur.parse().unwrap_or(GRIJS), 0.15 + n as f32 * 0.2, Groeit::Opzij));
+                s.push(blok(
+                    [x0 + 3.0, y, (x1 - x0 - 6.0).max(2.0), hoog],
+                    DIEP,
+                    r.partij.kleur.parse().unwrap_or(GRIJS),
+                    0.15 + n as f32 * 0.2,
+                    Groeit::Opzij,
+                ));
                 van += r.getal;
             }
             let x = op_balk(*drempel, *zetels, *drempel);
@@ -426,10 +443,10 @@ pub const OVERIG: Kleur = Kleur { r: 0x6f, g: 0x70, b: 0x8c };
 
 impl Ring {
     /// De plek en de draai van een streepje op `deel` (0 tot 1) van de boog, met het midden `r` van het podium.
-    fn plek(&self, deel: f32, r: f32) -> Transform {
+    fn plek(&self, deel: f32, r: f32) -> Houding {
         let hoek = (deel - 0.5) * self.boog.to_radians();
         // het streepje loopt langs z, van het podium af
-        Transform::from_xyz(hoek.sin() * r, 0.0, hoek.cos() * r).with_rotation(Quat::from_rotation_y(hoek))
+        Houding::op([hoek.sin() * r, 0.0, hoek.cos() * r]).gedraaid(Quat::from_rotation_y(hoek))
     }
 
     fn leg(&self, p: &Podiumbeeld, uit: &mut Vec<Stuk>) {
@@ -451,14 +468,14 @@ impl Ring {
                 let na = 0.2 + 1.1 * deel;
                 uit.push(Stuk {
                     soort: Soort::Streepje,
-                    plek: plek.with_scale(Vec3::new(breed, self.hoogte, self.lengte)),
+                    plek: plek.groot(Vec3::new(breed, self.hoogte, self.lengte)),
                     kleur: kleur.unwrap_or(UIT),
                     na,
                     groeit: Groeit::Omhoog,
                 });
                 if let Some(kleur) = kleur {
-                    let mut licht = plek.with_scale(Vec3::new(breed * 5.0, 1.0, self.lengte * 2.2));
-                    licht.translation.y = 0.004;
+                    let mut licht = plek.groot(Vec3::new(breed * 5.0, 1.0, self.lengte * 2.2));
+                    licht.plek.y = 0.004;
                     uit.push(Stuk { soort: Soort::Gloed, plek: licht, kleur: *kleur, na, groeit: Groeit::Heel });
                 }
             }
@@ -469,88 +486,15 @@ impl Ring {
 /// Het Accent van het programma, voor de grens van de Meerderheid.
 const GRENS: Kleur = Kleur { r: 0xee, g: 0x80, b: 0x0c };
 
-/// Een vlak met een stuk van een beeld erop, vanaf linksonder tegen de klok in. `uv` is links, boven, rechts, onder.
-pub fn vlak([x0, y0, x1, y1]: [f32; 4], [links, boven, rechts, onder]: [f32; 4]) -> Mesh {
-    let mut m = Vormer::default();
-    m.vlak([[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 0.0], [x0, y1, 0.0]], [1.0; 4]);
-    m.mesh().with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[links, onder], [rechts, onder], [rechts, boven], [links, boven]])
-}
-
-/// Een kubus van 0 tot 1 met vaste schaduw, zodat een blok zonder lampen toch diepte heeft.
-pub fn kubus() -> Mesh {
-    doos([0.0, 0.0], [0.94, 1.0], 0.8, 0.52, 0.35)
-}
-
-/// De vorm van elk soort stuk, met zijn eigen licht: 1 is de volle kleur. Die van het land komen van de Kaart.
-pub fn vorm(soort: Soort) -> Mesh {
+/// De vorm van elk soort stuk, behalve het land: dat komt van de Kaart, en het licht op de vloer is een zachte vlek.
+pub fn vorm(soort: Soort) -> Option<Net> {
     match soort {
-        Soort::Blok => doos([-0.5, -0.5], [0.90, 1.04], 0.82, 0.5, 0.35),
-        Soort::Streepje => doos([-0.5, -0.5], [0.01, 0.05], 1.0, 0.03, 0.01),
-        Soort::Wig(van, tot, alle) => wig(f32::from(van) / f32::from(alle.max(1)), f32::from(tot) / f32::from(alle.max(1))),
-        Soort::Gloed | Soort::Land(..) => Plane3d::default().mesh().size(1.0, 1.0).build(),
-    }
-}
-
-/// Een blok van 1 bij 1 bij 1 vanaf deze x en z, op zijn voet. `voor` is het licht onder en boven op de voorkant.
-fn doos([x, z]: [f32; 2], voor: [f32; 2], boven: f32, zij: f32, onder: f32) -> Mesh {
-    let (a, b, c, d) = (x, x + 1.0, z, z + 1.0);
-    let mut m = Vormer::default();
-    m.vlak([[a, 0.0, d], [b, 0.0, d], [b, 1.0, d], [a, 1.0, d]], [voor[0], voor[0], voor[1], voor[1]]);
-    m.vlak([[a, 1.0, d], [b, 1.0, d], [b, 1.0, c], [a, 1.0, c]], [boven; 4]);
-    m.vlak([[b, 0.0, d], [b, 0.0, c], [b, 1.0, c], [b, 1.0, d]], [zij; 4]);
-    m.vlak([[a, 0.0, c], [a, 0.0, d], [a, 1.0, d], [a, 1.0, c]], [zij; 4]);
-    m.vlak([[b, 0.0, c], [a, 0.0, c], [a, 1.0, c], [b, 1.0, c]], [zij; 4]);
-    m.vlak([[a, 0.0, c], [b, 0.0, c], [b, 0.0, d], [a, 0.0, d]], [onder; 4]);
-    m.mesh()
-}
-
-/// Een stuk van een halve cirkel met straal 1 om 0, van links (0) naar rechts (1), van z 0 tot 1.
-fn wig(van: f32, tot: f32) -> Mesh {
-    // een smalle kier tussen twee stukken
-    const KIER: f32 = 0.0045;
-    let binnen = BOOG[3] / BOOG[2];
-    let (a, b) = (PI * (1.0 - van) - KIER, PI * (1.0 - tot) + KIER);
-    let n = (((a - b) / 0.05).ceil() as usize).max(1);
-    let punt = |i: usize, r: f32, z: f32| {
-        let hoek = a + (b - a) * i as f32 / n as f32;
-        [hoek.cos() * r, hoek.sin() * r, z]
-    };
-    let mut m = Vormer::default();
-    for i in 0..n {
-        m.vlak([punt(i, binnen, 1.0), punt(i, 1.0, 1.0), punt(i + 1, 1.0, 1.0), punt(i + 1, binnen, 1.0)], [0.95, 1.03, 1.03, 0.95]);
-        m.vlak([punt(i, 1.0, 1.0), punt(i, 1.0, 0.0), punt(i + 1, 1.0, 0.0), punt(i + 1, 1.0, 1.0)], [0.6; 4]);
-        m.vlak([punt(i, binnen, 1.0), punt(i, binnen, 0.0), punt(i + 1, binnen, 0.0), punt(i + 1, binnen, 1.0)], [0.4; 4]);
-    }
-    for i in [0, n] {
-        m.vlak([punt(i, binnen, 1.0), punt(i, 1.0, 1.0), punt(i, 1.0, 0.0), punt(i, binnen, 0.0)], [0.5; 4]);
-    }
-    m.mesh()
-}
-
-#[derive(Default)]
-struct Vormer {
-    plek: Vec<[f32; 3]>,
-    licht: Vec<[f32; 4]>,
-    index: Vec<u32>,
-}
-
-impl Vormer {
-    fn vlak(&mut self, p: [[f32; 3]; 4], licht: [f32; 4]) {
-        let n = self.plek.len() as u32;
-        self.plek.extend(p);
-        self.licht.extend(licht.map(|l| [l, l, l, 1.0]));
-        self.index.extend([n, n + 1, n + 2, n, n + 2, n + 3]);
-    }
-
-    fn mesh(self) -> Mesh {
-        let normaal = vec![[0.0, 1.0, 0.0]; self.plek.len()];
-        let uv = vec![[0.0, 0.0]; self.plek.len()];
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.plek)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normaal)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.licht)
-            .with_inserted_indices(Indices::U32(self.index))
+        Soort::Blok => Some(net::blok()),
+        Soort::Streepje => Some(net::streepje()),
+        Soort::Wig(van, tot, alle) => {
+            Some(net::wig(f32::from(van) / f32::from(alle.max(1)), f32::from(tot) / f32::from(alle.max(1))))
+        }
+        Soort::Gloed | Soort::Land(_) => None,
     }
 }
 
@@ -575,7 +519,11 @@ mod tests {
         // de podiumcamera's van het Studiopakket, en een tafelblad van 1,25 meter
         for oog in [Vec3::new(1.364, 1.565, 5.45), Vec3::new(-1.058, 1.496, 4.3), Vec3::new(-1.43, 1.44, 6.49)] {
             let top = i.vloer + i.glas.hoogte;
-            assert!(op_de_tafelrand(oog, Vec3::new(0.0, top, i.glas.z)) < 1.25, "{oog}: {}", op_de_tafelrand(oog, Vec3::new(0.0, top, i.glas.z)));
+            assert!(
+                op_de_tafelrand(oog, Vec3::new(0.0, top, i.glas.z)) < 1.25,
+                "{oog}: {}",
+                op_de_tafelrand(oog, Vec3::new(0.0, top, i.glas.z))
+            );
         }
     }
 
@@ -583,33 +531,45 @@ mod tests {
     fn elke_vorm_en_elke_tekst_blijft_op_het_glas() {
         let i = Indeling::default();
         let land: Land = Onderdeel::PROVINCIES.map(|o| (o, WIT)).to_vec();
-        let regels = |v: &[u16]| v.iter().map(|&getal| gedeeld::ar::Paneelregel { partij: Partij::default(), getal, tekst: getal.to_string() }).collect::<Vec<_>>();
-        let mut borden: Vec<Bord> = (1..=gedeeld::podiumbeeld::STAVEN).map(|n| Bord::Staven { staven: staven(n), rest: Vec::new() }).collect();
+        let regels = |v: &[u16]| {
+            v.iter()
+                .map(|&getal| gedeeld::ar::Paneelregel { partij: Partij::default(), getal, tekst: getal.to_string() })
+                .collect::<Vec<_>>()
+        };
+        let mut borden: Vec<Bord> =
+            (1..=gedeeld::podiumbeeld::STAVEN).map(|n| Bord::Staven { staven: staven(n), rest: Vec::new() }).collect();
         borden.push(Bord::Staven { staven: staven(6), rest: staven(12) });
         borden.push(Bord::Wiggen(vec![(None, 17), (None, 13), (None, 45)]));
         borden.push(Bord::Balk { partijen: regels(&[10, 6, 5]), zetels: 21, drempel: 38 });
         borden.push(Bord::Balk { partijen: regels(&[17, 13, 10, 6]), zetels: 46, drempel: 38 });
         for v in [&[12][..], &[7, 5], &[6, 6], &[5, 4, 3], &[4, 4, 4], &[4, 4, 2, 2], &[6, 3, 2, 1]] {
             for gelijk in [0, 2] {
-                borden.push(Bord::Winnaars { land: land.clone(), partijen: v.iter().map(|n| (Partij::default(), *n)).collect(), gelijk });
+                borden.push(Bord::Winnaars {
+                    land: land.clone(),
+                    partijen: v.iter().map(|n| (Partij::default(), *n)).collect(),
+                    gelijk,
+                });
             }
         }
         borden.push(Bord::Kaart { land, tekst: Kaarttekst::Totaal(3) });
         for bord in borden {
-            let (o, vloer) = opstelling(&Podiumbeeld { bord: bord.clone(), ..default() }, &i);
+            let (o, vloer) = opstelling(&Podiumbeeld { bord: bord.clone(), ..Default::default() }, &i);
             assert_eq!(vloer, o.stukken.len());
             for s in &o.stukken {
                 let hoeken: &[Vec3] = match s.soort {
                     Soort::Blok => &[Vec3::new(-0.5, 0.0, 0.5), Vec3::new(0.5, 1.0, 0.5)],
-                    Soort::Land(o, _) => {
+                    Soort::Land(o) => {
                         let b = indeling().provincies.iter().find(|p| p.code == o).unwrap().bbox;
                         let ([x0, z0], [x1, z1]) = (naar_kaart([b[0], b[1]]), naar_kaart([b[2], b[3]]));
                         &[Vec3::new(x0, DIKTE, z0), Vec3::new(x1, DIKTE, z1)]
                     }
                     _ => &[Vec3::NEG_X, Vec3::X, Vec3::Y, Vec3::Z],
                 };
-                for p in hoeken.iter().map(|p| s.plek.transform_point(*p)) {
-                    assert!(p.x.abs() <= BREED / 2.0 + 1e-3 && (-1e-3..=HOOG + 1e-3).contains(&p.y) && p.z < TEKST_Z, "{bord:?}: {p}");
+                for p in hoeken.iter().map(|p| s.plek.punt(*p)) {
+                    assert!(
+                        p.x.abs() <= BREED / 2.0 + 1e-3 && (-1e-3..=HOOG + 1e-3).contains(&p.y) && p.z < TEKST_Z,
+                        "{bord:?}: {p}"
+                    );
                 }
             }
             for s in &o.stroken {
@@ -646,19 +606,19 @@ mod tests {
     #[test]
     fn de_streepjes_liggen_naast_het_podium() {
         let i = Indeling::default();
-        let beeld = Podiumbeeld { ring: vec![Some(WIT); 75], ..default() };
+        let beeld = Podiumbeeld { ring: vec![Some(WIT); 75], ..Default::default() };
         let (o, vloer) = opstelling(&beeld, &i);
         let ring = &o.stukken[vloer..];
-        let hoek = |s: &Stuk| s.plek.translation.x.atan2(s.plek.translation.z);
+        let hoek = |s: &Stuk| s.plek.plek.x.atan2(s.plek.plek.z);
         let streepjes: Vec<&Stuk> = ring.iter().filter(|s| s.soort == Soort::Streepje).collect();
         assert_eq!(streepjes.len(), 75);
         for s in &streepjes {
             // het podium is 2,29 meter
-            assert!(s.plek.translation.xz().length() - s.plek.scale.z / 2.0 > 2.29);
+            assert!(s.plek.plek.with_y(0.0).length() - s.plek.maat.z / 2.0 > 2.29);
         }
         assert!(streepjes.windows(2).all(|s| hoek(s[0]) < hoek(s[1])), "van links naar rechts");
         // twaalf Provincies zijn samen zestig streepjes
-        let (o, vloer) = opstelling(&Podiumbeeld { ring: vec![None; 12], ..default() }, &i);
+        let (o, vloer) = opstelling(&Podiumbeeld { ring: vec![None; 12], ..Default::default() }, &i);
         assert_eq!(o.stukken.len() - vloer, 60);
     }
 
@@ -668,7 +628,12 @@ mod tests {
         let schrijf = |t: &str, s: u64| {
             let pad = map.path().join("podium.json");
             std::fs::write(&pad, t).unwrap();
-            std::fs::File::options().write(true).open(pad).unwrap().set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s)).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(pad)
+                .unwrap()
+                .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s))
+                .unwrap();
         };
         schrijf(r#"{"glas": {"z": 1.7}}"#, 1);
         let mut b = Bestand::open(map.path());

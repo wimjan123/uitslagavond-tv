@@ -8,7 +8,7 @@ UITSLAGAVOND_SLEUTEL=vervang-door-een-lange-gedeelde-sleutel
 # Adres en poort van de server op de regie-pc (voor de Renderers).
 UITSLAGAVOND_SERVER=127.0.0.1:7400
 
-# Map met de gebakken Zaal (zaal/maak.sh). Haal het # weg zodra de Zaal er staat en
+# Map met het zaalpakket (zaal/maak.sh). Haal het # weg zodra de Zaal er staat en
 # controleer-zaal.sh alles goed vindt; zonder Zaal tekent de Renderer alleen de graphics.
 #UITSLAGAVOND_ZAAL=/home/uitslagavond/uitslagavond/zaal
 

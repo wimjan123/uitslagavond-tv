@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
-# Beeldenreeksen van de animaties van de Blokken: van elke animatie in en uit een MP4 (50 beelden
-# per seconde) en een overzichtsblad met twaalf beelden, uit een Renderer zonder venster.
+# Beeldenreeksen van de animaties: van elk vast Sjabloon het in beeld komen als MP4 (50 beelden per seconde)
+# en als overzichtsblad met twaalf beelden, uit een Renderer zonder venster.
 #
-#   scripts/animaties-video.sh <map>
+#   scripts/animaties-video.sh <nieuwe map>        UITSLAGAVOND_ALLEEN=titelkaart,... kiest er een paar
 #
-# Draait eerst de proef `animaties_in_beeld` (Vulkan nodig: een GPU of lavapipe) met
-# UITSLAGAVOND_BEWIJS=<map>, en maakt dan met ffmpeg <map>/animaties/<reeks>.mp4 en
-# <map>/animaties/<reeks>-overzicht.png. Alle cijfers en namen zijn voorbeeldgegevens.
+# De proef `bewijsbeelden` schrijft van elk Sjabloon een draaiboek naar <map>. `renderer-heaven graphic reeks`
+# tekent dat, en ffmpeg maakt <map>/animaties/<sjabloon>.mp4 en <map>/animaties/<sjabloon>-overzicht.png.
+# Nodig: de videokaart van de beeldproeven (zie scripts/beeldproeven.py) en ffmpeg. Alle cijfers en namen zijn
+# voorbeeldgegevens.
 set -euo pipefail
 
-map=$(realpath "${1:?geef een map}")
-UITSLAGAVOND_BEWIJS="$map" cargo test -p renderer --release -- --ignored proef_beeld::animaties_in_beeld
+mkdir -p "${1:?geef een map}"
+map=$(realpath "$1")
+cargo build --release --locked -p renderer
+UITSLAGAVOND_BEWIJS="$map" cargo test --locked -p renderer --release --lib -- --ignored graphic::proef::bewijsbeelden
+mkdir -p "$map/animaties" "$map/bestanden"
+for boek in "$map"/*.json; do
+  "${CARGO_TARGET_DIR:-target}/release/renderer-heaven" graphic reeks \
+    "$boek" "$map/bestanden" "$map/animaties/$(basename "$boek" .json)"
+done
 
 for reeks in "$map"/animaties/*/; do
   naam=$(basename "$reeks")

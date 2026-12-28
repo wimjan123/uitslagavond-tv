@@ -291,10 +291,10 @@ fn glad_gemaakt(stuk: &[[f32; 6]], gladheid: f32) -> Vec<[f32; 6]> {
             }
             let mut som = [0.0f32; 6];
             let mut gewicht = 0.0;
-            for j in i - r..=i + r {
+            for (j, punt) in stuk.iter().enumerate().take(i + r + 1).skip(i - r) {
                 let w = 1.0 - (j as f32 - i as f32).abs() / (r + 1) as f32;
-                for k in 0..6 {
-                    som[k] += stuk[j][k] * w;
+                for (s, v) in som.iter_mut().zip(punt) {
+                    *s += v * w;
                 }
                 gewicht += w;
             }

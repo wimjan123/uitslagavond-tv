@@ -1,30 +1,40 @@
 //! Lettertypes, logo's en foto's: de Renderer haalt ze bij de server en bewaart een eigen kopie.
 //!
-//! Vraagt een Blok een bestand, dan laadt de Renderer eerst zijn eigen kopie (als die er is)
-//! en haalt daarna het bestand bij de server (`GET /api/bestand/<naam>`). Is dat anders dan
-//! de kopie, dan schrijft hij de kopie opnieuw en gebruikt de nieuwe versie. Zo tekent een
-//! Renderer die opnieuw start zonder server toch met de goede letters en logo's.
-//! De ingebouwde lettertypes ([`gedeeld::sjabloon::INGEBOUWD`]) heeft hij altijd.
+//! Een gevraagd bestand komt eerst uit de eigen kopie, als die er is, en daarna van de server (`GET /api/bestand/<naam>`).
+//! Is dat anders dan de kopie, dan vervangt het de kopie. Zo tekent een Renderer die opnieuw start zonder server toch met
+//! de goede letters en logo's. De ingebouwde lettertypes heeft hij altijd.
+//!
+//! Ophalen, uitpakken, vrijstaand maken en verkleinen gebeurt naast het tekenen. De lus die tekent geeft een beeld dat klaar
+//! is alleen nog aan de videokaart, hooguit één per beeld van de uitzending.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use bevy::asset::RenderAssetUsages;
-use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
-use bevy::prelude::*;
-use gedeeld::sjabloon::{
-    LETTER_CIJFERS, LETTER_GEWOON, LETTER_KOP, LETTER_TEKST, LETTER_VET, NUNITO_CIJFERS, NUNITO_TEKST, geldige_bestandsnaam,
-};
+use gedeeld::Stand;
+use gedeeld::sjabloon::geldige_bestandsnaam;
+use glam::vec2;
+use heaven_asset::ImageId;
+use heaven_gpu::Gpu;
+use heaven_render::Renderer;
+
+use crate::layout2d::{Beeld, Beelden, Bestand, Letterkast, lees_bestand, nodige_bestanden};
 
 /// Hoe lang de Renderer wacht voordat hij het opnieuw bij de server probeert.
 const OPNIEUW: Duration = Duration::from_secs(2);
 /// Groter haalt de Renderer niet op.
 const MAX_GROOTTE: usize = 32 << 20;
+
+/// Zoveel geheugen van de videokaart mogen beelden houden die geen Graphic nu nodig heeft. De vorige Graphics komen zo
+/// meteen terug, en een avond vol portretten (elk ruim 4 MB) past er toch in.
+const VOORRAAD: u64 = 128 << 20;
+/// Zo lang blijft een beeld in elk geval nadat de Stand het niet meer noemt: de oude Graphic gaat dan nog uit beeld.
+const NABLIJVEN: Duration = Duration::from_secs(10);
 
 /// Waar de server staat.
 #[derive(Clone, Debug)]
@@ -33,52 +43,53 @@ pub struct Bron {
     pub sleutel: String,
 }
 
-/// Een bestand dat binnen is: uit de eigen kopie of van de server.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Binnen {
-    pub naam: String,
-    pub inhoud: Vec<u8>,
+/// Een bestand dat klaar is voor gebruik.
+struct Binnen {
+    naam: String,
+    bestand: Bestand,
+    /// Een beeld zonder één doorzichtige pixel.
+    dekkend: bool,
 }
 
-/// Haalt bestanden op in de achtergrond. Los van Bevy, zodat het zonder beeld te testen is.
-pub struct Ophaler {
+/// Haalt bestanden op en maakt ze klaar, elk op een eigen draad.
+struct Ophaler {
     kopie: PathBuf,
     bron: Option<Bron>,
     zend: Sender<Binnen>,
-    ontvang: Mutex<Receiver<Binnen>>,
+    ontvang: Receiver<Binnen>,
+    /// Een kloon per bestand dat nog onderweg is. Wie hem vastheeft, maakt een beeld klaar: één tegelijk, zodat twintig
+    /// logo's niet alle processorkernen van de uitzending vragen.
+    beurt: Arc<Mutex<()>>,
 }
 
 impl Ophaler {
-    pub fn new(kopie: PathBuf, bron: Option<Bron>) -> Self {
+    fn new(kopie: PathBuf, bron: Option<Bron>) -> Self {
         let (zend, ontvang) = channel();
-        Ophaler {
-            kopie,
-            bron,
-            zend,
-            ontvang: Mutex::new(ontvang),
-        }
+        Self { kopie, bron, zend, ontvang, beurt: Arc::default() }
     }
 
-    /// Haalt `naam` op: eerst de eigen kopie, dan de server. Wat binnenkomt staat daarna in
-    /// [`Ophaler::binnen`].
-    pub fn vraag(&self, naam: &str) {
-        if !geldige_bestandsnaam(naam) {
-            warn!("ongeldige bestandsnaam: {naam:?}");
+    fn vraag(&self, naam: String) {
+        if !geldige_bestandsnaam(&naam) {
+            eprintln!("ongeldige bestandsnaam: {naam:?}");
             return;
         }
-        let (naam, pad, bron, zend) = (
-            naam.to_string(),
-            self.kopie.join(naam),
-            self.bron.clone(),
-            self.zend.clone(),
-        );
+        let (pad, bron, zend, beurt) = (self.kopie.join(&naam), self.bron.clone(), self.zend.clone(), self.beurt.clone());
         std::thread::spawn(move || {
+            let lever = |inhoud: Vec<u8>| {
+                let _beurt = beurt.lock().unwrap_or_else(PoisonError::into_inner);
+                match lees_bestand(&naam, inhoud) {
+                    Ok(bestand) => {
+                        let dekkend =
+                            matches!(&bestand, Bestand::Beeld(b) if b.mips()[0].iter().skip(3).step_by(4).all(|a| *a == 255));
+                        // de uitgang kan al gestopt zijn
+                        let _ = zend.send(Binnen { naam: naam.clone(), bestand, dekkend });
+                    }
+                    Err(e) => eprintln!("{e}"),
+                }
+            };
             let kopie = std::fs::read(&pad).ok();
             if let Some(k) = &kopie {
-                let _ = zend.send(Binnen {
-                    naam: naam.clone(),
-                    inhoud: k.clone(),
-                });
+                lever(k.clone());
             }
             let Some(bron) = bron else { return };
             loop {
@@ -86,55 +97,42 @@ impl Ophaler {
                     Ok(Some(inhoud)) => {
                         if kopie.as_ref() != Some(&inhoud) {
                             if let Err(e) = bewaar(&pad, &inhoud) {
-                                warn!("geen kopie van {naam}: {e}");
+                                eprintln!("geen kopie van {naam}: {e}");
                             }
-                            let _ = zend.send(Binnen { naam, inhoud });
+                            lever(inhoud);
                         }
                         return;
                     }
                     Ok(None) => {
-                        warn!("de server heeft geen bestand {naam}");
+                        eprintln!("de server heeft geen bestand {naam}");
                         return;
                     }
-                    Err(e) => {
-                        debug!("{naam} niet opgehaald: {e}");
-                        std::thread::sleep(OPNIEUW);
-                    }
+                    Err(_) => std::thread::sleep(OPNIEUW),
                 }
             }
         });
     }
 
-    /// Alles wat sinds de vorige keer binnen is.
-    pub fn binnen(&self) -> Vec<Binnen> {
-        self.ontvang.lock().expect("ophaler").try_iter().collect()
+    fn onderweg(&self) -> bool {
+        Arc::strong_count(&self.beurt) > 1
     }
 }
 
-/// Eén GET bij de server, in HTTP/1.0: de server stuurt dan het hele bestand en sluit.
-/// `Ok(None)`: de server heeft dit bestand niet.
+/// Eén GET bij de server, in HTTP/1.0: de server stuurt dan het hele bestand en sluit. `Ok(None)`: de server heeft dit
+/// bestand niet.
 fn haal(bron: &Bron, naam: &str) -> std::io::Result<Option<Vec<u8>>> {
     let fout = |m: String| std::io::Error::other(m);
     let mut s = TcpStream::connect(&bron.adres)?;
     s.set_read_timeout(Some(Duration::from_secs(20)))?;
-    write!(
-        s,
-        "GET /api/bestand/{naam} HTTP/1.0\r\nHost: {}\r\nAuthorization: Bearer {}\r\n\r\n",
-        bron.adres, bron.sleutel
-    )?;
+    write!(s, "GET /api/bestand/{naam} HTTP/1.0\r\nHost: {}\r\nAuthorization: Bearer {}\r\n\r\n", bron.adres, bron.sleutel)?;
     let mut antwoord = Vec::new();
-    s.take(MAX_GROOTTE as u64 + 64 * 1024)
-        .read_to_end(&mut antwoord)?;
-    let kop_eind = antwoord
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or_else(|| fout("geen volledig antwoord".into()))?;
+    s.take(MAX_GROOTTE as u64 + 64 * 1024).read_to_end(&mut antwoord)?;
+    let kop_eind = antwoord.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| fout("geen volledig antwoord".into()))?;
     let kop = String::from_utf8_lossy(&antwoord[..kop_eind]);
-    let status = kop.split_whitespace().nth(1).unwrap_or("");
-    match status {
+    match kop.split_whitespace().nth(1).unwrap_or("") {
         "200" => Ok(Some(antwoord[kop_eind + 4..].to_vec())),
         "404" => Ok(None),
-        s => Err(fout(format!("de server antwoordt {s}"))),
+        status => Err(fout(format!("de server antwoordt {status}"))),
     }
 }
 
@@ -143,13 +141,14 @@ fn bewaar(pad: &Path, inhoud: &[u8]) -> std::io::Result<()> {
     if let Some(map) = pad.parent() {
         std::fs::create_dir_all(map)?;
     }
-    let tijdelijk = pad.with_extension("deel");
+    // meer uitgangen, ook van een andere Renderer op deze pc, kunnen dezelfde kopie schrijven
+    static NUMMER: AtomicU64 = AtomicU64::new(0);
+    let tijdelijk = pad.with_extension(format!("deel-{}-{}", std::process::id(), NUMMER.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&tijdelijk, inhoud)?;
     std::fs::rename(tijdelijk, pad)
 }
 
-/// De standaardmap voor de kopie: `$XDG_CACHE_HOME/uitslagavond-tv/bestanden` of
-/// `~/.cache/uitslagavond-tv/bestanden`.
+/// De standaardmap voor de kopie: `$XDG_CACHE_HOME/uitslagavond-tv/bestanden` of `~/.cache/uitslagavond-tv/bestanden`.
 pub fn standaard_kopie() -> PathBuf {
     std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -158,214 +157,156 @@ pub fn standaard_kopie() -> PathBuf {
         .join("uitslagavond-tv/bestanden")
 }
 
-pub struct BestandenPlugin {
-    pub kopie: PathBuf,
-    pub bron: Option<Bron>,
+/// Een beeld op de videokaart.
+#[derive(Clone, Copy, Debug)]
+struct Plaats {
+    bytes: u64,
+    /// Sinds wanneer geen Graphic in de Ether of het Voorbeeld het nodig heeft.
+    vrij: Option<Instant>,
 }
 
-impl Plugin for BestandenPlugin {
-    fn build(&self, app: &mut App) {
-        app.insert_resource(Bestanden {
-            ophaler: Ophaler::new(self.kopie.clone(), self.bron.clone()),
-            letters: HashMap::new(),
-            beelden: HashMap::new(),
-            gevraagd: HashSet::new(),
-        })
-        .add_systems(Startup, laad_ingebouwd)
-        .add_systems(PreUpdate, ontvang);
+/// Welke beelden weg mogen: de langst ongebruikte eerst, tot de rest binnen [`VOORRAAD`] past.
+fn te_ruimen(plaatsen: &HashMap<String, Plaats>, nu: Instant) -> Vec<String> {
+    let mut vrij: Vec<_> = plaatsen.iter().filter_map(|(naam, p)| Some((p.vrij?, naam, p.bytes))).collect();
+    vrij.sort_unstable();
+    let mut samen: u64 = vrij.iter().map(|v| v.2).sum();
+    let mut weg = Vec::new();
+    for (sinds, naam, bytes) in vrij {
+        if samen <= VOORRAAD || nu.saturating_duration_since(sinds) < NABLIJVEN {
+            break;
+        }
+        samen -= bytes;
+        weg.push(naam.clone());
     }
+    weg
 }
 
-/// De lettertypes en beelden die er zijn, op bestandsnaam.
-#[derive(Resource)]
+/// De lettertypes en beelden van één renderer van de engine. Alle lagen van die renderer delen ze.
 pub struct Bestanden {
     ophaler: Ophaler,
-    letters: HashMap<String, Handle<Font>>,
-    beelden: HashMap<String, Handle<Image>>,
     gevraagd: HashSet<String>,
+    /// Wat de laatste Stand noemt: dat blijft altijd op de videokaart.
+    nodig: BTreeSet<String>,
+    klaar: VecDeque<Binnen>,
+    plaatsen: HashMap<String, Plaats>,
+    pub(crate) kast: Letterkast,
+    pub(crate) beelden: Beelden,
+    dekkend: HashSet<ImageId>,
+    /// De engine heeft nog niet alle lettertypes uit de kast.
+    nieuwe_letters: bool,
 }
 
 impl Bestanden {
-    /// Vraagt een bestand op als dat nog niet gebeurd is.
-    pub fn vraag(&mut self, naam: &str) {
-        if !self.letters.contains_key(naam) && self.gevraagd.insert(naam.to_string()) {
-            self.ophaler.vraag(naam);
+    pub fn new(kopie: PathBuf, bron: Option<Bron>) -> Self {
+        Self {
+            ophaler: Ophaler::new(kopie, bron),
+            gevraagd: HashSet::new(),
+            nodig: BTreeSet::new(),
+            klaar: VecDeque::new(),
+            plaatsen: HashMap::new(),
+            kast: Letterkast::ingebouwd(),
+            beelden: Beelden::new(),
+            dekkend: HashSet::new(),
+            nieuwe_letters: true,
         }
     }
 
-    /// Het lettertype met deze naam, als het binnen is.
-    pub fn letter(&self, naam: &str) -> Option<Handle<Font>> {
-        self.letters.get(naam).cloned()
+    /// Vraagt op wat de Graphics van deze Stand nodig hebben. Roep hem aan bij elke nieuwe Stand.
+    pub fn volg(&mut self, stand: &Stand) {
+        self.nodig = nodige_bestanden(stand);
+        let nu = Instant::now();
+        for (naam, p) in &mut self.plaatsen {
+            p.vrij = if self.nodig.contains(naam) { None } else { p.vrij.or(Some(nu)) };
+        }
+        self.vraag(self.nodig.clone());
     }
 
-    /// Het ingebouwde vette lettertype: zolang een ander lettertype nog niet binnen is.
-    pub fn reserve(&self) -> Handle<Font> {
-        self.letters[LETTER_VET].clone()
+    /// Vraagt bestanden op waar nog niet om gevraagd is.
+    pub fn vraag(&mut self, namen: impl IntoIterator<Item = String>) {
+        for naam in namen {
+            if self.gevraagd.insert(naam.clone()) {
+                self.ophaler.vraag(naam);
+            }
+        }
     }
 
-    pub fn beeld(&self, naam: &str) -> Option<Handle<Image>> {
-        self.beelden.get(naam).cloned()
-    }
-}
-
-fn laad_ingebouwd(mut bestanden: ResMut<Bestanden>, mut fonts: ResMut<Assets<Font>>) {
-    for (naam, inhoud) in [
-        (
-            LETTER_VET,
-            &include_bytes!("../assets/fonts/DejaVuSans-Bold.ttf")[..],
-        ),
-        (
-            LETTER_GEWOON,
-            &include_bytes!("../assets/fonts/DejaVuSans.ttf")[..],
-        ),
-        (
-            LETTER_KOP,
-            &include_bytes!("../assets/fonts/SchibstedGrotesk-ExtraBold.ttf")[..],
-        ),
-        (
-            LETTER_TEKST,
-            &include_bytes!("../assets/fonts/SchibstedGrotesk-SemiBold.ttf")[..],
-        ),
-        (
-            LETTER_CIJFERS,
-            &include_bytes!("../assets/fonts/SchibstedGrotesk-ExtraBold-Cijfers.ttf")[..],
-        ),
-        (
-            NUNITO_TEKST,
-            &include_bytes!("../assets/fonts/NunitoSans-SemiBold.ttf")[..],
-        ),
-        (
-            NUNITO_CIJFERS,
-            &include_bytes!("../assets/fonts/NunitoSans-ExtraBold.ttf")[..],
-        ),
-    ] {
-        let h = fonts.add(Font::from_bytes(inhoud.to_vec()));
-        bestanden.letters.insert(naam.into(), h);
-    }
-}
-
-/// Het soort beeld: JPEG of PNG aan de eerste bytes (zoals een portretfoto `fotos/eigen/<id>`,
-/// die geen extensie heeft), anders de extensie van de naam.
-fn beeldsoort(naam: &str, b: &[u8]) -> String {
-    if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        "jpg".into()
-    } else if b.starts_with(b"\x89PNG\r\n\x1a\n") {
-        "png".into()
-    } else {
-        Path::new(naam)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_lowercase()
-    }
-}
-
-/// Een portretfoto als beeld met een doorzichtige achtergrond ([`crate::vrijstaand`]).
-fn vrijstaande_foto(inhoud: &[u8]) -> Option<Image> {
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    let foto = image::load_from_memory(inhoud).ok()?.to_rgb8();
-    let uit = crate::vrijstaand::maak_vrijstaand(&foto);
-    let (w, h) = uit.dimensions();
-    let mut b = Image::new(
-        Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        uit.into_raw(),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    b.sampler = ImageSampler::linear();
-    Some(b)
-}
-
-/// Een logo of afbeelding met steeds half zo grote kopieën erbij. Zo is een groot logo ook klein scherp, zonder
-/// kartels: de videokaart kiest de kopie die bij de maat in beeld past.
-fn met_verkleiningen(inhoud: &[u8]) -> Option<Image> {
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    let beeld = image::load_from_memory(inhoud).ok()?.to_rgba8();
-    let (b, h) = beeld.dimensions();
-    let mut uit = Image::new(
-        Extent3d { width: b, height: h, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        beeld.as_raw().clone(),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    uit.sampler = ImageSampler::linear();
-    let mut vorige = beeld;
-    let data = uit.data.as_mut()?;
-    while vorige.width() > 1 || vorige.height() > 1 {
-        let (vb, vh) = vorige.dimensions();
-        vorige = image::RgbaImage::from_fn((vb / 2).max(1), (vh / 2).max(1), |x, y| {
-            // een doorzichtige pixel telt niet mee in de kleur, anders krijgt het logo een donkere rand
-            let mut som = [0u32; 4];
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let p = vorige.get_pixel((x * 2 + dx).min(vb - 1), (y * 2 + dy).min(vh - 1)).0.map(u32::from);
-                for i in 0..3 {
-                    som[i] += p[i] * p[3];
+    /// Neemt over wat klaar is. Roep hem elk beeld aan, voor het tekenen: alle lettertypes die binnen zijn en hooguit één
+    /// beeld gaan naar de videokaart. Een beeld dat er niet op past, komt in het logboek; de uitzending gaat door. Geeft of
+    /// er iets nieuws is.
+    pub fn ontvang(&mut self, gpu: &Gpu, renderer: &mut Renderer) -> bool {
+        self.klaar.extend(self.ophaler.ontvang.try_iter());
+        let mut nieuw = false;
+        while let Some(Binnen { naam, bestand, dekkend }) = self.klaar.pop_front() {
+            let beeld = match bestand {
+                Bestand::Letter(inhoud) => {
+                    match self.kast.leg_erbij(&naam, inhoud) {
+                        Ok(()) => self.nieuwe_letters = true,
+                        Err(e) => eprintln!("ERROR {e}"),
+                    }
+                    continue;
                 }
-                som[3] += p[3];
+                Bestand::Beeld(beeld) => beeld,
+            };
+            self.ruim_op(renderer);
+            let id = match renderer.image(gpu, &beeld) {
+                Ok(id) => id,
+                Err(e) => {
+                    eprintln!("ERROR {naam} staat niet op de videokaart: {e:#}");
+                    continue;
+                }
+            };
+            if dekkend {
+                self.dekkend.insert(id);
             }
-            let kleur = |i: usize| (som[i] + som[3] / 2).checked_div(som[3]).unwrap_or(0) as u8;
-            image::Rgba([kleur(0), kleur(1), kleur(2), ((som[3] + 2) / 4) as u8])
-        });
-        data.extend_from_slice(vorige.as_raw());
-        uit.texture_descriptor.mip_level_count += 1;
+            let bytes = beeld.mips().iter().map(|m| m.len() as u64).sum();
+            let vrij = (!self.nodig.contains(&naam)).then(Instant::now);
+            self.plaatsen.insert(naam.clone(), Plaats { bytes, vrij });
+            let maat = vec2(beeld.size()[0] as f32, beeld.size()[1] as f32);
+            if let Some(oud) = self.beelden.insert(naam, Beeld { id, maat }) {
+                self.dekkend.remove(&oud.id);
+                renderer.drop_image(oud.id);
+            }
+            nieuw = true;
+            break;
+        }
+        if std::mem::take(&mut self.nieuwe_letters) {
+            renderer.wear_fonts(self.kast.fonts().clone());
+            nieuw = true;
+        }
+        nieuw
     }
-    Some(uit)
-}
 
-/// Of de bytes een lettertype zijn (TrueType, OpenType of een collectie).
-fn is_lettertype(b: &[u8]) -> bool {
-    matches!(b.get(..4), Some([0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf"))
-}
-
-fn ontvang(
-    mut bestanden: ResMut<Bestanden>,
-    mut fonts: ResMut<Assets<Font>>,
-    mut beelden: ResMut<Assets<Image>>,
-) {
-    let binnen = bestanden.ophaler.binnen();
-    if binnen.is_empty() {
-        return;
+    /// Haalt van de videokaart wat er te veel is. Noemt een Stand het weer, dan komt het uit de eigen kopie terug.
+    fn ruim_op(&mut self, renderer: &mut Renderer) {
+        for naam in te_ruimen(&self.plaatsen, Instant::now()) {
+            self.plaatsen.remove(&naam);
+            self.gevraagd.remove(&naam);
+            if let Some(oud) = self.beelden.remove(&naam) {
+                self.dekkend.remove(&oud.id);
+                renderer.drop_image(oud.id);
+            }
+        }
     }
-    for Binnen { naam, inhoud } in binnen {
-        if is_lettertype(&inhoud) {
-            let h = fonts.add(Font::from_bytes(inhoud));
-            bestanden.letters.insert(naam.clone(), h);
-            info!("lettertype binnen: {naam}");
-            continue;
-        }
-        let soort = beeldsoort(&naam, &inhoud);
-        // een portretfoto vrijstaand, zonder zijn witte studio-achtergrond
-        if naam.starts_with("fotos/") {
-            if let Some(b) = vrijstaande_foto(&inhoud) {
-                let h = beelden.add(b);
-                bestanden.beelden.insert(naam.clone(), h);
-                info!("foto binnen: {naam}");
-                continue;
+
+    /// Wacht tot alles wat gevraagd is er staat, voor een opname. `false`: na `geduld` was er nog iets onderweg.
+    pub fn wacht(&mut self, gpu: &Gpu, renderer: &mut Renderer, geduld: Duration) -> bool {
+        let tot = Instant::now() + geduld;
+        loop {
+            // eerst kijken of er nog iets onderweg is, dan pas ophalen: wat ertussen binnenkomt, mist zo niet
+            let onderweg = self.ophaler.onderweg();
+            self.ontvang(gpu, renderer);
+            if !onderweg && self.klaar.is_empty() {
+                return true;
             }
-        }
-        if let Some(b) = met_verkleiningen(&inhoud) {
-            let h = beelden.add(b);
-            bestanden.beelden.insert(naam.clone(), h);
-            info!("beeld binnen: {naam}");
-            continue;
-        }
-        match Image::from_buffer(
-            &inhoud,
-            ImageType::Extension(&soort),
-            CompressedImageFormats::NONE,
-            true,
-            ImageSampler::linear(),
-            RenderAssetUsages::RENDER_WORLD,
-        ) {
-            Ok(b) => {
-                let h = beelden.add(b);
-                bestanden.beelden.insert(naam.clone(), h);
-                info!("beeld binnen: {naam}");
+            if Instant::now() > tot {
+                return false;
             }
-            Err(e) => warn!("{naam} is geen lettertype en geen beeld dat de Renderer kent: {e}"),
+            std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    pub(crate) fn is_dekkend(&self, beeld: ImageId) -> bool {
+        self.dekkend.contains(&beeld)
     }
 }
 
@@ -374,34 +315,14 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
 
-    #[test]
-    fn een_foto_zonder_extensie_herkent_de_renderer_aan_de_eerste_bytes() {
-        assert_eq!(beeldsoort("fotos/eigen/abc", b"\x89PNG\r\n\x1a\n rest"), "png");
-        assert_eq!(beeldsoort("fotos/open-data/abc", b"\xFF\xD8\xFF rest"), "jpg");
-        // een PNG met de naam .jpg is toch een PNG
-        assert_eq!(beeldsoort("logos/a.jpg", b"\x89PNG\r\n\x1a\n"), "png");
-        assert_eq!(beeldsoort("logos/a.WEBP", b"RIFF"), "webp");
+    fn png(kleur: [u8; 4]) -> Vec<u8> {
+        let mut uit = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(8, 4, image::Rgba(kleur)).write_to(&mut uit, image::ImageFormat::Png).unwrap();
+        uit.into_inner()
     }
-
-    #[test]
-    fn een_groot_logo_krijgt_kleinere_kopieen_zonder_donkere_rand() {
-        // links dekkend rood, rechts doorzichtig zwart
-        let logo = image::RgbaImage::from_fn(8, 4, |x, _| image::Rgba(if x < 3 { [200, 0, 0, 255] } else { [0, 0, 0, 0] }));
-        let mut png = std::io::Cursor::new(Vec::new());
-        logo.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let b = met_verkleiningen(png.get_ref()).unwrap();
-        // 8x4, 4x2, 2x1 en 1x1
-        assert_eq!(b.texture_descriptor.mip_level_count, 4);
-        let data = b.data.unwrap();
-        assert_eq!(data.len(), (32 + 8 + 2 + 1) * 4);
-        // de tweede pixel van 4x2 is half rood: even rood, maar half doorzichtig
-        assert_eq!(data[(32 + 1) * 4..(32 + 2) * 4], [200, 0, 0, 128]);
-        assert!(met_verkleiningen(b"geen beeld").is_none());
-    }
-    use std::time::Instant;
 
     /// Een server die één keer antwoordt met `inhoud`, en de aanvraag teruggeeft.
-    fn server(inhoud: &'static [u8]) -> (String, std::thread::JoinHandle<String>) {
+    fn server(inhoud: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let adres = l.local_addr().unwrap().to_string();
         let t = std::thread::spawn(move || {
@@ -413,92 +334,98 @@ mod tests {
                 let n = s.read(&mut stuk).unwrap();
                 aanvraag.extend_from_slice(&stuk[..n]);
             }
-            write!(
-                s,
-                "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n",
-                inhoud.len()
-            )
-            .unwrap();
-            s.write_all(inhoud).unwrap();
+            write!(s, "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n", inhoud.len()).unwrap();
+            s.write_all(&inhoud).unwrap();
             String::from_utf8_lossy(&aanvraag).into_owned()
         });
         (adres, t)
     }
 
-    fn wacht(o: &Ophaler, aantal: usize) -> Vec<Binnen> {
-        let tot = Instant::now() + Duration::from_secs(10);
-        let mut alles = Vec::new();
-        while alles.len() < aantal && Instant::now() < tot {
-            alles.extend(o.binnen());
-            std::thread::yield_now();
-        }
-        alles
+    /// Wat er binnenkomt: de naam, de kleur van de eerste pixel en of het beeld dekkend is.
+    fn wacht(o: &Ophaler, aantal: usize) -> Vec<(String, [u8; 4], bool)> {
+        let binnen = (0..aantal).map(|_| o.ontvang.recv_timeout(Duration::from_secs(10)).expect("een bestand"));
+        binnen
+            .map(|b| {
+                let Bestand::Beeld(beeld) = b.bestand else { panic!("geen beeld") };
+                (b.naam, beeld.mips()[0][..4].try_into().unwrap(), b.dekkend)
+            })
+            .collect()
+    }
+
+    fn map(naam: &str) -> PathBuf {
+        let map = std::env::temp_dir().join(format!("uitslagavond-heaven-{naam}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&map);
+        map
     }
 
     #[test]
     fn een_bestand_komt_van_de_server_met_de_sleutel_en_blijft_als_kopie_zonder_server() {
-        let kopie = std::env::temp_dir().join(format!("uitslagavond-kopie-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&kopie);
-        let (adres, server) = server(b"logo-inhoud");
-        let o = Ophaler::new(
-            kopie.clone(),
-            Some(Bron {
-                adres,
-                sleutel: "geheim".into(),
-            }),
-        );
-        o.vraag("logos/a.png");
-        let binnen = wacht(&o, 1);
-        assert_eq!(
-            binnen,
-            [Binnen {
-                naam: "logos/a.png".into(),
-                inhoud: b"logo-inhoud".to_vec()
-            }]
-        );
-        let aanvraag = server.join().unwrap();
-        assert!(
-            aanvraag.starts_with("GET /api/bestand/logos/a.png "),
-            "{aanvraag}"
-        );
-        assert!(
-            aanvraag.contains("Authorization: Bearer geheim\r\n"),
-            "{aanvraag}"
-        );
-        assert_eq!(
-            std::fs::read(kopie.join("logos/a.png")).unwrap(),
-            b"logo-inhoud"
-        );
+        let kopie = map("kopie");
+        let (rood, groen) = ([200, 0, 0, 255], [0, 200, 0, 255]);
+        let naam = "logos/a.png".to_string();
+        let (adres, eerste) = server(png(rood));
+        let o = Ophaler::new(kopie.clone(), Some(Bron { adres, sleutel: "geheim".into() }));
+        o.vraag(naam.clone());
+        assert_eq!(wacht(&o, 1), [(naam.clone(), rood, true)]);
+        let aanvraag = eerste.join().unwrap();
+        assert!(aanvraag.starts_with("GET /api/bestand/logos/a.png "), "{aanvraag}");
+        assert!(aanvraag.contains("Authorization: Bearer geheim\r\n"), "{aanvraag}");
+        assert_eq!(std::fs::read(kopie.join(&naam)).unwrap(), png(rood));
 
         // Opnieuw gestart, en de server is weg: de kopie is er meteen.
-        let weg = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .to_string();
-        let o = Ophaler::new(
-            kopie.clone(),
-            Some(Bron {
-                adres: weg,
-                sleutel: "geheim".into(),
-            }),
-        );
-        o.vraag("logos/a.png");
-        assert_eq!(
-            wacht(&o, 1),
-            [Binnen {
-                naam: "logos/a.png".into(),
-                inhoud: b"logo-inhoud".to_vec()
-            }]
-        );
+        let weg = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+        let o = Ophaler::new(kopie.clone(), Some(Bron { adres: weg, sleutel: "geheim".into() }));
+        o.vraag(naam.clone());
+        assert_eq!(wacht(&o, 1), [(naam.clone(), rood, true)]);
+
+        // De server heeft een nieuwe versie: eerst de kopie, dan de nieuwe, die ook de kopie vervangt.
+        let (adres, tweede) = server(png(groen));
+        let o = Ophaler::new(kopie.clone(), Some(Bron { adres, sleutel: "geheim".into() }));
+        o.vraag(naam.clone());
+        assert_eq!(wacht(&o, 2), [(naam.clone(), rood, true), (naam.clone(), groen, true)]);
+        tweede.join().unwrap();
+        assert_eq!(std::fs::read(kopie.join(&naam)).unwrap(), png(groen));
         let _ = std::fs::remove_dir_all(&kopie);
+    }
+
+    #[test]
+    fn ongebruikte_portretten_gaan_weg_en_wat_in_beeld_of_klaar_staat_nooit() {
+        let nu = Instant::now() + Duration::from_secs(3600);
+        let geleden = |s| Some(nu - Duration::from_secs(s));
+        let foto = |vrij| Plaats { bytes: VOORRAAD / 4, vrij };
+        let mut p = HashMap::new();
+        for i in 0..20 {
+            p.insert(format!("in-beeld-{i}"), foto(None));
+        }
+        assert_eq!(te_ruimen(&p, nu), Vec::<String>::new());
+        for i in 1..=6 {
+            p.insert(format!("oud-{i}"), foto(geleden(100 * i)));
+        }
+        assert_eq!(te_ruimen(&p, nu), ["oud-6", "oud-5"], "de langst ongebruikte eerst, en niet meer dan nodig");
+        // een Graphic die nog uit beeld gaat, houdt haar beelden
+        p.values_mut().filter(|p| p.vrij.is_some()).for_each(|p| p.vrij = geleden(1));
+        assert_eq!(te_ruimen(&p, nu), Vec::<String>::new());
     }
 
     #[test]
     fn een_naam_buiten_de_map_wordt_niet_gevraagd() {
         let o = Ophaler::new(std::env::temp_dir(), None);
-        o.vraag("../etc/passwd");
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(o.binnen().is_empty());
+        o.vraag("../etc/passwd".into());
+        assert!(!o.onderweg());
+        assert!(o.ontvang.try_recv().is_err());
+    }
+
+    #[test]
+    fn een_kapot_bestand_houdt_de_rest_niet_tegen_en_doorzicht_wordt_herkend() {
+        let kopie = map("kapot");
+        std::fs::create_dir_all(kopie.join("logos")).unwrap();
+        std::fs::write(kopie.join("logos/kapot.png"), b"geen beeld").unwrap();
+        std::fs::write(kopie.join("logos/glas.png"), png([255, 255, 255, 128])).unwrap();
+        let o = Ophaler::new(kopie.clone(), None);
+        o.vraag("logos/kapot.png".into());
+        o.vraag("logos/glas.png".into());
+        let binnen = wacht(&o, 1);
+        assert_eq!((binnen[0].0.as_str(), binnen[0].2), ("logos/glas.png", false));
+        let _ = std::fs::remove_dir_all(&kopie);
     }
 }

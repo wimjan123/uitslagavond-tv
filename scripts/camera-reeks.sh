@@ -37,7 +37,7 @@ kies "$van" true
   --zonder-venster --reeks "$uit" --volgnummer 2 --reeks-elke-ms "${ELKE_MS:-100}" \
   --reeks-seconden "${SECONDEN:-3}" >"$map/renderer.log" 2>&1 &
 renderer=$!
-# wachten tot de Zaal er staat en de reflecties gefilterd zijn
+# wachten tot de Zaal er staat en het beeld tot rust is gekomen
 for _ in $(seq 600); do
   grep -q "Zaal geladen" "$map/renderer.log" && break
   sleep 0.1

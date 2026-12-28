@@ -1,140 +1,98 @@
-//! Onder de opgetilde provincie krijgt iedere partij een groep stoelen.
-//! De volgorde is dezelfde als bij de opbouw in de Zaal.
-use super::{Bestanden, Kaartdeel, Onderdeel, Stand, srgb, tekst};
-use bevy::prelude::*;
+//! Onder de opgetilde Provincie krijgt iedere Partij een groep Stoelen. De volgorde is dezelfde als bij de opbouw in de
+//! Zaal.
+
 use gedeeld::Kleur;
+use gedeeld::cijfers::Cijfers;
+use gedeeld::onderdeel::Onderdeel;
+use gedeeld::sjabloon::{Stijl, Uitlijning};
+use gedeeld::uitslagindeling::Volgorde;
+use glam::Vec2;
+use heaven_asset::Fill;
 
-#[derive(Component)]
-pub(super) struct Start(pub f32);
+use super::vloei;
+use crate::layout2d::vel::{Vel, inkt, vak};
 
-#[derive(PartialEq)]
-pub(super) struct Partij {
+/// Hoger dan dit wordt de rij niet, vanaf zo ver onder het midden van het label.
+const BOVEN: f32 = 36.0;
+const HOOG: f32 = 158.0;
+/// De Stoelen van één Partij, en de ruimte tot haar naam.
+const STOELEN_HOOG: f32 = 80.0;
+const NAAR_NAAM: f32 = 7.0;
+/// Een rij die breder is dan dit past niet in het titelveilige beeld.
+const BREEDSTE: f32 = 1728.0;
+const MEESTE_ZETELS: u32 = 55;
+
+/// De Stoelen van één Partij.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Stoelgroep {
     naam: String,
     kleur: Kleur,
-    aantal: u32,
+    pub aantal: u32,
 }
 
-pub(super) fn verdeling(stand: &Stand, provincie: Onderdeel) -> Vec<Partij> {
-    let Some(set) = stand.cijfers.hoogste_set(provincie) else { return Vec::new() };
-    let mut partijen = set.zetels.iter().filter(|(_, z)| **z > 0).collect::<Vec<_>>();
-    partijen.sort_by_key(|(p, z)| (std::cmp::Reverse(**z), stand.uitslagindeling.plaats(p)));
-    partijen
+fn letter(stijl: &Stijl) -> f32 {
+    f32::from(stijl.kleinste_letter).max(22.0)
+}
+
+impl Stoelgroep {
+    fn breedte(&self, stijl: &Stijl) -> f32 {
+        (self.naam.chars().count() as f32 * letter(stijl) * 0.78 + 26.0).max(99.0)
+    }
+}
+
+/// De zetelverdeling van een Provincie. Leeg als er geen is, of als hij niet past: dan blijft de winnaar in beeld, want
+/// een deel van de uitslag tonen we nooit.
+pub(super) fn verdeling(cijfers: &Cijfers, indeling: &Volgorde, stijl: &Stijl, provincie: Onderdeel) -> Vec<Stoelgroep> {
+    let Some(set) = cijfers.hoogste_set(provincie) else { return Vec::new() };
+    let mut partijen: Vec<_> = set.zetels.iter().filter(|(_, z)| **z > 0).collect();
+    partijen.sort_by_key(|(p, z)| (std::cmp::Reverse(**z), indeling.plaats(p)));
+    let groepen: Vec<_> = partijen
         .into_iter()
         .map(|(sleutel, z)| {
-            let p = stand.cijfers.partij(sleutel);
-            Partij {
+            let p = cijfers.partij(sleutel);
+            Stoelgroep {
                 naam: p.map_or_else(|| sleutel.clone(), |p| p.kort.clone()),
-                kleur: p.and_then(|p| p.kleur.parse().ok()).unwrap_or(stand.stijl.kaart.neutraal),
+                kleur: p.and_then(|p| p.kleur.parse().ok()).unwrap_or(stijl.kaart.neutraal),
                 aantal: u32::from(*z),
             }
         })
-        .collect()
+        .collect();
+    let breed: f32 = groepen.iter().map(|g| g.breedte(stijl)).sum();
+    let past = breed <= BREEDSTE && groepen.iter().map(|g| g.aantal).sum::<u32>() <= MEESTE_ZETELS;
+    if past { groepen } else { Vec::new() }
 }
 
-#[derive(Default)]
-pub(crate) struct Stoelen {
-    rij: Option<Entity>,
-    partijen: Vec<Partij>,
-}
+/// Tekent de groepen onder het label op `midden`. `tijd` loopt in seconden vanaf het begin van hun opbouw.
+pub(super) fn teken(vel: &mut Vel, groepen: &[Stoelgroep], stijl: &Stijl, midden: Vec2, tijd: f32) {
+    let breed: f32 = groepen.iter().map(|g| g.breedte(stijl)).sum();
+    let mut x = midden.x - breed / 2.0;
+    let onder = midden.y + BOVEN + HOOG;
+    for (i, g) in groepen.iter().enumerate() {
+        let ruimte = g.breedte(stijl);
+        let begin = i as f32 * 0.11;
+        let zicht = |start: f32| vloei((tijd - start) / 0.32);
+        let wit = inkt(stijl.kleuren.hoofd, zicht(begin));
+        let naam = vel.letter(&stijl.lettertypes.tekst, letter(stijl), wit);
+        let getal = vel.letter(&stijl.lettertypes.cijfers, letter(stijl).max(25.0), wit);
+        let getal_boven = onder - getal.regel();
+        let naam_boven = getal_boven - naam.regel();
+        vel.schrijf_in(vak(x, getal_boven, ruimte, getal.regel()), &g.aantal.to_string(), getal, Uitlijning::Midden);
+        vel.schrijf_in(vak(x, naam_boven, ruimte, naam.regel()), &g.naam, naam, Uitlijning::Midden);
 
-impl Stoelen {
-    pub fn totaal(&self) -> u32 {
-        self.partijen.iter().map(|p| p.aantal).sum()
-    }
-
-    pub(super) fn toon(
-        &mut self,
-        commands: &mut Commands,
-        bestanden: &mut Bestanden,
-        ouder: Entity,
-        stijl: &gedeeld::sjabloon::Stijl,
-        partijen: Vec<Partij>,
-        nieuwe_stijl: bool,
-    ) {
-        if partijen == self.partijen && !nieuwe_stijl {
-            return;
-        }
-        if let Some(rij) = self.rij.take() {
-            commands.entity(rij).despawn();
-        }
-        self.partijen = partijen;
-        let letter = f32::from(stijl.kleinste_letter).max(22.0);
-        let breedte = |p: &Partij| (p.naam.chars().count() as f32 * letter * 0.78 + 26.0).max(99.0);
-        let breed: f32 = self.partijen.iter().map(breedte).sum();
-        // Als het niet past blijft de winnaar in beeld. Nooit een deel van de uitslag tonen.
-        if breed > 1728.0 || self.totaal() > 55 || self.partijen.is_empty() {
-            self.partijen.clear();
-            return;
-        }
-        let rij = commands
-            .spawn((
-                ChildOf(ouder),
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: Val::Px(36.0),
-                    left: Val::Px(-breed * 0.5),
-                    width: Val::Px(breed),
-                    height: Val::Px(158.0),
-                    align_items: AlignItems::FlexEnd,
-                    ..default()
-                },
-            ))
-            .id();
-        self.rij = Some(rij);
-        for (i, p) in self.partijen.iter().enumerate() {
-            let begin = i as f32 * 0.11;
-            let groep = commands
-                .spawn((
-                    ChildOf(rij),
-                    Node {
-                        width: Val::Px(breedte(p)),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ))
-                .id();
-            let kleur = srgb(p.kleur);
-            let per_rij = p.aantal.div_ceil(5).clamp(4, 8);
-            let stap = (80.0 / p.aantal.div_ceil(per_rij) as f32).min(88.0 / per_rij as f32).min(17.0);
-            let punten = commands
-                .spawn((
-                    ChildOf(groep),
-                    Node {
-                        width: Val::Px(per_rij as f32 * stap),
-                        height: Val::Px(80.0),
-                        margin: UiRect::bottom(Val::Px(7.0)),
-                        ..default()
-                    },
-                ))
-                .id();
-            for n in 0..p.aantal {
-                let rij = n / per_rij;
-                let lengte = (p.aantal - rij * per_rij).min(per_rij);
-                let x = (n % per_rij) as f32 + 0.5 * (per_rij - lengte) as f32;
-                commands.spawn((
-                    ChildOf(punten),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px((x + 0.1) * stap),
-                        bottom: Val::Px(rij as f32 * stap),
-                        width: Val::Px(stap * 0.8),
-                        height: Val::Px(stap * 0.8),
-                        border_radius: BorderRadius::MAX,
-                        ..default()
-                    },
-                    BackgroundColor(kleur),
-                    Kaartdeel(kleur),
-                    Start(begin + n as f32 * 0.024),
-                ));
-            }
-            for (waarde, font, px) in [
-                (p.naam.clone(), &stijl.lettertypes.tekst, letter),
-                (p.aantal.to_string(), &stijl.lettertypes.cijfers, letter.max(25.0)),
-            ] {
-                let id = tekst(commands, bestanden, groep, font, px, srgb(stijl.kleuren.hoofd));
-                commands.entity(id).insert((Text::new(waarde), Start(begin)));
+        let per_rij = g.aantal.div_ceil(5).clamp(4, 8);
+        let stap = (STOELEN_HOOG / g.aantal.div_ceil(per_rij) as f32).min(88.0 / per_rij as f32).min(17.0);
+        let links = x + (ruimte - per_rij as f32 * stap) / 2.0;
+        for n in 0..g.aantal {
+            let rij = n / per_rij;
+            let lengte = (g.aantal - rij * per_rij).min(per_rij);
+            let op = (n % per_rij) as f32 + 0.5 * (per_rij - lengte) as f32;
+            let maat = stap * 0.8;
+            let stoel = vak(links + (op + 0.1) * stap, naam_boven - NAAR_NAAM - rij as f32 * stap - maat, maat, maat);
+            let kleur = inkt(g.kleur, zicht(begin + n as f32 * 0.024));
+            if kleur[3] > 0.0 {
+                vel.rond(stoel, maat / 2.0, Fill::Ink(kleur));
             }
         }
+        x += ruimte;
     }
 }

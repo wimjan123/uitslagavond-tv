@@ -6,7 +6,7 @@ dashboard tekent er de plattegrond mee. Draaien op de uitvoer van `maak.sh`:
     blender -b --factory-startup --python-exit-code 1 --python zaal/zaalkaart.py -- \
         /pad/naar/zaal/zaal.glb crates/gedeeld/src/zaalkaart.rs && rustfmt --edition 2024 crates/gedeeld/src/zaalkaart.rs
 
-Assen van Bevy: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan de kant van +x.
+Assen van glTF: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan de kant van +x.
 """
 import re
 import sys
@@ -20,10 +20,10 @@ bpy.ops.import_scene.gltf(filepath=glb)
 
 
 def kader(o):
-    """Kleinste en grootste hoek van een object, in de assen van Bevy."""
+    """Kleinste en grootste hoek van een object, in de assen van glTF."""
     punten = [o.matrix_world @ Vector(c) for c in o.bound_box]
-    bevy = [(p.x, p.z, -p.y) for p in punten]
-    return [min(p[i] for p in bevy) for i in range(3)], [max(p[i] for p in bevy) for i in range(3)]
+    gltf = [(p.x, p.z, -p.y) for p in punten]
+    return [min(p[i] for p in gltf) for i in range(3)], [max(p[i] for p in gltf) for i in range(3)]
 
 
 STOELEN_PER_RIJ = [2, 3, 4, 5, 5, 6]
@@ -51,7 +51,7 @@ def f(x):
 regels = [
     "//! Gemaakt door `zaal/zaalkaart.py` uit `zaal.glb`; niet met de hand wijzigen.",
     "//!",
-    "//! Assen van Bevy in meter: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan de kant van +x.",
+    "//! Assen van glTF in meter: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan de kant van +x.",
     "",
     "/// Per Stoel, in de volgorde van [`crate::Stoel::alle`]: het midden van de bovenrand van de",
     "/// rugleuning.",

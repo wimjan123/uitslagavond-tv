@@ -14015,7 +14015,6 @@
   },
   "export": {
     "normaal_midden": [0, 2.5, -2],
-    "bekleding_bakgrijs": 0.08,
     "lichtschalen": {
       "LichtVul": 0,
       "LichtPlafond": 0.6,

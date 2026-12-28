@@ -105,10 +105,10 @@ pub(crate) fn volg(g: Arc<Gedeeld>, inst: OpenData) {
             };
             if let Some((dag, dd, od)) = nu_nodig {
                 let ronde = async {
-                    if let (true, Some(basis)) = (dd, &inst.debat_direct) {
-                        if let Err(e) = ronde_debat_direct(&g, &afzender, &client, basis, dag).await {
-                            tracing::warn!("Debat Direct niet opgehaald: {e:#}");
-                        }
+                    if let (true, Some(basis)) = (dd, &inst.debat_direct)
+                        && let Err(e) = ronde_debat_direct(&g, &afzender, &client, basis, dag).await
+                    {
+                        tracing::warn!("Debat Direct niet opgehaald: {e:#}");
                     }
                     if od && tokio::time::Instant::now() >= open_data_om {
                         open_data_om = tokio::time::Instant::now() + inst.elke;

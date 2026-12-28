@@ -2206,6 +2206,7 @@ impl Afzender {
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
 #[serde(tag = "soort")]
 #[ts(export)]
+#[allow(clippy::large_enum_variant)] // leeft alleen tijdens het lezen en schrijven van JSON
 pub enum BerichtAanServer {
     Hallo { afzender: Afzender },
     Opdracht { opdracht: Opdracht },
@@ -2228,6 +2229,7 @@ pub enum BerichtAanServer {
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
 #[serde(tag = "soort")]
 #[ts(export)]
+#[allow(clippy::large_enum_variant)] // leeft alleen tijdens het lezen en schrijven van JSON
 pub enum BerichtVanServer {
     /// De hele Stand, direct na Hallo en daarna bij elke wijziging.
     Stand(GenummerdeStand),

@@ -2,14 +2,10 @@
 //! gebeurt naast het tekenen, zodat het beeld tijdens het laden doorloopt.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
 
-use bevy::asset::RenderAssetUsages;
-use bevy::image::ImageSampler;
-use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use gedeeld::camera::Camerastand;
+use glam::Vec3;
 use serde::Deserialize;
 
 /// Waar het paneel in de studio staat: het midden van zijn voet, en hoe breed het is, in meter.
@@ -110,6 +106,14 @@ pub struct Pakket {
     referenties: Vec<Pakketreferentie>,
 }
 
+impl Pakket {
+    /// De camerastand waar deze camera staat: een camera in de studio gaat niet van zijn plek.
+    pub fn bij(&self, stand: &Camerastand) -> Option<(usize, &Pakketstand)> {
+        let afstand = |s: &Pakketstand| Vec3::from(s.stand.positie).distance_squared(Vec3::from(stand.positie));
+        self.standen.iter().enumerate().min_by(|a, b| afstand(a.1).total_cmp(&afstand(b.1)))
+    }
+}
+
 /// Een camera met bewegend beeld.
 #[derive(Deserialize, Clone, Debug)]
 pub struct Pakketcamera {
@@ -133,28 +137,18 @@ struct Pakketreferentie {
     kanteling: f32,
 }
 
-/// Een ingelezen camerastand: zijn nummer in [`Pakket::standen`], het beeld en de dieptekaart.
-pub struct Binnen {
-    pub index: usize,
-    pub beeld: Image,
-    pub diepte: Image,
+/// Een ingelezen camerastand: het beeld als RGBA en de dieptekaart in stappen, klaar voor de kaart.
+pub struct Plaat {
+    pub maat: [u32; 2],
+    pub beeld: Vec<u8>,
+    pub diepte: Vec<u16>,
 }
 
-/// Wat er nog binnenkomt van het lezen op de achtergrond.
-pub struct Lader(Mutex<Receiver<Binnen>>);
-
-impl Lader {
-    pub fn binnen(&self) -> Vec<Binnen> {
-        self.0.lock().expect("lader").try_iter().collect()
-    }
-}
-
-/// Het beeld van een [`Panorama`].
-pub fn lees_panorama(map: &Path, p: &Panorama) -> Result<Image, String> {
-    let beeld = image::open(map.join(&p.beeld)).map_err(|e| format!("{}: {e}", p.beeld))?;
-    let mut beeld = Image::from_dynamic(beeld.to_rgba8().into(), true, RenderAssetUsages::RENDER_WORLD);
-    beeld.sampler = ImageSampler::linear();
-    Ok(beeld)
+/// Leest een beeld als RGBA, met zijn maat.
+pub fn lees_beeld(map: &Path, naam: &str) -> Result<([u32; 2], Vec<u8>), String> {
+    let beeld = image::open(map.join(naam)).map_err(|e| format!("{naam}: {e}"))?.to_rgba8();
+    let (b, h) = beeld.dimensions();
+    Ok(([b, h], beeld.into_raw()))
 }
 
 pub fn lees(map: &Path) -> Result<Pakket, String> {
@@ -163,27 +157,39 @@ pub fn lees(map: &Path) -> Result<Pakket, String> {
     serde_json::from_str(&tekst).map_err(|e| format!("{}: {e}", pad.display()))
 }
 
-/// Leest alle beelden op de achtergrond.
-pub fn laad(map: PathBuf, pakket: &Pakket) -> Lader {
+/// Leest alle beelden op de achtergrond, zodat het beeld tijdens het laden doorloopt. Geeft per camerastand zijn nummer
+/// in [`Pakket::standen`] en de plaat.
+pub fn laad(map: PathBuf, pakket: &Pakket) -> Receiver<(usize, Plaat)> {
     let (stuur, ontvang) = channel();
     let standen = pakket.standen.clone();
     std::thread::spawn(move || {
         for (index, s) in standen.iter().enumerate() {
             match lees_stand(&map, s) {
-                Ok((beeld, diepte)) => {
-                    if stuur.send(Binnen { index, beeld, diepte }).is_err() {
+                Ok(plaat) => {
+                    if stuur.send((index, plaat)).is_err() {
                         return;
                     }
                 }
-                Err(e) => error!("Studiopakket: {e}"),
+                Err(e) => eprintln!("Studiopakket: {e}"),
             }
         }
     });
-    Lader(Mutex::new(ontvang))
+    ontvang
+}
+
+/// Alles waar de tracking van deze camera mee vergelijkt. Weigert een camera die niet kan lopen.
+pub fn lees_referenties(map: &Path, pakket: &Pakket, c: &Pakketcamera) -> Result<Vec<tracking::Referentie>, String> {
+    if !(1.0..=1000.0).contains(&c.fps) {
+        return Err(format!("{} beelden per seconde kan niet", c.fps));
+    }
+    if c.referenties.is_empty() {
+        return Err("geen referenties".into());
+    }
+    c.referenties.iter().map(|naam| lees_referentie(map, pakket, naam)).collect()
 }
 
 /// Het beeld waar de tracking mee vergelijkt, met de camera en de afstanden erbij.
-pub fn lees_referentie(map: &Path, pakket: &Pakket, naam: &str) -> Result<tracking::Referentie, String> {
+fn lees_referentie(map: &Path, pakket: &Pakket, naam: &str) -> Result<tracking::Referentie, String> {
     use tracking::glam::{DMat3, DVec3};
     let r = pakket.referenties.iter().find(|r| r.naam == naam).ok_or_else(|| format!("geen referentie {naam}"))?;
     let open = |naam: &str| image::open(map.join(naam)).map_err(|e| format!("{naam}: {e}"));
@@ -199,31 +205,19 @@ pub fn lees_referentie(map: &Path, pakket: &Pakket, naam: &str) -> Result<tracki
         diepte: diepte.into_raw().into_iter().map(|d| f32::from(d) * pakket.diepte_stap_m).collect(),
         kijk: tracking::Kijk {
             positie: DVec3::new(x, y, z),
-            draaiing: DMat3::from_rotation_y(s.draai.into()) * DMat3::from_rotation_x(s.helling.into()) * DMat3::from_rotation_z(r.kanteling.into()),
+            draaiing: DMat3::from_rotation_y(s.draai.into())
+                * DMat3::from_rotation_x(s.helling.into())
+                * DMat3::from_rotation_z(r.kanteling.into()),
             half: (f64::from(s.beeldhoek) / 2.0).tan(),
         },
     })
 }
 
-fn lees_stand(map: &Path, s: &Pakketstand) -> Result<(Image, Image), String> {
-    let open = |naam: &str| image::open(map.join(naam)).map_err(|e| format!("{naam}: {e}"));
-    let beeld = open(&s.beeld)?.to_rgba8();
-    let diepte = open(&s.diepte)?.to_luma16();
-    let maat = |(width, height)| Extent3d { width, height, depth_or_array_layers: 1 };
-    let mut kleur = Image::new(
-        maat(beeld.dimensions()),
-        TextureDimension::D2,
-        beeld.into_raw(),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    kleur.sampler = ImageSampler::linear();
-    let stappen = Image::new(
-        maat(diepte.dimensions()),
-        TextureDimension::D2,
-        diepte.into_raw().into_iter().flat_map(u16::to_le_bytes).collect(),
-        TextureFormat::R16Uint,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    Ok((kleur, stappen))
+fn lees_stand(map: &Path, s: &Pakketstand) -> Result<Plaat, String> {
+    let (maat, beeld) = lees_beeld(map, &s.beeld)?;
+    let diepte = image::open(map.join(&s.diepte)).map_err(|e| format!("{}: {e}", s.diepte))?.to_luma16();
+    if diepte.dimensions() != (maat[0], maat[1]) {
+        return Err(format!("{} en {} zijn niet even groot", s.beeld, s.diepte));
+    }
+    Ok(Plaat { maat, beeld, diepte: diepte.into_raw() })
 }

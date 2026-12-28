@@ -1,53 +1,43 @@
 [package]
 name = "renderer"
-description = "De Renderer: tekent één beeld (Ether, Reserve of Voorbeeld) en volgt de Stand van de server"
+description = "De Renderer op heaven-engine: tekent één beeld (Ether, Reserve of Voorbeeld) en volgt de Stand van de server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+default-run = "uitslagavond-renderer"
 
+# Het programma van de uitzending.
 [[bin]]
 name = "uitslagavond-renderer"
 path = "src/main.rs"
+
+# Beeldproeven en metingen zonder server, en `pak` voor een nieuw zaalpakket.
+[[bin]]
+name = "renderer-heaven"
+path = "src/proef.rs"
 
 [dependencies]
 gedeeld = { workspace = true, features = ["volger"] }
 tracking.workspace = true
 clap.workspace = true
-# JPEG voor de kleine beelden van het Voorbeeld en de vrijstaande portretfoto's (JPEG of PNG);
-# dezelfde versie als in Bevy.
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-# de kleine beelden van het Voorbeeld, 60 per seconde: een stuk sneller dan die van `image`
-jpeg-encoder = { version = "0.7", features = ["simd"] }
+anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# het getal 76 op de vloer van de Zaal; dezelfde versie als in Bevy
-ab_glyph = "0.2"
-# Geen gamepad (die leest de server), geen geluid en geen ongebruikte Bevy-onderdelen
-# (gizmos, animatie, anti-aliasing/SMAA, ktx2/zstd, tonemapping_luts want ACES gebruikt geen LUT).
-bevy = { workspace = true, features = [
-    "std",
-    "async_executor",
-    "multi_threaded",
-    "reflect_auto_register",
-    "bevy_asset",
-    "bevy_log",
-    "bevy_winit",
-    "x11",
-    "wayland",
-    "bevy_render",
-    "bevy_core_pipeline",
-    "bevy_pbr",
-    "bevy_gltf",
-    "bevy_mikktspace",
-    "bevy_post_process",
-    "bevy_ui_render",
-    "png",
-    # texturen in de GLB van de Zaal
-    "jpeg",
-    # zachte schaduwen (PCSS) van het sleutellicht in een close-up
-    "experimental_pbr_pcss",
-] }
+thiserror.workspace = true
+heaven-asset = { git = "https://github.com/wimjan123/heaven", branch = "master" }
+heaven-render = { git = "https://github.com/wimjan123/heaven", branch = "master" }
+heaven-gpu = { git = "https://github.com/wimjan123/heaven", branch = "master" }
+heaven-bake = { git = "https://github.com/wimjan123/heaven", branch = "master" }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+raw-window-handle = "0.6"
+# de kleine beelden van het Voorbeeld, 60 per seconde: een stuk sneller dan die van `image`
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+# dezelfde versie als in heaven
+glam = "0.34"
+bytemuck = { version = "1", features = ["derive"] }
+# logo's, foto's en de vrijstaande portretten
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [dev-dependencies]
 tempfile.workspace = true

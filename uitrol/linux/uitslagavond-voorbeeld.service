@@ -7,6 +7,8 @@ After=uitslagavond-server.service
 
 [Service]
 Type=exec
+# De Slang-compiler uit het pakket, voor de shaders van de Renderer.
+Environment=HEAVEN_SDK=%h/uitslagavond/programma/sdk
 EnvironmentFile=%h/.config/uitslagavond/omgeving
 WorkingDirectory=%h/uitslagavond
 ExecStart=%h/uitslagavond/programma/bin/uitslagavond-renderer --rol voorbeeld
