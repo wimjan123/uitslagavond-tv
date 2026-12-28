@@ -99,7 +99,7 @@ Dat zet het programma in `~/uitslagavond/programma`, maakt `~/uitslagavond/data`
 
 De Renderer draait randloos op volledig scherm, met vsync (`Fifo`), zonder muispijl. Staat het scherm niet in het Beeldformaat (een andere maat of 60 Hz in plaats van 50 Hz), dan staat dat als fout in het logboek: `het scherm ververst op 60 Hz, het Beeldformaat 1080p50 vraagt 50 Hz`. De Renderer tekent dan wel, maar de mixer krijgt het verkeerde beeld.
 
-**Start elke nieuwe versie ruim voor de uitzending een keer, met de Zaal erbij.** De eerste keer vertaalt de Renderer zijn shaders en bewaart ze in `~/.cache/uitslagavond-tv`; dat kan tientallen seconden duren. Daarna start hij snel.
+**Start elke nieuwe versie ruim voor de uitzending een keer, met de Zaal erbij.** De eerste keer vertaalt de Renderer zijn shaders en bewaart ze in `~/.cache/uitslagavond-tv`; dat kan tientallen seconden duren. Ook een nieuw gekopieerde Zaal start de eerste keer langzamer, want de Renderer comprimeert de vormen en texturen dan opnieuw. Hij schrijft daarvoor in de map van de Zaal. Daarna start hij snel.
 
 ## 5. De Zaal op een machine zetten
 

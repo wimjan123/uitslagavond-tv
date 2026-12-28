@@ -98,8 +98,9 @@ Het zaalpakket, in `/pad/naar/zaal`:
 |---|---|
 | `zaal.json` | Het zaalprofiel voor de server en de Renderer. |
 | `zaal.heav` | De onderdelen, materialen, texturen en lampen van de Zaal. |
-| `raw/`, `baked/` | De vormen en texturen, zoals aangeleverd en gecomprimeerd. De Renderer heeft allebei nodig. |
-| `manifest.json` | De sha256 van elk bestand in het pakket. |
+| `raw/` | De vormen en texturen. De Renderer heeft ze nodig, ook naast `baked/`. |
+| `baked/` | Dezelfde vormen en texturen, gecomprimeerd. Na het kopiëren naar een andere machine maakt de Renderer ze daar bij de eerste start opnieuw. |
+| `manifest.json` | De sha256 van elk bestand in het pakket, behalve die in `baked/`. |
 
 Hoe de Renderer de Zaal belicht en wat daaraan gemeten is, staat in [crates/renderer/ZAAL.md](../crates/renderer/ZAAL.md).
 

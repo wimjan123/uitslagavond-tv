@@ -311,10 +311,11 @@ class Pakket:
 
 
 def schrijf_manifest(doel):
-    """De sha256 van elk bestand in het pakket, voor `uitrol/controleer-zaal.sh`."""
+    """De sha256 van elk bestand in het pakket, voor `uitrol/controleer-zaal.sh`. Zonder `baked`: dat maakt de engine
+    uit `raw`, en op een andere machine doet hij dat bij het eerste gebruik opnieuw."""
     bestanden = {}
     for pad in sorted(doel.rglob("*")):
-        if pad.is_file():
+        if pad.is_file() and pad.relative_to(doel).parts[0] != "baked":
             with pad.open("rb") as f:
                 bestanden[pad.relative_to(doel).as_posix()] = hashlib.file_digest(f, "sha256").hexdigest()
     (doel / "manifest.json").write_text(json.dumps({"bestanden": bestanden}, indent=1) + "\n")
