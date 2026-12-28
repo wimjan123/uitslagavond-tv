@@ -167,7 +167,7 @@ pub struct AfwijkendeStem {
 }
 
 /// Zetels voor, tegen en nog open, en het besluit zodra niets meer open is.
-#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
 #[ts(export)]
 pub struct Uitkomst {
     pub voor: u16,
@@ -176,12 +176,6 @@ pub struct Uitkomst {
     pub open: u16,
     /// Pas als niets meer open is. Bij staken der stemmen: verworpen.
     pub besluit: Option<Besluit>,
-}
-
-impl Default for Uitkomst {
-    fn default() -> Self {
-        Uitkomst { voor: 0, tegen: 0, open: 0, besluit: None }
-    }
 }
 
 /// Waarom de server een Opdracht over Stemmingen niet uitvoert.

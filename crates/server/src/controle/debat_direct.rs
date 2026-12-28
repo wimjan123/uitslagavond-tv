@@ -184,15 +184,15 @@ fn bij_stemming<'a>(titel: &str, lijst: &'a [Stemming]) -> Option<&'a str> {
         .and_then(|i| titel[i + 1..].strip_suffix(')'))
         .map(gewoon)
         .filter(|n| n.contains(" nr "));
-    if let Some(n) = &nummer {
-        if let Some(s) = enige(&|s| s.punt.nummer.as_deref().map(gewoon).as_ref() == Some(n)) {
-            return Some(s);
-        }
+    if let Some(n) = &nummer
+        && let Some(s) = enige(&|s| s.punt.nummer.as_deref().map(gewoon).as_ref() == Some(n))
+    {
+        return Some(s);
     }
-    if let Some(o) = over_tekst(titel) {
-        if let Some(s) = enige(&|s| over_tekst(&s.punt.titel).as_ref() == Some(&o)) {
-            return Some(s);
-        }
+    if let Some(o) = over_tekst(titel)
+        && let Some(s) = enige(&|s| over_tekst(&s.punt.titel).as_ref() == Some(&o))
+    {
+        return Some(s);
     }
     let zonder_nummer = titel.trim_start().trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches('.');
     let t = gewoon(zonder_nummer);

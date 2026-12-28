@@ -34,10 +34,10 @@ async fn wacht_op_stand(volger: &Volger, past: impl Fn(&GenummerdeStand) -> bool
     let tot = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         while let Ok(g) = volger.gebeurtenissen.try_recv() {
-            if let Gebeurtenis::Stand(s) = g {
-                if past(&s) {
-                    return s;
-                }
+            if let Gebeurtenis::Stand(s) = g
+                && past(&s)
+            {
+                return s;
             }
         }
         assert!(tokio::time::Instant::now() < tot, "geen passende Stand binnen 10 s");
@@ -103,10 +103,10 @@ async fn antwoord(ws: &mut Ws) -> BerichtVanServer {
 /// De volgende Stand met minstens dit volgnummer.
 async fn stand_vanaf(ws: &mut Ws, volgnummer: u64) -> GenummerdeStand {
     loop {
-        if let BerichtVanServer::Stand(s) = ontvang(ws).await {
-            if s.volgnummer >= volgnummer {
-                return s;
-            }
+        if let BerichtVanServer::Stand(s) = ontvang(ws).await
+            && s.volgnummer >= volgnummer
+        {
+            return s;
         }
     }
 }
@@ -521,10 +521,10 @@ async fn renderers(
     past: impl Fn(&[RendererOpMachine], &[RendererOpMachine]) -> bool,
 ) -> (Vec<RendererOpMachine>, Vec<RendererOpMachine>) {
     loop {
-        if let BerichtVanServer::Renderers { verbonden, geweigerd, .. } = ontvang(ws).await {
-            if past(&verbonden, &geweigerd) {
-                return (verbonden, geweigerd);
-            }
+        if let BerichtVanServer::Renderers { verbonden, geweigerd, .. } = ontvang(ws).await
+            && past(&verbonden, &geweigerd)
+        {
+            return (verbonden, geweigerd);
         }
     }
 }
@@ -742,10 +742,10 @@ async fn voer_uit(ws: &mut Ws, opdracht: Opdracht) -> u64 {
 /// De volgende melding over welke sets de andere Werkplekken open hebben, die aan `past` voldoet.
 async fn bewerkingen(ws: &mut Ws, past: impl Fn(&[Bewerking]) -> bool) -> Vec<Bewerking> {
     loop {
-        if let BerichtVanServer::Bewerkingen { open } = ontvang(ws).await {
-            if past(&open) {
-                return open;
-            }
+        if let BerichtVanServer::Bewerkingen { open } = ontvang(ws).await
+            && past(&open)
+        {
+            return open;
         }
     }
 }

@@ -405,10 +405,10 @@ async fn camera_lus(g: Arc<Gedeeld>) {
             beeld
         };
         // Serialiseer één keer per tik en alleen als er minstens één client luistert.
-        if g.camera.receiver_count() > 0 {
-            if let Ok(json) = serde_json::to_string(&BerichtVanServer::Camera(beeld)) {
-                let _ = g.camera.send((tik, Utf8Bytes::from(json)));
-            }
+        if g.camera.receiver_count() > 0
+            && let Ok(json) = serde_json::to_string(&BerichtVanServer::Camera(beeld))
+        {
+            let _ = g.camera.send((tik, Utf8Bytes::from(json)));
         }
     }
 }
@@ -1151,6 +1151,7 @@ impl Gedeeld {
 }
 
 /// Wat er binnenkomt over de WebSocket.
+#[allow(clippy::large_enum_variant)] // gaat meteen na het lezen op
 enum Inkomend {
     Bericht(BerichtAanServer),
     Beeld(Bytes),

@@ -3813,11 +3813,15 @@ impl Sjabloon {
     /// het dashboard).
     pub fn heeft_partij(&self) -> bool {
         self.stoelen == Stoelen::PartijUitgelicht
-            || self.blokken.iter().any(|b| match &b.soort {
-                Bloksoort::Partijlogo { .. } | Bloksoort::Partijregel { .. } | Bloksoort::Verloopgrafiek { .. } => true,
-                Bloksoort::Tekst { bron: Tekstbron::Partijnaam, .. } => true,
-                Bloksoort::Getal { bron: Getalbron::Zetels | Getalbron::Winst, .. } => true,
-                _ => false,
+            || self.blokken.iter().any(|b| {
+                matches!(
+                    &b.soort,
+                    Bloksoort::Partijlogo { .. }
+                        | Bloksoort::Partijregel { .. }
+                        | Bloksoort::Verloopgrafiek { .. }
+                        | Bloksoort::Tekst { bron: Tekstbron::Partijnaam, .. }
+                        | Bloksoort::Getal { bron: Getalbron::Zetels | Getalbron::Winst, .. }
+                )
             })
     }
 

@@ -1,7 +1,7 @@
 //! De camera in de Zaal: Standpunten, de keuze van de Regie en de camerastand die de server
 //! 100 keer per seconde naar de Renderers stuurt (ADR 0002).
 //!
-//! Alles in de assen van Bevy, in meter: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan
+//! Alles in de assen van glTF, in meter: y omhoog, de Voorzitter aan de kant van +z, vak 1 aan
 //! de kant van +x. De camera kantelt nooit opzij, dus draai, helling en beeldhoek zijn genoeg.
 
 use serde::{Deserialize, Serialize};

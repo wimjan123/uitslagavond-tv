@@ -41,6 +41,7 @@ fn middelste_in_plaats(v: &mut [f64]) -> f64 {
 /// Met `verwacht` ligt `begin` al dicht bij de echte stand; met `keur` valt een oplossing af waarvan
 /// de plek niet zeker is. De camera waarbij de punten het best passen, hoeveel punten binnen `grens` pixels liggen, en de
 /// middelste fout daarvan.
+#[allow(clippy::too_many_arguments)]
 pub fn los_op(gezien: &[Gezien], begin: &Kijk, statief: DVec3, opstelling: Opstelling, grens: f64, beeld: &Beeld, verwacht: bool, keur: bool) -> Option<(Kijk, usize, f64)> {
     let len = gezien.len();
     if len < 8 {

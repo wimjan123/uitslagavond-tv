@@ -21,10 +21,9 @@ pub fn vraag(basis: &str, peildatum: Date) -> (String, Vec<(&'static str, String
         "Verwijderd eq false and FractieZetelPersoon/any(a:a/Verwijderd eq false and \
          (a/TotEnMet eq null or a/TotEnMet ge {peildatum}))"
     );
-    let expand = format!(
-        "FractieZetelPersoon($filter=Verwijderd eq false;$select=FractieZetel_Id,Functie,Van,TotEnMet;\
-         $expand=FractieZetel($select=Id,Gewicht;$expand=Fractie($select=Id,Afkorting,NaamNL,AantalZetels)))"
-    );
+    let expand = "FractieZetelPersoon($filter=Verwijderd eq false;$select=FractieZetel_Id,Functie,Van,TotEnMet;\
+                  $expand=FractieZetel($select=Id,Gewicht;$expand=Fractie($select=Id,Afkorting,NaamNL,AantalZetels)))"
+        .to_string();
     let select = "Id,Initialen,Roepnaam,Voornamen,Tussenvoegsel,Achternaam,Geboortedatum,\
                   Geboorteplaats,Woonplaats,ContentType,ContentLength";
     (

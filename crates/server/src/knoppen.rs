@@ -25,8 +25,8 @@ fn status(s: &Stand) -> BTreeMap<&'static str, String> {
     let klaar = s.klaar.as_ref();
     let voorbeeld = s.heeft_voorbeeld();
     BTreeMap::from([
-        ("klaar_versie", voorbeeld.then(|| s.voorbeeldversie.to_string()).unwrap_or_default()),
-        ("klaar_door", voorbeeld.then(|| s.voorbeeld_door.clone()).unwrap_or_default()),
+        ("klaar_versie", if voorbeeld { s.voorbeeldversie.to_string() } else { String::new() }),
+        ("klaar_door", if voorbeeld { s.voorbeeld_door.clone() } else { String::new() }),
         ("kan_tonen", ja(s.kan_tonen())),
         ("in_beeld", ja(s.ether.is_some())),
         ("kan_bijwerken", ja(s.kan_bijwerken())),

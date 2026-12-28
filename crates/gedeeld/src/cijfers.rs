@@ -986,12 +986,10 @@ impl Cijfers {
             m.waarschuwingen.push(fout.to_string());
         }
         self.lees_sets(&invoer.sets, &mut m);
-        if let Some(id) = &invoer.vergelijk_met {
-            if self.kies_vergelijkingsset(Some(id)).is_err() {
-                m.waarschuwingen.push(format!(
-                    "vergelijkingsset \"{id}\" bestaat niet: niet gekozen"
-                ));
-            }
+        if let Some(id) = &invoer.vergelijk_met
+            && self.kies_vergelijkingsset(Some(id)).is_err()
+        {
+            m.waarschuwingen.push(format!("vergelijkingsset \"{id}\" bestaat niet: niet gekozen"));
         }
         self.laatste_invoer = Some(m);
         if let Some(v) = &invoer.vingerafdruk {

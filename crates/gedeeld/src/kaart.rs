@@ -120,6 +120,7 @@ struct Gemeentevlak {
     provincie: Onderdeel,
     bbox: [f64; 4],
     /// Per vlak de buitenring en de gaten, zonder overbodige Vec-capaciteit.
+    #[allow(clippy::type_complexity)] // vlakken, ringen, punten
     vlakken: Box<[Box<[Box<[[f64; 2]]>]>]>,
 }
 
