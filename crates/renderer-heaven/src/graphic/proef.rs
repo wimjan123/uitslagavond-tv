@@ -143,7 +143,9 @@ fn vakverschil(a: &RgbImage, b: &RgbImage) -> (f32, [u32; 2]) {
 fn elk_vast_sjabloon_staat_op_de_kaart_zoals_zijn_streken_zeggen() {
     let mut bank = Bank::nieuw();
     let (mut fout, mut vorige) = (Vec::new(), None::<RgbImage>);
-    for (naam, stand) in elke_graphic() {
+    for (naam, mut stand) in elke_graphic() {
+        // Deze proef toetst alleen de 2D-streken op GRIJS, zonder 3D-Kaart eronder bij provinciale Sjablonen.
+        stand.camera.standpunt = "A".into();
         let kaart = bank.eindbeeld(&stand);
         let o = bank.opname();
         let nu = Beeldmoment { klok: &o.klok, uitzendtijd: 0.0, maat: MAAT, opbouw: None, glasplaten: PassId(0) };

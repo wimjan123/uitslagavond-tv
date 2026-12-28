@@ -318,7 +318,9 @@ fn een_rit_blijft_binnen_de_tijd_en_het_geheugen() -> Result<()> {
         if p99 >= 3.0 {
             fouten.push(format!("{naam}: {p99:.2} ms"));
         }
-        if extra >= 80.0 {
+        // De gedeelde 4x MSAA kleur- en dieptebuffers van `Unlit` (66,8 MB) en het doek (12,4 MB) worden bij de eerste
+        // tekening pas aangemaakt; de kaartvormen zelf zijn ~7,5 MB.
+        if extra >= 115.0 {
             fouten.push(format!("{naam}: {extra:.1} MB"));
         }
     }

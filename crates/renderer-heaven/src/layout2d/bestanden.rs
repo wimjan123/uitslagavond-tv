@@ -26,6 +26,10 @@ pub struct OnbekendBestand {
     pub reden: String,
 }
 
+/// Groter dan 1080p heeft de uitzending niet nodig; verkleinen op de achtergrond bespaart videogeheugen en uploadtijd.
+const MAX_BREEDTE: u32 = 1920;
+const MAX_HOOGTE: u32 = 1080;
+
 /// Leest een lettertype (TrueType, OpenType of een collectie), een PNG of een JPEG aan de eerste bytes: een foto heeft
 /// geen extensie. Een portretfoto (`fotos/`) verliest zijn witte achtergrond.
 pub fn lees_bestand(naam: &str, inhoud: Vec<u8>) -> Result<Bestand, OnbekendBestand> {
@@ -34,8 +38,14 @@ pub fn lees_bestand(naam: &str, inhoud: Vec<u8>) -> Result<Bestand, OnbekendBest
     }
     let fout = |reden: String| OnbekendBestand { naam: naam.into(), reden };
     let beeld = image::load_from_memory(&inhoud).map_err(|e| fout(e.to_string()))?;
-    let beeld = if naam.starts_with("fotos/") { maak_vrijstaand(&beeld.to_rgb8()) } else { beeld.to_rgba8() };
-    let (b, h) = beeld.dimensions();
+    let mut beeld = if naam.starts_with("fotos/") { maak_vrijstaand(&beeld.to_rgb8()) } else { beeld.to_rgba8() };
+    let (mut b, mut h) = beeld.dimensions();
+    if b > MAX_BREEDTE || h > MAX_HOOGTE {
+        let schaal = (f64::from(MAX_BREEDTE) / f64::from(b)).min(f64::from(MAX_HOOGTE) / f64::from(h));
+        b = ((f64::from(b) * schaal).round() as u32).max(1);
+        h = ((f64::from(h) * schaal).round() as u32).max(1);
+        beeld = image::imageops::resize(&beeld, b, h, image::imageops::FilterType::Triangle);
+    }
     Picture::new([b, h], beeld.as_raw()).map(Bestand::Beeld).map_err(|e| fout(e.to_string()))
 }
 
