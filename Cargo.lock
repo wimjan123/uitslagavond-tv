@@ -1057,7 +1057,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 [[package]]
 name = "heaven-asset"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven?branch=master#5ab5ddc273bc8e57a4ea2e8c61cb190093c4fc05"
+source = "git+https://github.com/wimjan123/heaven?branch=master#e3fbfc78b5ede1de9438e997579665cedd11090a"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1071,7 +1071,7 @@ dependencies = [
 [[package]]
 name = "heaven-bake"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven?branch=master#5ab5ddc273bc8e57a4ea2e8c61cb190093c4fc05"
+source = "git+https://github.com/wimjan123/heaven?branch=master#e3fbfc78b5ede1de9438e997579665cedd11090a"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1088,7 +1088,7 @@ dependencies = [
 [[package]]
 name = "heaven-gpu"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven?branch=master#5ab5ddc273bc8e57a4ea2e8c61cb190093c4fc05"
+source = "git+https://github.com/wimjan123/heaven?branch=master#e3fbfc78b5ede1de9438e997579665cedd11090a"
 dependencies = [
  "anyhow",
  "ash",
@@ -1103,7 +1103,7 @@ dependencies = [
 [[package]]
 name = "heaven-render"
 version = "0.1.0"
-source = "git+https://github.com/wimjan123/heaven?branch=master#5ab5ddc273bc8e57a4ea2e8c61cb190093c4fc05"
+source = "git+https://github.com/wimjan123/heaven?branch=master#e3fbfc78b5ede1de9438e997579665cedd11090a"
 dependencies = [
  "anyhow",
  "ash",
@@ -3027,7 +3027,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
