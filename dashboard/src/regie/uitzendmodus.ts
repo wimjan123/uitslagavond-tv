@@ -6,7 +6,7 @@ export const UITZENDMODI = [
   { id: "ProvincialeStaten", naam: "Provinciale Staten" },
 ] as const satisfies readonly { id: Uitzendmodus; naam: string }[];
 
-export type Pagina = "regie" | "zaal" | "stemmingen" | "coalitie" | "cijfers" | "studio";
+export type Pagina = "regie" | "zaal" | "stemmingen" | "coalitie" | "cijfers" | "studio" | "avond";
 
 export function zichtbareWerkruimtes(modus: Uitzendmodus | undefined): { id: Pagina; naam: string }[] {
   const ps = modus === "ProvincialeStaten";
@@ -17,6 +17,7 @@ export function zichtbareWerkruimtes(modus: Uitzendmodus | undefined): { id: Pag
     ...midden,
     { id: "coalitie", naam: ps ? "Meerderheid" : "Coalitie" },
     { id: "cijfers", naam: "Cijfers" },
+    { id: "avond", naam: "Duiding" },
     { id: "studio", naam: "Vormgeving" },
   ];
 }

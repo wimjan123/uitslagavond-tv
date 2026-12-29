@@ -27,9 +27,18 @@ fn is_onwaar(waarde: &bool) -> bool { !waarde }
 #[serde(tag = "sjabloon")]
 #[ts(export)]
 pub enum Graphic {
-    /// Een kop en een regel eronder. Kleurt geen Stoelen: de Zaal houdt de kleuren van de
-    /// vorige Graphic.
-    Titelkaart { kop: String, regel: String },
+    /// Een redactionele vraag met de gegevens die de server bij het klaarzetten vastlegt.
+    Analyse {
+        keuze: crate::avond::Analysekeuze,
+        #[serde(default)]
+        #[ts(optional)]
+        beeld: Option<Box<crate::avond::Analysebeeld>>,
+    },
+    /// Een kop en een regel eronder. De Zaal houdt de kleuren van de vorige Graphic.
+    Titelkaart {
+        kop: String,
+        regel: String,
+    },
     /// De uitslag van een Stemming: titel, uitkomst, de voor-tegenbalk en de Fracties, en de
     /// Stoelen in de kleur van hun stem.
     UitslagStemming { uitslag: Stemmingsuitslag },
@@ -262,6 +271,10 @@ impl Graphic {
 
     fn invulling_zonder_verloop(&self) -> crate::sjabloon::Invulling {
         let (kop, regel) = match self {
+            Graphic::Analyse { beeld, .. } => beeld
+                .as_ref()
+                .map(|b| (b.kop.clone(), b.regel.clone()))
+                .unwrap_or_default(),
             Graphic::Titelkaart { kop, regel } => (kop.clone(), regel.clone()),
             Graphic::UitslagStemming { uitslag }
             | Graphic::HoofdelijkeStemming { uitslag }
@@ -465,6 +478,15 @@ impl Graphic {
             Self::TweeSets { set, tweede, .. } => is_doorrekening(set) || is_doorrekening(tweede),
             Self::WinstEnVerlies { set, vergelijk_met, .. } => is_doorrekening(set) || vergelijk_met.as_deref().is_some_and(is_doorrekening),
             Self::Eigen { set, .. } => set.as_deref().is_some_and(is_doorrekening),
+            Self::Analyse { keuze, .. } => match keuze {
+                crate::avond::Analysekeuze::Blok { set, .. }
+                | crate::avond::Analysekeuze::Sleutelpartij { set, .. }
+                | crate::avond::Analysekeuze::Marge { set, .. } => is_doorrekening(set),
+                crate::avond::Analysekeuze::Vergelijk { set, tegen, .. } => {
+                    is_doorrekening(set) || is_doorrekening(tegen)
+                }
+                _ => false,
+            },
             Self::Duiding { soort, inhoud } => crate::duiding::uit_doorrekening(*soort, inhoud.as_ref()),
             _ => false,
         }) || self.zetelstand().is_some_and(|cijfers| {
@@ -510,7 +532,8 @@ impl Graphic {
             | Graphic::Coalitiebalk { cijfers, .. }
             | Graphic::Kabinetsstand { cijfers, .. }
             | Graphic::Eigen { cijfers, .. } => cijfers.as_ref(),
-            Graphic::Titelkaart { .. }
+            Graphic::Analyse { .. }
+            | Graphic::Titelkaart { .. }
             | Graphic::UitslagStemming { .. }
             | Graphic::HoofdelijkeStemming { .. }
             | Graphic::FractiesVoorEnTegen { .. }
@@ -577,7 +600,8 @@ impl Graphic {
     /// Het id van de Stemming waar deze Graphic over gaat.
     pub fn stemming(&self) -> Option<&str> {
         match self {
-            Graphic::Titelkaart { .. }
+            Graphic::Analyse { .. }
+            | Graphic::Titelkaart { .. }
             | Graphic::Zetelverdeling { .. }
             | Graphic::Zetelbalk { .. }
             | Graphic::TweeSets { .. }
@@ -600,7 +624,7 @@ impl Graphic {
     pub fn sjabloon_id(&self) -> Cow<'_, str> {
         use crate::sjabloon as s;
         Cow::Borrowed(match self {
-            Graphic::Titelkaart { .. } => "titelkaart",
+            Graphic::Analyse { .. } | Graphic::Titelkaart { .. } => "titelkaart",
             Graphic::UitslagStemming { .. } => s::UITSLAG_STEMMING,
             Graphic::HoofdelijkeStemming { .. } => s::HOOFDELIJKE_STEMMING,
             Graphic::FractiesVoorEnTegen { .. } => s::FRACTIES_VOOR_EN_TEGEN,
@@ -669,6 +693,9 @@ impl Graphic {
         if self.provincie().is_some() {
             return None;
         }
+        if let Graphic::Analyse { beeld: Some(b), .. } = self {
+            return Some(b.stoelen.clone());
+        }
         match stoelen {
             Stoelen::Gegevens => self.stoelkleuren_voor(profiel),
             Stoelen::Houden => None,
@@ -689,7 +716,8 @@ impl Graphic {
             return Cow::Owned(crate::kaart::provinciesleutel(p));
         }
         match self {
-            Graphic::Titelkaart { .. }
+            Graphic::Analyse { .. }
+            | Graphic::Titelkaart { .. }
             | Graphic::UitslagStemming { .. }
             | Graphic::Zetelverdeling { .. }
             | Graphic::Zetelbalk { .. }
@@ -718,6 +746,7 @@ impl Graphic {
     pub fn controleer(&self) -> Result<(), crate::Weigering> {
         use crate::Weigering;
         match self {
+            Graphic::Analyse { .. } => {}
             Graphic::Titelkaart { kop, regel } => {
                 if kop.trim().is_empty() {
                     return Err(Weigering::KopLeeg);

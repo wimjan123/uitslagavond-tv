@@ -283,6 +283,12 @@ fn de_uitslag_van_2025_van_de_kiesraad_laadt_en_telt_op_tot_150_zetels() {
     assert_eq!(stand.cijfers.vergelijk_met.as_deref(), Some("tk2025"));
     let set = stand.cijfers.set("tk2025").unwrap();
     assert_eq!(set.totaal(), 150);
+    assert_eq!(set.status(), "Vastgesteld");
+    let beeld = stand.analyse(&gedeeld::avond::Analysekeuze::Restzetel { set: "tk2025".into() }).unwrap();
+    assert_eq!(beeld.kop, "Laatste restzetel voor SP");
+    assert!(beeld.regel.starts_with("Kiesdeler 70479,93 · Vastgesteld"));
+    assert_eq!(beeld.rijen[0].naam, "SP");
+    assert_eq!(beeld.rijen[1].naam, "D66");
     // Officiële zetelverdeling, vastgesteld door de Kiesraad op 7 november 2025.
     let verwacht = [
         ("d66", 26),

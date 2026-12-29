@@ -471,7 +471,7 @@ impl Partijbeweging {
                     (18.0 + 6.0 * s) * kant,
                     2.4 - 1.5 * s,
                     0.34 + 0.16 * s,
-                    48.0 - 8.0 * s,
+                    40.0,
                     2.5,
                     4.1,
                 ))
@@ -487,7 +487,7 @@ impl Partijbeweging {
                     (28.0 - 8.0 * s) * kant,
                     0.75 + 0.55 * s,
                     0.82 - 0.36 * s,
-                    30.0 + 14.0 * s,
+                    44.0,
                     2.2 + 0.3 * s,
                     3.8,
                 ))
@@ -505,7 +505,7 @@ impl Partijbeweging {
         for i in 0..=tikken {
             standen.push(self.stand_op_in(van, tot, i as f32 / tikken as f32, profiel)?);
         }
-        Some(crate::camerarit::Ritbaan::uit_standen(standen, false))
+        Some(crate::camerarit::Ritbaan::uit_standen(standen))
     }
 }
 
@@ -600,7 +600,7 @@ impl Stoelbeweging {
                 4.4 - 1.1 * s,
                 24.0 + 4.0 * s,
                 1.25 - 0.30 * s,
-                30.0 - 8.0 * s,
+                22.0,
                 SHOT_PLEK_X,
                 -0.50 - 0.15 * s,
             ),
@@ -618,7 +618,7 @@ impl Stoelbeweging {
                 4.3 - 1.0 * s,
                 22.0 + 6.0 * s,
                 2.20 - 1.25 * s,
-                30.0 - 8.0 * s,
+                22.0,
                 SHOT_PLEK_X,
                 -0.35 - 0.30 * s,
             ),
@@ -627,7 +627,7 @@ impl Stoelbeweging {
                 3.0 + 1.5 * s,
                 30.0 - 8.0 * s,
                 0.95 + 0.50 * s,
-                19.0 + 13.0 * s,
+                32.0,
                 SHOT_PLEK_X,
                 -0.65 + 0.20 * s,
             ),
@@ -644,7 +644,7 @@ impl Stoelbeweging {
         for i in 0..=tikken {
             standen.push(self.stand_op_in(stoel, i as f32 / tikken as f32, profiel)?);
         }
-        Some(crate::camerarit::Ritbaan::uit_standen(standen, false))
+        Some(crate::camerarit::Ritbaan::uit_standen(standen))
     }
 }
 
@@ -775,7 +775,7 @@ impl Zaalprofiel {
 fn maak_gerichte_baan(duur_s: f32, stand: impl Fn(f32) -> Camerastand) -> crate::camerarit::Ritbaan {
     let tikken = (duur_s * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
     let standen = (0..=tikken).map(|i| stand(i as f32 / tikken as f32)).collect();
-    crate::camerarit::Ritbaan::uit_standen(standen, false)
+    crate::camerarit::Ritbaan::uit_standen(standen)
 }
 
 /// Een camerabeweging ontworpen voor de Zetelverdeling in de Zaal: alle 150 Stoelen blijven helder

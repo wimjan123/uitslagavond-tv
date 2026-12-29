@@ -197,7 +197,17 @@ impl Set {
             toon_achter = self.volg_camera(i, plek, net_in_beeld);
         }
         // zonder houvast geen paneel, en ook niet laten zakken: het zou op de verkeerde plek zakken
-        let houvast = i.punt.feed.is_none() || i.gevonden.is_some();
+        let veilig = self.compact(i.stand).is_none_or(|compact| {
+            // Gebruik alleen de ingemeten plek van deze camera. De algemene plek kan vóór een gast liggen.
+            i.pakket
+                .and_then(|p| p.bij(&i.punt.stand))
+                .is_some_and(|(_, s)| s.plek.is_some() && !s.podium)
+                && i.punt.feed.is_none()
+                && i.stand
+                    .standpunt(&compact.standpunt)
+                    .is_some_and(|s| s.stand.positie == i.punt.stand.positie)
+        });
+        let houvast = veilig && (i.punt.feed.is_none() || i.gevonden.is_some());
         if !houvast && i.sprong.is_none() {
             (self.getoond, self.plaat, self.gebouwd) = (None, 0.0, None);
         }
@@ -382,10 +392,22 @@ impl Set {
 
         let voet = omhoog * blijft(0.0, 0.2);
         let mut vloer = podium.vloer;
-        if !op_podium {
-            let schaduw =
-                hier * Houding::op([0.0, 0.004, 0.02]).vorm() * plat() * Affine3A::from_scale(Vec3::new(b * 1.35, 0.42, 1.0));
-            vloer.push(Rij::nieuw(schaduw, Vec4::new(0.0, 0.0, 0.0, 0.55 * voet)));
+        if !op_podium
+            && !i
+                .pakket
+                .and_then(|p| p.bij(&i.punt.stand))
+                .is_some_and(|(_, s)| s.zonder_contact)
+        {
+            // Een korte kern aan de voet en een zachte uitloop tot de voorrand van het blad.
+            let ruimte = (plek.voor * self.voor).max(0.0);
+            for (breed, diep, sterkte) in [(1.26, 0.30, 0.34), (1.08, 0.075, 0.62)] {
+                let diepte = ruimte.min(diep);
+                let schaduw = hier
+                    * Houding::op([0.0, 0.004, 0.12 * diepte]).vorm()
+                    * plat()
+                    * Affine3A::from_scale(Vec3::new(b * breed, diepte, 1.0));
+                vloer.push(Rij::nieuw(schaduw, Vec4::new(0.0, 0.0, 0.0, sterkte * voet)));
+            }
         }
         d.push(vlakken(Vlakbeeld::Vlek, vloer, false));
         if !op_podium && voet > 0.0 {
@@ -444,11 +466,26 @@ impl Set {
     }
 
     /// Maakt de tekst en de vormen opnieuw als de cijfers, de Stijl of de logo's veranderden.
+    fn compact<'a>(&self, s: &'a Stand) -> Option<&'a gedeeld::avond::Compact> {
+        if self.bron == Bron::Klaar && s.klaar_ar.is_some() {
+            s.avond.klaar.as_ref()
+        } else {
+            s.avond.ether.as_ref()
+        }
+    }
+
     fn bouw(&mut self, i: &Invoer, ar: &Arbeeld, b: f32, gewijzigd: bool, letters: &mut Letterkast, nieuw: &mut Nieuw) {
         let stand = i.stand;
         if !self.podium.aan && (self.gebouwd.is_none() || gewijzigd) {
-            let tekst = stand.paneeltekst(ar);
-            let stoelen = if *ar == Arbeeld::EersteKamerZaal { stand.stoelen_op_paneel() } else { Vec::new() };
+            let tekst = self
+                .compact(stand)
+                .filter(|c| c.ar == *ar)
+                .map_or_else(|| stand.paneeltekst(ar), |c| c.inhoud.clone());
+            let stoelen = if *ar == Arbeeld::EersteKamerZaal {
+                stand.stoelen_op_paneel()
+            } else {
+                Vec::new()
+            };
             let vormen = vormen::vormen(ar, &tekst, &stoelen, &stand.stijl, b);
             let gebouwd = Gebouwd { tekst, stijl: stand.stijl.clone(), middelen: i.middelen.clone(), vormen };
             if self.gebouwd.as_ref() != Some(&gebouwd) {
@@ -524,7 +561,17 @@ impl Set {
         let stijl = &i.stand.stijl.kaart;
         let kaartbeeld = ar.kaartbeeld();
         if gewijzigd || self.kleuren.as_ref().is_none_or(|k| k.0 != *ar) {
-            let kleuren = kaartbeeld.as_ref().map(|kb| kb.kleuren(&i.stand.cijfers, stijl).provincies).unwrap_or_default();
+            let kleuren = if let Some(c) = self.compact(i.stand).filter(|c| c.ar == *ar) {
+                c.kleuren
+                    .iter()
+                    .filter_map(|(p, k)| k.parse().ok().map(|k| (*p, k)))
+                    .collect()
+            } else {
+                kaartbeeld
+                    .as_ref()
+                    .map(|kb| kb.kleuren(&i.stand.cijfers, stijl).provincies)
+                    .unwrap_or_default()
+            };
             self.kleuren = Some((ar.clone(), kleuren));
         }
         let kleuren = self.kleuren.as_ref().map(|k| &k.1);

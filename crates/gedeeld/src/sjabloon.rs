@@ -88,6 +88,10 @@ pub struct Stijl {
     #[serde(default = "standaard_kleinste_letter")]
     #[ts(as = "Option<u16>", optional)]
     pub kleinste_letter: u16,
+    /// Tijd tot het meerderheidsaccent en rust na de beweging, in milliseconden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub meerderheidsaccent: Option<[u16; 2]>,
 }
 
 /// De kleinste letter van Inkt, in pixels van het 1080p-beeld.
@@ -130,10 +134,16 @@ pub struct Kaartstijl {
     #[serde(default = "Kaartstijl::standaard_gloed")]
     #[ts(as = "Option<String>", optional)]
     pub gloed: Kleur,
-    /// Hoe sterk de bewegende glasscherven in de achtergrond zijn, van 0 (geen) tot 100.
-    #[serde(default)]
-    #[ts(as = "Option<u8>", optional)]
-    pub scherven: u8,
+}
+
+#[test]
+fn een_oude_kaartstijl_met_scherven_laad_als_rustige_zee() {
+    let mut oud = serde_json::to_value(Kaartstijl::STANDAARD).unwrap();
+    oud["scherven"] = 100.into();
+    assert_eq!(
+        serde_json::from_value::<Kaartstijl>(oud).unwrap(),
+        Kaartstijl::STANDAARD
+    );
 }
 
 impl Kaartstijl {
@@ -146,7 +156,6 @@ impl Kaartstijl {
         verlies: Kleur { r: 0xd8, g: 0x34, b: 0x3a },
         sterkte_vanaf: 12,
         gloed: Kleur { r: 0x24, g: 0x55, b: 0x78 },
-        scherven: 0,
     };
 
     fn standaard_gloed() -> Kleur {
@@ -382,6 +391,7 @@ impl Default for Stijl {
             kleurkracht: KLEURKRACHT,
             kaart: Kaartstijl::default(),
             kleinste_letter: KLEINSTE_LETTER,
+            meerderheidsaccent: None,
         }
     }
 }
@@ -434,6 +444,7 @@ fn oude_standaard() -> Stijl {
         kleurkracht: KLEURKRACHT,
         kaart: Kaartstijl::default(),
         kleinste_letter: KLEINSTE_LETTER,
+        meerderheidsaccent: None,
     }
 }
 
@@ -479,6 +490,11 @@ pub enum Stijlletter {
 }
 
 impl Stijl {
+    pub fn accenttijden(&self) -> [f32; 2] {
+        let [aanloop, rust] = self.meerderheidsaccent.unwrap_or([300, 1500]);
+        [f32::from(aanloop.min(1500)) / 1000., f32::from(rust.min(3000)) / 1000.]
+    }
+
     pub fn kleur(&self, k: Stijlkleur) -> Kleur {
         let c = &self.kleuren;
         match k {
@@ -2078,7 +2094,7 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
         Tekstbron::Partijnaam => partij_van(Partijbron::Partij)
             .map(|p| p.naam.clone())
             .unwrap_or_default(),
-        Tekstbron::Setnaam => set().map(|s| s.label.clone()).unwrap_or_default(),
+        Tekstbron::Setnaam => set().map(|s| s.bronregel()).unwrap_or_default(),
         Tekstbron::VorigeSetnaam => vorige_set().map(|s| s.label.clone()).unwrap_or_default(),
         Tekstbron::ZetelsTegenover => vorige_set()
             .map(|s| format!("zetels tegenover {}", s.label))
@@ -2108,8 +2124,8 @@ fn inhoud(blok: &Blok, i: &Invulling, cijfers: &Cijfers, stijl: &Stijl, een_rege
         Tekstbron::Duidingsregel => i.duiding.as_ref().map(|d| d.regel.clone()).unwrap_or_default(),
         Tekstbron::SetMetVergelijking => set()
             .map(|s| match vorige_set().filter(|v| v.id != s.id) {
-                Some(v) => format!("{}, verschil met {}", s.label, v.label),
-                None => s.label.clone(),
+                Some(v) => format!("{}, verschil met {}", s.bronregel(), v.label),
+                None => s.bronregel(),
             })
             .unwrap_or_default(),
         Tekstbron::Zaalzetels => format!("{totaal_zetels} zetels · meerderheid {meerderheid}"),

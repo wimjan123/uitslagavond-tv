@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use gedeeld::sjabloon::*;
 use gedeeld::{Graphic, Opdracht, Stand};
 use glam::vec2;
-use heaven_render::{Gradient, Mix, Place, Quality, Rect, Settle};
+use heaven_render::{Gradient, Mix, Place, Rect};
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
 
 use super::*;
@@ -38,11 +38,15 @@ struct Bank {
 
 impl Bank {
     fn open(zaal: Option<PathBuf>) -> Self {
+        Self::met_kwaliteit(zaal, crate::kwaliteit::Kwaliteit::Live)
+    }
+
+    fn met_kwaliteit(zaal: Option<PathBuf>, kwaliteit: crate::kwaliteit::Kwaliteit) -> Self {
         let beurt = BEURT.lock().unwrap_or_else(PoisonError::into_inner);
         let map = std::env::temp_dir().join(format!("uitslagavond-graphic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&map);
         std::fs::create_dir_all(&map).unwrap();
-        let mut opname = Opname::open(zaal, map.clone(), MAAT, Settle::Own(Quality::Quality)).unwrap();
+        let mut opname = Opname::met_kwaliteit(zaal, map.clone(), MAAT, kwaliteit).unwrap();
         opname.leeg(GRIJS);
         Self { opname: Some(opname), map, _beurt: beurt }
     }
@@ -151,8 +155,19 @@ fn elk_vast_sjabloon_staat_op_de_kaart_zoals_zijn_streken_zeggen() {
         let nu = Beeldmoment { klok: &o.klok, uitzendtijd: 0.0, maat: MAAT, opbouw: None, glasplaten: PassId(0) };
         let mut laag = Laag::voorbeeld();
         laag.volg(&stand, &stand.zaalprofiel, &o.klok).unwrap();
-        let deel = teken(&laag, &mut o.middelen.bestanden, &nu);
-        assert!(!deel.streken.iter().any(|s| matches!(s, Stroke::Own { .. })), "{naam}: het schilderprogramma kent geen waas");
+        let mut deel = teken(&laag, &mut o.middelen.bestanden, &nu);
+        let mut avond = crate::avond::Avond::default();
+        avond.volg(&stand, gedeeld::Rol::Ether, &o.klok);
+        let mut extra = heaven_render::Frame {
+            words: deel.streken,
+            ..Default::default()
+        };
+        avond.teken(&mut extra, &mut o.middelen.bestanden.kast, MAAT[0], o.klok.nu(), false);
+        deel.streken = extra.words;
+        assert!(
+            !deel.streken.iter().any(|s| matches!(s, Stroke::Own { .. })),
+            "{naam}: het schilderprogramma kent geen waas"
+        );
         let mut doek = Doek::effen(MAAT, GRIJS);
         doek.teken(&deel.streken, &o.middelen.bestanden.kast);
         let berekend = doek.beeld();
@@ -398,6 +413,54 @@ fn kenmerken(b: &RgbImage) -> [f32; 3] {
     [gemiddeld(licht, n), gemiddeld(scherp, n), gemiddeld(kleurig, n)]
 }
 
+/// Vier dunne halzen voor het spreekgestoelte in het vaste shot van de Zetelbalk.
+/// Meet tijdens het doorrekenen, voordat de uitgang het stilstaande beeld vasthoudt.
+#[test]
+#[ignore = "Vulkan en UITSLAGAVOND_ZAAL van de Tweede Kamer"]
+fn microfoons_blijven_zichtbaar_en_stil_in_de_zetelbalk() {
+    use crate::kwaliteit::Kwaliteit;
+    use crate::layout2d::proef::gegevens::zetelbalk;
+
+    let zaal = PathBuf::from(std::env::var_os("UITSLAGAVOND_ZAAL").expect("zet UITSLAGAVOND_ZAAL"));
+    let stand = Proefstand::tweede_kamer().toon(zetelbalk("tk2025", false));
+    let plekken = [(828, 373), (922, 359), (996, 363), (1090, 382)];
+    for kwaliteit in [Kwaliteit::Live, Kwaliteit::Opname] {
+        let mut bank = Bank::met_kwaliteit(Some(zaal.clone()), kwaliteit);
+        let o = bank.opname();
+        if o.stoelen() != Some(150) {
+            return;
+        }
+        o.volg(&stand).unwrap();
+        let mut vorig = Vec::new();
+        let mut sprongen = 0;
+        for i in 0..45 {
+            o.teken_met_rust(false).unwrap();
+            o.klok.stap(BEELD);
+            if i < 24 {
+                continue;
+            }
+            let rgba = o.lees().unwrap();
+            assert_eq!(rgba.len(), 1920 * 1080 * 4);
+            let licht = |x: usize, y: usize| {
+                let p = &rgba[(y * 1920 + x) * 4..];
+                ((66 * u32::from(p[0]) + 129 * u32::from(p[1]) + 25 * u32::from(p[2]) + 128) / 256) as u8
+            };
+            let mut nu = Vec::new();
+            for (x, y) in plekken {
+                for rij in y - 21..y + 19 {
+                    nu.extend((x - 6..=x + 6).map(|kolom| licht(kolom, rij)));
+                }
+                let hals = licht(x, y).min(licht(x + 1, y));
+                assert!(licht(x + 4, y).saturating_sub(hals) > 10, "{kwaliteit:?} mist de microfoon bij {x}, {y}");
+            }
+            sprongen += nu.iter().zip(&vorig).filter(|(a, b)| a.abs_diff(**b) > 20).count();
+            vorig = nu;
+        }
+        println!("{kwaliteit:?} telt {sprongen} sterke helderheidssprongen in 20 beeldparen");
+        assert!(sprongen <= 20, "{kwaliteit:?} flikkert");
+    }
+}
+
 /// Achter Zaal donker is de Zaal onscherp, grijs en donker, en daarna weer zoals hij was.
 #[test]
 #[ignore = "heeft Vulkan en UITSLAGAVOND_ZAAL nodig"]
@@ -589,4 +652,161 @@ fn een_afgedekte_wereld_verdwijnt_en_een_gewone_graphic_laat_de_zaal_met_rust() 
     let mut frame = zaal();
     teken(&laag, &mut Bestanden::new(std::env::temp_dir(), None), &nu).over_zaal(&mut frame, MAAT);
     assert!(frame.camera.lens.is_none() && frame.finish == was && frame.words.len() > 2);
+}
+
+#[test]
+#[ignore = "Vulkan, UITSLAGAVOND_ZAAL en UITSLAGAVOND_BEWIJS"]
+fn avond_kleurproef() {
+    let map = PathBuf::from(std::env::var_os("UITSLAGAVOND_BEWIJS").unwrap());
+    std::fs::create_dir_all(&map).unwrap();
+    for var in ["UITSLAGAVOND_ZAAL", "UITSLAGAVOND_EK"] {
+        let Some(pad) = std::env::var_os(var) else { continue };
+        let mut bank = Bank::open(Some(pad.into()));
+        let mut s = Stand::default();
+        let n = bank.opname().stoelen().unwrap();
+        let kleuren = ["#ee0011", "#00ae41", "#0a2cca", "#ff8c17", "#d0d0d0"];
+        s.stoelkleuren = (0..n).map(|i| kleuren[i * 5 / n].parse().unwrap()).collect();
+        // De opname neemt het profiel uit de gebakken Zaal over. Gebruik daar ook
+        // de cameraposities van, zonder de standaardposities van de Tweede Kamer.
+        s.standpunten.clear();
+        for camera in ["A", "S"] {
+            s.camera.standpunt = camera.into();
+            for kracht in [0, 50, 100] {
+                s.ether_kleurkracht = Some(kracht);
+                let o = bank.opname();
+                o.volg(&s).unwrap();
+                o.klok.stap(BEELD * 200);
+                let mut tijden = Vec::new();
+                for i in 0..60 {
+                    let ms = o.teken_met_rust(false).unwrap().iter().map(|t| t.ms).sum::<f32>();
+                    if i >= 10 {
+                        tijden.push(ms)
+                    }
+                    o.klok.stap(BEELD);
+                }
+                tijden.sort_by(f32::total_cmp);
+                println!(
+                    "{n} {camera} {kracht}% GPU mediaan {:.2} ms, {} van 50 boven 20 ms",
+                    tijden[25],
+                    tijden.iter().filter(|v| **v > 20.).count()
+                );
+                bank.beeld()
+                    .save(map.join(format!("leer-{n}-{camera}-{kracht}.png")))
+                    .unwrap();
+                if kracht == 50 {
+                    let o = bank.opname();
+                    o.alleen_direct_licht(true);
+                    for _ in 0..50 {
+                        o.teken().unwrap();
+                        o.klok.stap(BEELD)
+                    }
+                    bank.beeld().save(map.join(format!("direct-{n}-{camera}.png"))).unwrap();
+                    bank.opname().alleen_direct_licht(false);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "Vulkan en UITSLAGAVOND_BEWIJS"]
+fn avond_analyses() {
+    use gedeeld::avond::{Analysekeuze::*, Broninfo, Onderzoek};
+    let map = PathBuf::from(std::env::var_os("UITSLAGAVOND_BEWIJS").unwrap());
+    std::fs::create_dir_all(&map).unwrap();
+    let mut bank = Bank::nieuw();
+    let mut p = Proefstand::tweede_kamer();
+    p.stand.avond.onderzoek = Some(Onderzoek {
+        van: "2023".into(),
+        naar: "2025".into(),
+        bron: "Oefencijfers".into(),
+        datum: "29 oktober".into(),
+        methode: "Enquête".into(),
+        eenheid: "kiezers".into(),
+        volledig: true,
+        stromen: vec![
+            ("d66".into(), "vvd".into(), 100),
+            ("vvd".into(), "d66".into(), 70),
+            ("pvv".into(), "d66".into(), 60),
+        ],
+        ..Default::default()
+    });
+    let set = p.stand.cijfers.sets.iter_mut().find(|s| s.id == "tk2025").unwrap();
+    set.soort = gedeeld::cijfers::Soort::Exitpoll;
+    set.bron = Some("Oefencijfers".into());
+    set.info = Some(Broninfo {
+        kwantielen: [(
+            "d66".into(),
+            vec![
+                23, 23, 24, 24, 24, 25, 25, 25, 25, 25, 25, 26, 26, 26, 26, 26, 27, 27, 28, 29,
+            ],
+        )]
+        .into(),
+        ..Default::default()
+    });
+    let mut ps = Proefstand::provinciale_staten();
+    for (i, s) in ps
+        .stand
+        .cijfers
+        .sets
+        .iter_mut()
+        .filter(|s| s.onderdeel.is_provincie() && !s.historisch)
+        .enumerate()
+    {
+        s.soort = gedeeld::cijfers::Soort::Uitslag;
+        s.info = Some(Broninfo {
+            volledig: true,
+            ..Default::default()
+        });
+        s.stemmen = Some([("d66".into(), (i as u64 + 1) * 10000)].into());
+        s.bron = Some("Oefencijfers".into());
+    }
+    let onderzoek=p.stand.avond.onderzoek.as_mut().unwrap();
+    onderzoek.assen=Some(("Economische positie".into(),"Culturele positie".into()));
+    onderzoek.posities=[("d66".into(),[12,45]),("vvd".into(),[60,-8]),("pvv".into(),[20,-55])].into();
+    for keuze in [
+        Coalitiekaart{partijen:vec!["d66".into(),"vvd".into(),"pvv".into()]},
+        Stromen { partij: "d66".into() },
+        Marge {
+            set: "tk2025".into(),
+            partij: "d66".into(),
+        },
+        Oppervlak,
+        Hoogte,
+    ] {
+        let naam = match keuze {
+            Coalitiekaart { .. } => "coalitie",
+            Stromen { .. } => "stromen",
+            Marge { .. } => "marge",
+            Oppervlak => "oppervlak",
+            _ => "hoogte",
+        };
+        let proef = if matches!(keuze, Oppervlak | Hoogte) {
+            &mut ps
+        } else {
+            &mut p
+        };
+        let stand = proef.toon(Graphic::Analyse { keuze, beeld: None });
+        let beeld = bank.eindbeeld(&stand);
+        assert!(beeld.pixels().any(|p| p.0.iter().all(|v| *v > 180)));
+        beeld.save(map.join(format!("avond-{naam}.png"))).unwrap();
+    }
+    let graphic=serde_json::from_value(serde_json::json!({"sjabloon":"Zetelbalk","set":"tk2025"})).unwrap();
+    let voor=p.toon(graphic);
+    bank.eindbeeld(&voor);
+    let set=p.stand.cijfers.sets.iter_mut().find(|s|s.id=="tk2025").unwrap();
+    *set.zetels.get_mut("d66").unwrap()+=1;
+    *set.zetels.get_mut("vvd").unwrap()-=1;
+    set.versie+=1;
+    set.info=Some(Broninfo{herkomst:Some(gedeeld::onderdeel::Onderdeel::PV26),..Default::default()});
+    p.doe(Opdracht::Corrigeer);
+    let o=bank.opname();
+    o.volg(&p.stand).unwrap();
+    o.klok.stap(BEELD*30);
+    let tijdens=bank.beeld();
+    tijdens.save(map.join("avond-correctie.png")).unwrap();
+    bank.opname().klok.stap(BEELD*300);
+    let na=bank.beeld();
+    assert_ne!(image::imageops::crop_imm(&tijdens,130,48,1660,76).to_image(),image::imageops::crop_imm(&na,130,48,1660,76).to_image());
+    na.save(map.join("avond-na-correctie.png")).unwrap();
 }

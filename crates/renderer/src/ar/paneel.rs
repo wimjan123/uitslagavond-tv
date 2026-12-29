@@ -47,7 +47,14 @@ impl Schrijver<'_, '_> {
     /// Een regel vanaf links; geeft waar de volgende begint.
     fn regel(&mut self, x: f32, y: f32, tekst: &str, letter: &str, maat: f32, kleur: Kleur) -> f32 {
         let l = self.vel.letter(letter, maat * SCHERPTE, inkt(kleur, 1.0));
-        self.vel.schrijf(x * SCHERPTE, y * SCHERPTE, tekst, l);
+        let breedte = (PANEEL_PX - 2.0 * x) * SCHERPTE;
+        let l = self.vel.passend(tekst, l, breedte);
+        self.vel.schrijf_in(
+            vak(x * SCHERPTE, y * SCHERPTE, breedte, l.regel()),
+            tekst,
+            l,
+            Uitlijning::Links,
+        );
         y + l.regel() / SCHERPTE
     }
 

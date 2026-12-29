@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod avond;
 pub mod camera;
 pub mod cameradoel;
 pub mod camerarit;
@@ -75,6 +76,8 @@ pub const VERSIE: &str = env!("UITSLAGAVOND_VERSIE");
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq)]
 #[ts(export)]
 pub struct Stand {
+    #[serde(default)]
+    pub avond: avond::Avond,
     #[serde(default)]
     pub uitzendmodus: Uitzendmodus,
     #[serde(skip)]
@@ -225,6 +228,7 @@ pub struct Stand {
 impl Default for Stand {
     fn default() -> Self {
         Stand {
+            avond: Default::default(),
             uitzendmodus: Uitzendmodus::default(),
             zaalprofielen: Default::default(),
             instellingen_per_zaal: Default::default(),
@@ -368,6 +372,47 @@ pub enum Opdracht {
     },
     /// Neemt de nieuwere versie van de Graphic in de Ether over, zonder wissel.
     Bijwerken,
+    Corrigeer,
+    TikGemeente {
+        code: String,
+    },
+    WijsAan {
+        x: u16,
+        y: u16,
+    },
+    WandNaarVoorbeeld {
+        standpunt: String,
+        partij: Option<String>,
+        balk: bool,
+        #[ts(type = "number")]
+        sinds: u64,
+    },
+    MeldGeluid {
+        uitgang: Rol,
+        storing: bool,
+    },
+    StelGeluidIn {
+        geluid: avond::Geluid,
+    },
+    LeesOnderzoek {
+        onderzoek: Box<avond::Onderzoek>,
+    },
+    GeefAanwijzing {
+        tekst: String,
+    },
+    WandTerugblik {
+        nummer: Option<u32>,
+    },
+    SpeelTerugblik {
+        vanaf: Option<u32>,
+    },
+    VolgendeTerugblik {
+        #[ts(type = "number")]
+        sinds: u64,
+    },
+    WandStemmenkaart {
+        hoogte: Option<bool>,
+    },
     /// De Coalitiebouwer: de gekozen Partijen van de Coalitie (of Coalitiebalk) die klaarstaat en
     /// die in de Ether staat. Uitzondering op Bijwerken (besluit #6): de Ether werkt direct bij,
     /// en de Renderer schuift vloeiend naar de nieuwe coalitie. De cijfers blijven de kopie van
@@ -810,6 +855,8 @@ pub enum Opdracht {
 /// Waarom de server een Opdracht niet uitvoert.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum Weigering {
+    #[error("{0}")]
+    Analyse(String),
     #[error("de kop is leeg")]
     KopLeeg,
     #[error("de kop is langer dan {MAX_KOP} tekens")]
@@ -1012,11 +1059,43 @@ impl Stand {
     /// Voert een Opdracht uit op deze Stand. Bij een weigering blijft de Stand gelijk.
     pub fn voer_uit(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Result<(), Weigering> {
         let voor = self.voorbeeldstempel();
+        let versie = |s: &Self| s.ether.as_ref().map(|e| (e.getoond, e.versie));
+        let oud = versie(self);
+        let wand = self
+            .videowand
+            .zetelbalk
+            .as_ref()
+            .and_then(Graphic::zetelstand)
+            .map(|z| (z.set.id.clone(), z.set.versie));
         self.pas_opdracht_toe(opdracht, h)?;
+        if oud != versie(self) {
+            let correctie = matches!(opdracht, Opdracht::Corrigeer);
+            self.avond.bijgewerkt = versie(self)
+                .filter(|_| matches!(opdracht, Opdracht::Bijwerken | Opdracht::Corrigeer))
+                .map(|(_, v)| v);
+            self.avond.correctie = versie(self).filter(|_| correctie).map(|(_, v)| v);
+            self.leg_vast(h, false, correctie);
+        }
+        if wand
+            != self
+                .videowand
+                .zetelbalk
+                .as_ref()
+                .and_then(Graphic::zetelstand)
+                .map(|z| (z.set.id.clone(), z.set.versie))
+        {
+            self.leg_vast(h, true, false);
+        }
         if Self::stopt_ronde(opdracht) {
             self.ronde.loopt = None;
         }
-        if voor != self.voorbeeldstempel() {
+        if self.klaar_ar.is_none() {
+            self.avond.klaar = None;
+        }
+        if self.ether_ar.is_none() {
+            self.avond.ether = None;
+        }
+        if voor != self.voorbeeldstempel() || matches!(opdracht, Opdracht::WandNaarVoorbeeld { .. }) {
             self.voorbeeldversie = h.volgnummer;
             self.voorbeeld_door = h.door.into();
         }
@@ -1076,7 +1155,100 @@ impl Stand {
                 let ether = self.in_beeld(h.volgnummer, h.volgnummer, graphic, standpunt, h);
                 self.zet_in_ether(ether, h);
             }
-            Opdracht::Bijwerken => {
+            Opdracht::WandNaarVoorbeeld {
+                standpunt,
+                partij,
+                balk,
+                sinds,
+            } => {
+                self.wand_naar_voorbeeld(standpunt, partij.as_deref(), *balk, *sinds, h)?;
+            }
+            Opdracht::WijsAan { x, y } => {
+                if self.videowand.aanraking_vergrendeld {
+                    return Err(Weigering::VideowandVergrendeld);
+                }
+                self.avond.wijzer = Some([(*x).min(1920), (*y).min(1080)]);
+                self.avond.gewezen = h.volgnummer;
+            }
+            Opdracht::TikGemeente { code } => {
+                if self.videowand.aanraking_vergrendeld {
+                    return Err(Weigering::VideowandVergrendeld);
+                }
+                if self.wand_provincie() != kaart::gemeente(code).map(|p| p.0) {
+                    return Err(Weigering::Analyse("Zoom eerst in op de provincie".into()));
+                }
+                self.avond.gemeente = Some(self.gemeenteregel(code)?);
+            }
+            Opdracht::MeldGeluid { uitgang, storing } => {
+                if self.avond.geluid.uitgang == Some(*uitgang) {
+                    self.avond.geluidsstoring = *storing
+                }
+            }
+            Opdracht::StelGeluidIn { geluid } => {
+                if geluid.uitgang.is_some_and(|r| {
+                    !matches!(r, Rol::Ether | Rol::Reserve) || geluid.poort < 1024 || geluid.vertraging_ms > 500
+                }) {
+                    return Err(Weigering::Analyse(
+                        "Kies Ether of Reserve, een poort vanaf 1024 en maximaal 500 ms vertraging".into(),
+                    ));
+                }
+                self.avond.geluidsstoring = false;
+                self.avond.geluid = geluid.clone();
+            }
+            Opdracht::LeesOnderzoek { onderzoek } => {
+                onderzoek.controleer()?;
+                self.avond.onderzoek = Some(*onderzoek.clone());
+            }
+            Opdracht::GeefAanwijzing { tekst } => self.avond.aanwijzing = tekst.chars().take(200).collect(),
+            Opdracht::SpeelTerugblik { vanaf } => {
+                if let Some(n) = vanaf {
+                    if !self.avond.momenten.iter().any(|m| m.nummer == *n) {
+                        return Err(Weigering::Analyse("Kies een getoonde stand".into()));
+                    }
+                    self.avond.wand = Some(*n);
+                    self.avond.gemeente = None;
+                    self.avond.wandkaart = None;
+                }
+                self.avond.speelt_sinds = vanaf.map(|_| h.tijd_ms);
+            }
+            Opdracht::VolgendeTerugblik { sinds } => {
+                if self.avond.speelt_sinds == Some(*sinds) && h.tijd_ms.saturating_sub(*sinds) >= 4000 {
+                    let volgende = self.avond.momenten.iter().find(|m| Some(m.nummer) > self.avond.wand);
+                    if let Some(m) = volgende {
+                        self.avond.wand = Some(m.nummer)
+                    }
+                    self.avond.speelt_sinds = volgende.map(|_| h.tijd_ms);
+                }
+            }
+            Opdracht::WandStemmenkaart { hoogte } => {
+                self.alleen_provinciale_staten()?;
+                self.avond.wandkaart = hoogte
+                    .map(|h| {
+                        let keuze = if h {
+                            avond::Analysekeuze::Hoogte
+                        } else {
+                            avond::Analysekeuze::Oppervlak
+                        };
+                        self.analyse(&keuze).map(|b| (h, b))
+                    })
+                    .transpose()?;
+                self.avond.kaart_sinds = h.tijd_ms;
+                self.avond.wand = None;
+                self.avond.gemeente = None;
+                self.avond.speelt_sinds = None;
+                self.videowand.stand = videowand::Wandstand::Kaart;
+                self.videowand.sinds = h.volgnummer;
+            }
+            Opdracht::WandTerugblik { nummer } => {
+                if nummer.is_some_and(|n| !self.avond.momenten.iter().any(|m| m.nummer == n)) {
+                    return Err(Weigering::Analyse("Dit moment is niet meer beschikbaar".into()));
+                }
+                self.avond.wand = *nummer;
+                self.avond.gemeente = None;
+                self.avond.wandkaart = None;
+                self.avond.speelt_sinds = None;
+            }
+            Opdracht::Bijwerken | Opdracht::Corrigeer => {
                 if let Some(klaar) = &self.klaar {
                     self.controleer_doorrekening_graphic(&klaar.graphic)?;
                 }
@@ -1959,7 +2131,7 @@ impl Stand {
             | Graphic::FractiesVoorEnTegen { .. }
             | Graphic::Duiding { .. }
             | Graphic::HoofdelijkeStemming { .. } => CameraProfiel::GrootPaneel,
-            Graphic::Titelkaart { .. } => CameraProfiel::Algemeen,
+            Graphic::Analyse { .. } | Graphic::Titelkaart { .. } => CameraProfiel::Algemeen,
             Graphic::Eigen { id, partij, .. } => match self.sjabloon(id) {
                 Some(s) => s.camera_profiel(),
                 None if partij.is_some() => CameraProfiel::AlgemeenMetPartij,

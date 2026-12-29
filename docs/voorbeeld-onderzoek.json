@@ -1,0 +1,21 @@
+{
+  "van": "2023",
+  "naar": "2025",
+  "datum": "2025-10-29",
+  "bron": "Oefencijfers, fictief",
+  "methode": "Gesimuleerd panel",
+  "eenheid": "kiezers",
+  "volledig": false,
+  "stromen": [
+    ["d66", "vvd", 100],
+    ["vvd", "d66", 70],
+    ["pvv", "d66", 60],
+    ["Niet-stemmers", "d66", 80]
+  ],
+  "assen": ["Economische positie", "Culturele positie"],
+  "posities": {
+    "d66": [12, 45],
+    "vvd": [60, -8],
+    "pvv": [20, -55]
+  }
+}

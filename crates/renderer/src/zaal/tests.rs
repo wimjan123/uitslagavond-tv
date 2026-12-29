@@ -224,3 +224,74 @@ fn een_stoel_achter_de_camera_onderbreekt_het_studioverloop_niet() {
     Arc::make_mut(&mut p).stoelen[0].positie = [achter.x, achter.z, -achter.y];
     assert!(verloop(&cam, &p, MAAT, 0.).is_some());
 }
+
+fn aantal(p: Arc<Zaalprofiel>, a: u16, versie: u64) -> Stand {
+    use crate::layout2d::proef::gegevens::Proefstand;
+    let mut s = Proefstand::tweede_kamer().toon(Graphic::Coalitie {
+        set: "tk2025".into(),
+        partijen: vec!["d66".into()],
+        zonder_tk_context: false,
+        cijfers: None,
+    });
+    let e = s.ether.as_mut().unwrap();
+    e.versie = versie;
+    if let Graphic::Coalitie { cijfers: Some(z), .. } = &mut e.graphic {
+        z.set.zetels = [("d66".into(), a), ("vvd".into(), p.stoelaantal as u16 - a)].into();
+        z.set.onderdeel = if p.stoelaantal == 75 {
+            gedeeld::onderdeel::Onderdeel::EersteKamer
+        } else {
+            gedeeld::onderdeel::Onderdeel::TweedeKamer
+        };
+    }
+    s.stoelkleuren = e.stoelkleuren_in(&p).unwrap();
+    s.zaalprofiel = p;
+    s.avond.bijgewerkt = Some(versie);
+    s
+}
+
+#[test]
+fn grens_in_beide_richtingen_en_twee_snelle_updates() {
+    for p in [standaard(), eerste_kamer_proef()] {
+        let d = p.meerderheid as u16;
+        let mut v = Volging::default();
+        let s = aantal(p.clone(), d - 1, 10);
+        let mut na = aantal(p.clone(), d, 11);
+        v.volg(&p, &s, Rol::Ether, &klok(0.));
+        assert!(v.avond.grens.is_none());
+        let oud = v.leer(&p, klok(0.5).nu(), 0.);
+        v.volg(&p, &na, Rol::Ether, &klok(1.));
+        assert_eq!(v.avond.grens, Some(klok(1.).nu()));
+        assert!(v.avond.melding.as_ref().unwrap().1.contains("wint 1 zetel"));
+        assert_eq!(oud, v.leer(&p, klok(1.34).nu(), 0.));
+        let tussen = v.leer(&p, klok(1.65).nu(), 0.);
+        assert_ne!(tussen, oud);
+        v.volg(&p, &na, Rol::Ether, &klok(1.65));
+        assert_eq!(v.avond.grens, Some(klok(1.).nu()));
+        na = aantal(p.clone(), d - 1, 12);
+        na.avond.correctie = Some(12);
+        v.volg(&p, &na, Rol::Ether, &klok(1.65));
+        assert_eq!(tussen, v.leer(&p, klok(1.65).nu(), 0.));
+        assert_eq!(v.avond.grens, Some(klok(1.65).nu()));
+        assert!(v.avond.melding.as_ref().unwrap().1.starts_with("Correctie"));
+        let mut reserve = Volging::default();
+        reserve.volg(&p, &na, Rol::Reserve, &klok(2.));
+        assert!(reserve.avond.grens.is_none() && reserve.avond.melding.is_none());
+        v.volg(&p, &Stand::default(), Rol::Ether, &klok(2.));
+        assert!(v.avond.grens.is_none() && v.avond.melding.is_none());
+    }
+}
+
+#[test]
+fn kleurvarianten_blijven_binnen_srgb() {
+    for k in ["#ffffff", "#000000", "#bbbbbb", "#17e84a", "#f60050", "#0020fc"] {
+        let rgb = lineair(k.parse().unwrap());
+        for v in [0.55, 0.98, 1., 1.1] {
+            let kleur = variant(rgb, v, 1.);
+            assert!(kleur.min_element() >= 0. && kleur.max_element() <= 1.);
+            if rgb.min_element() == rgb.max_element() {
+                assert_eq!(kleur.min_element(), kleur.max_element())
+            }
+        }
+        assert!((variant(rgb, 1., 1.) - rgb).length() < 0.003, "{k}");
+    }
+}

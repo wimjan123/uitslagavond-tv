@@ -5,17 +5,20 @@
 
 pub mod app;
 pub mod ar;
+mod avond;
 pub mod bestanden;
 pub mod camera;
 pub mod graphic;
 pub mod kaart;
 pub mod kleurgolf;
 pub mod klok;
+pub mod kwaliteit;
 pub mod layout2d;
 mod licht;
 pub mod opname;
 pub mod samenstelling;
 pub mod scherm;
+mod signalen;
 pub mod uitzending;
 pub mod videowand;
 pub mod volging;

@@ -216,6 +216,9 @@ impl Kaartbeeld {
         let totaal = u64::from(set.totaal());
         match self.modus {
             Kaartmodus::GrootstePartij => {
+                if set.info.as_ref().is_some_and(|i| i.onbeslist) {
+                    return None;
+                }
                 grootste(cijfers, set.zetels.iter().map(|(p, z)| (p, u64::from(*z))))
                     .map(|(partij, getal)| Meting::Grootste { partij, getal })
             }
@@ -344,6 +347,26 @@ impl Kaartbeeld {
     /// De legenda bij heel Nederland (`focus` leeg), of bij de opgetilde Provincie: met
     /// gemeentecijfers gaat die over de gemeenten. `None` als er niets te tonen is.
     pub fn legenda(&self, cijfers: &Cijfers, focus: Option<Onderdeel>, stijl: &Kaartstijl) -> Option<Legenda> {
+        let mut legenda = self.basislegenda(cijfers, focus, stijl)?;
+        let sets: Vec<_> = Onderdeel::PROVINCIES
+            .into_iter()
+            .filter(|o| focus.is_none_or(|f| f == *o))
+            .filter_map(|o| cijfers.hoogste_set(o))
+            .collect();
+        if let Some(eerste) = sets.first() {
+            let status = if sets.iter().all(|s| s.bronregel() == eerste.bronregel()) {
+                eerste.bronregel()
+            } else if sets.iter().all(|s| s.status() == eerste.status()) {
+                eerste.status().to_string()
+            } else {
+                "Verschillende bronsoorten".into()
+            };
+            legenda.titel.push_str(&format!(" · {status}"))
+        }
+        Some(legenda)
+    }
+
+    fn basislegenda(&self, cijfers: &Cijfers, focus: Option<Onderdeel>, stijl: &Kaartstijl) -> Option<Legenda> {
         let per_gemeente = focus.and_then(|p| {
             let m = self.gemeentemetingen(cijfers, p);
             (!m.is_empty()).then_some(m)
@@ -429,14 +452,18 @@ fn grootte(m: &Meting) -> Option<f64> {
     }
 }
 
-/// De Partij met het hoogste getal; bij gelijke stand de eerste in de partijlijst. Niemand als
-/// niemand iets heeft.
-fn grootste<'a>(cijfers: &Cijfers, getallen: impl Iterator<Item = (&'a String, u64)>) -> Option<(String, u64)> {
-    let plek = |sleutel: &str| cijfers.partijen.iter().position(|p| p.sleutel == sleutel).unwrap_or(usize::MAX);
-    let (sleutel, n) = getallen
-        .filter(|(_, n)| *n > 0)
-        .max_by(|(a, x), (b, y)| x.cmp(y).then_with(|| plek(b).cmp(&plek(a))))?;
-    Some((sleutel.clone(), n))
+/// Bij gelijke stand is er geen unieke koploper.
+fn grootste<'a>(_: &Cijfers, getallen: impl Iterator<Item = (&'a String, u64)>) -> Option<(String, u64)> {
+    let (mut top, mut naam) = (0, None);
+    for (p, n) in getallen {
+        if n > top {
+            top = n;
+            naam = Some(p)
+        } else if n == top {
+            naam = None
+        }
+    }
+    naam.map(|p| (p.clone(), top))
 }
 
 // ======================= de legenda in beeld =======================
@@ -621,8 +648,8 @@ mod tests {
         assert_eq!(kk.provincies[&Onderdeel::PV26], k("#94c11f"));
         assert_eq!(kk.provincies[&Onderdeel::PV27], k("#1f4e9c"));
         assert_eq!(kk.gemeenten["GM0344"], k("#c4122f"));
-        // gelijk: de eerste in de partijlijst
-        assert_eq!(kk.gemeenten["GM0307"], k("#94c11f"));
+        // Bij gelijkstand blijft de gemeente neutraal.
+        assert!(!kk.gemeenten.contains_key("GM0307"));
         assert_eq!(kk.waarden[&Onderdeel::PV26], "BBB 12");
     }
 
@@ -715,22 +742,27 @@ mod tests {
     fn de_legenda_volgt_de_modus_en_bij_een_zoom_de_gemeenten() {
         let c = cijfers();
         let l = Kaartbeeld::default().legenda(&c, None, &STIJL).unwrap();
-        assert_eq!(l.titel, "Grootste partij");
+        assert_eq!(l.titel, "Grootste partij · Geteld · Uitslag");
         assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["BBB", "VVD"]);
         // ingezoomd op Utrecht met gemeentecijfers: de gemeenten
         let l = Kaartbeeld::default().legenda(&c, Some(Onderdeel::PV26), &STIJL).unwrap();
-        assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["BBB", "GL"]);
+        assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["GL"]);
 
-        let l = kaartbeeld(Kaartmodus::Binnen, None).legenda(&c, Some(Onderdeel::PV27), &STIJL).unwrap();
-        assert_eq!(l.titel, "Provincies binnen", "Noord-Holland heeft geen gemeentecijfers");
+        let l = kaartbeeld(Kaartmodus::Binnen, None)
+            .legenda(&c, Some(Onderdeel::PV27), &STIJL)
+            .unwrap();
+        assert_eq!(
+            l.titel, "Provincies binnen · Geteld · Uitslag",
+            "Noord-Holland heeft geen gemeentecijfers"
+        );
         assert_eq!(l.vakken[1].kleur, None, "nog niet binnen: neutraal");
 
         let l = kaartbeeld(Kaartmodus::Partijsterkte, Some("gl")).legenda(&c, None, &STIJL).unwrap();
-        assert_eq!(l.titel, "GL: aandeel zetels");
+        assert_eq!(l.titel, "GL: aandeel zetels · Geteld · Uitslag");
         assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["0%", "", "", "", "50%"]);
 
         let l = kaartbeeld(Kaartmodus::WinstEnVerlies, Some("gl")).legenda(&c, None, &STIJL).unwrap();
-        assert_eq!(l.titel, "GL: winst en verlies sinds 2023");
+        assert_eq!(l.titel, "GL: winst en verlies sinds 2023 · Geteld · Uitslag");
         assert_eq!(l.vakken.iter().map(|v| v.tekst.as_str()).collect::<Vec<_>>(), ["−5", "", "0", "", "+5"]);
         assert_eq!(l.vakken[0].kleur, Some(STIJL.verlies));
         assert_eq!(l.vakken[4].kleur, Some(STIJL.winst));

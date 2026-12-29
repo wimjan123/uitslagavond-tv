@@ -31,6 +31,7 @@ const TEGEN = "#C0283A";
 
 function alsTitelkaart(g: Graphic): [string, string] {
   switch (g.sjabloon) {
+    case "Analyse": return [g.beeld?.kop ?? g.keuze.beeld, g.beeld?.regel ?? ""];
     case "Titelkaart":
       return [g.kop, g.regel];
     case "UitslagStemming":

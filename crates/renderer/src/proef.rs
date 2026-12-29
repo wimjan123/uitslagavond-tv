@@ -13,7 +13,9 @@ use renderer::{
     app::{Uitgang, pak},
     camera::{assen, projecteer},
     klok::Beeldklok,
-    opname::{Draaiboek, Opname},
+    kwaliteit::Kwaliteit,
+    opname::{Draaiboek, Opname, lees_op_maat},
+    samenstelling::Getekend,
     zaal::{Beeld, Volging, Zaal},
 };
 use serde_json::json;
@@ -137,7 +139,7 @@ impl Proef {
         })
     }
 
-    fn beeld(&mut self, z: &Zaal, i: usize, meting: bool) -> Beeld {
+    fn beeld(&mut self, z: &Zaal, i: usize, meting: bool, maat: [u32; 2]) -> Beeld {
         if i == 0 {
             self.volging.volg(&z.profiel, &self.begin, Rol::Ether, &self.klok);
         }
@@ -162,12 +164,14 @@ impl Proef {
             provincie: None,
             feed: None,
         };
-        self.volging.beeld(z, punt, MAAT, &self.klok)
+        self.volging.beeld(z, punt, maat, &self.klok)
     }
 }
 
 fn meet(uit: &mut Uitgang, z: &Zaal, proef: &mut Proef, map: &Path, modus: &str, start_app: Instant) -> Result<()> {
-    let mut b = proef.beeld(z, 0, false);
+    let maat = uit.kaart().1.size();
+    let mut getekend = Getekend::default();
+    let mut b = proef.beeld(z, 0, false, maat);
     uit.warm(&mut b)?;
     uit.ander_beeld(&Frame { base: Base::Clear([0.1, 0.2, 0.3, 1.]), ..Default::default() })?;
     uit.wacht();
@@ -187,12 +191,13 @@ fn meet(uit: &mut Uitgang, z: &Zaal, proef: &mut Proef, map: &Path, modus: &str,
     for i in 0..n {
         let start = Instant::now();
         proef.klok.stap(std::time::Duration::from_millis(20));
-        let mut beeld = proef.beeld(z, i, meting);
+        let mut beeld = proef.beeld(z, i, meting, maat);
         // Controleproef: gooi bij elke kleurwijziging ook het oude beeld van de rest van de Zaal weg.
         if reset && vorige_kleuren != beeld.stoelen {
             beeld.frame.cut = true;
             vorige_kleuren.clone_from(&beeld.stoelen);
         }
+        getekend.volg_zaal(&mut beeld);
         uit.teken(&mut beeld, false)?;
         uit.wacht();
         let duur = start.elapsed().as_secs_f64() * 1000.;
@@ -202,7 +207,7 @@ fn meet(uit: &mut Uitgang, z: &Zaal, proef: &mut Proef, map: &Path, modus: &str,
             eerste = duur;
         }
         if !meting {
-            let rgba = uit.lees()?;
+            let rgba = lees_op_maat(uit, MAAT)?;
             image::save_buffer(map.join(format!("{i:04}.png")), &rgba, MAAT[0], MAAT[1], image::ColorType::Rgba8)?;
             if i == n - 1 {
                 for (rang, &index) in z.profiel.stoelvolgorde.iter().enumerate() {
@@ -223,7 +228,7 @@ fn meet(uit: &mut Uitgang, z: &Zaal, proef: &mut Proef, map: &Path, modus: &str,
     ms.sort_by(f64::total_cmp);
     let rapport = json!({"proef":proef.naam,"beelden":n,"p50_ms":ms[n.div_ceil(2)-1],"p99_ms":ms[(n*99).div_ceil(100)-1],
         "max_ms":ms[n-1],"boven_20ms":ms.iter().filter(|v|**v>20.).count(),"eerste_ms":eerste,
-        "pakket_s":uit.pakket_s,"start_s":start_s,"vram_bytes":piek,"methode":uit.methode(),"reset_bij_kleur":reset,
+        "pakket_s":uit.pakket_s,"start_s":start_s,"vram_bytes":piek,"methode":uit.methode(),"tekenmaat":maat,"reset_bij_kleur":reset,
         "lampen":z.lampen.len(),"dingen":z.dingen.len()});
     println!("{rapport}");
     fs::write(map.join("rapport.json"), serde_json::to_vec_pretty(&rapport)?)?;
@@ -235,7 +240,7 @@ fn graphics(modus: &str, boek: &Path, bestanden: &Path, uitmap: &Path, zaal: Opt
     let boek: Draaiboek = serde_json::from_slice(&fs::read(boek)?)?;
     fs::create_dir_all(uitmap)?;
     ensure!(uitmap.read_dir()?.next().is_none(), "uitvoermap al gebruikt");
-    let mut opname = Opname::open(zaal.map(Into::into), bestanden.into(), MAAT, Settle::Own(Quality::Quality))?;
+    let mut opname = Opname::open(zaal.map(Into::into), bestanden.into(), MAAT)?;
     let mut ms = vec![];
     let bewaar = |opname: &mut Opname, naam: String| -> Result<()> {
         let rgba = opname.lees()?;
@@ -266,13 +271,17 @@ fn main() -> Result<()> {
             fs::create_dir_all(uitmap)?;
             ensure!(uitmap.read_dir()?.next().is_none(), "uitvoermap al gebruikt");
             let start = Instant::now();
-            let methode = match std::env::var("ZAAL_RECONSTRUCTIE").as_deref() {
-                Ok("volledig") => Settle::Own(Quality::Whole),
-                Ok("dlss" | "dlss-reset") => Settle::Network(Quality::Quality),
-                Err(_) | Ok("eigen") => Settle::Own(Quality::Quality),
+            let (maat, methode) = match std::env::var("ZAAL_RECONSTRUCTIE").as_deref() {
+                Ok("volledig") => (MAAT, Kwaliteit::Live.methode()),
+                Ok("dlss" | "dlss-reset") => (MAAT, Settle::Network(Quality::Quality)),
+                Ok("eigen") => (MAAT, Kwaliteit::Voorbeeld.methode()),
+                Err(std::env::VarError::NotPresent) => {
+                    let kwaliteit = Kwaliteit::voor(Rol::Ether, modus != "meet");
+                    (kwaliteit.tekenmaat(MAAT), kwaliteit.methode())
+                }
                 _ => bail!("onbekende ZAAL_RECONSTRUCTIE"),
             };
-            let (mut uit, z) = Uitgang::open(Path::new(map), MAAT, methode)?;
+            let (mut uit, z) = Uitgang::open(Path::new(map), maat, methode)?;
             let mut proef = Proef::nieuw(&z.profiel, naam)?;
             let resultaat = meet(&mut uit, &z, &mut proef, uitmap, modus, start);
             uit.sluit();

@@ -161,7 +161,8 @@ fn elk_ar_beeld_heeft_tekst_met_de_cijfers_van_nu() {
         assert_eq!(r.tekst.replace('−', "-").trim_start_matches('+').parse::<i32>().unwrap(), hoort);
     }
     let kamer = t(Arbeeld::EersteKamerZaal);
-    assert_eq!((kamer.kop.as_str(), kamer.onder.as_str()), ("Eerste Kamer", "Prognose"));
+    assert_eq!(kamer.kop, "Eerste Kamer");
+    assert!(kamer.onder.starts_with("Verwacht · Prognose Eerste Kamer"));
     assert_eq!(p.0.stoelen_op_paneel().len(), 75);
     assert_eq!(kamer.regels.iter().map(|r| r.getal).sum::<u16>(), 75, "elke Stoel hoort bij een regel, met overig");
     assert_eq!((kamer.regels.len(), kamer.regels.last().unwrap().partij.kort.as_str()), (8, "overig"));
@@ -340,4 +341,17 @@ fn een_gekozen_graphic_vervangt_een_klaargezet_ar_beeld() {
     let fout = Graphic::PartijUitgelicht { set: "bestaat-niet".into(), partij: "vvd".into(), cijfers: None, zonder_verloopgrafiek: false };
     assert!(p.doe(Opdracht::KiesGraphic { graphic: fout }).is_err());
     assert_eq!(p.0.klaar_ar, Some(Arbeeld::Kabinet));
+}
+
+#[test]
+fn beide_stemmenkaarten_werken_met_de_volledige_repetitie_en_niet_met_exitpolls() {
+    use gedeeld::avond::Analysekeuze;
+    let vroeg = Proef::met(&[HISTORIE, PARTIJEN, STEMWAARDEN, EXITPOLLS]);
+    let laat = Proef::vol();
+    for keuze in [Analysekeuze::Hoogte, Analysekeuze::Oppervlak] {
+        assert!(vroeg.0.analyse(&keuze).is_err());
+        let kaart = laat.0.analyse(&keuze).unwrap();
+        assert_eq!(kaart.rijen.len(), 12);
+        assert!(kaart.rijen.iter().all(|r| r.getal > 0));
+    }
 }

@@ -1024,6 +1024,20 @@ function StijlEditor() {
                 onChange={(e) => setStijl((s) => ({ ...s, kleurkracht: Number(e.target.value) }))}
               />
             </div>
+            {(["Aanloop meerderheid", "Rust na meerderheid"] as const).map((naam,i) => (
+              <div className="field" key={naam}>
+                <label><span>{naam}</span><span className="mono">{(stijl.meerderheidsaccent ?? [300,1500])[i]} ms</span></label>
+                <input type="range" min={0} step={50} max={i===0?1500:3000} aria-label={naam}
+                  value={(stijl.meerderheidsaccent ?? [300,1500])[i]} onChange={e=>{
+                    const ms=Number(e.target.value);
+                    setStijl(s=>{
+                      const tijden:[number,number]=[...(s.meerderheidsaccent??[300,1500])];
+                      tijden[i]=ms;
+                      return {...s,meerderheidsaccent:tijden};
+                    });
+                  }}/>
+              </div>
+            ))}
             <div className="field">
               <label title="Kleine tekst in de Kabinetsteller en de Verloopgrafiek groeit naar verhouding mee">
                 <span>Kleinste letter</span>

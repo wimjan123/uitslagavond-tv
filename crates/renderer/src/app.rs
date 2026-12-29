@@ -396,8 +396,10 @@ impl Uitgang {
     pub fn warm(&mut self, b: &mut Beeld) -> Result<()> {
         for i in 0..8 {
             b.frame.cut = i == 0;
+            b.frame.stationary = i > 0;
             self.teken(b, false)?;
         }
+        b.frame.stationary = false;
         self.wacht();
         ensure!(
             !matches!(self.renderer.settle, Settle::Network(_)) || self.renderer.has_network(),

@@ -360,7 +360,7 @@ fn de_beelden_van_de_rit() -> Result<()> {
 #[ignore = "heeft een videokaart en een map met een Zaal nodig (UITSLAGAVOND_ZAAL)"]
 fn de_echte_zaal_vloeit_over_in_de_kaart() -> Result<()> {
     let map = std::env::var_os("UITSLAGAVOND_ZAAL").expect("zet UITSLAGAVOND_ZAAL");
-    let (mut uit, zaal) = crate::app::Uitgang::open(Path::new(&map), MAAT, Settle::Own(Quality::Quality))?;
+    let (mut uit, zaal) = crate::app::Uitgang::open(Path::new(&map), MAAT, crate::kwaliteit::Kwaliteit::Live.methode())?;
     let mut stand = zonder_tekst(Kaartmodus::GrootstePartij);
     stand.zaalprofiel = zaal.profiel.clone();
     let a = Camerapunt { stand: zaal.profiel.standpunt("A").unwrap().stand, ..zaalpunt(0) };

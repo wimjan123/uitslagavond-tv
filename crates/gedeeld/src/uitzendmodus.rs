@@ -111,6 +111,8 @@ impl Stand {
             },
         );
 
+        // Een andere uitzending mag geen momenten, aanwijzing of geluid van de vorige overnemen.
+        self.avond = Default::default();
         self.uitzendmodus = modus;
         self.gebruik_zaalprofiel(profiel);
         if let Some(bewaard) = bewaard {

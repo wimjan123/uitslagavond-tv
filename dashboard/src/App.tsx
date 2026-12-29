@@ -2,7 +2,8 @@
 // balk. Voorbereiden bevat al het gereedschap: monitoren, transportbalk en de werkruimtes met de
 // paginabalk onderin. /monitors is een los venster met alleen de monitoren.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { BarChart3, Camera, Layers, Palette, PieChart, Vote } from "lucide-react";
+import { Avond, Presentator } from "./deck/Avond";
+import { ChartNoAxesCombined, BarChart3, Camera, Layers, Palette, PieChart, Vote } from "lucide-react";
 import { RegieBron, useRegie } from "./regie/regie";
 import type { Toegang } from "./regie/regie";
 import { voerUit } from "./regie/take";
@@ -35,6 +36,7 @@ const PAGINA_ICONEN = {
   stemmingen: Vote,
   coalitie: PieChart,
   cijfers: BarChart3,
+  avond: ChartNoAxesCombined,
   studio: Palette,
 };
 
@@ -80,7 +82,7 @@ export function App({ popoutMonitors = false }: { popoutMonitors?: boolean }) {
 
   return (
     <RegieBron toegang={toegang} afmelden={afmelden}>
-      {popoutMonitors ? <PopoutMonitoren /> : <DeckShell />}
+      {location.pathname === "/presentator" ? <Presentator /> : popoutMonitors ? <PopoutMonitoren /> : <DeckShell />}
     </RegieBron>
   );
 }
@@ -164,7 +166,7 @@ function DeckShell() {
 }
 
 /** Deze werkruimtes luisteren zelf naar toetsen of melden wat er open staat: die stoppen buiten beeld. */
-const STOPT_BUITEN_BEELD: readonly Pagina[] = ["cijfers", "studio", "stemmingen"];
+const STOPT_BUITEN_BEELD: readonly Pagina[] = ["cijfers", "studio", "stemmingen", "avond"];
 
 /** Voorbereiden blijft achter de andere schermen bestaan, zodat een half ingevuld formulier er nog
  *  staat als de Regie even naar Uitzending gaat. */
@@ -205,6 +207,7 @@ function Voorbereiden({ zichtbaar }: { zichtbaar: boolean }) {
             {pagina === "zaal" && (ps ? <ZaalKaartWerkruimte /> : <ZaalCameraWerkruimte />)}
             {pagina === "stemmingen" && <StemmingenWerkruimte />}
             {pagina === "coalitie" && (ps ? <MeerderheidWerkruimte /> : <CoalitieWerkruimte />)}
+            {pagina === "avond" && <Avond />}
             {pagina === "cijfers" && <CijfersWerkruimte />}
             {pagina === "studio" && <StudioWerkruimte opTerug={() => setPagina("regie")} />}
           </Suspense>

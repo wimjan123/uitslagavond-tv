@@ -86,13 +86,16 @@ fn partij_uitgelicht_kleurt_op_sterkte_met_de_legenda_ernaast() {
     assert_eq!((kb.modus, kb.partij.as_deref()), (Kaartmodus::Partijsterkte, Some("glpvda")));
     let t = p.tekst();
     let (_, plek) = t.legenda.expect("legenda");
-    assert!(plek.y >= 700 && plek.x > 960, "de legenda naast de Provincie: {plek:?}");
+    // met de bron erbij is hij breder dan het halve beeld: rechts onderin, en vrij van de Provincie
+    assert!(plek.y >= 700 && plek.x + plek.breedte as i32 > 1700, "de legenda rechts onderin: {plek:?}");
+    let provincie = provincie_in_beeld(&punt.stand, Onderdeel::PV26).expect("in beeld");
+    assert!(!provincie.raakt(&plek, 0), "de legenda {plek:?} raakt de Provincie {provincie:?}");
     // en hij wordt ook echt daar getekend
     let titel = t.streken.iter().find_map(|s| match s {
         Stroke::Write { at, .. } if at.y > plek.y as f32 => Some(at.x),
         _ => None,
     });
-    assert!(titel.expect("titel van de legenda") > 960.0);
+    assert!(titel.expect("titel van de legenda") >= plek.x as f32);
 }
 
 #[test]

@@ -99,7 +99,11 @@ impl Opdracht {
     pub fn is_aanraking(&self) -> bool {
         matches!(
             self,
-            Opdracht::TikVideowandProvincie { .. }
+            Opdracht::WandTerugblik { .. }
+                | Opdracht::SpeelTerugblik { .. }
+                | Opdracht::TikGemeente { .. }
+                | Opdracht::WijsAan { .. }
+                | Opdracht::TikVideowandProvincie { .. }
                 | Opdracht::TikVideowandKaartmodus { .. }
                 | Opdracht::TikVideowandPartij { .. }
                 | Opdracht::TikVideowandHerstelKabinet
@@ -111,6 +115,14 @@ impl Stand {
     /// De Videowand stuurt alleen tikken, en niet als de Regie de aanraking vergrendelde. Een
     /// andere Renderer tikt niet op de wand.
     pub(crate) fn controleer_videowand(&self, afzender: &Afzender, opdracht: &Opdracht) -> Result<(), Weigering> {
+        if let Opdracht::MeldGeluid { uitgang, .. } = opdracht {
+            return if matches!(afzender,Afzender::Renderer{rol,..} if rol==uitgang && matches!(rol,Rol::Ether|Rol::Reserve))
+            {
+                Ok(())
+            } else {
+                Err(Weigering::NietVanafVideowand)
+            };
+        }
         match afzender {
             Afzender::Renderer { rol: Rol::Videowand, .. } => {
                 if !opdracht.is_aanraking() {
@@ -128,6 +140,12 @@ impl Stand {
 
     /// Voert een Opdracht voor de Videowand uit; `None` als het er geen is.
     pub(crate) fn voer_uit_videowand(&mut self, opdracht: &Opdracht, h: &Herkomst) -> Option<Result<(), Weigering>> {
+        if self.avond.wandkaart.is_some()
+            && matches!(opdracht, Opdracht::TikVideowandProvincie { provincie: Some(_) })
+            && h.tijd_ms.saturating_sub(self.avond.kaart_sinds) < 1500
+        {
+            return Some(Err(Weigering::Analyse("Wacht tot de kaart stilstaat".into())));
+        }
         let uitkomst = match opdracht {
             Opdracht::VergrendelVideowand { aan } => {
                 self.videowand.aanraking_vergrendeld = *aan;
@@ -147,6 +165,12 @@ impl Stand {
             Opdracht::StuurPreviewNaarVideowand => self.stuur_preview_naar_wand(h),
             _ => return None,
         };
+        if uitkomst.is_ok() && !matches!(opdracht, Opdracht::VergrendelVideowand { .. }) {
+            self.avond.gemeente = None;
+            self.avond.wandkaart = None;
+            self.avond.speelt_sinds = None;
+            self.avond.wand = None;
+        }
         Some(uitkomst)
     }
 

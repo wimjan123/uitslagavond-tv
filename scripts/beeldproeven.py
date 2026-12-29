@@ -22,7 +22,7 @@ PROEVEN = {
     # de tests van het programma `studio`
     "ar": ["tests::wat_voor_het_paneel", "tests::het_land_landt"],
     "videowand": ["kaart::proef::gpu::de_videowand"],
-    "zaal": ["graphic::proef::achter_zaal_donker", "kaart::proef::gpu::de_echte_zaal"],
+    "zaal": ["graphic::proef::achter_zaal_donker", "graphic::proef::microfoons_blijven", "kaart::proef::gpu::de_echte_zaal"],
     "snelheid": ["graphic::proef::graphics_met_glasplaten", "graphic::proef::een_afbeelding_overnemen",
                  "layout2d::proef::snelheid::"],
 }
@@ -41,7 +41,7 @@ def groepen(pad):
         return set()
     if pad in {"scripts/beeldproeven.py", "uitrol/maak-pakket.sh", "Cargo.toml", "Cargo.lock", ".cargo/config.toml",
                RENDERER + "Cargo.toml", RENDERER + "src/app.rs"}:
-        return {"stijl", "sjablonen", "kaart", "keten"}
+        return {"stijl", "sjablonen", "kaart", "zaal", "keten"}
     if pad in {"scripts/renderer-beeld.sh", "crates/server/src/main.rs", "crates/server/src/lib.rs"}:
         return {"keten"}
     if pad.startswith("zaal/"):
@@ -58,6 +58,10 @@ def groepen(pad):
         return {"ar"}
     if naam in {"kaart", "kaartbeeld"} or "/src/kaart/" in pad or naam.startswith("kaart_"):
         return {"kaart", "labels"}
+    if naam == "samenstelling" or "/src/samenstelling/" in pad:
+        return {"stijl", "tekst", "sjablonen", "kaart", "zaal", "keten"}
+    if pad == RENDERER + "src/main.rs" or naam in {"kwaliteit", "opname", "uitzending"}:
+        return {"zaal", "keten"}
     if naam in {"zaal", "licht", "zaalprofiel"} or "/src/zaal/" in pad:
         return {"zaal"}
     if naam in {"camera", "camerarit", "vaste_ritten", "ruimte"}:
@@ -69,7 +73,7 @@ def groepen(pad):
         return {"sjablonen"}
     if naam in {"animatie", "bestanden", "letters", "vrijstaand", "persoonskaart"} or "/fonts/" in pad:
         return {"tekst", "sjablonen"}
-    if naam in {"volger", "volging", "main", "opname", "scherm", "uitzending", "voorbeeld"}:
+    if naam in {"volger", "volging", "main", "scherm", "voorbeeld"}:
         return {"keten"}
     # Ook nieuwe of gedeelde rendereronderdelen krijgen een visuele controle.
     return {"stijl", "tekst", "sjablonen", "kaart"}

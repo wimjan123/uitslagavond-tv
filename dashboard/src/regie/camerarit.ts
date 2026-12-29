@@ -222,6 +222,7 @@ export function cameraProfielVanGraphic(
     case "HoofdelijkeStemming":
     case "Duiding":
       return "GrootPaneel";
+    case "Analyse":
     case "Titelkaart":
       return "Algemeen";
     case "Eigen": {
@@ -444,10 +445,10 @@ export function duur(v: number): string {
   return Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)} s` : `${komma(v)} s`;
 }
 
-/** De tijdregel in de lijst, zoals "16 s · herhaalt". */
+/** De tijdregel in de lijst, zoals "16 s". */
 export function ritTiming(r: Camerarit): string {
   const s = duur(r.bijschaving.duur_s);
-  return r.bijschaving.eind === "Herhalen" ? `${s} · herhaalt` : s;
+  return s;
 }
 
 /** De tijdregel van een Standpunt, zoals "2 s · schuift" of "knipt". */

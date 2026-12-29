@@ -163,6 +163,10 @@
       "label": "Uitslag 2025",
       "tijd": "2025-10-29",
       "bron": "Kiesraad, open data (CC0)",
+      "info": {
+        "volledig": true,
+        "vastgesteld": true
+      },
       "zetels": {
         "pvv": 26,
         "gl-pvda": 20,

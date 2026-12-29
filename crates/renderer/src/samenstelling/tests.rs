@@ -121,6 +121,38 @@ fn na_een_beeld_zonder_zaal_is_een_andere_zaal_een_knip_en_dezelfde_niet() {
 }
 
 #[test]
+fn dunne_lijnen_stabiliseren_alleen_bij_een_vast_beeld() {
+    let mut p = Proef::nieuw();
+    let mut b = p.beeld();
+    let Samengesteld::Zaal(ref mut zaal) = b else { unreachable!() };
+    p.getekend.volg_zaal(zaal);
+    assert!(!zaal.frame.stationary);
+    zaal.frame.cut = false;
+    p.getekend.volg_zaal(zaal);
+    assert!(zaal.frame.stationary);
+    zaal.stoelen[0].kleur = Vec3::ONE;
+    p.getekend.volg_zaal(zaal);
+    assert!(zaal.frame.stationary, "een andere bekleding gaat via repaint");
+    zaal.frame.camera.eye.x += 0.001;
+    p.getekend.volg_zaal(zaal);
+    assert!(!zaal.frame.stationary);
+    zaal.frame.lamps[0].power *= 0.9;
+    p.getekend.volg_zaal(zaal);
+    assert!(!zaal.frame.stationary);
+    zaal.vloer.voeten.push(Vec2::ONE);
+    p.getekend.volg_zaal(zaal);
+    assert!(!zaal.frame.stationary);
+    zaal.frame.fades.push((1..2, 0.25));
+    p.getekend.volg_zaal(zaal);
+    assert!(!zaal.frame.stationary);
+    p.getekend.volg_zaal(zaal);
+    assert!(zaal.frame.stationary);
+    zaal.frame.cut = true;
+    p.getekend.volg_zaal(zaal);
+    assert!(!zaal.frame.stationary);
+}
+
+#[test]
 fn na_een_mislukt_beeld_begint_alles_opnieuw() {
     let mut p = Proef::nieuw();
     p.tot_rust();

@@ -492,11 +492,7 @@ impl Beweging {
         let rit = self.rit.as_ref()?;
         let verstreken = tik.saturating_sub(self.begin).checked_sub(self.tikken)? as usize;
         let laatste = rit.standen.len() - 1;
-        Some(if rit.herhalen && laatste > 0 {
-            verstreken % laatste
-        } else {
-            verstreken.min(laatste)
-        })
+        Some(verstreken.min(laatste))
     }
 
     /// Waar in de opname van de Camerarit de camera op deze tik is, in seconden.
@@ -508,7 +504,6 @@ impl Beweging {
     /// De tik vanaf waar de camera stilstaat: aangekomen en uitgeschoven, of de rit uit.
     pub fn stil_na(&self) -> u64 {
         let na = match (&self.rit, self.na_aankomst) {
-            (Some(r), _) if r.herhalen => return u64::MAX,
             (Some(r), _) => r.standen.len() as u64 - 1,
             (None, NaAankomst::Stil) => 0,
             (None, NaAankomst::Statief { overscan, beweging, tempo }) => {
@@ -2302,7 +2297,7 @@ mod tests {
     }
 
     #[test]
-    fn herhalen_begint_opnieuw_zonder_knip() {
+    fn een_oude_herhalende_rit_stopt_zonder_knip() {
         let mut stand = Stand::default();
         let mut v = 0;
         // een rondje van vier seconden
@@ -2328,7 +2323,7 @@ mod tests {
         let snede = regie.beeld(0).ether.snede;
         for ronde in 1..4 {
             assert!(len(sub(p(ronde * 4 * T), p(0))) < 1e-3, "ronde {ronde}");
-            assert!(len(sub(p(ronde * 4 * T + T), p(T))) < 1e-3, "ronde {ronde}");
+            assert!(len(sub(p(ronde * 4 * T + T), p(4 * T))) < 1e-3, "ronde {ronde}");
         }
         assert_eq!(regie.beeld(13 * T).ether.snede, snede, "herhalen is geen knip");
     }

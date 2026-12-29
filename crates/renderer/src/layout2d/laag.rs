@@ -150,9 +150,10 @@ pub(super) enum Fase {
 pub(super) struct Vertoning {
     /// De vorm waarmee de Graphic in beeld kwam.
     sjabloon: Sjabloon,
-    stijl: Stijl,
+    pub stijl: Stijl,
     pub blokken: Vec<Blokstand>,
     pub tijden: Tijden,
+    pub zetelwissel: bool,
     /// Wanneer zij in beeld begint te komen; `None`: zij stond er meteen.
     pub begin: Option<Beeldtijd>,
     /// Wanneer zij weg begon te gaan.
@@ -162,6 +163,7 @@ pub(super) struct Vertoning {
 impl Vertoning {
     fn nieuw(wens: &Wens, blokken: Vec<IngevuldBlok>, begin: Option<Beeldtijd>) -> Self {
         Vertoning {
+            zetelwissel: false,
             tijden: Tijden::new(&wens.stijl.beweging, wens.stijl.snelheid, wens.sjabloon.snelheid),
             sjabloon: wens.sjabloon.clone(),
             stijl: wens.stijl.clone(),
@@ -321,6 +323,9 @@ impl Laag {
         {
             let nieuwe = vul_in(w, &v.sjabloon, &v.stijl);
             if nieuwe.len() == v.blokken.len() {
+                let vorige_set = vorig.as_ref().and_then(|w| w.cijfers.as_ref()?.sets.last());
+                let nieuwe_set = w.cijfers.as_ref().and_then(|c| c.sets.last());
+                v.zetelwissel = matches!((vorige_set,nieuwe_set),(Some(a),Some(b)) if a.onderdeel==b.onderdeel && a.zetels!=b.zetels);
                 let duur = v.tijden.bijwerken();
                 for (blok, nieuw) in v.blokken.iter_mut().zip(nieuwe) {
                     blok.werk_bij(nieuw, moment, duur);

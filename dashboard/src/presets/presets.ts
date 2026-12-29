@@ -13,6 +13,7 @@ export type Groep = (typeof GROEPEN)[number];
 
 export function groepVan(g: Graphic): Groep {
   switch (g.sjabloon) {
+    case "Analyse":
     case "Titelkaart":
     case "Persoonskaart":
     case "Eigen":
