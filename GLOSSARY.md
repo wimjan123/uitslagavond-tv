@@ -262,7 +262,7 @@ Een opgeslagen combinatie van een Graphic, een Stoelbeeld of Kaartbeeld en/of ee
 _Avoid_: knop, favoriet (en nooit voor een camerapositie: dat is een Standpunt)
 
 **Favoriet**:
-Hoe een Preset heet op de schermen Uitzending en AR. Een favoriet die met het sterretje is bewaard, krijgt bij elke klik de nieuwste cijfers; een Preset uit Voorbereiden houdt de cijfers van het bewaren.
+Hoe een Preset heet op de schermen Uitzending en AR. Elk van die schermen heeft zijn eigen negen, op de cijfertoetsen. Een favoriet die met het sterretje is bewaard, krijgt bij elke klik de nieuwste cijfers; een Preset uit Voorbereiden houdt de cijfers van het bewaren.
 
 **Provincierondje**:
 De Provincies met hun uitslag één voor één vanzelf in de Ether, in een volgorde en een tempo die de Regie kiest, in volledig beeld of op het AR-paneel. Neemt de Regie het over, zoals met Toon, dan stopt het.

@@ -13,7 +13,7 @@ import { TransportBalk } from "./deck/TransportBalk";
 import { SchermBalk, Storingsbalk } from "./deck/SchermBalk";
 import { UitzendingScherm } from "./deck/UitzendingScherm";
 import { Vangnet } from "./deck/Vangnet";
-import { SCHERMEN, schermVanPad, toetsWerktIn, type Scherm } from "./regie/schermen";
+import { actieIn, SCHERMEN, schermVanPad, type Scherm } from "./regie/schermen";
 import { zichtbareWerkruimtes, type Pagina } from "./regie/uitzendmodus";
 
 const RegieWerkruimte = lazy(() => import("./deck/RegieWerkruimte").then((m) => ({ default: m.RegieWerkruimte })));
@@ -122,7 +122,7 @@ function DeckShell() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const { regie, scherm } = nu.current;
-      const actie = actieVoorToets({
+      const toets = actieVoorToets({
         key: e.key,
         shiftKey: e.shiftKey,
         ctrlKey: e.ctrlKey,
@@ -130,7 +130,8 @@ function DeckShell() {
         altKey: e.altKey,
         doel: doelVan(e.target),
       });
-      if (!actie || !toetsWerktIn(scherm, actie, regie.stand?.stand.presets)) return;
+      const actie = toets && actieIn(scherm, toets);
+      if (!actie) return;
       e.preventDefault();
       if (!e.repeat) voerUit(regie, actie);
     };

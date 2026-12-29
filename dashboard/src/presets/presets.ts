@@ -53,7 +53,7 @@ export function presetTitel(p: Preset, stand?: Stand): string {
   if (p.zonder_graphic) {
     if (p.stoelbeeld?.label?.trim()) return p.stoelbeeld.label.trim();
     if (p.stoelbeeld) return "Stoelbeeld";
-    return p.standpunt ? `Camera ${p.standpunt}` : `Preset ${p.nummer}`;
+    return p.standpunt ? `Camera ${p.standpunt}` : `Preset ${nummerTekst(p)}`;
   }
   const tekst = graphicTekst(p.graphic).trim();
   return tekst || sjabloonNaam(p.graphic, stand?.sjablonen);
@@ -103,6 +103,18 @@ export function statusVan(p: Preset, s: Stand): PresetStatus {
 export function hoortBij(kant: "uitzending" | "ar", p: Preset): boolean {
   return !!p.ar === (kant === "ar");
 }
+
+/** AR-beelden tellen vanaf hier, zodat AR eigen cijfertoetsen heeft. Gelijk aan `AR_VANAF` in crates/gedeeld/src/presets.rs. */
+const AR_VANAF = 1000;
+
+/** Het nummer van de Preset op deze plek van dit scherm. */
+export const nummerOp = (kant: "uitzending" | "ar", plek: number): number => (kant === "ar" ? AR_VANAF + plek : plek);
+
+/** De plek op het eigen scherm: 1 tot en met 9 zijn ook de cijfertoetsen daar. */
+export const plekVan = (p: Pick<Preset, "nummer">): number => (p.nummer > AR_VANAF ? p.nummer - AR_VANAF : p.nummer);
+
+/** Het nummer waar Presets van beide schermen door elkaar staan. */
+export const nummerTekst = (p: Pick<Preset, "nummer">): string => `${p.nummer > AR_VANAF ? "AR " : ""}${plekVan(p)}`;
 
 export function filterPresets(lijst: Preset[], groep: Groep | null, opTablet: boolean): Preset[] {
   return lijst.filter((p) => (groep === null || groepVanPreset(p) === groep) && (!opTablet || p.op_tablet));

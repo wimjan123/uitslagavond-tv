@@ -309,12 +309,40 @@ fn bewaar(graphic: Option<Graphic>, ar: Option<Arbeeld>, standpunt: Option<&str>
 fn een_favoriet_onthoudt_het_ar_beeld_met_zijn_camera() {
     let mut p = Proef::vol();
     p.doe(bewaar(None, Some(Arbeeld::Kabinet), Some("studio-6"))).unwrap();
-    p.take(Opdracht::ZetPresetKlaar { nummer: 1 });
+    p.take(Opdracht::ZetPresetKlaar { nummer: 1001 });
     assert_eq!((p.0.ether_ar.clone(), p.0.camera.standpunt.as_str()), (Some(Arbeeld::Kabinet), "studio-6"));
     // met een ander Studiopakket zonder die camera werkt de favoriet nog
     p.0.presets[0].standpunt = Some("studio-99".into());
-    p.take(Opdracht::ZetPresetKlaar { nummer: 1 });
+    p.take(Opdracht::ZetPresetKlaar { nummer: 1001 });
     assert_eq!(p.0.camera.standpunt, "studio-6");
+}
+
+#[test]
+fn ar_en_uitzending_hebben_elk_hun_eigen_nummers() {
+    let mut p = Proef::vol();
+    let titel = || Some(Graphic::Titelkaart { kop: "Titel".into(), regel: String::new() });
+    p.doe(bewaar(None, Some(Arbeeld::Kabinet), None)).unwrap();
+    p.doe(bewaar(titel(), None, None)).unwrap();
+    p.doe(bewaar(None, Some(Arbeeld::Nederland), None)).unwrap();
+    let nummers = |p: &Proef| p.0.presets.iter().map(|x| x.nummer).collect::<Vec<_>>();
+    assert_eq!(nummers(&p), [1, 1001, 1002]);
+
+    // wordt een AR-beeld een gewone Graphic, dan hoort hij op het andere scherm
+    p.doe(Opdracht::BewerkPreset {
+        nummer: 1001,
+        naam: None,
+        graphic: titel(),
+        zonder_graphic: false,
+        standpunt: None,
+        stoelbeeld: None,
+        kaartbeeld: None,
+        ar: None,
+        nieuwste_cijfers: false,
+        overgang: None,
+        overvloei_ms: None,
+    })
+    .unwrap();
+    assert_eq!(nummers(&p), [1, 2, 1002]);
 }
 
 #[test]

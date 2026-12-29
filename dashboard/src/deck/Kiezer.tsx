@@ -7,10 +7,9 @@ import { sjabloonNaam } from "../graphic";
 import { ArSchets } from "../presets/ArSchets";
 import { Kaartplaatje } from "../presets/Kaartplaatje";
 import { PresetBeeld } from "../presets/PresetBeeld";
-import { hoortBij, presetInhoud, presetTitel, statusVan } from "../presets/presets";
+import { hoortBij, plekVan, presetInhoud, presetTitel, statusVan } from "../presets/presets";
 import { Schets } from "../presets/Schets";
-import { bladen, bladNaam, eersteBlad, vakjes } from "../regie/favorieten";
-import type { Vakje } from "../regie/favorieten";
+import { bladen, bladNaam, vakjes } from "../regie/favorieten";
 import { biedHerstel } from "../regie/herstel";
 import { alsFavoriet, favorietVan, keuzesVoor, metCijfers, onderwerpen, partijenBij, zoekKeuzes } from "../regie/keuzes";
 import type { Kant, Keuze, Onderwerp } from "../regie/keuzes";
@@ -42,9 +41,9 @@ export function Kiezer({ kant, stand, opVoorbereiden }: { kant: Kant; stand: Sta
   // zonder favorieten op dit scherm begin je bij de beelden zelf
   const [tab, setTab] = useState<Tab>(onthouden.tab === "favorieten" && favorieten.length === 0 ? "uitslagen" : onthouden.tab);
   const [zoek, setZoek] = useState("");
-  const [gekozenBlad, setBlad] = useState(() => eersteBlad(kant, stand.presets));
-  const alleBladen = bladen(kant, stand.presets);
-  const blad = alleBladen.includes(gekozenBlad) ? gekozenBlad : alleBladen[0];
+  const [gekozenBlad, setBlad] = useState(0);
+  const alleBladen = bladen(favorieten);
+  const blad = alleBladen.includes(gekozenBlad) ? gekozenBlad : 0;
   const zoekvak = useRef<HTMLInputElement>(null);
   const zoekt = zoek.trim().length > 0;
 
@@ -94,7 +93,7 @@ export function Kiezer({ kant, stand, opVoorbereiden }: { kant: Kant; stand: Sta
       {zoekt ? (
         <Zoekresultaat kant={kant} favorieten={favorieten} stand={stand} kaart={kaart} tekst={zoek} opKies={() => zoekvak.current?.blur()} />
       ) : tab === "favorieten" ? (
-        <Favorieten kant={kant} blad={blad} stand={stand} kaart={kaart} opUitslagen={() => kies("uitslagen")} opVoorbereiden={opVoorbereiden} />
+        <Favorieten kant={kant} favorieten={favorieten} blad={blad} stand={stand} kaart={kaart} opUitslagen={() => kies("uitslagen")} opVoorbereiden={opVoorbereiden} />
       ) : tab === "uitslagen" ? (
         <Uitslagen kant={kant} stand={stand} kaart={kaart} />
       ) : (
@@ -195,7 +194,7 @@ function Keuzekaart({ keuze: k, stand, kaart, voor, opKies, schets }: { keuze: K
           className="kz-ster"
           aria-pressed={!!favoriet}
           aria-label={favoriet ? `${k.naam} uit de favorieten halen` : `${k.naam} als favoriet bewaren`}
-          title={favoriet ? `Favoriet ${favoriet.nummer}. Klik om hem weg te halen` : "Bewaar als favoriet"}
+          title={favoriet ? `Favoriet ${plekVan(favoriet)}. Klik om hem weg te halen` : "Bewaar als favoriet"}
           disabled={regie.staat !== "verbonden"}
           onMouseDown={geenFocus}
           onClick={() => {
@@ -240,7 +239,7 @@ function Presetkaart({ preset: p, stand, kaart, toets, opKies }: { preset: Prese
     <Tegel
       naam={presetTitel(p, stand)}
       onder={presetOnder(p, stand)}
-      nummer={p.nummer}
+      nummer={plekVan(p)}
       toets={toets}
       klaar={st.klaar}
       live={st.live}
@@ -254,16 +253,16 @@ function Presetkaart({ preset: p, stand, kaart, toets, opKies }: { preset: Prese
 }
 
 /** Negen vaste plekken, op volgorde van de cijfertoetsen. Een favoriet schuift nooit vanzelf op. */
-function Favorieten({ kant, blad, stand, kaart, opUitslagen, opVoorbereiden }: {
+function Favorieten({ kant, favorieten, blad, stand, kaart, opUitslagen, opVoorbereiden }: {
   kant: Kant;
+  favorieten: Preset[];
   blad: number;
   stand: Stand;
   kaart: Svgkaart | null;
   opUitslagen: () => void;
   opVoorbereiden: () => void;
 }) {
-  const rij = vakjes(kant, stand.presets, blad);
-  if (blad === 0 && rij.every((v) => v.soort !== "favoriet")) {
+  if (favorieten.length === 0) {
     return (
       <div className="uz-leeg">
         <p>Nog geen favorieten{kant === "ar" && " voor AR"}. Klik bij Uitslagen op het sterretje van een beeld.</p>
@@ -271,21 +270,22 @@ function Favorieten({ kant, blad, stand, kaart, opUitslagen, opVoorbereiden }: {
       </div>
     );
   }
-  const eersteLeeg = rij.find((v) => v.soort === "leeg");
+  const rij = vakjes(favorieten, blad);
+  const eersteLeeg = rij.find((v) => !v.preset);
   return (
     <div className="kz-negen">
       <div className="kz-negen-raster">
         {rij.map((v) =>
-          v.soort === "favoriet"
-            ? <Presetkaart key={v.nummer} preset={v.preset} stand={stand} kaart={kaart} toets={blad === 0} />
-            : <Leegvak key={v.nummer} vak={v} kant={kant} opVul={v === eersteLeeg ? opUitslagen : undefined} />,
+          v.preset
+            ? <Presetkaart key={v.plek} preset={v.preset} stand={stand} kaart={kaart} toets={blad === 0} />
+            : <Leegvak key={v.plek} plek={v.plek} opVul={v === eersteLeeg ? opUitslagen : undefined} />,
         )}
       </div>
     </div>
   );
 }
 
-function Leegvak({ vak, kant, opVul }: { vak: Vakje; kant: Kant; opVul?: () => void }) {
+function Leegvak({ plek, opVul }: { plek: number; opVul?: () => void }) {
   return (
     <div className="tegel leeg">
       <span className="tegel-beeld">
@@ -296,8 +296,7 @@ function Leegvak({ vak, kant, opVul }: { vak: Vakje; kant: Kant; opVul?: () => v
         )}
       </span>
       <span className="tegel-naam">
-        <span className="tegel-nummer mono">{vak.nummer}</span>
-        <span>{vak.soort === "elders" && (kant === "ar" ? "Staat op Uitzending" : "Staat op AR")}</span>
+        <span className="tegel-nummer mono">{plek}</span>
       </span>
     </div>
   );

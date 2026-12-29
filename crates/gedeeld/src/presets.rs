@@ -3,7 +3,8 @@
 //! Een Preset is een kopie van de Graphic op het moment van bewaren, met haar gegevens. Hij werkt
 //! zichzelf nooit bij: verandert daarna een set, de Kamer of een Stemming, dan houdt de Preset de
 //! oude gegevens. Elke Preset heeft een vast nummer; de verzameling heeft geen volgorde of
-//! draaiboek.
+//! draaiboek. AR-beelden hebben hun eigen nummers, zodat de schermen Uitzending en AR allebei
+//! negen eigen cijfertoetsen hebben.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -12,11 +13,21 @@ use crate::camera::OvergangSoort;
 use crate::stoelbeeld::Stoelbeeld;
 use crate::{Graphic, GraphicInBeeld, KlaargezetteGraphic};
 
+/// AR-beelden tellen vanaf hier: 1001 is plek 1 op het scherm AR. Zo blijft elk nummer uniek.
+/// Gelijk aan `AR_VANAF` in dashboard/src/presets/presets.ts.
+const AR_VANAF: u16 = 1000;
+
+/// Het nummer van plek 1.
+const fn eerste_nummer(ar: bool) -> u16 {
+    if ar { AR_VANAF + 1 } else { 1 }
+}
+
 /// Een opgeslagen combinatie van Graphic, Stoelbeeld en/of Standpunt of Camerarit (ADR 0005).
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
 #[ts(export)]
 pub struct Preset {
-    /// Vast nummer, vanaf 1. De cijfertoetsen 1 tot 9 zetten de Preset met dat nummer klaar.
+    /// Vast nummer, vanaf 1, en vanaf 1001 voor een AR-beeld. De cijfertoetsen 1 tot 9 zetten de
+    /// Preset op die plek klaar: op het scherm AR een AR-beeld, elders al het andere.
     pub nummer: u16,
     /// Eigen naam voor de Preset (optioneel; anders gebruikt het dashboard de naam van het Sjabloon).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,7 +127,37 @@ impl Preset {
     }
 }
 
-/// Het eerste nummer dat geen Preset heeft.
-pub(crate) fn eerste_vrije_nummer(presets: &[Preset]) -> u16 {
-    (1..).find(|n| presets.iter().all(|p| p.nummer != *n)).expect("er is altijd een vrij nummer")
+/// Het eerste nummer dat geen Preset heeft, voor een AR-beeld of voor al het andere.
+pub(crate) fn eerste_vrije_nummer(presets: &[Preset], ar: bool) -> u16 {
+    (eerste_nummer(ar)..).find(|n| presets.iter().all(|p| p.nummer != *n)).expect("er is altijd een vrij nummer")
+}
+
+/// Geeft AR-beelden uit een ouder bestand hun eigen nummers. De andere Presets houden het hunne.
+pub fn nummer_ar_apart(presets: &mut [Preset]) {
+    while let Some(i) = presets.iter().position(|p| p.ar.is_some() && p.nummer <= AR_VANAF) {
+        presets[i].nummer = eerste_vrije_nummer(presets, true);
+    }
+    presets.sort_by_key(|p| p.nummer);
+}
+
+/// Zet de Preset op de plek van nummer `naar` en nummert de Presets van hetzelfde scherm opnieuw.
+pub(crate) fn verplaats(presets: &mut Vec<Preset>, nummer: u16, naar: u16) -> Option<()> {
+    let ar = presets.iter().find(|p| p.nummer == nummer)?.ar.is_some();
+    let (mut eigen, anders): (Vec<_>, Vec<_>) = std::mem::take(presets).into_iter().partition(|p| p.ar.is_some() == ar);
+    let van = eigen.iter().position(|p| p.nummer == nummer)?;
+    let doel = eigen.iter().position(|p| p.nummer >= naar).unwrap_or(eigen.len() - 1);
+    let p = eigen.remove(van);
+    eigen.insert(doel, p);
+    for (p, n) in eigen.iter_mut().zip(eerste_nummer(ar)..) {
+        p.nummer = n;
+    }
+    *presets = anders;
+    presets.append(&mut eigen);
+    presets.sort_by_key(|p| p.nummer);
+    Some(())
+}
+
+/// Een nummer zoals het op de schermen staat.
+pub(crate) fn nummertekst(nummer: u16) -> String {
+    if nummer > AR_VANAF { format!("AR {}", nummer - AR_VANAF) } else { nummer.to_string() }
 }

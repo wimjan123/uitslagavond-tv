@@ -2,6 +2,7 @@
 //! en de stempels Klaar, Live en "was live om". Alles via `Stand::voer_uit`, zoals de server het
 //! doet. De Kamer, de Partijen en de set hier zijn voorbeeldgegevens.
 
+use gedeeld::ar::Arbeeld;
 use gedeeld::cijfers::Invoer;
 use gedeeld::kamer::Fractie;
 use gedeeld::stemmingen::{GetikteFractie, Lijstpunt, Stem, Stemgedrag};
@@ -254,4 +255,54 @@ fn op_de_tablet_zetten_en_eraf_halen() {
 fn een_oude_stand_zonder_presets_laadt_nog() {
     let s: Stand = serde_json::from_str("{}").unwrap();
     assert!(s.presets.is_empty());
+}
+
+/// Bewaart een titelkaart, en maakt er zo nodig een AR-beeld van: dat kan anders alleen met een Studiopakket.
+fn met_ar(ar: &[bool]) -> Proef {
+    let mut p = Proef::nieuw();
+    for (i, ar) in ar.iter().enumerate() {
+        p.doe(Opdracht::BewaarPreset { graphic: titelkaart(&format!("P{}", i + 1)), standpunt: None }).unwrap();
+        p.stand.presets[i].ar = ar.then_some(Arbeeld::Nederland);
+    }
+    p
+}
+
+fn koppen(p: &Proef) -> Vec<(u16, String)> {
+    let kop = |g: &Graphic| match g {
+        Graphic::Titelkaart { kop, .. } => kop.clone(),
+        anders => panic!("{anders:?}"),
+    };
+    p.stand.presets.iter().map(|x| (x.nummer, kop(&x.graphic))).collect()
+}
+
+fn lijst(l: &[(u16, &str)]) -> Vec<(u16, String)> {
+    l.iter().map(|(n, k)| (*n, (*k).into())).collect()
+}
+
+#[test]
+fn ar_beelden_uit_een_ouder_bestand_krijgen_eigen_nummers_en_de_rest_blijft_staan() {
+    let mut p = met_ar(&[false, true, false, true]);
+    gedeeld::presets::nummer_ar_apart(&mut p.stand.presets);
+    let apart = lijst(&[(1, "P1"), (3, "P3"), (1001, "P2"), (1002, "P4")]);
+    assert_eq!(koppen(&p), apart);
+    gedeeld::presets::nummer_ar_apart(&mut p.stand.presets);
+    assert_eq!(koppen(&p), apart, "een tweede keer laden verandert niets");
+
+    p.doe(Opdracht::BewaarPreset { graphic: titelkaart("Nieuw"), standpunt: None }).unwrap();
+    assert_eq!(koppen(&p)[1], (2, "Nieuw".into()), "de vrijgekomen plek is weer te gebruiken");
+}
+
+#[test]
+fn verplaatsen_raakt_alleen_het_eigen_scherm() {
+    let mut p = met_ar(&[false, false, true, true, false]);
+    gedeeld::presets::nummer_ar_apart(&mut p.stand.presets);
+    p.doe(Opdracht::VerplaatsPreset { nummer: 1002, naar: 1001 }).unwrap();
+    assert_eq!(koppen(&p), lijst(&[(1, "P1"), (2, "P2"), (5, "P5"), (1001, "P4"), (1002, "P3")]));
+    p.doe(Opdracht::VerplaatsPreset { nummer: 5, naar: 2 }).unwrap();
+    assert_eq!(koppen(&p), lijst(&[(1, "P1"), (2, "P5"), (3, "P2"), (1001, "P4"), (1002, "P3")]));
+    p.doe(Opdracht::VerplaatsPreset { nummer: 1, naar: 3 }).unwrap();
+    assert_eq!(koppen(&p)[..3], lijst(&[(1, "P5"), (2, "P2"), (3, "P1")]));
+    assert_eq!(p.doe(Opdracht::VerplaatsPreset { nummer: 1009, naar: 1 }), Err(Weigering::OnbekendePreset(1009)));
+    assert_eq!(p.stand.presets.len(), 5, "een weigering haalt niets weg");
+    assert_eq!(Weigering::OnbekendePreset(1009).to_string(), "er is geen Preset AR 9");
 }

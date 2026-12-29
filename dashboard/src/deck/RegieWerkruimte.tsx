@@ -25,7 +25,7 @@ import {
 import { DUIDINGEN, sjabloonNaam } from "../graphic";
 import { beginConcept, bekijk, bewaren, klaarzetten, laadPreset, laadProvincie, nieuwConcept, volgPresets, wijzig } from "../presets/inspectorconcept";
 import type { Keuzelijst, Sjabloonkeuze, Wijziging } from "../presets/inspectorconcept";
-import { filterPresets, GROEPEN, presetInhoud, presetTitel, statusVan } from "../presets/presets";
+import { filterPresets, GROEPEN, nummerTekst, presetInhoud, presetTitel, statusVan } from "../presets/presets";
 import type { Groep } from "../presets/presets";
 import { PresetBeeld } from "../presets/PresetBeeld";
 import {
@@ -176,7 +176,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     return basis.filter(
       (p) =>
         presetTitel(p, stand).toLowerCase().includes(q) ||
-        String(p.nummer) === q ||
+        nummerTekst(p).toLowerCase() === q ||
         (!p.zonder_graphic && sjabloonNaam(p.graphic, stand.sjablonen).toLowerCase().includes(q)),
     );
   }, [stand?.presets, stand?.sjablonen, stand?.cijfers, stand?.standpunten, groep, onderdeelFilter, alleenTablet, zoek, ps]);
@@ -552,7 +552,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
       <aside className="inspector-pane" aria-label="Directe Inspector">
         <div className="pane-head">
           <div className="pane-title">
-            <span>{beeld.nummer !== null ? `Preset #${beeld.nummer}` : "Nieuwe Graphic"}</span>
+            <span>{beeld.nummer !== null ? `Preset ${nummerTekst({ nummer: beeld.nummer })}` : "Nieuwe Graphic"}</span>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
             <button
@@ -944,7 +944,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
               onClick={() => void bewaarUitInspector()}
             >
               <Save size={13} />
-              {beeld.nummer !== null ? `Bewaar #${beeld.nummer}` : "Bewaar Preset"}
+              {beeld.nummer !== null ? `Bewaar ${nummerTekst({ nummer: beeld.nummer })}` : "Bewaar Preset"}
             </button>
           </div>
           <button
@@ -1170,7 +1170,7 @@ const PresetKaart = memo(function PresetKaart({
 
       <div className="preset-card-body">
         <div className="preset-card-row">
-          <kbd className="key">{p.nummer}</kbd>
+          <kbd className="key">{nummerTekst(p)}</kbd>
           {hernoemt ? (
             <input
               className="input sm"
@@ -1270,7 +1270,7 @@ const PresetRij = memo(function PresetRij({
       onClick={() => opKlik(p)}
       className={`preset-row${geselecteerd ? " selected" : ""}${live ? " is-live" : klaar ? " is-preview" : ""}`}
     >
-      <kbd className="key">{p.nummer}</kbd>
+      <kbd className="key">{nummerTekst(p)}</kbd>
       <div className="preset-row-thumb">
         <Miniatuur opdracht={{ soort: "ZetPresetKlaar", nummer: p.nummer }} schets={() => <PresetBeeld preset={p} stand={stand} kaart={kaart} />} />
       </div>

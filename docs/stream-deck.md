@@ -54,7 +54,7 @@ Elke knop is een **POST** naar `api/opdracht` met **Content Type** `application/
 | Vrije camera aan | `api/opdracht` | `{"soort":"ZetVrijeCamera","aan":true}` |
 | Vrije camera uit | `api/opdracht` | `{"soort":"ZetVrijeCamera","aan":false}` |
 
-- **Preset**: het nummer is hetzelfde als de cijfertoets op het dashboard en staat vooraan in de rij in het onderdeel Presets. Via HTTP werken ook nummers boven de 9. Klaarzetten zet hem in het Voorbeeld; pas Toon zet hem in de Ether.
+- **Preset**: het nummer is hetzelfde als de cijfertoets op het dashboard en staat vooraan in de rij in het onderdeel Presets. Via HTTP werken ook nummers boven de 9. Favorieten van het scherm AR tellen vanaf 1001: `{"soort":"ZetPresetKlaar","nummer":1003}` is daar toets 3. Klaarzetten zet hem in het Voorbeeld; pas Toon zet hem in de Ether.
 - **Provincierondje**: de volgorde en de seconden per Provincie stel je in onder **Provincies** in `/uitzending`, of met `ZetRonde` (`volgorde` met de codes `PV20` tot en met `PV31`, `seconden` van 4 tot en met 60, `herhaal`). Toon, Uit beeld, Alles uit, Terug in beeld, Kleur uit, een ander Standpunt, of een Stoelbeeld of Kaartbeeld direct live stopt het rondje.
 - **Standpunt**: de letter is dezelfde als op het dashboard: A, S, D, F, G en H voor de vaste Standpunten, Q, W, E, T, Y en U voor de vaste Cameraritten, de letter van een eigen Standpunt of Camerarit (J, K en L als die toets is gekozen). Een Camerarit kies je ook met zijn letter.
 - **Toon** zonder meer toont wat klaarstaat. Zie hieronder hoe een knop alleen toont wat hij liet zien.

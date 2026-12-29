@@ -203,3 +203,23 @@ async fn een_oude_stand_met_de_oude_standaardstijl_krijgt_de_nieuwe_standaard() 
         server.stop().await;
     }
 }
+
+/// Tot eind 2026 deelden AR-beelden hun nummers met de andere Presets.
+#[tokio::test]
+async fn ar_beelden_uit_een_oude_stand_krijgen_bij_het_laden_eigen_nummers() {
+    let preset = |nummer: u16, ar: serde_json::Value| {
+        serde_json::json!({
+            "nummer": nummer, "graphic": {"sjabloon": "Titelkaart", "kop": "Kop", "regel": ""},
+            "ar": ar, "bewaard_ms": 1, "bewaard_door": "Regie"
+        })
+    };
+    let nederland = serde_json::json!({"soort": "Nederland"});
+    let map = tempfile::tempdir().unwrap();
+    let presets = [preset(1, nederland), preset(2, serde_json::Value::Null)];
+    let oud = serde_json::json!({"volgnummer": 12, "stand": {"presets": presets}});
+    std::fs::write(map.path().join("stand.json"), oud.to_string()).unwrap();
+    let server = start(map.path()).await;
+    let nummers: Vec<u16> = stand(&server).await.stand.presets.iter().map(|p| p.nummer).collect();
+    assert_eq!(nummers, [2, 1001]);
+    server.stop().await;
+}

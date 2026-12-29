@@ -1,4 +1,4 @@
-// De balk bovenin elk scherm: de schermen, de Videowand (alleen Provinciale Staten), de
+// De balk bovenin elk scherm: de Uitzendmodus, de schermen, de Videowand (alleen Provinciale Staten), de
 // status in één zin en de klok. Met daaronder een duidelijke melding als de server weg is.
 import { useEffect, useState } from "react";
 import { Lock, LockOpen, WifiOff } from "lucide-react";
@@ -6,6 +6,7 @@ import { useRegie } from "../regie/regie";
 import { zichtbareSchermen } from "../regie/schermen";
 import type { Scherm } from "../regie/schermen";
 import { statuszin } from "../regie/systeem";
+import { UITZENDMODI } from "../regie/uitzendmodus";
 import { videowandStatus } from "../regie/videowand";
 import type { Stand } from "../typen/Stand";
 
@@ -32,6 +33,7 @@ export function SchermBalk({ scherm, opScherm, opSysteem, opVideowand }: {
   return (
     <header className="schermbalk">
       <Halfrond />
+      {stand && <span className="schermbalk-modus" title="Wissel onder Systeem">{UITZENDMODI.find((m) => m.id === stand.uitzendmodus)?.naam}</span>}
       <nav className="schermbalk-tabs" aria-label="Schermen">
         {zichtbareSchermen(stand).map((s) => (
           <button
