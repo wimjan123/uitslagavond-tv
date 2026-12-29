@@ -197,6 +197,9 @@ function veldenVan(g: Graphic): Partial<Graphicvelden> {
 /** Waar je een Graphic zonder formulier wel samenstelt. */
 function werkruimteVan(g: Graphic): Pagina | null {
   switch (g.sjabloon) {
+    case "Analyse":
+    case "Duiding":
+      return "avond";
     case "Coalitie":
     case "Coalitiebalk":
       return "coalitie";
@@ -532,7 +535,9 @@ function uitlegBij(c: Inspectorconcept, stand: Inspectorstand, g: Graphic | unde
   const uit: string[] = [];
   const elders = g && werkruimteVan(g);
   if (elders) {
-    uit.push(`${sjabloonNaam(g, stand.sjablonen)} stel je samen bij ${bij(elders)}. Hier kies je alleen de camera, de overgang en de naam. Kies je een ander Sjabloon, dan vervangt dat deze Graphic.`);
+    const plek = g.sjabloon === "Analyse" && g.keuze.beeld === "Open" ? "Uitzending > Nederland"
+      : g.sjabloon === "Analyse" && g.keuze.beeld === "Vergelijk" ? "Partij uitgelicht" : bij(elders);
+    uit.push(`${sjabloonNaam(g, stand.sjablonen)} stel je samen bij ${plek}. Hier kies je alleen de camera, de overgang en de naam. Kies je een ander Sjabloon, dan vervangt dat deze Graphic.`);
   }
   const { stoelbeeld, kaartbeeld } = c.bron;
   if (stoelbeeld || kaartbeeld) {

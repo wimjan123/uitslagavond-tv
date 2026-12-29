@@ -82,7 +82,7 @@ const GRAPHICS: { [S in Graphic["sjabloon"]]: Extract<Graphic, { sjabloon: S }> 
   FractiesVoorEnTegen: { sjabloon: "FractiesVoorEnTegen", uitslag },
 };
 /** Deze soorten hebben geen formulier in de Inspector. */
-const ELDERS: Graphic["sjabloon"][] = ["Coalitie", "Coalitiebalk", "UitslagStemming", "HoofdelijkeStemming", "FractiesVoorEnTegen"];
+const ELDERS: Graphic["sjabloon"][] = ["Analyse", "Duiding", "Coalitie", "Coalitiebalk", "UitslagStemming", "HoofdelijkeStemming", "FractiesVoorEnTegen"];
 
 const preset = (graphic: Graphic, extra: Partial<Preset> = {}): Preset =>
   ({ nummer: 4, graphic, zonder_graphic: false, op_tablet: true, bewaard_ms: 1, bewaard_door: "Regie links", ...extra });
@@ -327,7 +327,7 @@ test("een versleepte Preset blijft open onder zijn nieuwe nummer", () => {
 test("de provinciebalk opent de Provincie als nieuwe Graphic, of alleen de zoom", () => {
   const utrecht = laadProvincie(laad(PRESETS["alle lagen"], ps), ps, "PV26");
   assert.deepEqual(kaal(bewaren(utrecht, ps)), {
-    soort: "BewaarPresetUitgebreid", graphic: { sjabloon: "Zetelbalk", set: "pv26" }, standpunt: "kaart-PV26", overgang: "Overvloeien", overvloei_ms: 900,
+    soort: "BewaarPresetUitgebreid", graphic: { sjabloon: "UitslagPerPartij", set: "pv26" }, standpunt: "kaart-PV26", overgang: "Overvloeien", overvloei_ms: 900,
   });
   assert.deepEqual(kaal(klaarzetten(laadProvincie(beginConcept(), ps, null), ps)), [{ soort: "ZetCameraKlaar", letter: "kaart-NL" }]);
   assert.equal(bekijk(laadProvincie(beginConcept(), ps, null), ps).heeftGraphic, false);

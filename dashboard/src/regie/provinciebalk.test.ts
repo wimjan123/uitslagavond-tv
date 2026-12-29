@@ -63,19 +63,19 @@ test("de provinciebalk heeft NL en de twaalf Provincies van GR tot en met LI", (
   equal(PROVINCIEBALK[7].naam, "Utrecht");
 });
 
-test("één klik zet de betrouwbaarste set als Zetelbalk op het Kaart-Standpunt van de Provincie", () => {
+test("één klik zet de betrouwbaarste set in staven op het Kaart-Standpunt van de Provincie", () => {
   // de prognose gaat voor de latere tussenstand en de exitpoll; de historische uitslag telt niet
   deepEqual(provincieKlik(stand(), "PV26"), {
-    graphic: { sjabloon: "Zetelbalk", set: "prognose-PV26" },
+    graphic: { sjabloon: "UitslagPerPartij", set: "prognose-PV26" },
     standpunt: "kaart-PV26",
   });
   deepEqual(provincieKlik(stand(), "PV20"), {
-    graphic: { sjabloon: "Zetelbalk", set: "uitslag-PV20" },
+    graphic: { sjabloon: "UitslagPerPartij", set: "uitslag-PV20" },
     standpunt: "kaart-PV20",
   });
 });
 
-test("zonder cijfers van 2027 een neutrale zoom zonder Zetelbalk; NL is heel Nederland", () => {
+test("zonder cijfers van 2027 een neutrale zoom zonder staven; NL is heel Nederland", () => {
   deepEqual(provincieKlik(stand(), "PV29"), { standpunt: "kaart-PV29" });
   deepEqual(provincieKlik(stand(), "PV31"), { standpunt: "kaart-PV31" });
   deepEqual(provincieKlik(stand(), null), { standpunt: "kaart-NL" });

@@ -25,11 +25,25 @@ export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] =
   switch (g.sjabloon) {
     case "Eigen":
       return sjablonen.find((b) => b.sjabloon.id === g.id)?.sjabloon.naam ?? "Eigen Sjabloon";
-    case "Analyse": return "Duiding";
+    case "Analyse":
+      switch (g.keuze.beeld) {
+        case "Open": return "Voortgang telling · Nog open";
+        case "Vergelijk": return "Partij uitgelicht · Vergelijking";
+        case "Stromen": return "Kiezersstromen";
+        case "Coalitiekaart": return "Coalitiekaart";
+        case "Sleutelpartij": return "Sleutelpartij";
+        case "Blok": return "Politiek blok";
+        case "Restzetel": return "Laatste restzetel";
+        case "Marge": return "Onzekerheidsmarge";
+        case "Gemeenten": return "Gemeenten vergelijken";
+        case "Terugblik": return "Terugblik";
+        case "Hoogte": return "Hoogte naar stemmen per km²";
+        case "Oppervlak": return "Oppervlak naar stemmen";
+      }
     case "Titelkaart":
       return "Titelkaart";
     case "UitslagStemming":
-      return "Uitslag van een Stemming";
+      return "Stemmingsuitslag in de zaal";
     case "HoofdelijkeStemming":
       return "Hoofdelijke stemming";
     case "FractiesVoorEnTegen":
@@ -53,7 +67,7 @@ export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] =
     case "Coalitiebalk":
       return g.cijfers?.coalitiecontext ? "Meerderheidsbalk" : "Coalitiebalk";
     case "Kabinetsstand":
-      return "Kabinetsstand";
+      return "Meerderheid in beide Kamers";
     case "Duiding":
       return DUIDINGEN[g.soort].naam;
   }

@@ -41,6 +41,7 @@ export function provinciesleutel(provincie: Onderdeel): string {
 /** De naam van een Kaartbeeld op de laagchip en in een Preset. */
 export function kaartbeeldNaam(kb: Kaartbeeld, partijen: readonly { sleutel: string; kort: string }[]): string {
   if (kb.label?.trim()) return kb.label.trim();
+  if (kb.modus === "Binnen") return "Voortgang telling";
   const modus = KAARTMODI.find((m) => m.id === kb.modus)?.naam ?? kb.modus;
   if (!kb.partij) return modus;
   const kort = partijen.find((p) => p.sleutel === kb.partij)?.kort || kb.partij;

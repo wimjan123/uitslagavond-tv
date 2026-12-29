@@ -2,7 +2,11 @@
 import type { ReactNode } from "react";
 import { useRegie } from "../regie/regie";
 
-const geenFocus = (e: React.MouseEvent) => e.preventDefault();
+function geenFocus(e: React.MouseEvent) {
+  // Na een keuze in de uitklaplijst moet Spatie weer Take bedienen.
+  if (document.activeElement instanceof HTMLSelectElement) document.activeElement.blur();
+  e.preventDefault();
+}
 
 export function Tegel({ naam, onder, klaar, live, klik, beeld, nummer, toets, ster, opBeeld, titel, hoek }: {
   naam: string;

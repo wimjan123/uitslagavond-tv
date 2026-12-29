@@ -31,10 +31,10 @@ A broadcast graphics system built around the real Zaal of the Tweede Kamer, with
 - Fastest actions, in the owner's words: putting a Preset ready and showing it, entering or updating figures, and camera and Standpunten.
 - Flow: drie zelfstandige, koppelbare lagen op zowel Preview als Live — **Camera** (Standpunt of Camerarit), **Stoelbeeld** (alleen de 150 Stoelen met eigen Kleurovergang en Kleurkracht) en **Graphic** (2D-overlay). De Regie zet één of meer lagen klaar in Preview, kiest de overgang (**Beweeg**, **Fade** of **Knip**), en drukt "Take". Ongewijzigde lagen lopen op Live door (zodat een Graphic of Stoelbeeld over een lopende Camerarit heen kan starten). Geen rundown.
 - Vier schermen onder één balk, elk met een eigen adres (keuze William, 2026-12-22, omdat het dashboard te vol en benauwd was; AR apart sinds 2026-12-25):
-  - **Uitzending** (`/uitzending`): voor de regie tijdens de uitzending. links Volgende boven Live, rechts over de hele hoogte het keuzevak (Favorieten, Uitslagen, Camera), onderin wat Take verandert met Take, Uit beeld en Alles uit. Verder niets.
-  - **AR** (`/ar`): hetzelfde kader voor de beelden op de tafel in de studio, met de studiocamera's. Alleen in Provinciale Staten met een geladen studio.
+  - **Uitzending** (`/uitzending`) toont links Volgende boven Live en rechts het keuzevak. Daar staan Favorieten, Nederland, Provincies, Eerste Kamer, Duiding en Camera. Bij Tweede Kamerverkiezingen staan Favorieten, Tweede Kamer, Duiding en Camera in het keuzevak. Onderin ziet de Regie wat Take verandert, met de knoppen Take, Uit beeld en Alles uit.
+  - **AR** (`/ar`): hetzelfde kader voor de beelden op de tafel in de studio. Onder Camera staan de studiocamera's en Studio zonder AR. Duiding staat alleen op Uitzending. Alleen in Provinciale Staten met een geladen studio.
   - **Redactie** (`/redactie`): cijfers invullen en controleren, zonder iets dat live kan gaan.
-  - **Voorbereiden** (`/voorbereiden`): al het gereedschap, met de werkruimtes Presets, Zaal & Camera (of Zaal & Kaart), Stemmingen, Coalitie (of Meerderheid), Cijfers en Vormgeving.
+  - **Voorbereiden** (`/voorbereiden`): al het gereedschap, met de werkruimtes Presets, Zaal & Camera (of Zaal & Kaart), Stemmingen, Coalitie (of Meerderheid), Cijfers, Duiding en Vormgeving.
 - **Systeem** zit achter de statusknop rechtsboven, die in één zin zegt of alles werkt.
 - Tijdens het invullen van een Graphic of het bewerken van een Sjabloon toont het scherm een persoonlijk on-demand 720p **Conceptbeeld** uit de Preview-renderer, zonder de gedeelde Preview van een andere Werkplek te overschrijven.
 - Ether and Reserve follow the same Stand from one server. Renderers can drop out; the dashboard must show that.

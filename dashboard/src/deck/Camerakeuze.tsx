@@ -71,7 +71,7 @@ export function Camerakeuze({ stand }: { stand: Stand }) {
           <div className="kz-cameras">{vakken(bewegend)}</div>
         </>
       )}
-      {wereldVan(stand, stand.camera.standpunt) === "Kaart" && <p className="uz-uitleg">Op de kaart kiest een provincie zelf haar camera. Kies die bij Uitslagen.</p>}
+      {wereldVan(stand, stand.camera.standpunt) === "Kaart" && <p className="uz-uitleg">Kies bij Provincies een provincie. De kaart zoomt dan automatisch in.</p>}
     </div>
   );
 }

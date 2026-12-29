@@ -67,7 +67,6 @@ export function MeerderheidWerkruimte() {
   const regie = useRegie();
   const stand = regie.stand?.stand;
   const [setKeuze, zetSetKeuze] = useState("");
-  const [vormKeuze, zetVormKeuze] = useState<Coalitiegraphic["sjabloon"]>();
   const [tkVoorNieuweGraphic, zetTkVoorNieuweGraphic] = useState(true);
   const [tkDoel, zetTkDoel] = useState<"preview" | "live">("preview");
   const [kabinetOpen, zetKabinetOpen] = useState(false);
@@ -79,8 +78,7 @@ export function MeerderheidWerkruimte() {
   const actief = preview ?? live;
   const sets = eersteKamerSets(stand.cijfers);
   const set = sets.find((s) => s.id === (setKeuze || actief?.graphic.set)) ?? hoogsteSet(sets) ?? sets[0];
-  const vorm = vormKeuze ?? actief?.graphic.sjabloon ?? "Coalitie";
-  const pastVorm = (bron: typeof actief) => bron?.graphic.set === set?.id && bron?.graphic.sjabloon === vorm;
+  const pastVorm = (bron: typeof actief) => bron?.graphic.set === set?.id && bron?.graphic.sjabloon === "Coalitie";
   const previewDoel = pastVorm(preview) ? preview : undefined;
   const liveDoel = pastVorm(live) ? live : undefined;
   const beideDoelen = previewDoel && liveDoel && previewDoel.id !== liveDoel.id;
@@ -94,7 +92,7 @@ export function MeerderheidWerkruimte() {
 
   async function zetKlaar() {
     if (!set) return;
-    const graphic: Coalitiegraphic = { sjabloon: vorm, set: set.id, partijen: selectie, zonder_tk_context: !tkAan };
+    const graphic: Coalitiegraphic = { sjabloon: "Coalitie", set: set.id, partijen: selectie, zonder_tk_context: !tkAan };
     const antwoord = await regie.stuur({ soort: "ZetKlaar", graphic }, BIJ);
     if (antwoord.uitgevoerd) zetTkVoorNieuweGraphic(true);
   }
@@ -123,12 +121,6 @@ export function MeerderheidWerkruimte() {
             {sets.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </label>
-        <div className="seg" role="group" aria-label="Vorm van de Graphic">
-          <button type="button" aria-pressed={vorm === "Coalitie"} className={vorm === "Coalitie" ? "active amber" : ""}
-            onClick={() => zetVormKeuze("Coalitie")}>In de Zaal</button>
-          <button type="button" aria-pressed={vorm === "Coalitiebalk"} className={vorm === "Coalitiebalk" ? "active amber" : ""}
-            onClick={() => zetVormKeuze("Coalitiebalk")}>Meerderheidsbalk</button>
-        </div>
         <label className="meerderheid-context">
           <input type="checkbox" checked={tkAan} onChange={(e) => {
             const aan = e.target.checked;

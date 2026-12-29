@@ -1,6 +1,6 @@
 // De vaste 1-klik provinciebalk in Regie (Uitzendmodus Provinciale Staten): NL en de twaalf
 // Provincies met een statusstip, en de filterpillen per onderdeel op de Presets. Eén klik zet de
-// betrouwbaarste set van een Provincie als Zetelbalk op haar Kaart-Standpunt klaar in Preview;
+// betrouwbaarste set van een Provincie in staven op haar Kaart-Standpunt klaar in Preview;
 // zonder cijfers van 2027 alleen een neutrale zoom.
 import { hoogsteSet, onderdelen, provincies, setsIn, bronsoorten } from "../cijfers/onderdelen.ts";
 import type { Cijfers } from "../typen/Cijfers";
@@ -36,13 +36,13 @@ export interface Klik {
   standpunt: string;
 }
 
-/** De klik op een vak: de betrouwbaarste actuele set (`hoogsteSet`) als Zetelbalk op het
+/** De klik op een vak: de betrouwbaarste actuele set (`hoogsteSet`) in staven op het
  * Kaart-Standpunt van de Provincie; zonder actuele set, en bij NL, een neutrale zoom. */
 export function provincieKlik(stand: Pick<Stand, "cijfers">, onderdeel: Onderdeel | null): Klik {
   if (!onderdeel) return { standpunt: NEDERLAND };
   const set = hoogsteSet(setsIn(stand.cijfers, onderdeel));
   const standpunt = provinciesleutel(onderdeel);
-  return set ? { graphic: { sjabloon: "Zetelbalk", set: set.id }, standpunt } : { standpunt };
+  return set ? { graphic: { sjabloon: "UitslagPerPartij", set: set.id }, standpunt } : { standpunt };
 }
 
 export interface Provinciestatus {

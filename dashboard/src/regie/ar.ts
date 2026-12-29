@@ -28,13 +28,13 @@ export function arNaam(ar: Arbeeld, partijen?: readonly { sleutel: string; kort:
     case "Partijverschil":
       return `AR: winst en verlies ${kortVan(partijen, ar.partij)}`;
     case "Binnen":
-      return "AR: wat is binnen";
+      return "AR: voortgang telling";
     case "EersteKamerZaal":
-      return "AR: Eerste Kamer in het klein";
+      return "AR: zetelverdeling Eerste Kamer";
     case "EersteKamerStaven":
       return "AR: Eerste Kamer in staven";
     case "Kabinet":
-      return "AR: kabinet en meerderheid";
+      return "AR: kabinetsmeerderheid";
   }
 }
 

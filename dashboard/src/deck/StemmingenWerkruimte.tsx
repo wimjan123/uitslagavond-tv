@@ -3,6 +3,7 @@
 // vastleggen & klaarzetten, Controle-weergave) in een rustige, overzichtelijke deck-stijl.
 import { useEffect, useMemo, useState } from "react";
 import { Check, CheckCircle2, Lock, Plus, Send, Unlock, X } from "lucide-react";
+import { alsStemmingsjabloon } from "../graphic";
 import { stemVan } from "../stemmingen/invoer";
 import { controleLijst, STATUS_TEKST } from "../stemmingen/controle";
 import { useRegie } from "../regie/regie";
@@ -67,6 +68,8 @@ export function StemmingenWerkruimte() {
   if (!stand) return null;
 
   const fracties = stand.kamer.fracties;
+  const klaar = stand.klaar;
+  const graphic = klaar?.graphic;
   const resultaat = actief ? berekenUitkomst(actief.stemgedrag, fracties) : null;
 
   function kleurVanFractie(fractieId: string): string {
@@ -268,6 +271,25 @@ export function StemmingenWerkruimte() {
                       </button>
                     </div>
                   </div>
+
+                  {klaar && (graphic?.sjabloon === "UitslagStemming" || graphic?.sjabloon === "FractiesVoorEnTegen") &&
+                    graphic.uitslag.stemming === actief.punt.id && (
+                      <div className="kz-partij">
+                        Stemmingsuitslag
+                        <div className="seg" role="group" aria-label="Weergave van de stemmingsuitslag">
+                          {(["UitslagStemming", "FractiesVoorEnTegen"] as const).map((vorm) => (
+                            <button key={vorm} type="button" className={vorm === graphic.sjabloon ? "active amber" : ""}
+                              aria-pressed={vorm === graphic.sjabloon}
+                              onClick={() => {
+                                if (vorm === graphic.sjabloon) return;
+                                void regie.stuur({ soort: "WijzigKlaar", id: klaar.id, graphic: alsStemmingsjabloon(graphic.uitslag, vorm) }, BIJ);
+                              }}>
+                              {vorm === "UitslagStemming" ? "In de zaal" : "Fracties voor en tegen"}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                   {/* Voortgangsbalk Voor / Tegen */}
                   <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>

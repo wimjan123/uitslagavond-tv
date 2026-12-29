@@ -10,7 +10,7 @@ import { Tegel } from "./Tegel";
 const geenFocus = (e: React.MouseEvent) => e.preventDefault();
 
 /** Vanaf welke studiocamera je het paneel ziet. Een andere camera houdt wat er klaarstaat of live is. */
-export function Studiocameras({ stand }: { stand: Stand }) {
+export function Studiocameras({ stand, zonderAr }: { stand: Stand; zonderAr: React.ReactNode }) {
   const regie = useRegie();
   const verbonden = regie.staat === "verbonden";
   const cameras = studiocameras(stand);
@@ -33,7 +33,7 @@ export function Studiocameras({ stand }: { stand: Stand }) {
   return (
     <>
       <div className="uz-ar-kop">
-        <h3>Studio: vaste camera</h3>
+        <h3>Vaste camera</h3>
         <div className="keuzebalk uz-ar-zoom" role="group" aria-label="Beweging van de studiocamera">
           {STUDIOBEWEGINGEN.map(({ beweging, naam, uitleg }) => (
             <button
@@ -79,12 +79,13 @@ export function Studiocameras({ stand }: { stand: Stand }) {
         <span className="uz-ar-meteen">Werkt meteen, ook live</span>
       </div>
       <div className="kz-cameras">
+        {zonderAr}
         {cameras.filter((s) => feedVan(s.letter) === null).map((s) => cameravak(s.letter, s.naam))}
       </div>
       {bewegend.length > 0 && (
         <>
           <div className="uz-ar-kop">
-            <h3>Studio: bewegende camera, gevolgd op beeld</h3>
+            <h3>Bewegende camera, gevolgd op beeld</h3>
             {tracking && <span className={`uz-tracking ${tracking.soort}`} role="status">{tracking.tekst}</span>}
           </div>
           <div className="kz-cameras">{bewegend.map((s) => cameravak(s.letter, s.naam))}</div>
