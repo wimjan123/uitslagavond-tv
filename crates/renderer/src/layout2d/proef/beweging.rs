@@ -355,7 +355,7 @@ fn de_naambalk_schuift_mee_als_de_tekst_verandert() {
 }
 
 #[test]
-fn haalt_de_coalitie_een_meerderheid_dan_pulseert_de_teller_na_het_tellen() {
+fn bij_een_meerderheid_pulseert_de_teller_na_de_aanloop() {
     let mut p = Proefstand::tweede_kamer();
     let coalitie = |partijen: &[&str]| Graphic::Coalitie {
         set: "tk2025".into(),
@@ -384,9 +384,9 @@ fn haalt_de_coalitie_een_meerderheid_dan_pulseert_de_teller_na_het_tellen() {
         }
         grootste(&b.op(t))
     };
-    assert_eq!(schaal(&mut b, 5.0 + duur * 0.9), 1.0, "eerst telt hij");
-    assert!(schaal(&mut b, 5.0 + duur * 1.33) > 1.15, "dan de puls");
-    assert_eq!(schaal(&mut b, 5.0 + duur * 1.7), 1.0);
+    assert_eq!(schaal(&mut b, 5.29), 1.0, "eerst de aanloop");
+    assert!(schaal(&mut b, 5.3 + duur * 0.33) > 1.15, "dan de puls");
+    assert_eq!(schaal(&mut b, 5.3 + duur * 0.7), 1.0);
 }
 
 #[test]

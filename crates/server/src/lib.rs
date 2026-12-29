@@ -443,6 +443,19 @@ async fn loop_ronde(g: Arc<Gedeeld>) {
             _ = klok.tick() => {}
         }
         let nu = nu_ms();
+        let sinds = standen.borrow().stand.stand.avond.speelt_sinds;
+        if let Some(sinds) = sinds
+            && nu.saturating_sub(sinds) >= 4000
+        {
+            let _ = g
+                .voer_uit(
+                    &Afzender::Knop {
+                        naam: "Terugblik".into(),
+                    },
+                    &Opdracht::VolgendeTerugblik { sinds },
+                )
+                .await;
+        }
         let om = standen.borrow().stand.stand.ronde.is_om(nu);
         if let Some(index) = om
             && let Err(e) = g.voer_uit(&afzender, &Opdracht::RondeVerder { index }).await

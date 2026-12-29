@@ -44,21 +44,55 @@ fn lineair(k: Kleur) -> Vec3 {
     }))
 }
 
+// OKLCH, met de tint als eenheidsvector in het a,b-vlak. Bij een kleur buiten
+// sRGB zoeken we de grootste chroma die op deze lichtheid nog past.
+fn variant(rgb: Vec3, licht: f32, verzadiging: f32) -> Vec3 {
+    if rgb.max_element() - rgb.min_element() < 1e-6 {
+        return Vec3::splat((rgb.x * licht.powi(3)).clamp(0., 1.));
+    }
+    let rij = |a, b, c| rgb.dot(Vec3::new(a, b, c)).cbrt();
+    let l = rij(0.41222146, 0.53633255, 0.051445995);
+    let m = rij(0.2119035, 0.6806995, 0.10739696);
+    let s = rij(0.08830246, 0.28171885, 0.6299787);
+    let held = ((0.21045426 * l + 0.7936178 * m - 0.004072047 * s) * licht).clamp(0., 1.);
+    let a = 1.9779985 * l - 2.4285922 * m + 0.4505937 * s;
+    let b = 0.025904037 * l + 0.78277177 * m - 0.80867577 * s;
+    let terug = |c: f32| {
+        let l = (held + c * (0.39633778 * a + 0.21580376 * b)).powi(3);
+        let m = (held - c * (0.105561346 * a + 0.06385417 * b)).powi(3);
+        let s = (held - c * (0.08948418 * a + 1.2914855 * b)).powi(3);
+        Vec3::new(
+            4.0767417 * l - 3.3077116 * m + 0.23096994 * s,
+            -1.268438 * l + 2.6097574 * m - 0.34131938 * s,
+            -0.0041960863 * l - 0.7034186 * m + 1.7076147 * s,
+        )
+    };
+    let past = |v: Vec3| v.min_element() >= -1e-6 && v.max_element() <= 1. + 1e-6;
+    let doel = terug(verzadiging);
+    if past(doel) {
+        return doel.clamp(Vec3::ZERO, Vec3::ONE);
+    }
+    let (mut laag, mut hoog) = (0., verzadiging);
+    for _ in 0..10 {
+        let c = (laag + hoog) * 0.5;
+        if past(terug(c)) { laag = c } else { hoog = c }
+    }
+    terug(laag).clamp(Vec3::ZERO, Vec3::ONE)
+}
+
 fn gekleurd(k: Kleur, kracht: f32, nabij: f32) -> Leer {
     let rgb = lineair(k);
-    // De filmcurve trekt donkere kanalen naar nul. Compenseer per kanaal vóór de belichting.
-    let top = rgb.max_element();
-    let rood = rgb.x * (1.16 + 0.65 * rgb.x * rgb.x);
-    let kleur = Vec3::new(rood, rgb.y * (1.23 - 0.27 * rgb.x), rgb.z * 1.48)
-        + Vec3::new(0.043, 0.039, 0.027) * top
-        + Vec3::Y * rgb.z * 0.022;
-    let kleur = kleur.with_z(kleur.z * (k.b as f32 / 24.).min(1.));
+    // Verander alleen de lichtheid en chroma. De tint blijft gelijk, ook bij vol rood.
+    let kleur = variant(rgb, 1.04 + kracht * 0.045, 0.91 + kracht * 0.09) * 1.22;
     let lamp = if k == gedeeld::sjabloon::GRIJS { 0. } else { (0.68 + 0.6 * kracht) * (1. - 0.65 * nabij) };
     Leer { kleur: kleur * 0.49, straling: kleur * lamp }
 }
 
 #[derive(Default)]
 pub struct Volging {
+    pub(crate) avond: crate::avond::Avond,
+    wissel: bool,
+    kleurknip: bool,
     coalitie: bool,
     accent: Vec3,
     snelheid: f32,
@@ -131,6 +165,7 @@ impl Volging {
     /// Eén keer per nieuwe Stand. Een onderbroken Golf begint bij de kleur die nu zichtbaar is.
     pub fn volg(&mut self, p: &Zaalprofiel, s: &Stand, rol: Rol, klok: &Beeldklok) {
         let nu = klok.nu();
+        self.avond.volg(s, rol, klok);
         let voorbeeld = rol == Rol::Voorbeeld;
         let direct = self.naar.is_empty() || voorbeeld;
         let stijl = if voorbeeld { &s.stijl } else { s.stijl_van_ether() };
@@ -185,14 +220,21 @@ impl Volging {
             if !direct {
                 self.van = self.leer(p, nu, self.laatste_nabij);
             }
+            self.wissel = !direct && self.avond.verschuiving == Some(nu) && s.ether_stoelbeeld.is_none();
+            // Een Golf of vervaging heeft doorlopende belichting. Wis de historie bij een harde kleurwissel.
+            self.kleurknip |= duur == 0. && self.naar != naar;
             self.naar = naar;
             self.rang = vec![0; p.stoelaantal];
             for (r, &i) in p.stoelvolgorde.iter().enumerate() {
                 self.rang[i] = r;
             }
             self.begin = Some(nu);
-            self.duur = duur;
-            self.vorm = (duur > 0.).then_some(over.vorm);
+            self.duur = if self.wissel { 1.25 / self.snelheid } else { duur };
+            self.vorm = if self.wissel {
+                Some(Overgangsvorm::Vervagen)
+            } else {
+                (duur > 0.).then_some(over.vorm)
+            };
             self.boog = s.uitzendmodus == Uitzendmodus::ProvincialeStaten;
             if let Some((_, _, eind)) = &mut self.opbouw {
                 eind.get_or_insert(nu);
@@ -221,6 +263,10 @@ impl Volging {
             .map(|(i, k)| {
                 let doel = k.map_or(gewoon, |k| gekleurd(k, self.kracht, nabij));
                 let Some(vorm) = self.vorm else { return doel };
+                if self.wissel {
+                    let f = zacht(((t * self.snelheid - 0.35) / 0.9).clamp(0., 1.));
+                    return self.van[i].meng(doel, f);
+                }
                 if vorm == Overgangsvorm::Opbouw {
                     let (op, _, over) = self.opbouw.as_ref().unwrap();
                     if over.is_some() || t >= op.duur() {
@@ -302,13 +348,28 @@ impl Volging {
         let sterkte = self.persoon.op(nu);
         let persoon = self.uitgelicht.filter(|_| sterkte > 0.);
         let nabij = lens(&mut cam, p, &z.scherp, punt.stand.beeldhoek, persoon.map(|v| (v.0, sterkte)));
+        if let Some(lens) = &mut cam.lens {
+            // De mediaan van de zichtbare rugleuningen kan bij één nieuwe buur verspringen.
+            // Bij een knip is het vorige focusvlak niet meer van belang.
+            if let Some((oud, snede, tijd)) = self.vorig
+                && snede == punt.snede
+                && let Some(vorig) = oud.lens
+            {
+                let dt = nu.sinds(tijd);
+                let doel = lens.focus;
+                lens.focus = vorig.focus + (doel - vorig.focus) * (1. - (-dt * 6.).exp());
+                if (doel - lens.focus).abs() < 0.001 {
+                    lens.focus = doel;
+                }
+            }
+        }
         self.laatste_nabij = nabij;
         let dim = self.dim.op(nu) * (1. - 0.7 * nabij);
-        let vloer = self.vloer(p, cam, nu);
+        let mut vloer = self.vloer(p, cam, nu);
         let mut frame = Frame {
             camera: cam,
             seconds: nu.sinds(Beeldklok::default().nu()),
-            cut: self.vorig.is_none_or(|(_, snede, _)| snede != punt.snede),
+            cut: std::mem::take(&mut self.kleurknip) || self.vorig.is_none_or(|(_, snede, _)| snede != punt.snede),
             things: z.dingen.clone(),
             lamps: z.lampen.clone(),
             finish: Finish { exposure: 0.68, curve: Curve::Film, bloom: 0.04, ..Default::default() },
@@ -338,6 +399,15 @@ impl Volging {
             frame.lamps.extend(licht::titel(p, self.titel.op(nu)))
         }
         let mut stoelen = self.leer(p, nu, nabij);
+        if let Some(begin) = self.avond.grens
+            && let Some(&i) = p.stoelvolgorde.get(p.meerderheid.saturating_sub(1) as usize)
+        {
+            let [aanloop, rust] = self.avond.stijl.accenttijden();
+            let t = nu.sinds(begin) * self.snelheid - aanloop;
+            let f = zacht((t / 0.3).clamp(0., 1.)) * (1. - zacht(((t - 0.3 - rust) / 0.4).clamp(0., 1.)));
+            stoelen[i].straling += self.accent * f * 0.6;
+            vloer.accent *= 1. + 0.5 * f;
+        }
         for (i, s) in stoelen.iter_mut().enumerate() {
             s.kleur *= 1. - 0.65 * self.titel.op(nu);
             if let Some((j, partij)) = persoon {

@@ -27,6 +27,9 @@ use crate::kaart::{Kaart, Kaartmiddelen, Kaartmoment};
 use crate::layout2d::vel::{Vel, inkt, op_pixels, vak};
 use crate::layout2d::{self, Laag, Letterkast, Moment, Wens};
 
+mod duiding;
+use duiding::kaartpunt;
+
 const BREEDTE: f32 = 1920.0;
 const HOOGTE: f32 = 1080.0;
 
@@ -115,12 +118,68 @@ pub fn kaarttreffer(camera: &Camerastand, punt: [f32; 2], opgetild: Option<Onder
     op(DIKTE).filter(|o| Some(*o) != opgetild)
 }
 
+fn terug_knop(punt: [f32; 2]) -> Option<usize> {
+    (0..4).find(|i| terugvak(*i).bevat(punt))
+}
+fn terugvak(i: usize) -> Vak {
+    Vak::nieuw(206. + 174. * i as f32, 38., 164., 60.)
+}
+
 /// Wat een tik op de wand betekent, als Opdracht voor de server. `camera` is waar de camera van
 /// de wand nu staat. Vergrendeld of buiten Provinciale Staten doet een tik niets.
 pub fn tik(stand: &Stand, camera: Option<&Camerastand>, punt: [f32; 2]) -> Option<Opdracht> {
     let w = &stand.videowand;
     if stand.uitzendmodus != Uitzendmodus::ProvincialeStaten || w.aanraking_vergrendeld {
         return None;
+    }
+    let momenten = &stand.avond.momenten;
+    if let Some(nummer) = stand.avond.wand {
+        let i = momenten.iter().position(|m| m.nummer == nummer)?;
+        let tik = |n| Some(Opdracht::WandTerugblik { nummer: Some(n) });
+        return match terug_knop(punt)? {
+            0 => tik(momenten[i.saturating_sub(1)].nummer),
+            1 => Some(Opdracht::SpeelTerugblik {
+                vanaf: stand
+                    .avond
+                    .speelt_sinds
+                    .is_none()
+                    .then_some(if i + 1 == momenten.len() {
+                        momenten[0].nummer
+                    } else {
+                        nummer
+                    }),
+            }),
+            2 => tik(momenten[(i + 1).min(momenten.len() - 1)].nummer),
+            _ => Some(Opdracht::WandTerugblik { nummer: None }),
+        };
+    }
+    if let Some((hoogte, b)) = &stand.avond.wandkaart {
+        if terug_knop(punt) == Some(3) {
+            return Some(Opdracht::TikVideowandProvincie { provincie: None });
+        }
+        let top = b.rijen.iter().map(|r| r.getal).max()?.max(1) as f32;
+        for r in &b.rijen {
+            let p = kaart::svgkaart().provincies.iter().find(|p| p.naam == r.naam)?;
+            let pos = kaartpunt(p.labelpunt);
+            let d = Vec2::from(punt) - pos;
+            let aandeel = r.getal as f32 / top;
+            let geraakt = if *hoogte {
+                d.x.abs() <= 12. && (-78. * aandeel..=0.).contains(&d.y)
+            } else {
+                d.length() <= 32. * aandeel.sqrt()
+            };
+            if geraakt {
+                return Some(Opdracht::TikVideowandProvincie {
+                    provincie: Some(p.code),
+                });
+            }
+        }
+        return None;
+    }
+    if !momenten.is_empty() && terug_knop(punt) == Some(0) {
+        return Some(Opdracht::WandTerugblik {
+            nummer: Some(momenten.last()?.nummer),
+        });
     }
     match w.stand {
         Wandstand::Kaart => {
@@ -135,7 +194,12 @@ pub fn tik(stand: &Stand, camera: Option<&Camerastand>, punt: [f32; 2]) -> Optio
             }
             let opgetild = stand.wand_provincie();
             match camera.and_then(|c| kaarttreffer(c, punt, opgetild)) {
-                Some(o) if Some(o) == opgetild => None,
+                Some(o) if Some(o) == opgetild => {
+                    let rd = kaart::rd_van_kaart(kaart::grondpunt(camera?, ndc(punt), DIKTE + LIFT)?);
+                    let code = kaart::gemeente_op(rd)?;
+                    stand.gemeenteregel(code).ok()?;
+                    Some(Opdracht::TikGemeente { code: code.into() })
+                }
                 Some(o) => Some(Opdracht::TikVideowandProvincie { provincie: Some(o) }),
                 None if opgetild.is_some() => Some(Opdracht::TikVideowandProvincie { provincie: None }),
                 None => None,
@@ -331,6 +395,7 @@ impl Tekenaar<'_> {
 
     fn tekst(&mut self, v: Vak, letter: &str, grootte: f32, kleur: Ink, inhoud: &str, uitlijning: Uitlijning) {
         let l = self.vel.letter(letter, grootte, kleur);
+        let l = self.vel.passend(inhoud, l, v.b);
         self.vel.schrijf_in(vak(v.x, v.y, v.b, v.h), inhoud, l, uitlijning);
     }
 

@@ -1,4 +1,4 @@
-//! Wat er om het land heen ligt: de verlichte zee met glasscherven, en de schaduwen van het vaste studiolicht. De schaduw
+//! Wat er om het land heen ligt: de verlichte zee, en de schaduwen van het vaste studiolicht. De schaduw
 //! op zee ligt stil. Bij het optillen valt een tweede, zachtere schaduw op de omliggende Provincies. De kleur van een
 //! uitslag op het bovenvlak blijft ongewijzigd.
 
@@ -24,32 +24,14 @@ const SCHADUW_OP_LAND: f32 = 0.66;
 const UITLOOP: f32 = 14.0;
 /// Pixels per km in het masker van een schaduw.
 const FIJNHEID: f32 = 2.0;
-/// Zo lang duurt een rondje van de gloed en de scherven, in seconden.
+/// Zo lang duurt een rondje van de gloed, in seconden.
 const RONDE_S: f64 = 24.0;
-
-/// De 13 glasscherven op de vloer: (midden x, midden y, draai in graden), in pixels van 1920 × 1080.
-const SCHERVEN: [(f32, f32, f32); 13] = [
-    (1785.0, 505.0, 38.0),
-    (1388.0, 75.0, -8.0),
-    (1530.0, 270.0, 28.0),
-    (1685.0, 330.0, 28.0),
-    (1695.0, 710.0, 8.0),
-    (1190.0, 1009.0, -14.0),
-    (1315.0, 991.0, -14.0),
-    (1509.0, 955.0, 24.0),
-    (1865.0, 955.0, -24.0),
-    (1050.0, 1005.0, 20.0),
-    (70.0, 845.0, 24.0),
-    (420.0, 95.0, -28.0),
-    (635.0, 867.0, 32.0),
-];
 
 /// De achtergrond, zoals `Achtergrond` in `kaart_achtergrond.slang`. De kleuren zijn die van het scherm.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Achtergrond {
     zee: [f32; 4],
-    /// Met hoe sterk de scherven zijn (0 tot 1).
     gloed: [f32; 4],
     /// De middens van de twee gloeden.
     licht: [f32; 4],
@@ -58,32 +40,22 @@ struct Achtergrond {
     opzij: [f32; 4],
     omhoog: [f32; 4],
     vooruit: [f32; 4],
-    /// Per scherf het midden en de cosinus en sinus van de draai.
-    scherven: [[f32; 4]; 13],
 }
 
 impl Achtergrond {
-    /// De uitzendtijd bepaalt alleen waar de gloed en de scherven in hun eindeloze ronde zijn.
+    /// De uitzendtijd bepaalt alleen waar de gloed in haar ronde is.
     fn bouw(stijl: &Kaartstijl, stand: &Camerastand, verhouding: f32, uitzendtijd: f64) -> Self {
         let scherm = |k: Kleur| Vec3::new(k.r.into(), k.g.into(), k.b.into()) / 255.0;
         let fase = std::f32::consts::TAU * (uitzendtijd.rem_euclid(RONDE_S) / RONDE_S) as f32;
         let (draai, tan) = (draai(stand), (stand.beeldhoek / 2.0).tan());
-        let scherf = |i: usize| {
-            let (x, y, graden) = SCHERVEN[i];
-            let eigen = i as f32 * 2.4;
-            let (sin, cos) = (fase + eigen).sin_cos();
-            let (sh, ch) = (graden + 2.5 * (fase + eigen * 1.7).sin()).to_radians().sin_cos();
-            [x + 26.0 * sin, y + 26.0 * 0.45 * cos, ch, sh]
-        };
         Self {
             zee: scherm(stijl.zee).extend(0.0).into(),
-            gloed: scherm(stijl.gloed).extend(f32::from(stijl.scherven.min(100)) / 100.0).into(),
+            gloed: scherm(stijl.gloed).extend(0.0).into(),
             licht: [115.0 + 60.0 * fase.sin(), 454.0, 1978.0, 1123.0 - 50.0 * fase.cos()],
             oog: Vec3::from(stand.positie).extend(0.0).into(),
             opzij: (draai * Vec3::X * tan * verhouding).extend(0.0).into(),
             omhoog: (draai * Vec3::Y * tan).extend(0.0).into(),
             vooruit: (draai * Vec3::NEG_Z).extend(0.0).into(),
-            scherven: std::array::from_fn(scherf),
         }
     }
 }

@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use gedeeld::{Rol, Stand};
-use heaven_render::{Ink, Settle, Timing};
+use heaven_render::{Ink, Timing};
 use serde::{Deserialize, Serialize};
 
 use crate::app::Uitgang;
 use crate::klok::Beeldklok;
-use crate::samenstelling::{Middelen, Samengesteld, Samensteller, Tijdstip, Werk};
+use crate::kwaliteit::Kwaliteit;
+use crate::samenstelling::{Getekend, Middelen, Samengesteld, Samensteller, Tijdstip, Werk};
 use crate::uitzending::Uitzending;
 use crate::volging::zonder_camera;
 use crate::zaal::Zaal;
@@ -42,6 +43,8 @@ pub struct Stap {
 /// Een uitgang van de Ether die in het geheugen tekent.
 pub struct Opname {
     uit: Uitgang,
+    maat: [u32; 2],
+    getekend: Getekend,
     zaal: Option<Zaal>,
     pub klok: Beeldklok,
     samen: Samensteller,
@@ -52,14 +55,35 @@ pub struct Opname {
 }
 
 impl Opname {
-    /// Met de Zaal uit de map `zaal`, of zonder. `kopie` is de map met bestanden ([`crate::bestanden`]).
-    pub fn open(zaal: Option<PathBuf>, kopie: PathBuf, maat: [u32; 2], methode: Settle) -> Result<Self> {
-        let mut uit = Uitgang::zonder_zaal(maat, methode)?;
+    #[cfg(test)]
+    pub(crate) fn alleen_direct_licht(&mut self, aan: bool) {
+        self.uit.kaart().1.straight = aan;
+        self.getekend.vergeet();
+    }
+    /// Opname met vier monsters per pixel, met de Zaal uit de map `zaal` of zonder.
+    pub fn open(zaal: Option<PathBuf>, kopie: PathBuf, maat: [u32; 2]) -> Result<Self> {
+        Self::met_kwaliteit(zaal, kopie, maat, Kwaliteit::Opname)
+    }
+
+    /// Ook voor beeldproeven die precies de kwaliteit van een live-uitgang moeten meten.
+    pub fn met_kwaliteit(zaal: Option<PathBuf>, kopie: PathBuf, maat: [u32; 2], kwaliteit: Kwaliteit) -> Result<Self> {
+        let tekenmaat = kwaliteit.tekenmaat(maat);
+        let mut uit = Uitgang::zonder_zaal(tekenmaat, kwaliteit.methode())?;
         let zaal = zaal.map(|map| uit.laad_zaal(&map)).transpose()?;
-        let middelen = Middelen::laad(&mut uit, maat, kopie, None)?;
+        let middelen = Middelen::laad(&mut uit, tekenmaat, kopie, None)?;
         let mut samen = Samensteller::nieuw(Rol::Ether);
         samen.leeg = [0.0, 0.0, 0.0, 1.0];
-        Ok(Self { uit, zaal, klok: Beeldklok::default(), samen, middelen, stand: None, vorig_standpunt: None })
+        Ok(Self {
+            uit,
+            maat,
+            getekend: Getekend::default(),
+            zaal,
+            klok: Beeldklok::default(),
+            samen,
+            middelen,
+            stand: None,
+            vorig_standpunt: None,
+        })
     }
 
     /// Wat er zonder Zaal achter de Graphics staat.
@@ -84,6 +108,11 @@ impl Opname {
 
     /// Tekent het beeld van dit moment. Geeft wat de videokaart per onderdeel nam, van een beeld kort hiervoor.
     pub fn teken(&mut self) -> Result<Vec<Timing>> {
+        self.teken_met_rust(true)
+    }
+
+    /// Een tijdproef tekent ook een stilstaande Zaal telkens opnieuw.
+    pub(crate) fn teken_met_rust(&mut self, rust_toestaan: bool) -> Result<Vec<Timing>> {
         let (gpu, renderer) = self.uit.kaart();
         self.middelen.bestanden.ontvang(gpu, renderer);
         let nu = Tijdstip {
@@ -102,9 +131,12 @@ impl Opname {
         {
             self.uit.warm(beeld)?;
             beeld.frame.cut = false;
+            self.getekend = Getekend::default();
         }
         self.vorig_standpunt = standpunt;
-        samengesteld.teken(&mut self.uit, Werk::Alles)
+        let werk = self.getekend.kies(&mut samengesteld);
+        let werk = if rust_toestaan { werk } else { Werk::Alles };
+        samengesteld.teken(&mut self.uit, werk).inspect_err(|_| self.getekend.vergeet())
     }
 
     /// Hoeveel Stoelen de Zaal heeft.
@@ -115,7 +147,7 @@ impl Opname {
     /// Het laatste beeld: vier bytes per pixel, van boven naar beneden.
     pub fn lees(&mut self) -> Result<Vec<u8>> {
         self.uit.wacht();
-        self.uit.lees()
+        lees_op_maat(&mut self.uit, self.maat)
     }
 
     /// Speelt het draaiboek af en geeft elk beeld aan `per_beeld`, met zijn nummer en de tijden van [`Self::teken`].
@@ -140,6 +172,51 @@ impl Opname {
     pub fn sluit(self) {
         self.uit.sluit();
     }
+}
+
+/// Lees de volledige opname terug. Meetbeelden en beelden van een live-uitgang hebben
+/// hun uiteindelijke maat al. Een opname heeft twee keer zoveel rijen en kolommen.
+pub fn lees_op_maat(uit: &mut Uitgang, maat: [u32; 2]) -> Result<Vec<u8>> {
+    let getekend = uit.kaart().1.size();
+    if getekend == maat {
+        return uit.lees();
+    }
+    ensure!(getekend == Kwaliteit::Opname.tekenmaat(maat), "onverwachte tekenmaat {getekend:?} voor {maat:?}");
+    Ok(halveer(&uit.lees()?, maat[0] as usize))
+}
+
+/// Middel 2 × 2 pixels in lineair licht. Een donkere rand naast wit zou bij middelen in
+/// sRGB te dik worden. De tabellen houden machtsverheffen buiten de lus over de pixels.
+fn halveer(bron: &[u8], breedte: usize) -> Vec<u8> {
+    use std::sync::LazyLock;
+    static LICHT: LazyLock<[usize; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let c = i as f32 / 255.;
+            let l = if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+            (l * 4095.).round() as usize
+        })
+    });
+    static SRGB: LazyLock<[u8; 4096]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let l = i as f32 / 4095.;
+            let c = if l <= 0.0031308 { 12.92 * l } else { 1.055 * l.powf(1. / 2.4) - 0.055 };
+            (c * 255.).round() as u8
+        })
+    });
+    let (licht, srgb) = (&*LICHT, &*SRGB);
+    let rij = breedte * 8;
+    let mut uit = Vec::with_capacity(bron.len() / 4);
+    for paar in bron.chunks_exact(rij * 2) {
+        let (boven, onder) = paar.split_at(rij);
+        for (a, b) in boven.as_chunks::<8>().0.iter().zip(onder.as_chunks::<8>().0) {
+            for k in 0..3 {
+                let som = licht[a[k] as usize] + licht[a[k + 4] as usize] + licht[b[k] as usize] + licht[b[k + 4] as usize];
+                uit.push(srgb[(som + 2) / 4]);
+            }
+            uit.push(((u16::from(a[3]) + u16::from(a[7]) + u16::from(b[3]) + u16::from(b[7]) + 2) / 4) as u8);
+        }
+    }
+    uit
 }
 
 /// Zo lang wacht een opname op een Stand van de server.
@@ -193,7 +270,7 @@ pub fn neem_beeld(u: &mut Uitzending, maat: [u32; 2], tempo: f64, volgnummer: u6
         nog -= u32::from(u.beeld(nu)?.is_some());
         Ok(nog > 0)
     })?;
-    als_png(u.uit().lees()?, maat, pad)?;
+    als_png(lees_op_maat(u.uit(), maat)?, maat, pad)?;
     eprintln!("INFO beeld opgeslagen: {}", pad.display());
     Ok(())
 }
@@ -215,7 +292,7 @@ pub fn neem_reeks(u: &mut Uitzending, maat: [u32; 2], tempo: f64, reeks: &Reeks)
     in_tempo(tempo, |nu| {
         u.beeld(nu)?;
         if begin.elapsed() >= reeks.elke * schrijvers.len() as u32 {
-            let (rgba, pad) = (u.uit().lees()?, reeks.map.join(format!("{:03}.png", schrijvers.len())));
+            let (rgba, pad) = (lees_op_maat(u.uit(), maat)?, reeks.map.join(format!("{:03}.png", schrijvers.len())));
             // een PNG schrijven duurt lang: dat gebeurt naast het tekenen
             schrijvers.push(std::thread::spawn(move || als_png(rgba, maat, &pad)));
         }
@@ -294,6 +371,21 @@ pub fn meet(u: &mut Uitzending, duur: Duration, uitslag: Option<&Path>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vier_monsters_per_pixel_zonder_donkere_randen_of_kleurverschuiving() {
+        let mut bron = vec![];
+        for i in 0..=255 {
+            bron.extend([i, 255 - i, i, 255].repeat(2));
+        }
+        let uit = halveer(&bron.repeat(2), 256);
+        assert_eq!(uit.len(), 256 * 4);
+        for (i, &pixel) in uit.as_chunks::<4>().0.iter().enumerate() {
+            assert_eq!(pixel, [i as u8, 255 - i as u8, i as u8, 255]);
+        }
+        let blok = [[0, 0, 0, 255], [255, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 255]];
+        assert_eq!(halveer(blok.as_flattened(), 1), [188, 0, 137, 255]);
+    }
 
     #[test]
     fn percentielen_van_een_bekende_reeks_en_een_uitschieter() {

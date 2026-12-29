@@ -25,6 +25,7 @@ export function sjabloonNaam(g: Graphic, sjablonen: readonly BewerktSjabloon[] =
   switch (g.sjabloon) {
     case "Eigen":
       return sjablonen.find((b) => b.sjabloon.id === g.id)?.sjabloon.naam ?? "Eigen Sjabloon";
+    case "Analyse": return "Duiding";
     case "Titelkaart":
       return "Titelkaart";
     case "UitslagStemming":
@@ -126,6 +127,7 @@ export function standaardStandpunt(g: Graphic, cijfers?: Pick<Cijfers, "sets">):
   const provincie = provincieVanGraphic(g, cijfers ?? { sets: [] });
   if (provincie) return `kaart-${provincie}`;
   switch (g.sjabloon) {
+    case "Analyse":
     case "Titelkaart":
     case "UitslagStemming":
     case "Zetelverdeling":
@@ -154,6 +156,7 @@ export function standaardStandpunt(g: Graphic, cijfers?: Pick<Cijfers, "sets">):
 /** Wat de Graphic toont, kort, voor naast de naam van het Sjabloon. */
 export function graphicTekst(g: Graphic): string {
   switch (g.sjabloon) {
+    case "Analyse": return g.beeld?.kop ?? g.keuze.beeld;
     case "Titelkaart":
       return g.kop;
     case "UitslagStemming":

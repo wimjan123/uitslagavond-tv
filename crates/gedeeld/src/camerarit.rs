@@ -112,7 +112,6 @@ pub struct Camerarit {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ritbaan {
     pub standen: Vec<Camerastand>,
-    pub herhalen: bool,
     /// Per stand: waar in de opname hij vandaan komt, in tikken (met breuk).
     plek: Vec<f32>,
 }
@@ -120,9 +119,9 @@ pub struct Ritbaan {
 impl Ritbaan {
     /// Een baan rechtstreeks uit berekende standen (één per tik), zoals een gerichte beweging naar
     /// een Partij of Stoel.
-    pub fn uit_standen(standen: Vec<Camerastand>, herhalen: bool) -> Self {
+    pub fn uit_standen(standen: Vec<Camerastand>) -> Self {
         let plek = (0..standen.len()).map(|i| i as f32).collect();
-        Ritbaan { standen, herhalen, plek }
+        Ritbaan { standen, plek }
     }
 
     /// Waar in de opname de stand op tik `i` vandaan komt, in seconden.
@@ -237,8 +236,16 @@ impl Camerarit {
     pub fn baan(&self) -> Ritbaan {
         let (b, e) = self.stuk();
         let Some(eerste) = self.punten().get(b) else {
-            let s = Camerastand { positie: [0.0; 3], draai: 0.0, helling: 0.0, beeldhoek: 1.0 };
-            return Ritbaan { standen: vec![s], herhalen: false, plek: vec![0.0] };
+            let s = Camerastand {
+                positie: [0.0; 3],
+                draai: 0.0,
+                helling: 0.0,
+                beeldhoek: 1.0,
+            };
+            return Ritbaan {
+                standen: vec![s],
+                plek: vec![0.0],
+            };
         };
         // de draai doorlopend, zodat middelen over -pi en pi heen goed gaat
         let mut stuk: Vec<[f32; 6]> = Vec::with_capacity(e - b + 1);
@@ -252,12 +259,18 @@ impl Camerarit {
         let glad = glad_gemaakt(&stuk, self.bijschaving.gladheid);
 
         let b_ = &self.bijschaving;
+        // Oude zaalprofielen en opgeslagen opnamen met Herhalen blijven leesbaar.
+        let rem = if b_.eind == RitEind::Herhalen {
+            b_.zacht_stoppen.max(0.6)
+        } else {
+            b_.zacht_stoppen
+        };
         let tikken = (self.duur_s() * TIKKEN_PER_SECONDE as f32).round().max(1.0) as usize;
         let laatste = (glad.len() - 1) as f32;
         let mut standen = Vec::with_capacity(tikken + 1);
         let mut plek = Vec::with_capacity(tikken + 1);
         for i in 0..=tikken {
-            let u = zachte_voortgang(i as f32 / tikken as f32, b_.zacht_starten, b_.zacht_stoppen) * laatste;
+            let u = zachte_voortgang(i as f32 / tikken as f32, b_.zacht_starten, rem) * laatste;
             let (i0, f) = (u.floor() as usize, u.fract());
             let i1 = (i0 + 1).min(glad.len() - 1);
             let p = if f == 0.0 {
@@ -270,8 +283,7 @@ impl Camerarit {
             standen.push(s);
             plek.push(b as f32 + u);
         }
-        let herhalen = b_.eind == RitEind::Herhalen && self.kan_herhalen().is_ok();
-        Ritbaan { standen, herhalen, plek }
+        Ritbaan { standen, plek }
     }
 }
 
@@ -481,6 +493,12 @@ impl Stand {
         let plek = self.cameraritten.iter().take_while(|r| r.vast).count();
         self.cameraritten.splice(plek..plek, vaste);
         self.cameraritten.sort_by_key(|r| !r.vast);
+        for r in &mut self.cameraritten {
+            if r.vast && r.bijschaving.eind == RitEind::Herhalen {
+                r.bijschaving.eind = RitEind::Stoppen;
+                r.bijschaving.zacht_stoppen = 0.6;
+            }
+        }
     }
 
     pub fn camerarit_met_opname(&self, letter: &str) -> Option<Camerarit> {
@@ -496,6 +514,11 @@ impl Stand {
             .ok_or_else(|| Weigering::OnbekendStandpunt(letter.into()))?;
         let mut r = self.camerarit_met_opname(letter)
             .ok_or_else(|| Weigering::OnbekendStandpunt(letter.into()))?;
+        if r.vast && b.eind == RitEind::Herhalen {
+            return Err(Weigering::HerhalenKanNiet(
+                "een vaste Camerarit stopt na één keer".into(),
+            ));
+        }
         if !r.past(&b) {
             return Err(Weigering::RitTeKort);
         }

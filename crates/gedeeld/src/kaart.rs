@@ -117,6 +117,8 @@ fn binnen_ringen_iter<'a>(p: [f64; 2], ringen: impl Iterator<Item = &'a [[f64; 2
 
 /// Eén gemeente in RD voor het opzoeken van een punt: begrenzing en alle ringen.
 struct Gemeentevlak {
+    code: String,
+    naam: String,
     provincie: Onderdeel,
     bbox: [f64; 4],
     /// Per vlak de buitenring en de gaten, zonder overbodige Vec-capaciteit.
@@ -126,6 +128,8 @@ struct Gemeentevlak {
 
 #[derive(Deserialize)]
 struct GemeenteBron {
+    code: String,
+    naam: String,
     provincie: Onderdeel,
     bbox: [f64; 4],
     polygonen: Vec<RingenBron>,
@@ -184,6 +188,8 @@ fn geheel() -> &'static Kaartgeheel {
             .gemeenten
             .into_iter()
             .map(|g| Gemeentevlak {
+                code: g.code,
+                naam: g.naam,
                 provincie: g.provincie,
                 bbox: g.bbox,
                 vlakken: g
@@ -214,12 +220,46 @@ fn geheel() -> &'static Kaartgeheel {
 /// vergelijkt eerst met de begrenzing van elke gemeente en dan met haar detailringen, inclusief
 /// de gaten (zoals de enclaves van Baarle-Nassau). Voor de aanraking van de Videowand.
 pub fn provincie_op(rd: [f64; 2]) -> Option<Onderdeel> {
+    tref(rd).map(|g| g.provincie)
+}
+pub fn gemeente_op(rd: [f64; 2]) -> Option<&'static str> {
+    tref(rd).map(|g| g.code.as_str())
+}
+pub fn gemeente(code: &str) -> Option<(Onderdeel, &'static str)> {
+    geheel()
+        .vlakken
+        .iter()
+        .find(|g| g.code == code)
+        .map(|g| (g.provincie, g.naam.as_str()))
+}
+pub fn oppervlakte_km2(o: Onderdeel) -> f64 {
+    geheel()
+        .vlakken
+        .iter()
+        .filter(|g| g.provincie == o)
+        .flat_map(|g| g.vlakken.iter())
+        .map(|vlak| {
+            vlak.iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    let dubbel = r
+                        .iter()
+                        .zip(r.iter().cycle().skip(1))
+                        .map(|(a, b)| a[0] * b[1] - a[1] * b[0])
+                        .sum::<f64>();
+                    dubbel.abs() * if i == 0 { 1.0 } else { -1.0 }
+                })
+                .sum::<f64>()
+        })
+        .sum::<f64>()
+        / 2_000_000.0
+}
+fn tref(rd: [f64; 2]) -> Option<&'static Gemeentevlak> {
     geheel()
         .vlakken
         .iter()
         .filter(|g| rd[0] >= g.bbox[0] && rd[0] <= g.bbox[2] && rd[1] >= g.bbox[1] && rd[1] <= g.bbox[3])
         .find(|g| g.vlakken.iter().any(|ringen| binnen_ringen_iter(rd, ringen.iter().map(|r| r.as_ref()))))
-        .map(|g| g.provincie)
 }
 
 /// Het lichte deel van het kaartbestand: de begrenzing van het land en van elke Provincie.

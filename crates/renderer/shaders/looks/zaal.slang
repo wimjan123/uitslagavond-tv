@@ -80,7 +80,12 @@ struct Zaal : ILook
                     float t = saturate(dot(p-lijn.xy,aslijn) / dot(aslijn,aslijn));
                     float d = length(p - lijn.xy - t*aslijn);
                     float ruimte = getal.given() ? smoothstep(0.86, 1.05, length(p-cijfer.xy)/cijfer.z) : 1;
-                    s.glow += ruimte * accent * (1-smoothstep(0.04,0.1,d) + 0.12*(1-smoothstep(0,0.9,d)));
+                    // Smalle inleg met afgeschuinde rand. Filter op de afdruk van één pixel.
+                    float aa = max(0.006, 0.5 * (length(dx) + length(dy)));
+                    float kern = 1 - smoothstep(0.044-aa,0.044+aa,d);
+                    float rand = 1 - smoothstep(0.068-aa,0.068+aa,d);
+                    s.color *= 1 - 0.46 * rand * ruimte;
+                    s.glow += ruimte * accent * (0.77 * kern + 0.15 * rand);
                     if (getal.given())
                     {
                         float2 maat = float2(3.9,-1.95)*cijfer.z;

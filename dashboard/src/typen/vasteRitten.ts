@@ -48,9 +48,9 @@ export const STANDAARD_RITTEN: Camerarit[] = [
       "begin_eraf_s": 0.0,
       "eind_eraf_s": 0.0,
       "zacht_starten": 0.0,
-      "zacht_stoppen": 0.0,
+      "zacht_stoppen": 0.6,
       "begin": "Overgang",
-      "eind": "Herhalen"
+      "eind": "Stoppen"
     },
     "wereld": "Zaal"
   },

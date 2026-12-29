@@ -149,6 +149,7 @@ def tweede_kamer(resultaat, totaaltelling):
                 "label": "Uitslag 2025",
                 "tijd": datum,
                 "bron": "Kiesraad, open data (CC0)",
+                "info": {"volledig": True, "vastgesteld": True},
                 "zetels": {KORT[n][0]: z for n, z in sorted(gekozen.items()) if z > 0},
                 "stemmen": {KORT[n][0]: lijsten[n][1] for n in sorted(lijsten)},
             }

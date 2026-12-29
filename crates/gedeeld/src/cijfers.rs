@@ -149,6 +149,9 @@ impl Soort {
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
 #[ts(export)]
 pub struct Cijferset {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub info: Option<crate::avond::Broninfo>,
     pub id: String,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
@@ -444,6 +447,9 @@ pub struct InvoerPartij {
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
 #[ts(export)]
 pub struct InvoerSet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub info: Option<crate::avond::Broninfo>,
     pub id: String,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
@@ -873,6 +879,8 @@ impl Cijfers {
             return Err(CijferWeigering::Vergrendeld(set.into()));
         }
         if s.zetels_van(partij) != u32::from(zetels) {
+            // De bevestiging en onzekerheid horen uitsluitend bij de aangeleverde versie.
+            s.info = None;
             if zetels == 0 {
                 s.zetels.remove(partij);
             } else {
@@ -1141,7 +1149,12 @@ impl Cijfers {
                 .filter(|(_, z)| **z > 0)
                 .map(|(p, z)| (p.clone(), *z))
                 .collect();
+            if s.info.as_ref().is_some_and(|i| !i.geldig()) {
+                overslaan("ongeldige voortgang of verdeling".into());
+                continue;
+            }
             let nieuw = Cijferset {
+                info: s.info.clone(),
                 id: s.id.clone(),
                 onderdeel: s.onderdeel,
                 jaar: s.jaar,
@@ -1245,8 +1258,30 @@ impl Cijfers {
 
 /// Alles behalve het slot en de versie.
 fn zelfde_cijfers(a: &Cijferset, b: &Cijferset) -> bool {
-    (a.onderdeel, a.jaar, a.historisch, a.soort, &a.label, &a.tijd, &a.bron, &a.zetels, &a.stemmen, &a.gemeenten)
-        == (b.onderdeel, b.jaar, b.historisch, b.soort, &b.label, &b.tijd, &b.bron, &b.zetels, &b.stemmen, &b.gemeenten)
+    a.info == b.info
+        && (
+            a.onderdeel,
+            a.jaar,
+            a.historisch,
+            a.soort,
+            &a.label,
+            &a.tijd,
+            &a.bron,
+            &a.zetels,
+            &a.stemmen,
+            &a.gemeenten,
+        ) == (
+            b.onderdeel,
+            b.jaar,
+            b.historisch,
+            b.soort,
+            &b.label,
+            &b.tijd,
+            &b.bron,
+            &b.zetels,
+            &b.stemmen,
+            &b.gemeenten,
+        )
 }
 
 /// Alleen letters en cijfers, in kleine letters: "GL-PvdA" wordt "glpvda".

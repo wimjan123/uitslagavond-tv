@@ -26,8 +26,4 @@ sterkte_vanaf?: number,
 /**
  * Het zachte licht in de achtergrond.
  */
-gloed?: string, 
-/**
- * Hoe sterk de bewegende glasscherven in de achtergrond zijn, van 0 (geen) tot 100.
- */
-scherven?: number, };
+gloed?: string, };

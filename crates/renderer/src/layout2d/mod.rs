@@ -155,6 +155,12 @@ fn teken_vertoning(vel: &mut Vel, v: &Vertoning, m: &Moment, voorbeeld: bool) {
     let duur = v.tijden.bijwerken();
     for (index, stand) in v.blokken.iter().enumerate() {
         let toestand = v.toestand(index, fase);
+        let schuiven = v.zetelwissel
+            && stand
+                .vorig
+                .as_ref()
+                .is_some_and(|(oud, _)| Overgang::van(oud, &stand.nu) == Overgang::Schuiven);
+        let duur = if schuiven { 0.9 * v.tijden.rek } else { duur };
         let (blok, wissel) = stand.op(nu, duur);
         let labels = matches!(blok.inhoud, Inhoud::Partijlabels { .. });
         let dekking = toestand.dekking * wissel * if labels { na_opbouw } else { 1.0 };
@@ -167,15 +173,20 @@ fn teken_vertoning(vel: &mut Vel, v: &Vertoning, m: &Moment, voorbeeld: bool) {
         if let Some((oud, sinds)) = &stand.vorig
             && Overgang::van(oud, &stand.nu) != Overgang::Wisselen
         {
-            let t = nu.sinds(*sinds);
+            let t = (nu.sinds(*sinds) - if schuiven { 0.35 * v.tijden.rek } else { 0. }).max(0.);
             if t < duur {
                 vorig = Some(Vorig { inhoud: &oud.inhoud, voortgang: zacht_uit(t / duur) });
             }
-            // haalt de coalitie net een meerderheid: na het tellen een puls
-            if let (Inhoud::Getal { meerderheid: false, .. }, Inhoud::Getal { meerderheid: true, .. }) =
+            // Eén puls bij het bereiken of verliezen van de meerderheid.
+            if let (Inhoud::Getal { meerderheid: was, .. }, Inhoud::Getal { meerderheid: is, .. }) =
                 (&oud.inhoud, &blok.inhoud)
+                && was != is
             {
-                groot = puls(t - duur, PULS * duur);
+                vorig = None;
+                groot = puls(
+                    t - v.stijl.accenttijden()[0] * 100. / v.stijl.snelheid.max(10) as f32,
+                    PULS * duur,
+                );
             }
         }
         let tijdstip = Tijdstip {

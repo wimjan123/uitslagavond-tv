@@ -96,7 +96,11 @@ fn een_graphic_en_het_paneel_staan_niet_over_elkaar() {
 fn het_paneel_rekent_met_de_laatste_cijfers() {
     let p = Proef::nieuw();
     let nl = p.0.paneeltekst(&Arbeeld::Nederland);
-    assert_eq!(nl.regels.iter().map(|r| r.getal).sum::<u16>(), 12, "elke Provincie heeft één grootste Partij");
+    assert_eq!(
+        nl.regels.iter().map(|r| r.getal).sum::<u16>(),
+        10,
+        "twee provincies hebben een gedeelde eerste plaats"
+    );
     let nh = p.0.paneeltekst(&NH);
     assert_eq!(nh.kop, "Noord-Holland");
     let set = p.0.cijfers.hoogste_set(Onderdeel::PV27).unwrap();
@@ -317,4 +321,42 @@ fn een_fade_op_dezelfde_studiocamera_gaat_niet_via_donker() {
     assert_eq!((p.0.camera.overvloei_sinds, p.0.ar_in_beeld(false)), (eerst, Some(NH)), "alleen de Provincie wisselt");
     p.take(NH, Some("studio-6"));
     assert!(p.0.camera.overvloei_sinds > eerst, "een andere camera vloeit wel over");
+}
+
+#[test]
+fn een_wandkeuze_blijft_bij_de_bron_en_wacht_op_de_juiste_take() {
+    let mut p = Proef::nieuw();
+    p.doe(Opdracht::TikVideowandProvincie {
+        provincie: Some(Onderdeel::PV27),
+    })
+    .unwrap();
+    let sinds = p.0.videowand.sinds;
+    let versie = p.0.voorbeeldversie;
+    p.doe(Opdracht::WandNaarVoorbeeld {
+        standpunt: "studio-3".into(),
+        partij: None,
+        balk: false,
+        sinds,
+    })
+    .unwrap();
+    let klaar = p.0.avond.klaar.clone().unwrap();
+    assert_eq!(klaar.inhoud.kop, "Noord-Holland");
+    assert!(p.0.ether_ar.is_none());
+    assert!(p.doe(Opdracht::Toon { versie: Some(versie) }).is_err());
+    let versie = p.0.voorbeeldversie;
+    p.doe(Opdracht::Toon { versie: Some(versie) }).unwrap();
+    assert_eq!(p.0.avond.ether.as_ref(), Some(&klaar));
+    p.doe(Opdracht::TikVideowandProvincie { provincie: None }).unwrap();
+    assert!(
+        p.doe(Opdracht::WandNaarVoorbeeld {
+            standpunt: "studio-3".into(),
+            partij: None,
+            balk: false,
+            sinds
+        })
+        .is_err()
+    );
+    assert_eq!(p.0.avond.ether.as_ref(), Some(&klaar));
+    p.doe(Opdracht::UitBeeld).unwrap();
+    assert!(p.0.avond.ether.is_none());
 }

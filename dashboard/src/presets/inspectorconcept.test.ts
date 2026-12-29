@@ -59,6 +59,7 @@ const uitslag: Stemmingsuitslag = {
 
 /** Elke soort Graphic, zoals de server haar bewaart. Een nieuwe soort in `Graphic` breekt hier de typecheck. */
 const GRAPHICS: { [S in Graphic["sjabloon"]]: Extract<Graphic, { sjabloon: S }> } = {
+  Analyse: { sjabloon: "Analyse", keuze: { beeld: "Open" } },
   Titelkaart: { sjabloon: "Titelkaart", kop: "Welkom", regel: "Den Haag" },
   Zetelverdeling: { sjabloon: "Zetelverdeling", set: "uitslag", namen: false, zetels: false, indeling: "Stoelenplan", cijfers: zetelstand("uitslag") },
   Zetelbalk: { sjabloon: "Zetelbalk", set: "uitslag", grootste: 5, cijfers: zetelstand("uitslag") },

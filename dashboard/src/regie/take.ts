@@ -43,7 +43,7 @@ export function kan(actie: TakeActie, s: Stand | undefined): boolean {
   }
 }
 
-export type Klaarzetten = Extract<Opdracht, { soort: "ZetPresetKlaar" | "ZetProvincieKlaar" | "ZetArKlaar" | "ZetKaartKlaar" | "KiesGraphic" }>;
+export type Klaarzetten = Extract<Opdracht, { soort: "WandNaarVoorbeeld" | "ZetPresetKlaar" | "ZetProvincieKlaar" | "ZetArKlaar" | "ZetKaartKlaar" | "KiesGraphic" }>;
 
 /** De keuze die nog onderweg is naar de server. */
 let onderweg: Promise<Antwoord> | null = null;
@@ -52,8 +52,8 @@ let onderweg: Promise<Antwoord> | null = null;
  * Zet een Preset, Graphic, Provincie of AR-beeld klaar. Weigert de server haar, dan gaat Volgende leeg: anders zet
  * Take daarna de vorige keuze live.
  */
-export async function zetKeuzeKlaar(regie: Regie, keuze: Klaarzetten): Promise<void> {
-  const bezig = regie.stuur(keuze, PRESETS).then(async (a) => {
+export async function zetKeuzeKlaar(regie: Regie, keuze: Klaarzetten, bij = PRESETS): Promise<void> {
+  const bezig = regie.stuur(keuze, bij).then(async (a) => {
     if (!a.uitgevoerd && ietsKlaar(regie.stand?.stand)) await regie.stuur({ soort: "WisKlaar" }, "leegmaken");
     return a;
   });

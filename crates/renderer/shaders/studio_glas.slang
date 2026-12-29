@@ -1,4 +1,4 @@
-// Matglas: de studio erachter is zacht te zien, met de kleur van het glas erover en een lichte glans die meeschuift met de camera.
+// Matglas: de studio erachter is zacht te zien, met de kleur van het glas erover en een zwakke weerspiegeling van het studiobeeld.
 import studio;
 
 struct Gegevens
@@ -32,12 +32,18 @@ float4 fragment(Hoek hoek, out uint zicht : SV_Coverage) : SV_Target
     if (zicht == 0) discard;
     float2 p = hoek.at.xy / push.size, uv = hoek.uv;
     if (g.kant.x > 0.5) p.y = 1 - p.y;
-    float3 c = lerp(textures[push.pictures.x].SampleLevel(samplers[CLAMP], p, 0).rgb, g.tint.rgb, g.tint.a);
     float3 naar = normalize(g.kop.oog.xyz - hoek.wereld);
-    // twee schuine banen licht, zoals een lamp in de ruit
-    float f = frac((uv.x * 0.85 + uv.y + naar.x * 1.4) * 0.62);
-    float baan = smoothstep(0, 0.07, f - 0.40) * smoothstep(0, 0.07, 0.56 - f) + 0.6 * smoothstep(0, 0.03, f - 0.60) * smoothstep(0, 0.03, 0.65 - f);
-    c += float3(0.55, 0.68, 1.0) * baan * 0.028;
+    float3 achtergrond = textures[push.pictures.x].SampleLevel(samplers[CLAMP], p, 0).rgb;
+    // Alleen bij een gekalibreerd studiobeeld. De tekst staat apart vóór het glas.
+    if (push.pictures.z != NONE && g.kant.x < 0.5 && g.kop.soort.w < 0.5)
+    {
+        float2 offset = (uv - 0.5) * 0.008;
+        achtergrond = textures[push.pictures.x].SampleLevel(samplers[CLAMP], saturate(p+offset), 0).rgb;
+        float2 terug = float2(1-p.x, p.y) + 0.055 * naar.xy;
+        float3 omgeving = textures[push.pictures.x].SampleLevel(samplers[CLAMP], saturate(terug), 0).rgb;
+        achtergrond = lerp(achtergrond, omgeving, 0.065);
+    }
+    float3 c = lerp(achtergrond, g.tint.rgb, g.tint.a);
     // naar de rand vangt het glas meer licht
     float rand = min(min(uv.x, 1 - uv.x), min(uv.y, 1 - uv.y));
     c += float3(0.50, 0.62, 1.0) * 0.06 * exp(-rand * 34);

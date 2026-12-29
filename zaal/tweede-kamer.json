@@ -3641,11 +3641,11 @@
         "begin": "Overgang",
         "begin_eraf_s": 0,
         "duur_s": 50,
-        "eind": "Herhalen",
+        "eind": "Stoppen",
         "eind_eraf_s": 0,
         "gladheid": 0,
         "zacht_starten": 0,
-        "zacht_stoppen": 0
+        "zacht_stoppen": 0.6
       },
       "letter": "E",
       "naam": "Rondje boven de zaal",

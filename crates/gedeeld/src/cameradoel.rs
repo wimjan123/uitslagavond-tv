@@ -478,6 +478,7 @@ impl std::fmt::Display for StandpuntGebruik {
 /// Een naam voor de Regie, zoals `Titelkaart "Uitslag"`.
 fn graphic_naam(g: &Graphic) -> String {
     let sjabloon = match g {
+        Graphic::Analyse { .. } => "Analyse",
         Graphic::Titelkaart { .. } => "Titelkaart",
         Graphic::UitslagStemming { .. } => "Uitslag van een Stemming",
         Graphic::HoofdelijkeStemming { .. } => "Hoofdelijke stemming",
@@ -496,6 +497,7 @@ fn graphic_naam(g: &Graphic) -> String {
         Graphic::Eigen { id, .. } => id,
     };
     let kop = match g {
+        Graphic::Analyse { beeld, .. } => beeld.as_ref().map(|b| b.kop.clone()).unwrap_or_default(),
         Graphic::Titelkaart { kop, .. } => kop.clone(),
         Graphic::UitslagStemming { uitslag }
         | Graphic::HoofdelijkeStemming { uitslag }

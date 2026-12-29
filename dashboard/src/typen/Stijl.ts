@@ -42,4 +42,8 @@ kaart?: Kaartstijl,
  * Inkt (22), dan groeien hun letters en hun opbouw naar verhouding mee; maak de Plek van
  * het Blok dan ook groter. Een Stijl van vóór dit veld krijgt de standaard.
  */
-kleinste_letter?: number, };
+kleinste_letter?: number, 
+/**
+ * Tijd tot het meerderheidsaccent en rust na de beweging, in milliseconden.
+ */
+meerderheidsaccent?: [number, number], };

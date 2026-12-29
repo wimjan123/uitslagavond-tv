@@ -95,7 +95,10 @@ impl Stand {
                     })
                 }
             // de rijen hangen ook af van de Provincies en het Kabinet
-            Graphic::Duiding { soort, inhoud } => inhoud.as_ref().is_some_and(|i| i.stempel != self.duidingstempel(*soort)),
+            Graphic::Analyse { keuze, beeld } => self.analyse(keuze).is_ok_and(|b| beeld.as_deref() != Some(&b)),
+            Graphic::Duiding { soort, inhoud } => inhoud
+                .as_ref()
+                .is_some_and(|i| i.stempel != self.duidingstempel(*soort)),
             _ => false,
         };
         // een Kabinetsteller houdt het Kabinet en de Tweede Kamer van zijn klaarzetten vast
@@ -167,6 +170,10 @@ impl Stand {
     fn vul_cijfers_in(&self, graphic: &Graphic, tijd_ms: u64) -> Result<Graphic, Weigering> {
         self.controleer_doorrekening_graphic(graphic)?;
         let mut g = graphic.clone();
+        if let Graphic::Analyse { keuze, beeld } = &mut g {
+            *beeld = Some(Box::new(self.analyse(keuze)?));
+            return Ok(g);
+        }
         if let Graphic::Duiding { soort, inhoud } = &mut g {
             *inhoud = Some(self.duiding(*soort)?);
         }

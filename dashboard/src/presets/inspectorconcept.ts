@@ -164,6 +164,7 @@ function laad(c: Inspectorconcept, stand: Inspectorstand, bron: Bron, naam = "")
 /** De velden van een Graphic; een soort zonder formulier heeft er geen. */
 function veldenVan(g: Graphic): Partial<Graphicvelden> {
   switch (g.sjabloon) {
+    case "Analyse": return {};
     case "Titelkaart":
       return { sjabloon: g.sjabloon, kop: g.kop, regel: g.regel };
     case "Zetelverdeling":

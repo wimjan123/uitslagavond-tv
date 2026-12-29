@@ -140,6 +140,9 @@ impl Stand {
             None => (None, Vec::new()),
         };
         self.klaar_kaartbeeld = kaartbeeld;
+        if ar != self.klaar_ar || standpunt != self.camera.klaar_standpunt {
+            self.avond.klaar = None;
+        }
         self.klaar_ar = ar;
         self.camera.klaar_standpunt = standpunt;
     }
@@ -247,6 +250,7 @@ impl Stand {
             if !met_graphic {
                 self.ether = None;
             }
+            self.avond.ether = self.avond.klaar.take().filter(|v| v.ar == ar);
             self.ether_ar = (ar != Arbeeld::Leeg).then_some(ar);
         }
     }

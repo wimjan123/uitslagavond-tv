@@ -1,8 +1,34 @@
 # Beeldproef van de Zaal
 
-**Niet vrijgeven.** De eerste tijdproef en de beeldproef halen de grenzen nog niet. Bij de herstelronde
-zijn de Zalen van de Tweede Kamer en Eerste Kamer op 1920 × 1080 bekeken. De tijdproef is niet herhaald.
-De uitslagen en Persoonskaart zijn proefgegevens. De 2D-laag, foto, HDMI en het venster komen later.
+**Nog niet vrijgeven voor 1080p50.** Op de RTX 3080 duren sommige beelden van de Tweede Kamer
+langer dan 20 ms. De proef zonder venster controleert de HDMI-uitgang en de mixer niet.
+
+## Beeldkwaliteit per uitgang
+
+* Het Voorbeeld stuurt 1280 × 720 naar de Regie. Alleen daar rekent de engine de Zaal op een lagere
+  resolutie uit en vergroot hij die voor het eindbeeld. Dit geldt ook voor de Ether-monitor in het dashboard.
+* De Ether en Reserve tekenen standaard op 1920 × 1080, met 50 beelden per seconde als doel.
+  Een groter schermformaat verhoogt de tekenmaat. Bij een 720p-uitgang wordt het eindbeeld verkleind.
+* `Opname`, `--beeld` en `--reeks` tekenen twee keer zo breed en hoog. Voor Full HD wordt dat
+  3840 × 2160. Na alle lagen middelt de Renderer elk blok van 2 × 2 pixels in lineair licht.
+  Een draaiboek loopt in stappen van 20 ms, ook als het tekenen langer duurt. `--reeks` volgt de
+  server in werkelijke tijd en kan daardoor minder beelden opslaan dan gevraagd.
+* `renderer-heaven meet` gebruikt de live-instelling. `stil` en `reeks` gebruiken standaard de opnamekwaliteit.
+  Vergelijk een Zaal met de live-uitgang via `ZAAL_RECONSTRUCTIE=volledig`. Met `eigen` reproduceer
+  je de vroegere schaal van 720p naar 1080p. Beide keuzes gebruiken nu de stabilisatie bij stilstand.
+
+Bij een vaste camera, gelijk licht en dezelfde vloer kan de engine langer details uit opeenvolgende
+beelden combineren. Bij beweging of een knip stopt dit meteen. Een nieuwe Stoelkleur maakt alleen
+de betreffende pixels ongeldig. Na vijftig gelijke beelden kan de hele Zaal blijven staan.
+De beeldproef `microfoons_blijven_zichtbaar_en_stil_in_de_zetelbalk` dwingt de Renderer om door te
+tekenen. Hij controleert het contrast van de vier microfoons en telt sterke helderheidssprongen in
+twintig beeldparen, zowel live als bij een opname.
+
+Bij de proef van 29 december 2026 op de RTX 3080 duurden 241 van de 9000 volledig doorgerekende
+beelden langer dan 20 ms. Dat waren zes reeksen van 1500 beelden op native Full HD, zonder venster
+en zonder pauze tussen beelden. Bij een tweede proef met een geplande start om de 20 ms waren dat
+130 van de 9000. De langste knip duurde toen 80 ms. Dit zijn rekentijden, geen telling van gemiste
+beelden op de mixer. De eerdere proeven verderop beschrijven de toenmalige instellingen.
 
 ## Van Stand naar beeld
 
@@ -38,7 +64,7 @@ do
     "$BIN" reeks "$PAK" "$proef" "$UIT/$proef"
     python3 crates/renderer/proef/reeks.py "$UIT/$proef"
 done
-for methode in dlss dlss-reset volledig
+for methode in eigen dlss dlss-reset volledig
 do
     ZAAL_RECONSTRUCTIE="$methode" "$BIN" reeks "$PAK" kleurgolf "$UIT/$methode"
     python3 crates/renderer/proef/reeks.py "$UIT/$methode"

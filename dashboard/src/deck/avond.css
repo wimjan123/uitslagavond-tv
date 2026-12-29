@@ -1,0 +1,153 @@
+.avond {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-well);
+  color: var(--text);
+  font-size: 14px;
+}
+.avond nav,
+.avond-inhoud {
+  overflow: auto;
+  padding: 14px;
+}
+.avond nav {
+  background: var(--bg-deck);
+  border-right: 1px solid var(--hairline);
+}
+.avond button,
+.avond select,
+.avond input:not([type="checkbox"]) {
+  padding: 8px 12px;
+  min-height: 34px;
+  margin: 3px 6px 3px 0;
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--hairline-strong);
+  font: inherit;
+  max-width: 100%;
+}
+.avond button {
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+.avond nav button {
+  width: 100%;
+  text-align: left;
+}
+.avond button:hover {
+  background: var(--bg-tile-hover);
+}
+.avond button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.avond [aria-pressed="true"] {
+  border-color: var(--amber-border);
+  color: var(--amber);
+  background: var(--amber-dim);
+}
+.avond [role="status"],
+.avond a,
+.avond-staal span {
+  color: var(--amber);
+}
+.avond button.direct {
+  border-color: var(--live-border);
+  background: var(--live-dim);
+}
+.avond-keuze,
+.avond-staal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.avond-staal {
+  padding: 5px 0;
+  border-top: 1px solid var(--hairline);
+}
+.avond-staal i {
+  width: 78px;
+  height: 24px;
+  border-radius: 3px;
+}
+.avond-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr));
+  gap: 12px;
+}
+.avond label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 9px 0;
+  color: var(--text-2);
+}
+.avond article {
+  background: var(--bg-surface);
+  padding: 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+}
+.avond h3 {
+  font-size: 17px;
+  margin: 0 0 12px;
+}
+.avond p {
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.avond .wijs {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  width: min(420px, 100%);
+  aspect-ratio: 16/9;
+  cursor: crosshair;
+}
+.avond .wijs canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.presentator {
+  height: 100dvh;
+  padding: 6vh 6vw;
+  background: #101318;
+  color: white;
+  font-size: clamp(18px, 3vw, 54px);
+  overflow: auto;
+}
+.presentator strong {
+  display: block;
+  color: var(--amber);
+  font-size: 0.72em;
+}
+.presentator :is(h1, h2, p) {
+  margin: 0.15em 0 0.45em;
+  line-height: 1.12;
+}
+.presentator p {
+  color: #b6c1d0;
+  font-size: 0.85em;
+}
+.presentator aside {
+  margin-top: 6vh;
+  color: #8de6bd;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .avond {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .avond nav {
+    display: flex;
+    padding: 3px;
+    white-space: nowrap;
+  }
+}

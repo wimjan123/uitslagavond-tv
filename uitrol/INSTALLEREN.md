@@ -97,6 +97,8 @@ Dat zet het programma in `~/uitslagavond/programma`, maakt `~/uitslagavond/data`
    - `UITSLAGAVOND_BEELDFORMAAT`: standaard `1080p50`. Vraagt de mixer iets anders, zoals `720p50` of `1080p59.94`, zet het hier en in de scherminstellingen.
 4. Herstart met `systemctl --user restart 'uitslagavond-renderer@*'`, of log opnieuw in.
 
+De Ether en Reserve berekenen de Zaal standaard op 1920 × 1080 voor 50 beelden per seconde. Bij een groter schermformaat tekenen ze op die hogere resolutie. Bij een 720p-mixer verkleinen ze het eindbeeld. De kleine monitors in de Regie krijgen hun beeld van het Voorbeeld. Controleer fijne details en het tempo op de echte uitgangen.
+
 De Renderer draait randloos op volledig scherm, met vsync (`Fifo`), zonder muispijl. Staat het scherm niet in het Beeldformaat (een andere maat of 60 Hz in plaats van 50 Hz), dan staat dat als fout in het logboek: `het scherm ververst op 60 Hz, het Beeldformaat 1080p50 vraagt 50 Hz`. De Renderer tekent dan wel, maar de mixer krijgt het verkeerde beeld.
 
 **Start elke nieuwe versie ruim voor de uitzending een keer, met de Zaal erbij.** De eerste keer vertaalt de Renderer zijn shaders en bewaart ze in `~/.cache/uitslagavond-tv`; dat kan tientallen seconden duren. Ook een nieuw gekopieerde Zaal start de eerste keer langzamer, want de Renderer comprimeert de vormen en texturen dan opnieuw. Hij schrijft daarvoor in de map van de Zaal. Daarna start hij snel.

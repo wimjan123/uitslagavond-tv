@@ -374,6 +374,36 @@ mod proeven {
 
     #[test]
     #[ignore = "heeft de videokaart nodig"]
+    fn glas_en_contact_alleen_waar_de_camera_ze_toelaat() {
+        let mut beelden = Vec::new();
+        for uit in [true, false] {
+            let stand = serde_json::json!({"stand":{"positie":[0.0,1.8,4.0],"draai":0.0,"helling":-0.1,"beeldhoek":0.48},
+                "zonder_reflectie":uit,"zonder_contact":uit});
+            proef([(ROOD, 10000), (BLAUW, 10000)], stand, |p| {
+                p.toon(
+                    Arbeeld::Provincie {
+                        provincie: gedeeld::onderdeel::Onderdeel::PV26,
+                    },
+                    "studio-1",
+                )?;
+                for _ in 0..150 {
+                    p.beeld(Duration::from_millis(20))?
+                }
+                let beeld = opname(p)?;
+                if let Some(map) = std::env::var_os("UITSLAGAVOND_BEWIJS") {
+                    let naam = if uit { "glas-uit.png" } else { "glas-aan.png" };
+                    fs::create_dir_all(&map)?;
+                    beeld.save(Path::new(&map).join(naam))?;
+                }
+                beelden.push(beeld);
+                Ok(())
+            });
+        }
+        assert!(anders(&beelden[0], &beelden[1], [0, 0, 1920, 1080], 1) > 100);
+    }
+
+    #[test]
+    #[ignore = "heeft de videokaart nodig"]
     fn wat_voor_het_paneel_staat_dekt_het_af() {
         // links een vlak op 2 meter, voor het paneel; rechts een op 10 meter, erachter
         let stand = serde_json::json!({"stand": {"positie": [0.0, 1.45, 4.0], "draai": 0.0, "helling": 0.0, "beeldhoek": 0.4}});

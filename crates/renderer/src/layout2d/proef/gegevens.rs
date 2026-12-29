@@ -54,6 +54,8 @@ impl Proefstand {
         // VOORBEELDGEGEVENS: een verzonnen vorige uitslag, waarin de volgorde anders is
         let mut vorige = json["sets"][0].clone();
         vorige["id"] = "vorige".into();
+        vorige["info"] = serde_json::Value::Null;
+        vorige["bron"] = "Voorbeeldgegevens".into();
         vorige["label"] = "Vorige uitslag (voorbeeldgegevens)".into();
         let nu = json["sets"][0]["zetels"].as_object().unwrap().clone();
         let mut gedraaid: Vec<_> = nu.values().cloned().collect();

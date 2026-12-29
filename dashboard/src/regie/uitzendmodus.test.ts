@@ -3,11 +3,11 @@ import { deepEqual, equal } from "node:assert/strict";
 import { etherIsLeeg, zichtbareWerkruimtes } from "./uitzendmodus.ts";
 import { lijst } from "../vormgeving/sjablonen.ts";
 
-test("Provinciale Staten toont vijf werkruimtes, Tweede Kamer behoudt Stemmingen", () => {
+test("Provinciale Staten toont zes werkruimtes, Tweede Kamer behoudt Stemmingen", () => {
   deepEqual(zichtbareWerkruimtes("ProvincialeStaten").map((w) => w.naam),
-    ["Presets", "Zaal & Kaart", "Meerderheid", "Cijfers", "Vormgeving"]);
+    ["Presets", "Zaal & Kaart", "Meerderheid", "Cijfers", "Duiding", "Vormgeving"]);
   deepEqual(zichtbareWerkruimtes("TweedeKamer").map((w) => w.naam),
-    ["Presets", "Zaal & Camera", "Stemmingen", "Coalitie", "Cijfers", "Vormgeving"]);
+    ["Presets", "Zaal & Camera", "Stemmingen", "Coalitie", "Cijfers", "Duiding", "Vormgeving"]);
 });
 
 test("een los Stoelbeeld in de Ether blokkeert de moduskeuze", () => {

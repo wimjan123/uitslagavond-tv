@@ -108,7 +108,7 @@ pub struct Samensteller {
     rol: Rol,
     /// Wat er zonder Zaal, Kaart of studio achter de Graphic staat.
     pub leeg: Ink,
-    zaal: Volging,
+    pub(crate) zaal: Volging,
     laag: Laag,
     kaart: Kaart,
     overvloei: Overvloei,
@@ -151,6 +151,7 @@ impl Samensteller {
     pub fn volg(&mut self, stand: &Stand, klok: &Beeldklok) {
         let profiel = &stand.zaalprofiel;
         if let Some(wand) = &mut self.wand {
+            self.zaal.avond.volg(stand, self.rol, klok);
             return wand.volg(stand, profiel, klok);
         }
         if self.rol != Rol::Voorbeeld {
@@ -239,6 +240,7 @@ impl Samensteller {
             let mut frame = Frame { blending: Blending::Light, ..Default::default() };
             let doek = Some(middelen.kaartdoek);
             wand.zet_in(&mut frame, &middelen.kaart, &mut middelen.bestanden.kast, &m, maat, doek);
+            self.zaal.avond.teken(&mut frame, &mut middelen.bestanden.kast, maat[0], nu.klok.nu(), true);
             return Samengesteld::Ander(frame);
         }
         let leeg = |inkt| Samengesteld::Ander(Frame { base: Base::Clear(inkt), blending: Blending::Light, ..Default::default() });
@@ -267,6 +269,7 @@ impl Samensteller {
             studio.zet_in(frame, middelen.studiodoek, studiodekking);
         }
         graphic.over(frame);
+        self.zaal.avond.teken(frame, &mut middelen.bestanden.kast, maat[0], nu.klok.nu(), false);
         if let Some(inkt) = wissel.doek().filter(|_| self.rol != Rol::Voorbeeld) {
             let rect = Rect::new(Vec2::ZERO, Vec2::from_array(maat.map(|m| m as f32)));
             frame.words.push(Stroke::Card { rect, radii: [0.0; 4], fill: Fill::Ink(inkt), border: None });
@@ -335,6 +338,7 @@ pub enum Werk {
 #[derive(Default)]
 pub struct Getekend {
     zaal: Option<Zaalafdruk>,
+    stoelen: Vec<crate::zaal::Leer>,
     /// Zoveel beelden is de Zaal al hetzelfde.
     gelijk: u32,
     /// Het vorige beeld was zonder de Zaal: zij heeft geen beeld van net hiervoor.
@@ -344,14 +348,13 @@ pub struct Getekend {
     overig: Option<Overig>,
 }
 
-/// Alles wat bepaalt hoe de Zaal eruitziet.
+/// De Zaal zonder de bekleding. De engine volgt het overschilderen van Stoelen per pixel.
 #[derive(PartialEq)]
 struct Zaalafdruk {
     camera: [f32; 10],
-    lampen: Vec<[f32; 11]>,
-    schil: Vec<f32>,
+    lampen: Vec<(heaven_asset::LampKind, [f32; 13], bool, bool)>,
+    schil: Vec<(std::ops::Range<u64>, f32)>,
     afwerking: heaven_render::Finish,
-    stoelen: Vec<crate::zaal::Leer>,
     vloer: crate::zaal::Vloer,
     licht: [f32; 3],
 }
@@ -362,14 +365,13 @@ impl Zaalafdruk {
         let ([x, y, z], [i, j, k, w]) = (c.eye.to_array(), c.turn.to_array());
         let lamp = |l: &Lamp| {
             let ([x, y, z], [i, j, k], [r, g, b]) = (l.at.to_array(), l.ahead.to_array(), l.power.to_array());
-            [x, y, z, i, j, k, r, g, b, l.radius, l.reach]
+            (l.kind, [x, y, z, i, j, k, r, g, b, l.radius, l.reach, l.mirrored, l.housing], l.shadow, l.people_only)
         };
         Self {
             camera: [x, y, z, i, j, k, w, c.width, lens.map_or(0.0, |l| l.fstop), lens.map_or(0.0, |l| l.focus)],
             lampen: b.frame.lamps.iter().map(lamp).collect(),
-            schil: b.frame.fades.iter().map(|f| f.1).collect(),
+            schil: b.frame.fades.clone(),
             afwerking: b.frame.finish,
-            stoelen: b.stoelen.clone(),
             vloer: b.vloer.clone(),
             licht: [b.dim, b.neutraal, b.nabij],
         }
@@ -439,18 +441,27 @@ impl Getekend {
             self.zonder_zaal = true;
             return if zelfde { Werk::Niets } else { Werk::Alles };
         };
-        beeld.frame.cut |= std::mem::take(&mut self.knip);
-        let afdruk = Zaalafdruk::van(beeld);
-        let stil = self.zaal.as_ref() == Some(&afdruk) && !beeld.frame.cut;
-        self.gelijk = if stil { self.gelijk.saturating_add(1) } else { 0 };
-        self.zaal = Some(afdruk);
-        let terug = std::mem::take(&mut self.zonder_zaal);
-        beeld.frame.cut |= terug && !stil;
+        self.volg_zaal(beeld);
         match (self.gelijk > TOT_RUST, zelfde) {
             (true, true) => Werk::Niets,
             (true, false) => Werk::ZaalBlijft,
             (false, _) => Werk::Alles,
         }
+    }
+
+    /// Laat de engine dunne lijnen zoals microfoons over meer beelden middelen.
+    /// Bij beweging, ander licht of een andere vloer moet hij meteen weer kunnen volgen.
+    pub fn volg_zaal(&mut self, beeld: &mut Beeld) {
+        beeld.frame.cut |= std::mem::take(&mut self.knip);
+        let afdruk = Zaalafdruk::van(beeld);
+        let vast = self.zaal.as_ref() == Some(&afdruk) && !beeld.frame.cut;
+        let stil = vast && self.stoelen == beeld.stoelen;
+        let terug = std::mem::take(&mut self.zonder_zaal);
+        beeld.frame.cut |= terug && !stil;
+        beeld.frame.stationary = vast && !terug;
+        self.gelijk = if stil { self.gelijk.saturating_add(1) } else { 0 };
+        self.zaal = Some(afdruk);
+        self.stoelen.clone_from(&beeld.stoelen);
     }
 
     /// Het tekenen mislukte: het volgende beeld begint opnieuw.

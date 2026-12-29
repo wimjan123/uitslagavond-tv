@@ -46,6 +46,11 @@ pub struct Pakketstand {
     /// Op deze camera staat het grote scherm vooraan: daar komt de poster, en niet op de zijpanelen.
     #[serde(default)]
     pub groot_scherm: bool,
+    /// Schakel per camerastand de correcties uit bij een onbetrouwbare plaat of tafel.
+    #[serde(default)]
+    pub zonder_reflectie: bool,
+    #[serde(default)]
+    pub zonder_contact: bool,
 }
 
 /// Een ledscherm waar de Renderer iets op zet, naast de ledwand achter de tafel.

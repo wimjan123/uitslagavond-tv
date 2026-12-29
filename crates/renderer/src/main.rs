@@ -56,7 +56,7 @@ struct Opties {
     /// Teken zonder venster, in een beeld in het geheugen. De rol Voorbeeld doet dat altijd.
     #[arg(long)]
     zonder_venster: bool,
-    /// Sla het beeld op als PNG zodra de Stand binnen is, en stop dan (alleen zonder venster).
+    /// Sla een PNG op met vier monsters per pixel zodra de Stand binnen is, en stop dan (alleen zonder venster).
     #[arg(long)]
     beeld: Option<PathBuf>,
     /// Wacht met opslaan tot de Stand minstens dit volgnummer heeft.
@@ -74,8 +74,8 @@ struct Opties {
     /// Meet zoveel seconden de tijd per beeld (zonder venster) en stop dan met een rapport.
     #[arg(long, requires = "zonder_venster", conflicts_with = "beeld")]
     meet: Option<u64>,
-    /// Sla een reeks beelden op in deze map, zoals een camera-overgang (alleen zonder venster):
-    /// vanaf de Stand met `--volgnummer` elke `--reeks-elke-ms`, `--reeks-seconden` lang.
+    /// Sla PNG's op met vier monsters per pixel (alleen zonder venster). Volgt vanaf de Stand met
+    /// `--volgnummer` de server `--reeks-seconden` lang met `--reeks-elke-ms` als gewenst interval.
     #[arg(long, requires = "zonder_venster", conflicts_with_all = ["beeld", "meet"])]
     reeks: Option<PathBuf>,
     #[arg(long, default_value_t = 100, requires = "reeks")]
@@ -119,6 +119,17 @@ impl Opties {
     fn zonder_venster(&self) -> bool {
         self.zonder_venster || self.rol == RolKeuze::Voorbeeld
     }
+
+    fn maat(&self) -> [u32; 2] {
+        match self.rol() {
+            Rol::Voorbeeld => voorbeeld::KLEIN,
+            _ if self.zonder_venster() => MAAT,
+            // Ook voor een 720p-mixer blijft de Zaal ten minste Full HD. Het venster
+            // past het eindbeeld aan het gevraagde schermformaat aan.
+            Rol::Ether | Rol::Reserve if self.beeldformaat.hoogte < MAAT[1] => MAAT,
+            _ => [self.beeldformaat.breedte, self.beeldformaat.hoogte],
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -134,11 +145,7 @@ fn main() -> ExitCode {
 fn draai(o: Opties) -> Result<ExitCode> {
     let (rol, zonder_venster) = (o.rol(), o.zonder_venster());
     let is_voorbeeld = rol == Rol::Voorbeeld;
-    let maat = match (is_voorbeeld, zonder_venster) {
-        (true, _) => voorbeeld::KLEIN,
-        (false, true) => MAAT,
-        (false, false) => [o.beeldformaat.breedte, o.beeldformaat.hoogte],
-    };
+    let maat = o.maat();
     // het Voorbeeld staat op gewone beeldschermen van 60 Hz, de Ether is 50 beelden per seconde
     let tempo = o.tempo.unwrap_or(if is_voorbeeld { voorbeeld::PER_SECONDE } else { TEMPO });
     let i = Instelling {
@@ -150,6 +157,7 @@ fn draai(o: Opties) -> Result<ExitCode> {
         kopie: o.kopie.unwrap_or_else(standaard_kopie),
         info: o.info,
         maat,
+        opslaan: o.beeld.is_some() || o.reeks.is_some(),
     };
     if !zonder_venster {
         let keuze = Schermkeuze { formaat: o.beeldformaat, monitor: o.monitor, volledig_scherm: o.volledig_scherm };
@@ -197,6 +205,18 @@ mod tests {
         assert!(lees("--rol ether --zaal z --zonder-venster --meet 600 --uitslag uit/meting.json").is_ok());
         let o = lees("--rol videowand --volledig-scherm --monitor HDMI-A-2 --beeldformaat 720p59.94").unwrap();
         assert_eq!((o.monitor, o.beeldformaat.breedte), (Monitorkeuze::Naam("HDMI-A-2".into()), 1280));
+    }
+
+    #[test]
+    fn de_ether_en_reserve_rekenen_op_ten_minste_full_hd() {
+        for rol in ["ether", "reserve"] {
+            let o = lees(&format!("--rol {rol} --beeldformaat 720p50")).unwrap();
+            assert_eq!(o.maat(), [1920, 1080]);
+            assert_eq!(o.beeldformaat.hoogte, 720);
+            assert_eq!(lees(&format!("--rol {rol} --beeldformaat 2160p25")).unwrap().maat(), [3840, 2160]);
+        }
+        assert_eq!(lees("--rol voorbeeld").unwrap().maat(), [1280, 720]);
+        assert_eq!(lees("--rol videowand --beeldformaat 720p50").unwrap().maat(), [1280, 720]);
     }
 
     #[test]

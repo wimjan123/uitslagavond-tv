@@ -119,6 +119,11 @@ def standen(provincies, ek, kaart):
             "2027-03-18T04:00:00+01:00", zetels,
         )
         set_volledig["gemeenten"] = gemeentecijfers(gemeenten[code], archief, zetels, index)
+        totalen = Counter()
+        for stemmen in set_volledig["gemeenten"].values():
+            totalen.update(stemmen)
+        set_volledig["stemmen"] = dict(sorted(totalen.items()))
+        set_volledig["info"] = {"volledig": True}
         volledig.append(set_volledig)
     return {
         "21-00-exitpolls": {"sets": exitpolls, "kabinet": KABINET},

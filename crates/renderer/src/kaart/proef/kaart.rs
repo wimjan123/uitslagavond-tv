@@ -171,7 +171,7 @@ fn labels_met_naam_en_waarde_en_de_legenda_als_kolomkoppen() {
     let limburg = van(Onderdeel::PV31);
     assert_eq!((limburg.partij.as_str(), limburg.waarde.as_str()), ("", ""), "zonder cijfers alleen de naam");
     let (legenda, plek) = t.legenda.clone().expect("legenda");
-    assert_eq!(legenda.titel, "Grootste partij");
+    assert_eq!(legenda.titel, "Grootste partij · Geteld · Uitslag", "met de bron van de cijfers");
     assert!(plek.onder() as f32 <= groningen.midden[1] - groningen.maat[1] / 2.0 && plek.x > 0);
 
     // los uit te zetten

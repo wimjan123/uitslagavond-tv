@@ -13,18 +13,16 @@ use gedeeld::volger::{Volger, volg};
 use gedeeld::zaalprofiel::{Zaalprofiel, standaard};
 use gedeeld::{Rol, Stand};
 use heaven_gpu::Gpu;
-use heaven_render::{Quality, Settle, Timing};
+use heaven_render::Timing;
 use raw_window_handle::RawDisplayHandle;
 
 use crate::app::Uitgang;
 use crate::bestanden::Bron;
 use crate::klok::{Beeldduur, Beeldklok};
+use crate::kwaliteit::Kwaliteit;
 use crate::samenstelling::{Getekend, Middelen, Samengesteld, Samensteller, Tijdstip, Werk};
 use crate::volging::{Ontvangst, Verbinding};
 use crate::zaal::Zaal;
-
-/// Hoe de Zaal haar ruis kwijtraakt. Overal gelijk, zodat de Ether en de Reserve op elke kaart hetzelfde beeld geven.
-pub const METHODE: Settle = Settle::Own(Quality::Quality);
 
 /// Zo veel beelden achter elkaar mogen mislukken voordat de Renderer stopt en opnieuw start.
 const MISLUKT: u32 = 100;
@@ -42,7 +40,10 @@ pub struct Instelling {
     pub kopie: PathBuf,
     /// Toon rol, volgnummer en verbinding in beeld.
     pub info: bool,
+    /// De maat van het uiteindelijke beeld, ook bij een opname.
     pub maat: [u32; 2],
+    /// PNG of reeks met supersampling. Metingen volgen de kwaliteit van de gekozen rol.
+    pub opslaan: bool,
 }
 
 impl Instelling {
@@ -83,7 +84,15 @@ impl Kant {
     }
 
     fn laad(i: &Instelling, scherm: Option<RawDisplayHandle>, met_studio: bool) -> Result<Self> {
-        let mut uit = Uitgang::voor_scherm(scherm, i.maat, METHODE)?;
+        let kwaliteit = Kwaliteit::voor(i.rol, i.opslaan);
+        let maat = kwaliteit.tekenmaat(i.maat);
+        let werkwijze = match kwaliteit {
+            Kwaliteit::Voorbeeld => "Zaal op lagere resolutie",
+            Kwaliteit::Live => "native",
+            Kwaliteit::Opname => "vier monsters per pixel",
+        };
+        eprintln!("INFO {:?} tekent op {}x{} ({werkwijze})", i.rol, maat[0], maat[1]);
+        let mut uit = Uitgang::voor_scherm(scherm, maat, kwaliteit.methode())?;
         // de Videowand toont nooit de Zaal
         let zaal = match i.zaal.as_ref().filter(|_| i.rol != Rol::Videowand) {
             Some(map) => {
@@ -94,7 +103,7 @@ impl Kant {
             }
             None => None,
         };
-        let mut middelen = Middelen::laad(&mut uit, i.maat, i.kopie.clone(), Some(i.bron()))?;
+        let mut middelen = Middelen::laad(&mut uit, maat, i.kopie.clone(), Some(i.bron()))?;
         if met_studio && i.rol != Rol::Videowand {
             middelen.laad_studio(&mut uit, i.studio.as_deref())?;
         }
@@ -201,6 +210,8 @@ impl Tijden {
 
 /// Eén uitgang in de tijd.
 pub struct Uitzending {
+    signalen: Option<crate::signalen::Zender>,
+    paneel: bool,
     rol: Rol,
     info: bool,
     volger: Volger,
@@ -224,6 +235,9 @@ impl Uitzending {
         let mut samen = Samensteller::nieuw(i.rol);
         samen.volg(&kant.lege_stand(), &Beeldklok::default());
         Ok(Self {
+            signalen: (scherm.is_some() && matches!(i.rol, Rol::Ether | Rol::Reserve))
+                .then(crate::signalen::Zender::default),
+            paneel: false,
             rol: i.rol,
             info: i.info,
             volger,
@@ -267,7 +281,28 @@ impl Uitzending {
             self.samen.volg(stand, &self.klok);
         }
         let uitkomst = self.teken(nu);
-        let Some((werk, videokaart)) = self.mislukt.vang(uitkomst)? else { return Ok(None) };
+        let getekend = self.mislukt.vang(uitkomst)?;
+        if let Some(z) = &mut self.signalen
+            && let Some(s) = &self.ontvangst.huidig
+        {
+            let actief = getekend.is_some() && matches!(self.ontvangst.verbinding, Verbinding::Verbonden);
+            if let Some(storing) = z.stap(
+                self.rol,
+                &s.stand,
+                &self.samen.zaal,
+                self.klok.nu(),
+                self.paneel,
+                actief,
+            ) {
+                self.stuur(gedeeld::Opdracht::MeldGeluid {
+                    uitgang: self.rol,
+                    storing,
+                });
+            }
+        }
+        let Some((werk, videokaart)) = getekend else {
+            return Ok(None);
+        };
         if let Some(tijden) = &mut self.tijden {
             tijden.schrijf(nu, werk, &videokaart)?;
         }
@@ -288,11 +323,13 @@ impl Uitzending {
         if let Some(melding) = middelen.trackingmelding() {
             self.volger.trackingzender().stuur(melding);
         }
+        self.paneel = studio.as_ref().is_some_and(|s| s.paneel);
         let mut beeld = self.samen.beeld(&tijdstip, middelen, zaal.as_ref(), studio);
         if self.info {
             beeld.met_info(self.inforegel(), &self.kant.middelen);
         }
         if self.altijd_alles {
+            self.getekend.kies(&mut beeld);
             return Ok((Werk::Alles, beeld.teken(&mut self.kant.uit, Werk::Alles)?));
         }
         self.kant.teken(&mut self.getekend, beeld, true)

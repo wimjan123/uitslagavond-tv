@@ -74,6 +74,11 @@ impl Proef {
     fn buiten_de_wand(&self) -> serde_json::Value {
         let mut v = serde_json::to_value(&self.stand).unwrap();
         v.as_object_mut().unwrap().remove("videowand");
+        // De wand registreert zijn eigen vrijgegeven standen, los van de Ether.
+        v["avond"]["momenten"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|m| m["wand"] != true);
         v
     }
 }

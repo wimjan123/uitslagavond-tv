@@ -95,6 +95,7 @@ pub struct Studiomoment<'a> {
 /// De studio van één [`Uitzicht`], klaar voor de engine.
 #[derive(Clone, Debug)]
 pub struct Studiobeeld {
+    pub(crate) paneel: bool,
     pub scene: Scene,
     /// Wat er vooraf getekend moet worden, in deze volgorde.
     pub canvassen: Vec<Canvas>,
@@ -619,6 +620,10 @@ impl Ar {
             op = as_van(&k, Vec3::Y).extend(half);
             vooruit = as_van(&k, Vec3::NEG_Z).extend(p.diepte_stap_m);
         }
+        let zonder_reflectie = match (achter, &self.pakket) {
+            (Some(Achter::Stand(i)), Some(p)) => p.standen[i].zonder_reflectie,
+            _ => true,
+        };
         let sprong = o.scherven.map_or(Vec4::ZERO, |s| s.zee.extend(s.dicht));
         Kop {
             oog: o.kijk.plek.extend(o.scherven.map_or(0.0, |s| s.afstand)).to_array(),
@@ -629,7 +634,7 @@ impl Ar {
             kijk_op: (as_van(&o.kijk, Vec3::Y) * half).extend(0.0).to_array(),
             kijk: kijk.extend(f32::from(u8::from(matches!(achter, Some(Achter::Camera(_)))))).to_array(),
             sprong: sprong.to_array(),
-            soort: [1.0, 0.0, 0.0, 0.0],
+            soort: [1.0, 0.0, 0.0, f32::from(u8::from(zonder_reflectie))],
         }
     }
 
@@ -677,9 +682,24 @@ impl Ar {
         }
         draws.extend(o.dingen.iter().filter_map(|d| self.ding(d, &kop, beelden[2], doelen, false)));
         // zonder studiobeeld is alles bij de sprong doorzichtig: daar ligt de Kaart onder
-        let clear = if o.scherven.is_some() { [0.0; 4] } else { net::licht(LEEG).extend(1.0).to_array() };
-        let scene = Scene { camera: o.kijk.projectie(verhouding), clear, draws };
-        Studiobeeld { scene, canvassen, canvasscenes, maat, doorzichtig: o.scherven.is_some() }
+        let clear = if o.scherven.is_some() {
+            [0.0; 4]
+        } else {
+            net::licht(LEEG).extend(1.0).to_array()
+        };
+        let scene = Scene {
+            camera: o.kijk.projectie(verhouding),
+            clear,
+            draws,
+        };
+        Studiobeeld {
+            paneel: o.dingen.iter().any(|d| matches!(d.soort, Soort::Glas(_))),
+            scene,
+            canvassen,
+            canvasscenes,
+            maat,
+            doorzichtig: o.scherven.is_some(),
+        }
     }
 
     /// Eén ding als tekening. `None` als zijn beeld er niet is.

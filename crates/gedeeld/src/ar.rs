@@ -330,7 +330,8 @@ pub fn op_statief(statief: Camerastand, overscan: f32, wens: Camerastand) -> Cam
 }
 
 /// Een regel naast de Provincie op het paneel.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, Eq)]
+#[ts(export)]
 pub struct Paneelregel {
     pub partij: Partij,
     /// De Zetels, ook bij winst en verlies.
@@ -362,7 +363,8 @@ impl Paneelregel {
 }
 
 /// De balk van het Kabinet op het paneel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Paneelbalk {
     pub zetels: u16,
     pub drempel: u16,
@@ -370,7 +372,8 @@ pub struct Paneelbalk {
 }
 
 /// De tekst op het AR-paneel.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS, Eq)]
+#[ts(export)]
 pub struct Paneeltekst {
     pub kop: String,
     /// Klein onder de kop; leeg bij de meeste beelden.
@@ -424,6 +427,7 @@ impl Stand {
                 .find(|l| in_studio(l))
                 .map_or_else(|| studiosleutel(studio.standen[0].nummer), str::to_owned),
         };
+        self.avond.klaar = None;
         self.zet_voorbeeldlagen(Voorbeeldlagen {
             graphic: None,
             los: LosseLagen { ar: Some(ar), standpunt: Some(letter), ..Default::default() },
@@ -510,6 +514,13 @@ impl Stand {
                 uit.kop = "Grootste partij".into();
                 // in hoeveel Provincies elke Partij de grootste is
                 let winnaars = Kaartbeeld::default().kleuren(c, &self.stijl.kaart).winnaars;
+                let binnen = Onderdeel::PROVINCIES
+                    .into_iter()
+                    .filter(|o| c.hoogste_set(*o).is_some())
+                    .count();
+                if binnen > winnaars.len() {
+                    uit.onder = format!("{} provincies onbeslist", binnen - winnaars.len())
+                }
                 let mut regels: Vec<(Partij, u16)> = Vec::new();
                 for (partij, _) in winnaars.values() {
                     if let Some(r) = regels.iter_mut().find(|r| r.0.sleutel == *partij || r.0.kort == *partij) {
@@ -522,10 +533,15 @@ impl Stand {
             }
             Arbeeld::Provincie { provincie } => {
                 uit.kop = provincienaam(*provincie);
-                uit.regels = c.hoogste_set(*provincie).map(|s| op_grootte(self.zetels_per_partij(s), PARTIJEN_OP_PANEEL)).unwrap_or_default();
+                uit.onder = c.hoogste_set(*provincie).map(|s| s.bronregel()).unwrap_or_default();
+                uit.regels = c
+                    .hoogste_set(*provincie)
+                    .map(|s| op_grootte(self.zetels_per_partij(s), PARTIJEN_OP_PANEEL))
+                    .unwrap_or_default();
             }
             Arbeeld::ProvincieVerschil { provincie } => {
                 uit.kop = provincienaam(*provincie);
+                uit.onder = c.hoogste_set(*provincie).map(|s| s.bronregel()).unwrap_or_default();
                 let mut v = verschillen(*provincie);
                 v.retain(|r| r.verschil != 0);
                 // wie het meest won of verloor, van winst naar verlies
@@ -584,7 +600,7 @@ impl Stand {
 
     /// "Prognose" bij de Doorrekening, en anders de naam van de set.
     pub(crate) fn setregel(&self, set: &crate::cijfers::Cijferset) -> String {
-        if set.id == crate::doorrekening::DOORREKENING { "Prognose".into() } else { set.label.clone() }
+        set.bronregel()
     }
 
     fn zetels_per_partij(&self, set: &crate::cijfers::Cijferset) -> Vec<(Partij, u16)> {
