@@ -52,7 +52,7 @@ target/debug/uitslagavond-renderer --rol videowand --server 127.0.0.1:7400 --vol
 - De Renderer met rol Voorbeeld draait zonder venster en stuurt kleine beelden van het Voorbeeld en de Ether naar het dashboard (de multiviewer): 640 bij 360, tot 60 per seconde, en alleen als het beeld verandert. Draait de Ether op dezelfde pc zonder uitgang, zoals bij oefenen, geef die dan `--tempo 2`: dan is de videokaart er voor het Voorbeeld. Een bewegend beeld kost ongeveer 3 MB per seconde per beeld en per Werkplek.
 - De Renderer met rol Videowand tekent in Provinciale Staten het eigen beeld van de Videowand (Kaart of Meerderheid, los van de Ether) en stuurt elke tik als Opdracht naar de server. De Regie stuurt en vergrendelt de wand via de knop Videowand rechtsboven; het live voorbeeld in die lade komt van de Renderer Voorbeeld.
 - Zonder sleutel start de server niet, en zonder de juiste sleutel weigert hij elke verbinding (401).
-- De server bewaart de Stand in `data/stand.json`, elke Opdracht met tijd en afzender in `data/logboek.jsonl` en de portretfoto's in `data/fotos/`.
+- De server bewaart de Stand in `data/stand.json`, elke Opdracht met tijd en afzender in `data/logboek.jsonl` en de portretfoto's in `data/fotos/`. In `data/miniaturen/` staan de kleine beelden bij de keuzes op het dashboard ([ADR 0010](docs/adr/0010-miniaturen-uit-de-voorbeeld-renderer.md)); die map mag altijd weg.
 - Een knop of Stream Deck stuurt dezelfde Opdrachten over HTTP:
 
   ```sh

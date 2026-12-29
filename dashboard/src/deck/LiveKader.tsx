@@ -1,5 +1,5 @@
 // Het kader van Uitzending en AR: links Volgende boven Live, rechts het keuzevak over de hele hoogte en
-// onderin de knoppen. Een klik op een beeld zet het groot over het keuzevak; staan de beelden in een eigen
+// onderin wat Take verandert, met de knoppen. Een klik op een beeld zet het groot over het keuzevak; staan de beelden in een eigen
 // venster, dan krijgt het keuzevak de hele breedte.
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -12,10 +12,12 @@ import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
 import { LiveBeeld } from "../regie/LiveBeeld";
 import { openBeelden, sluitBeelden, useBeeldenLos } from "../regie/losvenster";
 import { useBeelden, useRegie } from "../regie/regie";
+import { leesLagen } from "../regie/lagen";
 import { useSvgkaart } from "../regie/svgkaart";
 import { allesUit, kan, voerUit } from "../regie/take";
 import { etherIsLeeg } from "../regie/uitzendmodus";
 import type { Stand } from "../typen/Stand";
+import { Takeregel } from "./Takeregel";
 
 const geenFocus = (e: React.MouseEvent) => e.preventDefault();
 type Kant = "volgende" | "live";
@@ -83,7 +85,7 @@ function Beeldvak({ kant, tekst, stand, groot, klik, sluit }: { kant: Kant; teks
       <header>
         <strong>{naam}</strong>
         <span className="uz-beeld-titel" title={tekst?.titel}>{tekst?.titel ?? LEEG[kant]}</span>
-        {tekst?.onder && <span className="uz-beeld-onder" title={tekst.onder}>{tekst.onder}</span>}
+        {tekst && <span className="uz-beeld-onder" title={tekst.onder}>{leesLagen(stand)[kant].camera.plek}</span>}
       </header>
       <button type="button" className="uz-beeld-vlak" aria-label={`${actie} ${naam}`} title={`${actie} ${naam}`} onMouseDown={geenFocus} onClick={klik}>
         {beelden[monitor] ? (
@@ -111,13 +113,17 @@ function Knoppenbalk({ stand, los }: { stand: Stand; los: boolean }) {
   return (
     <div className="uz-balk" role="toolbar" aria-label="Uitzendbesturing">
       <div className="uz-hulp">
-        {regie.melding ? (
-          <p className="uz-melding" role="alert">{regie.melding.tekst}</p>
-        ) : kan("Bijwerken", stand) ? (
-          <button type="button" className="knop amber" disabled={!verbonden} onMouseDown={geenFocus} onClick={() => voerUit(regie, "Bijwerken")}>
-            <RefreshCw size={18} /> Zet nieuwe cijfers live <kbd className="key">B</kbd>
+        <Takeregel stand={stand} />
+        {kan("Bijwerken", stand) && (
+          <button type="button" className="knop amber" disabled={!verbonden} onMouseDown={geenFocus} onClick={() => voerUit(regie, "Bijwerken")} title="Zet de nieuwe cijfers live">
+            <RefreshCw size={16} /> Zet live <kbd className="key">B</kbd>
           </button>
-        ) : null}
+        )}
+        {ongedaan && (
+          <button type="button" className="knop amber" disabled={!verbonden} onMouseDown={geenFocus} onClick={() => herstel(regie)} title={ongedaan.wat}>
+            <RotateCcw size={16} /> {ongedaan.knop}
+          </button>
+        )}
       </div>
       <div className="uz-knoppen">
         <button type="button" className="knop take" disabled={!verbonden || !kan("Toon", stand)} onMouseDown={geenFocus} onClick={() => voerUit(regie, "Toon")}>
@@ -139,18 +145,12 @@ function Knoppenbalk({ stand, los }: { stand: Stand; los: boolean }) {
         <button type="button" className="knop groot" disabled={!verbonden || !kan("UitBeeld", stand)} onMouseDown={geenFocus} onClick={() => voerUit(regie, "UitBeeld")} title="Haalt de tekst, de cijfers en het AR-paneel van tv. De camera en de kleuren blijven.">
           <Square size={18} /> Uit beeld <kbd className="key">X</kbd>
         </button>
-        <button type="button" className="knop groot" disabled={!verbonden || etherIsLeeg(stand)} onMouseDown={geenFocus} onClick={() => void allesUit(regie)} title="Haalt ook de kleuren van de stoelen en de kaart weg.">
+        <button type="button" className="knop groot omlijnd" disabled={!verbonden || etherIsLeeg(stand)} onMouseDown={geenFocus} onClick={() => void allesUit(regie)} title="Haalt ook de kleuren van de stoelen en de kaart weg.">
           <Trash2 size={18} /> Alles uit
         </button>
-      </div>
-      <div className="uz-hulp rechts">
-        {ongedaan ? (
-          <button type="button" className="knop amber" disabled={!verbonden} onMouseDown={geenFocus} onClick={() => herstel(regie)} title={ongedaan.wat}>
-            <RotateCcw size={18} /> {ongedaan.knop}
-          </button>
-        ) : !los && (
-          <button type="button" className="knop klein" onMouseDown={geenFocus} onClick={openBeelden} title="Volgende en Live in een eigen venster, voor een tweede scherm">
-            <ExternalLink size={16} /> Beelden los
+        {!los && (
+          <button type="button" className="knop groot kaal" aria-label="Beelden los" onMouseDown={geenFocus} onClick={openBeelden} title="Beelden los: Volgende en Live in een eigen venster, voor een tweede scherm">
+            <ExternalLink size={20} />
           </button>
         )}
       </div>

@@ -31,7 +31,7 @@ A broadcast graphics system built around the real Zaal of the Tweede Kamer, with
 - Fastest actions, in the owner's words: putting a Preset ready and showing it, entering or updating figures, and camera and Standpunten.
 - Flow: drie zelfstandige, koppelbare lagen op zowel Preview als Live — **Camera** (Standpunt of Camerarit), **Stoelbeeld** (alleen de 150 Stoelen met eigen Kleurovergang en Kleurkracht) en **Graphic** (2D-overlay). De Regie zet één of meer lagen klaar in Preview, kiest de overgang (**Beweeg**, **Fade** of **Knip**), en drukt "Take". Ongewijzigde lagen lopen op Live door (zodat een Graphic of Stoelbeeld over een lopende Camerarit heen kan starten). Geen rundown.
 - Vier schermen onder één balk, elk met een eigen adres (keuze William, 2026-12-22, omdat het dashboard te vol en benauwd was; AR apart sinds 2026-12-25):
-  - **Uitzending** (`/uitzending`): voor de regie tijdens de uitzending. links Volgende boven Live, rechts over de hele hoogte het keuzevak (Favorieten, Uitslagen, Camera), onderin Take, Uit beeld en Alles uit. Verder niets.
+  - **Uitzending** (`/uitzending`): voor de regie tijdens de uitzending. links Volgende boven Live, rechts over de hele hoogte het keuzevak (Favorieten, Uitslagen, Camera), onderin wat Take verandert met Take, Uit beeld en Alles uit. Verder niets.
   - **AR** (`/ar`): hetzelfde kader voor de beelden op de tafel in de studio, met de studiocamera's. Alleen in Provinciale Staten met een geladen studio.
   - **Redactie** (`/redactie`): cijfers invullen en controleren, zonder iets dat live kan gaan.
   - **Voorbereiden** (`/voorbereiden`): al het gereedschap, met de werkruimtes Presets, Zaal & Camera (of Zaal & Kaart), Stemmingen, Coalitie (of Meerderheid), Cijfers en Vormgeving.
@@ -45,6 +45,9 @@ A broadcast graphics system built around the real Zaal of the Tweede Kamer, with
 - Five kinds of figure sets: peiling, exitpoll, prognose, tussenstand, uitslag. Sets and Stemmingen can be locked.
 - Stemmingen are entered by hand per Fractie, following the Voorzitter: tap the named Fracties, then "Overige tegen"; single Kamerleden voting otherwise via Afwijkende stem. The system calculates the outcome. "Vastleggen en klaarzetten" puts the Graphic ready and jumps to the next open motie. After the broadcast the system fetches the official result and shows differences; the Regie decides (issue #27).
 - Camera: fixed Standpunten and Cameraritten can be staged in Preview (default, starting on Take via Beweeg, Fade or Knip) or fired Direct live via a clear mode toggle; plus Vrije camera on a gamepad and Oefenen/recording. The server computes the camera for every Renderer (issue #23).
+- Every choice shows its real picture (Miniatuur), drawn by the Preview renderer with the figures of this moment; an outdated picture is made unreadable until the new one is there (owner choice, 2026-12-29).
+- The line next to Take says beforehand which parties, seats, Graphic and camera change (owner choice, 2026-12-29).
+- Favourites 1 to 9 have fixed places that match the digit keys. A favourite never moves by itself.
 - Presets: visual 16:9 cards (with 1-click list view), drag-and-drop ordering (top 9 get keys 1–9), direct creation/editing/duplicating/renaming/deleting without leaving Regie, saving any combination of Camera, Stoelbeeld and Graphic.
 - Vormgeving: intuitive drag-and-snap Sjabloon editor over the real 3D Zaal image (with title-safe guides, anchor presets, undo/redo, live animation preview, and a compact 4-section collapsible inspector); no timeline editor.
 - Tablet for the Presentator: chosen variant T2 (two large tabs, Presets and Coalitiebouwer; a tap puts a Preset ready, the Regie shows it), styled in the same visual system as the Regie dashboard.

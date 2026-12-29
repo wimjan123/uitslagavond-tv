@@ -5,6 +5,8 @@
 //! Hij tekent een beeld alleen als er iets aan verandert, en wacht niet tot het van de videokaart terug is. Staat alles
 //! stil, dan doet de videokaart niets.
 //!
+//! Staat het Voorbeeld stil, dan tekent hij tussendoor de Miniaturen voor de keuzes op het dashboard ([`crate::miniatuur`]).
+//!
 //! De Ether en het Voorbeeld kunnen tegelijk door de Zaal bewegen, en de Zaal heeft voor een rustig beeld haar vorige
 //! beelden nodig. Daarom heeft het Voorbeeld een eigen kant op de videokaart voor zijn Zaal.
 
@@ -20,6 +22,7 @@ use gedeeld::{Monitor, Rol};
 use heaven_render::Readbacks;
 
 use crate::klok::{Beeldduur, Beeldklok};
+use crate::miniatuur::{Maker, Stap};
 use crate::opname::in_tempo;
 use crate::samenstelling::{Getekend, Samensteller, Tijdstip, Werk};
 use crate::uitzending::{Instelling, Kant, Mislukt, uitzendtijd};
@@ -59,6 +62,14 @@ pub fn draai(i: &Instelling, tempo: f64) -> Result<()> {
 const HOOFD: usize = 0;
 const ZAAL: usize = 1;
 
+/// Een beeld op de weg terug dat geen monitor is maar een Miniatuur.
+const MINIATUUR: usize = BEELDEN.len();
+/// Zoveel beelden van een Miniatuur tekent hij hooguit per stap van de klok: genoeg om na nieuwe cijfers snel bij te zijn,
+/// en de monitors houden hun tempo.
+const MINIATUUR_STAPPEN: usize = 2;
+/// Zo lang moet het Voorbeeld stilstaan voordat zijn Zaal even voor een Miniatuur is.
+const ZAAL_VRIJ: Duration = Duration::from_millis(150);
+
 struct Voorbeeld {
     volger: Volger,
     ontvangst: Ontvangst,
@@ -71,8 +82,13 @@ struct Voorbeeld {
     rust: Rust,
     wand: Wandtempo,
     mislukt: Mislukt,
+    maker: Maker,
+    /// Wanneer het Voorbeeld het laatst zijn eigen Zaal tekende.
+    zaal_druk: Instant,
 }
 
+/// De plek van het Voorbeeld in [`BEELDEN`].
+const VOORBEELD: usize = 0;
 const BEELDEN: [(Rol, Monitor); 3] =
     [(Rol::Voorbeeld, Monitor::Voorbeeld), (Rol::Ether, Monitor::Ether), (Rol::Videowand, Monitor::Videowand)];
 
@@ -110,7 +126,10 @@ impl Voorbeeld {
             let pers = Pers::nieuw(monitor, volger.beeldzender());
             Kleinbeeld { rol, samen, getekend: Getekend::default(), nummer: 0, door: 0, pers }
         });
+        let maker = Maker::nieuw(volger.miniatuurzender());
         Ok(Self {
+            maker,
+            zaal_druk: Instant::now(),
             volger,
             ontvangst: Ontvangst::default(),
             klok,
@@ -129,7 +148,11 @@ impl Voorbeeld {
         self.haal_op();
         let eerste = self.ontvangst.huidig.is_none();
         let nieuw = self.ontvangst.ontvang(&self.volger.gebeurtenissen, self.kanten[HOOFD].kant.profiel())?;
+        if let Some(vragen) = self.ontvangst.miniatuurvragen.take() {
+            self.maker.volg_vragen(vragen);
+        }
         if let Some(s) = self.ontvangst.huidig.as_ref().filter(|_| nieuw) {
+            self.maker.nieuwe_stand();
             for k in &mut self.kanten {
                 k.kant.middelen.bestanden.volg(&s.stand);
             }
@@ -148,7 +171,7 @@ impl Voorbeeld {
         }
         let punten = BEELDEN.map(|(rol, _)| self.ontvangst.punt(rol, nu));
         if !self.rust.kijk(nu, anders, punten) {
-            return Ok(());
+            return self.miniaturen(nu);
         }
         let mee = [true, true, self.wand.beurt(nu)];
         for kant in 0..self.kanten.len() {
@@ -156,6 +179,43 @@ impl Voorbeeld {
             let uitkomst = self.teken(kant, &hier, &punten, nu);
             if self.mislukt.vang(uitkomst)?.unwrap_or(true) {
                 self.rust.druk(nu);
+            }
+        }
+        self.miniaturen(nu)
+    }
+
+    /// Een paar beelden van een Miniatuur, als de kant die daarbij hoort vrij is.
+    fn miniaturen(&mut self, nu: Instant) -> Result<()> {
+        for _ in 0..MINIATUUR_STAPPEN {
+            let Some(wereld) = self.maker.wereld(self.ontvangst.huidig.as_ref()) else { break };
+            let in_zaal = wereld == Wereld::Zaal && self.kanten.len() > ZAAL;
+            if in_zaal && nu.saturating_duration_since(self.zaal_druk) < ZAAL_VRIJ {
+                self.maker.onderbroken();
+                break;
+            }
+            let anderen = self.ontvangst.punt(Rol::Ether, nu);
+            let Leeskant { kant, onderweg } = &mut self.kanten[if in_zaal { ZAAL } else { HOOFD }];
+            if !Maker::past_erbij(&kant.uit.kaart().1.readbacks) {
+                break;
+            }
+            let stap = match self.maker.stap(kant, &self.klok, anderen) {
+                Ok(stap) => stap,
+                Err(fout) => {
+                    eprintln!("ERROR een Miniatuur is niet getekend: {fout:#}");
+                    self.maker.mislukt();
+                    if in_zaal {
+                        self.beelden[VOORBEELD].getekend.geleend();
+                    }
+                    break;
+                }
+            };
+            if stap != Stap::Niets && in_zaal {
+                self.beelden[VOORBEELD].getekend.geleend();
+            }
+            match stap {
+                Stap::Niets => break,
+                Stap::Getekend => {}
+                Stap::Terug(nummer) => onderweg.push_back((MINIATUUR, nummer)),
             }
         }
         Ok(())
@@ -195,6 +255,9 @@ impl Voorbeeld {
                 b.nummer += 1;
                 onderweg.push_back((n, b.nummer));
                 werk_te_doen = true;
+                if n == VOORBEELD {
+                    self.zaal_druk = nu;
+                }
             }
         }
         Ok(werk_te_doen)
@@ -206,6 +269,10 @@ impl Voorbeeld {
             let (gpu, renderer) = kant.uit.kaart();
             while let Some(terug) = renderer.readbacks.poll(gpu) {
                 let Some((n, nummer)) = onderweg.pop_front() else { continue };
+                if n == MINIATUUR {
+                    self.maker.neem(nummer, terug.pixels.to_vec());
+                    continue;
+                }
                 let b = &mut self.beelden[n];
                 // van de andere kant kan al een nieuwer beeld binnen zijn
                 if nummer > b.door {

@@ -22,6 +22,7 @@ use tungstenite::{Message, WebSocket};
 
 use crate::ar::Trackingmelding;
 use crate::camera::Camerabeeld;
+use crate::miniatuur::{self, Miniatuurvraag};
 use crate::{Afzender, BerichtAanServer, BerichtVanServer, GenummerdeStand, Monitor, Opdracht, Rol, VERSIE};
 
 /// Hoe lang de volger hooguit op de server wacht voordat hij kijkt of er beelden weg moeten.
@@ -50,6 +51,8 @@ pub enum Gebeurtenis {
     /// De server voert een Opdracht van deze Renderer niet uit, zoals een tik op een vergrendelde
     /// Videowand. De verbinding blijft staan.
     Weigering(String),
+    /// De Miniaturen die de server nog mist ([`crate::miniatuur`]). Vervangt de vorige lijst.
+    Miniatuurvragen(Vec<Miniatuurvraag>),
 }
 
 /// Waarom een verbinding eindigde.
@@ -85,6 +88,17 @@ pub struct Volger {
     beelden: Sender<(Monitor, Vec<u8>)>,
     tracking: Sender<Option<Trackingmelding>>,
     opdrachten: Sender<(Instant, Opdracht)>,
+    miniaturen: Sender<Vec<u8>>,
+}
+
+/// Stuurt Miniaturen naar de server. Zonder verbinding wachten ze: onder hun sleutel blijven ze kloppen.
+#[derive(Clone)]
+pub struct Miniatuurzender(Sender<Vec<u8>>);
+
+impl Miniatuurzender {
+    pub fn stuur(&self, sleutel: &str, jpeg: &[u8]) {
+        let _ = self.0.send([&[miniatuur::BYTE], sleutel.as_bytes(), jpeg].concat());
+    }
 }
 
 /// Meldt de server hoe goed de Renderer de camera volgt.
@@ -132,6 +146,10 @@ impl Volger {
     pub fn opdrachtzender(&self) -> Opdrachtzender {
         Opdrachtzender(self.opdrachten.clone())
     }
+
+    pub fn miniatuurzender(&self) -> Miniatuurzender {
+        Miniatuurzender(self.miniaturen.clone())
+    }
 }
 
 impl Drop for Volger {
@@ -152,6 +170,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
     let (beelden, te_sturen) = channel();
     let (opdrachten, opdrachten_uit) = channel();
     let (tracking, tracking_uit) = channel();
+    let (miniaturen, miniaturen_uit) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let url = format!("ws://{server}/ws");
     let sleutel = sleutel.to_owned();
@@ -159,7 +178,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
     thread::Builder::new()
         .name("stand-volger".into())
         .spawn(move || {
-            let mut uit = Uitgaand { te_sturen, laatste: BTreeMap::new(), opdrachten: opdrachten_uit, tracking: tracking_uit, laatste_tracking: None };
+            let mut uit = Uitgaand { te_sturen, laatste: BTreeMap::new(), opdrachten: opdrachten_uit, tracking: tracking_uit, laatste_tracking: None, miniaturen: miniaturen_uit };
             while !stop_thread.load(Ordering::Relaxed) {
                 match verbind_en_volg(&url, &sleutel, &afzender, &zender, &mut uit, &stop_thread) {
                     Einde::Klaar => return,
@@ -180,6 +199,7 @@ pub fn volg_als(server: &str, sleutel: &str, rol: Rol, versie: &str, machine: &s
         beelden,
         opdrachten,
         tracking,
+        miniaturen,
     }
 }
 
@@ -192,6 +212,7 @@ struct Uitgaand {
     tracking: Receiver<Option<Trackingmelding>>,
     /// Gaat na een nieuwe verbinding opnieuw mee.
     laatste_tracking: Option<Trackingmelding>,
+    miniaturen: Receiver<Vec<u8>>,
 }
 
 impl Uitgaand {
@@ -272,6 +293,9 @@ fn verbinding(
                 uit.laatste_tracking = melding;
                 stuur(&mut ws, &BerichtAanServer::Tracking { melding })?;
             }
+            for miniatuur in uit.miniaturen.try_iter() {
+                ws.send(Message::binary(miniatuur)).map_err(|e| e.to_string())?;
+            }
             for opdracht in uit.opdrachten() {
                 stuur(&mut ws, &BerichtAanServer::Opdracht { opdracht })?;
             }
@@ -312,9 +336,11 @@ fn verbinding(
             Ok(BerichtVanServer::Camera(beeld)) => Gebeurtenis::Camera { beeld, ontvangen: Instant::now() },
             Ok(BerichtVanServer::Geweigerd { reden }) => Gebeurtenis::Weigering(reden),
             Ok(BerichtVanServer::Uitgevoerd { volgnummer }) => Gebeurtenis::Uitgevoerd(volgnummer),
+            Ok(BerichtVanServer::Miniatuurvragen { vragen }) => Gebeurtenis::Miniatuurvragen(vragen),
             Ok(
                 BerichtVanServer::Renderers { .. }
-                | BerichtVanServer::Bewerkingen { .. },
+                | BerichtVanServer::Bewerkingen { .. }
+                | BerichtVanServer::Miniaturen { .. },
             ) => continue,
             Err(e) => return Err(Einde::Verbroken(format!("onbekend bericht van de server: {e}"))),
         };

@@ -36,6 +36,7 @@ import {
 } from "../regie/camerarit";
 import type { Camerakeus } from "../regie/camerarit";
 import { biedHerstel } from "../regie/herstel";
+import { Miniatuur } from "./Miniatuur";
 import { TK_MEERDERHEID } from "../coalitie/meerderheid";
 import { useRegie } from "../regie/regie";
 import { useSvgkaart } from "../regie/svgkaart";
@@ -1164,18 +1165,12 @@ const PresetKaart = memo(function PresetKaart({
       title="Klik om klaar te zetten en rechts te bewerken · Sleep om 1–9 te herordenen"
     >
       <div className="preset-thumb">
-        <PresetBeeld preset={p} stand={stand} kaart={kaart} />
-        <div className="preset-thumb-badges">
-          <span className="preset-num">{p.nummer <= 9 ? p.nummer : `#${p.nummer}`}</span>
-          <div style={{ display: "flex", gap: 4 }}>
-            {live && <span className="preset-tally-pill live">LIVE</span>}
-            {klaar && <span className="preset-tally-pill preview">VOLGENDE</span>}
-          </div>
-        </div>
+        <Miniatuur opdracht={{ soort: "ZetPresetKlaar", nummer: p.nummer }} schets={() => <PresetBeeld preset={p} stand={stand} kaart={kaart} />} />
       </div>
 
       <div className="preset-card-body">
         <div className="preset-card-row">
+          <kbd className="key">{p.nummer}</kbd>
           {hernoemt ? (
             <input
               className="input sm"
@@ -1220,6 +1215,7 @@ const PresetKaart = memo(function PresetKaart({
             </>
           )}
           {p.op_tablet && <Tablet size={11} style={{ marginLeft: "auto", color: "var(--amber)", flexShrink: 0 }} />}
+          {(live || klaar) && <span className={`tegel-vlag ${live ? "live" : "volgende"}`} style={{ marginLeft: "auto" }}>{live ? "Live" : "Volgende"}</span>}
         </div>
       </div>
     </div>
@@ -1276,7 +1272,7 @@ const PresetRij = memo(function PresetRij({
     >
       <kbd className="key">{p.nummer}</kbd>
       <div className="preset-row-thumb">
-        <PresetBeeld preset={p} stand={stand} kaart={kaart} />
+        <Miniatuur opdracht={{ soort: "ZetPresetKlaar", nummer: p.nummer }} schets={() => <PresetBeeld preset={p} stand={stand} kaart={kaart} />} />
       </div>
       <div style={{ minWidth: 0 }}>
         <div className="preset-title" title={titel}>{titel}</div>
@@ -1285,9 +1281,9 @@ const PresetRij = memo(function PresetRij({
           {p.standpunt ? ` · ${p.standpunt === BLIJF ? "Camera loopt door" : cameraLabel}` : ""}
         </div>
       </div>
-      <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-        {live && <span className="preset-tally-pill live">LIVE</span>}
-        {klaar && <span className="preset-tally-pill preview">VOLGENDE</span>}
+      <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+        {live && <span className="tegel-vlag live">Live</span>}
+        {klaar && <span className="tegel-vlag volgende">Volgende</span>}
       </div>
       <button
         type="button"

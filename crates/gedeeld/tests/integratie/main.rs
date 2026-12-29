@@ -19,6 +19,7 @@ mod kabinetsteller;
 mod kamer;
 mod lagen;
 mod meerderheid;
+mod miniatuur;
 mod persoonskaart;
 mod presets;
 mod provincie_sjablonen;

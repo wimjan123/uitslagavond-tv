@@ -200,6 +200,14 @@ _Avoid_: preview, PVW (buiten de UI)
 Het persoonlijke proefbeeld van de Preview-renderer dat één Werkplek ziet tijdens het invullen van een Graphic of het bewerken van een Sjabloon, zonder het gedeelde Voorbeeld te overschrijven.
 _Avoid_: draft, lokale preview, schets
 
+**Miniatuur**:
+Het kleine, echte beeld bij een keuze op het dashboard: wat er klaarstaat als je haar kiest, op een lege Zaal of Kaart. Getekend door de Renderer en altijd met de cijfers van nu. Zonder Renderer staat er een schets.
+_Avoid_: thumbnail, icoon, voorbeeld
+
+**Filmstrook**:
+De Miniatuur van een camerabeweging: beelden langs de hele beweging, die het dashboard in vier seconden afspeelt.
+_Avoid_: animatie, preview
+
 **Inspectorconcept**:
 Wat er bij één Werkplek in de Inspector van Voorbereiden openstaat: een Preset of een nieuwe Graphic met de wijzigingen die nog niet zijn bewaard of klaargezet. Het is de invoer, geen beeld: dat is het Conceptbeeld.
 _Avoid_: concept (los gebruikt), draft

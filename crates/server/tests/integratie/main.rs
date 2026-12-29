@@ -5,6 +5,7 @@ mod controle;
 mod invoer;
 mod kamerleden;
 mod knoppen;
+mod miniaturen;
 mod server;
 mod standpunten;
 mod stemmingslijst;

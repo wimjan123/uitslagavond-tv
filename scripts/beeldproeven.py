@@ -73,7 +73,7 @@ def groepen(pad):
         return {"sjablonen"}
     if naam in {"animatie", "bestanden", "letters", "vrijstaand", "persoonskaart"} or "/fonts/" in pad:
         return {"tekst", "sjablonen"}
-    if naam in {"volger", "volging", "main", "scherm", "voorbeeld"}:
+    if naam in {"volger", "volging", "main", "scherm", "voorbeeld", "miniatuur"}:
         return {"keten"}
     # Ook nieuwe of gedeelde rendereronderdelen krijgen een visuele controle.
     return {"stijl", "tekst", "sjablonen", "kaart"}

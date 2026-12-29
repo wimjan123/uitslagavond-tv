@@ -31,6 +31,7 @@ export function SchermBalk({ scherm, opScherm, opSysteem, opVideowand }: {
   const wand = videowandStatus(stand, regie.rendererstatus);
   return (
     <header className="schermbalk">
+      <Halfrond />
       <nav className="schermbalk-tabs" aria-label="Schermen">
         {zichtbareSchermen(stand).map((s) => (
           <button
@@ -74,6 +75,22 @@ export function SchermBalk({ scherm, opScherm, opSysteem, opVideowand }: {
         <Klok />
       </div>
     </header>
+  );
+}
+
+/** Het beeldmerk: een halfrond dat voor de helft gekleurd is, zoals de Zaal op weg naar de meerderheid. */
+function Halfrond() {
+  const stoelen = [7, 11.5, 16].flatMap((r, rij) => {
+    const n = 5 + rij * 2;
+    return Array.from({ length: n }, (_, i) => {
+      const hoek = Math.PI * (1 - i / (n - 1));
+      return { x: 19 + r * Math.cos(hoek), y: 19 - r * Math.sin(hoek), op: i < n / 2 };
+    });
+  });
+  return (
+    <svg className="halfrond" viewBox="0 0 38 22" width="38" height="22" aria-hidden="true">
+      {stoelen.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r="1.55" className={s.op ? "op" : undefined} />)}
+    </svg>
   );
 }
 
