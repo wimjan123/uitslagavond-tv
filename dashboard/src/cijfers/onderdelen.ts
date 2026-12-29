@@ -43,6 +43,13 @@ export function setsIn(cijfers: Pick<Cijfers, "sets">, onderdeel: Onderdeel): Ci
   return cijfers.sets.filter((s) => onderdeelVan(s) === onderdeel);
 }
 
+/** Vergelijk één partij met een eerdere verkiezing of verwachting van hetzelfde onderdeel. */
+export function vergelijkingenVoorPartij(sets: Cijferset[], set: string): Cijferset[] {
+  return sets.filter((s) => s.id !== set && (s.historisch
+    ? s.jaar != null
+    : ["peiling", "exitpoll", "prognose", "doorrekening"].includes(s.soort)));
+}
+
 function heeftZetels(set: Cijferset): boolean {
   const z = set.zetels;
   for (const k in z) {

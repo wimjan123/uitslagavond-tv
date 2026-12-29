@@ -3881,13 +3881,14 @@ input[type="checkbox"] {
 
 .kz-tabs {
   display: flex;
-  gap: 4px;
-  margin-left: -12px;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-left: -6px;
 }
 
 .kz-tabs button {
-  height: 40px;
-  padding: 0 12px;
+  height: 38px;
+  padding: 0 9px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -3903,7 +3904,8 @@ input[type="checkbox"] {
 }
 
 .kz-tabs button[aria-pressed="true"] {
-  color: var(--text);
+  color: var(--amber);
+  background: var(--amber-dim);
   font-weight: 680;
 }
 
@@ -3915,7 +3917,9 @@ input[type="checkbox"] {
 }
 
 .kz-zoek {
-  flex: 0 1 240px;
+  flex: 1 1 138px;
+  min-width: 0;
+  max-width: 238px;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -3968,7 +3972,7 @@ input[type="checkbox"] {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* veertien onderwerpen passen altijd onder elkaar, zonder schuiven */
+/* De twaalf provincies met hun voortgang. */
 .kz-onderwerpen {
   display: flex;
   flex-direction: column;
@@ -4052,6 +4056,12 @@ input[type="checkbox"] {
 .kz-cameras {
   grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
   gap: 8px;
+}
+
+@media (max-height: 760px) {
+  .camera:has(.uz-ar-zoom) .kz-cameras {
+    grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  }
 }
 
 /* Negen even grote plekken die altijd helemaal passen: zo breed als het vak, of zo hoog als het toelaat */
@@ -4222,14 +4232,114 @@ input[type="checkbox"] {
   color: #fff;
 }
 
-/* bij Uitslagen staat er een regel uitleg onder de naam */
-.kz-rooster .tegel-naam {
+/* Twee rijen van 16:9. Houd ook plek voor de keuzes, de tussenruimte en de kabinetsregel. */
+.kz-onderwerp {
+  container-type: size;
+  --ruimte: 228px;
+}
+
+.kz-onderwerp:has(.rondje) {
+  --ruimte: 286px;
+}
+
+.kz-beelden {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+  max-width: clamp(460px, (100cqh - var(--ruimte)) * 16 / 9 + 14px, 840px);
+}
+
+.kz-beelden:only-child:has(> :nth-child(2):last-child) {
+  max-width: 840px;
+}
+
+.kz-keuze {
+  min-width: 0;
+}
+
+.kz-keuze:has(select) .tegel-naam {
+  min-height: 36px;
+  padding: 0 36px 0 10px;
+}
+
+.kz-keuze:has(select) .tegel-naam small,
+.kz-cameras .tegel-naam small {
+  display: none;
+}
+
+.kz-cameras .tegel:has(.kz-ster) .tegel-naam {
+  padding-right: 36px;
+}
+
+.kz-duiding .kz-rooster .tegel-tekst {
+  white-space: normal;
+}
+
+.kz-duiding .kz-rooster .tegel-naam {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.kz-duiding .kz-rooster .tegel-naam small {
+  line-height: 1.25;
+}
+
+.kz-vormen,
+.kz-partij {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.kz-vormen:empty {
+  display: none;
+}
+
+.kz-vormen .select,
+.kz-partij .select {
+  min-width: 0;
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.kz-vormen .select:first-child:not(:last-child),
+.kz-partij .select {
+  width: auto;
+  max-width: 42%;
+}
+
+.kz-kabinet {
+  padding: 10px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.kz-kabinet summary {
+  cursor: pointer;
+}
+
+.kz-kabinet summary span {
+  color: var(--live-bright);
+  margin-left: 6px;
+}
+
+.kz-kabinet[open] summary {
+  margin-bottom: 12px;
+}
+
+.kz-rooster .tegel-naam,
+.kz-keuze .tegel-naam {
   height: auto;
   min-height: 52px;
   padding: 7px 10px 8px;
 }
 
-.kz-rooster .tegel-naam small {
+.kz-rooster .tegel-naam small,
+.kz-keuze .tegel-naam small {
   display: block;
   margin: 1px 0 0;
   overflow: hidden;
@@ -4420,14 +4530,6 @@ input[type="checkbox"] {
 
 /* ---------- Partijen, provincies en het rondje ---------- */
 
-.kz-partijen {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.kz-partijen h3,
 .uz-ar h3,
 .uz-ar-kop h3 {
   margin: 0 8px 0 0;
@@ -4441,36 +4543,6 @@ input[type="checkbox"] {
   font-size: 13px;
   font-weight: 400;
   color: var(--text-3);
-}
-
-.kz-partijen button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 36px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-2);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.kz-partijen button:hover {
-  background: var(--bg-surface);
-  color: var(--text);
-}
-
-.kz-partijen button[aria-pressed="true"] {
-  background: var(--bg-elevated);
-  color: var(--text);
-}
-
-.kz-partijen i {
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
 }
 
 .uz-ar {
@@ -4490,7 +4562,7 @@ input[type="checkbox"] {
 }
 
 .uz-ar.camera .keuzebalk button {
-  height: 32px;
+  height: 36px;
 }
 
 .uz-ar.camera .rondje-knop {

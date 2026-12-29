@@ -97,7 +97,7 @@ test("een favoriet met AR is live en klaar op zijn eigen camera", () => {
   assert.equal(statusVan(p, s({ standpunt: "A", klaar_standpunt: "studio-6" }, { klaar_ar: { soort: "Kabinet" } })).klaar, true);
   assert.equal(statusVan(p, s({ standpunt: "studio-3" }, { ether_ar: { soort: "Kabinet" } })).live, false);
   assert.equal(statusVan(p, s({ standpunt: "studio-6" }, { ether_ar: { soort: "Kabinet" } })).live, true);
-  assert.equal(presetTitel(p), "AR: kabinet en meerderheid");
+  assert.equal(presetTitel(p), "AR: kabinetsmeerderheid");
 });
 
 test("een kaartfavoriet is niet live als de camera in de studio staat", () => {

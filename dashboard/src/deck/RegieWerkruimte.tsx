@@ -22,7 +22,7 @@ import {
   Tablet,
   Trash2,
 } from "lucide-react";
-import { DUIDINGEN, sjabloonNaam } from "../graphic";
+import { sjabloonNaam } from "../graphic";
 import { beginConcept, bekijk, bewaren, klaarzetten, laadPreset, laadProvincie, nieuwConcept, volgPresets, wijzig } from "../presets/inspectorconcept";
 import type { Keuzelijst, Sjabloonkeuze, Wijziging } from "../presets/inspectorconcept";
 import { filterPresets, GROEPEN, nummerTekst, presetInhoud, presetTitel, statusVan } from "../presets/presets";
@@ -50,7 +50,6 @@ import {
 import type { Onderdeelfilter } from "../regie/provinciebalk";
 import type { Onderdeel } from "../typen/Onderdeel";
 import { lijst as sjablonenLijst } from "../vormgeving/sjablonen";
-import type { Duidingsoort } from "../typen/Duidingsoort";
 import type { OvergangSoort } from "../typen/OvergangSoort";
 import type { Preset } from "../typen/Preset";
 import type { Stand } from "../typen/Stand";
@@ -84,19 +83,18 @@ function cameraLabelKort(stand: Stand, letter: string | undefined): string {
 
 const VASTE_TEMPLATES: { id: Sjabloonkeuze; naam: string; groep: string }[] = [
   { id: "Titelkaart", naam: "Titelkaart", groep: "Naambalk" },
-  { id: "Zetelverdeling", naam: "Zetelverdeling", groep: "Zaal + kop" },
-  { id: "Zetelbalk", naam: "Zetelbalk", groep: "Balk onderin" },
-  { id: "UitslagPerPartij", naam: "Uitslag per Partij", groep: "Paneel links" },
+  { id: "Zetelverdeling", naam: "Zetelverdeling", groep: "Zaal, balk of staven" },
   { id: "WinstEnVerlies", naam: "Winst en verlies", groep: "Verschil" },
-  { id: "TweeSets", naam: "Twee sets", groep: "Vergelijking" },
   { id: "PartijUitgelicht", naam: "Partij uitgelicht", groep: "Focus partij" },
   { id: "Persoonskaart", naam: "Persoonskaart", groep: "Kamerlid" },
-  { id: "Kabinetsstand", naam: "Kabinetsstand", groep: "Kabinet in beide Kamers" },
-  ...(Object.keys(DUIDINGEN) as Duidingsoort[]).map((d) => ({ id: `duiding:${d}` as const, naam: DUIDINGEN[d].naam, groep: "Eerste Kamer uitgelegd" })),
+  { id: "Kabinetsstand", naam: "Meerderheid", groep: "Kabinet in beide Kamers" },
 ];
 
-/** Alleen in Provinciale Staten. */
-const alleenPs = (id: Sjabloonkeuze) => id === "Kabinetsstand" || id.startsWith("duiding:");
+const zetelvormen = [
+  { id: "Zetelverdeling", naam: "Zaal" },
+  { id: "Zetelbalk", naam: "Balk" },
+  { id: "UitslagPerPartij", naam: "Staven" },
+] as const;
 
 interface MenuPositie {
   preset: Preset;
@@ -237,7 +235,7 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
     setConcept(nieuwConcept);
   }
 
-  /** Eén klik op de provinciebalk: de betrouwbaarste set als Zetelbalk op het Kaart-Standpunt in
+  /** Eén klik op de provinciebalk: de betrouwbaarste set in staven op het Kaart-Standpunt in
    * Preview en open in de Inspector; zonder cijfers van 2027 (en bij NL) een neutrale zoom. */
   async function klikProvincie(o: Onderdeel | null) {
     if (!stand) return;
@@ -324,6 +322,8 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
   }
 
   const { camera } = beeld;
+  const zetels = zetelvormen.some((v) => beeld.sjabloon === v.id);
+  const provincie = beeld.onderdeel?.waarde.startsWith("PV");
 
   return (
     <div className="regie-split">
@@ -656,16 +656,18 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
             <div className="field">
               <label>Sjabloon</label>
               <div className="tpl-grid">
-                {VASTE_TEMPLATES.filter((t) => ps || !alleenPs(t.id)).map((t) => (
+                {VASTE_TEMPLATES.filter((t) => ps || t.id !== "Kabinetsstand").map((t) => (
                   <button
                     key={t.id}
                     type="button"
-                    className={`tpl-tile${beeld.sjabloon === t.id ? " active" : ""}`}
+                    className={`tpl-tile${beeld.sjabloon === t.id || (zetels && t.id === "Zetelverdeling") ? " active" : ""}`}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => zet({ sjabloon: t.id })}
+                    onClick={() => zet({ sjabloon: provincie && t.id === "Zetelverdeling" ? "UitslagPerPartij" : t.id })}
                   >
                     <span className="tpl-tile-name">{t.naam}</span>
-                    <span className="tpl-tile-sub">{ps && t.id === "Persoonskaart" ? "Eigen persoon" : t.groep}</span>
+                    <span className="tpl-tile-sub">
+                      {ps && t.id === "Persoonskaart" ? "Eigen persoon" : provincie && t.id === "Zetelverdeling" ? "Provincie in staven" : t.groep}
+                    </span>
                   </button>
                 ))}
                 {eigenSjablonen.map((s) => {
@@ -684,6 +686,15 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {zetels && !(provincie && beeld.sjabloon === "UitslagPerPartij") && (
+            <div className="seg" role="group" aria-label="Weergave van de zetelverdeling">
+              {zetelvormen.filter((v) => !provincie || v.id === "UitslagPerPartij" || v.id === beeld.sjabloon).map((v) => (
+                <button key={v.id} type="button" className={v.id === beeld.sjabloon ? "active amber" : ""}
+                  aria-pressed={v.id === beeld.sjabloon} onClick={() => zet({ sjabloon: v.id })}>{v.naam}</button>
+              ))}
             </div>
           )}
 
@@ -728,7 +739,10 @@ export function RegieWerkruimte({ opGaNaarZaal }: { opGaNaarZaal: () => void }) 
                 id="insp-onderdeel"
                 className="select"
                 value={beeld.onderdeel.waarde}
-                onChange={(e) => zet({ onderdeel: e.target.value as Onderdeel })}
+                onChange={(e) => zet({
+                  onderdeel: e.target.value as Onderdeel,
+                  ...(zetels && e.target.value.startsWith("PV") && { sjabloon: "UitslagPerPartij" }),
+                })}
               >
                 <Opties van={beeld.onderdeel} />
               </select>

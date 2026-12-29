@@ -1,13 +1,13 @@
 // Coalitiebouwer-werkruimte (DaVinci Deck):
 // Interactieve partijtegels + meerderheidsboog van de Tweede Kamer + live-omslagwaarschuwing + direct klaarzetten
-// als Coalitie in de Zaal, Coalitiebalk of alleen Stoelen (Stoelbeeld).
+// als Coalitie in de Zaal of alleen Stoelen (Stoelbeeld).
 import { useMemo, useState } from "react";
 import { setsIn } from "../cijfers/onderdelen";
 import { AlertTriangle, Check, Save, Send, Sparkles } from "lucide-react";
 import { meerderheidSlaatOm } from "../coalitie/coalitie";
 import { useBouwer } from "../coalitie/useBouwer";
 import { TK_MEERDERHEID, TK_ZETELS } from "../coalitie/meerderheid";
-import { BOVEN_HET_PANEEL, passendeCameraKeuzes } from "../regie/camerarit";
+import { passendeCameraKeuzes } from "../regie/camerarit";
 import { useRegie } from "../regie/regie";
 import { CAMERA, zetStoelbeeldKlaar } from "../regie/take";
 import type { Graphic } from "../typen/Graphic";
@@ -19,7 +19,6 @@ export function CoalitieWerkruimte() {
   const stand = regie.stand?.stand;
   const keuze = useBouwer(BIJ, true);
   const [setId, setSetId] = useState<string>("");
-  const [vorm, setVorm] = useState<"Coalitie" | "Coalitiebalk">("Coalitie");
   const [cameraBlijft, setCameraBlijft] = useState<boolean>(false);
   const [cameraKeuze, setCameraKeuze] = useState<string>("coalitie-grens");
 
@@ -28,13 +27,11 @@ export function CoalitieWerkruimte() {
 
   const bouwer = keuze.toon(gekozenSet?.id);
 
-  const cameraProfiel = vorm === "Coalitie" ? "CoalitieZaal" : "BovenPaneel";
   const passendeOpties = useMemo(() => {
     if (!stand) return [];
-    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, cameraProfiel, stand.zaalplattegrond).filter((k) => k.letter !== "blijf");
-  }, [stand?.standpunten, stand?.cameraritten, cameraProfiel]);
-  const standaardCamera = vorm === "Coalitie" ? "coalitie-grens" : BOVEN_HET_PANEEL;
-  const geldigeCamera = passendeOpties.some((o) => o.letter === cameraKeuze) ? cameraKeuze : standaardCamera;
+    return passendeCameraKeuzes(stand.standpunten, stand.cameraritten, "CoalitieZaal", stand.zaalplattegrond).filter((k) => k.letter !== "blijf");
+  }, [stand?.standpunten, stand?.cameraritten, stand?.zaalplattegrond]);
+  const geldigeCamera = passendeOpties.some((o) => o.letter === cameraKeuze) ? cameraKeuze : "coalitie-grens";
   const effectiefStandpunt = cameraBlijft ? "blijf" : geldigeCamera;
 
   if (!stand || !bouwer) return null;
@@ -45,7 +42,7 @@ export function CoalitieWerkruimte() {
 
   function maakGraphic(): Graphic | null {
     if (!gekozenSet || partijen.length === 0) return null;
-    return { sjabloon: vorm, set: gekozenSet.id, partijen };
+    return { sjabloon: "Coalitie", set: gekozenSet.id, partijen };
   }
 
   return (
@@ -64,14 +61,6 @@ export function CoalitieWerkruimte() {
               </option>
             ))}
           </select>
-          <div className="seg">
-            <button type="button" className={vorm === "Coalitie" ? "active amber" : ""} onClick={() => setVorm("Coalitie")}>
-              Coalitie in de Zaal
-            </button>
-            <button type="button" className={vorm === "Coalitiebalk" ? "active amber" : ""} onClick={() => setVorm("Coalitiebalk")}>
-              Coalitiebalk
-            </button>
-          </div>
           <div className="seg" title="Bepaalt of een lopende camerabeweging blijft lopen bij Take">
             <button
               type="button"
@@ -87,7 +76,7 @@ export function CoalitieWerkruimte() {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setCameraBlijft(false)}
             >
-              {vorm === "Coalitie" ? `Coalitie & ${TK_MEERDERHEID}` : "Boven paneel"}
+              Coalitie &amp; {TK_MEERDERHEID}
             </button>
           </div>
           {!cameraBlijft && (

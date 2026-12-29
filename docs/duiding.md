@@ -1,18 +1,22 @@
 # Duiding tijdens de uitslagavond
 
-Open **Voorbereiden > Duiding**. Kies de set en de partij. Zet één vraag klaar en controleer het Voorbeeld. **Take** gebruikt de versie van het hele Voorbeeld. Een aanwijzing, een tik op de Videowand en de afspeelknoppen van de terugblik veranderen de Ether niet. **Correctie live zetten** werkt de getoonde uitslag wel direct bij.
+Open tijdens de uitzending **Uitzending > Duiding**. Bij **Uitslag** staan de laatste zetel, kabinet plus één partij, het gewicht van de provincies en de basis van de prognose. De beschikbare cijfers bepalen welke beelden je ziet. Kies een partij voor de onzekerheidsmarge of kiezersstromen. Bij **Coalities** vind je de sleutelpartij, politieke blokken en de coalitiekaart. Bij **Gemeenten** kun je één of twee gemeenten tonen.
+
+Onder **Nederland > Voortgang telling** kies je de kaart of **Nog open**. Onder **Eerste Kamer** staan vier hoofdkeuzes. Kies bij **Zetelverdeling** voor zaal, balk of staven. **Winst en verlies** vergelijkt alle partijen. Bij **Partij uitgelicht** kun je één partij vergelijken met een eerdere verkiezing of verwachting. **Meerderheid** toont de zaal of beide Kamers. Kies eerst de weergave onder de tegel en klik dan op het beeld.
+
+Open voor de repetitie **Voorbereiden > Duiding**. Zet één vraag klaar en controleer het Voorbeeld. **Take** gebruikt de versie van het hele Voorbeeld. Een aanwijzing, een tik op de Videowand en de afspeelknoppen van de terugblik veranderen de Ether niet. **Correctie live zetten** werkt de getoonde uitslag wel direct bij.
 
 ## Repetitie voor de Regie
 
 | Onderwerp | Handeling | Controle |
 | --- | --- | --- |
 | #129 Studio | Zet een provincie klaar op een ingemeten camera en wissel naar de Kaart en terug. | Het glas rust op tafel. Voorwerpen voor het glas dekken het af. Bij verloren tracking verdwijnt het paneel. Gebruik per stand in het Studiopakket `zonder_contact` of `zonder_reflectie` bij een onbetrouwbare plaat. |
-| #130 Bijwerken | Pas de cijfers van dezelfde Graphic aan. Probeer Bijwerken en daarna Correctie. | De oude grens blijft bij normale snelheid 0,35 s staan. De beweging duurt 0,9 s. De melding verdwijnt binnen 6 s. Een correctie noemt de oude en de nieuwe aantallen. Kies Vergelijken voor één oudere uitslag of verwachting. |
+| #130 Bijwerken | Pas de cijfers van dezelfde Graphic aan. Probeer Bijwerken en daarna Correctie. | De oude grens blijft bij normale snelheid 0,35 s staan. De beweging duurt 0,9 s. De melding verdwijnt binnen 6 s. Een correctie noemt de oude en de nieuwe aantallen. Kies bij Partij uitgelicht een oudere uitslag of verwachting. |
 | #131 Exitpoll | Bewaar onder Uitslag de aanloop of een stille preset met één vraag. Zet de preset klaar en geef Take. | Het beeld wacht op de Regie. Er is geen Take op een kloktijd. Passeer 38 of 76 in beide richtingen. Stel de aanloop en de rust van het accent in bij Stijl. |
 | #132 Geluid | Kies de uitgang, gebeurtenissen en vertraging. Druk op Toepassen. | De standaard is uit. Test ook overslaan, afbreken, Reserve en Alle signalen uit. |
 | #133 Bron en onzekerheid | Vul de brongegevens in. Kies Onzekerheid of Laatste restzetel bij een geschikte set. | Een ontbrekend cijfer blijft weg. Een gemeten nul blijft zichtbaar. Een vergrendelde set wordt daardoor niet vastgesteld. |
 | #134 Partijen | Laad onderzoek voor de nettostromen. Selecteer in Coalities de deelnemende partijen. | De teller geeft aan in hoeveel minimale meerderheden de gekozen partij voorkomt. Bij weglaten van één deelnemer valt zo'n meerderheid weg. Een blok is een eigen optelling van de Redactie. |
-| #135 Kaart | Kies in Provinciale Staten voor oppervlak of hoogte. Tik na de overgang op de provincie. | De cirkeloppervlakte volgt het aantal stemmen. De staafhoogte volgt stemmen per km². De gewone Kaart blijft beschikbaar. Tik ingezoomd een gemeente aan of zet één of twee gemeentecodes klaar. |
+| #135 Kaart | Zet in Uitzending bij Provincies een provincie klaar. Kies daarna bij Duiding > Gemeenten één of twee gemeentecodes. | Controleer de provincie met haar uitslag in staven. Controleer daarna de gekozen gemeenten en hun cijfers. |
 | #136 Camera | Laat E uitlopen en houd het eindbeeld vast. Probeer ook Aanschuiven, een opgenomen rit en een knip. | De rit eindigt, ook bij een oud herhaalverzoek. De meerderheidslijn volgt de actieve Zaal. De vaste studiocamera blijft op haar statief. |
 | #137 Presentator | Open `/presentator` op de eigen monitor. Kies een provincie of partij op de wand, kies de camera en zet de combinatie klaar. | Controleer de vrije plek in Voorbeeld. Neem met Take over. De aanwijzing blijft op de eigen monitor. De wand kan intussen een eerdere stand laten zien. |
 | #138 Kleur | Bekijk Kleurproef in kleur, in grijs en met verminderd kleurzicht. | Waarschuwingen blijven in de Regie. Controleer ook de getekende uitslag op beide uitgangen. |
@@ -41,11 +45,11 @@ De twintig waarden zijn de zetelaantallen op de kwantielen 2,5%, 7,5% en zo verd
 | `geteld_promille`, `gemeenten_binnen`, `opkomst_promille` | De bronregel gebruikt de eerste beschikbare maat in deze volgorde. Gebruik 0 tot en met 1000 of een paar als `[8, 12]` voor de gemeenten. |
 | `onbeslist` | Zet op `true` als de bron of de Redactie de koppositie openhoudt. |
 | `vastgesteld` | Alleen bij expliciete bevestiging, met soort `uitslag` en ingevulde bron. |
-| `volledig` | Alleen voor een complete telling. De stemmenkaart vraagt twaalf vergelijkbare tellingen met dezelfde bron, soort en jaaraanduiding. |
+| `volledig` | Alleen voor een complete telling. |
 | `herkomst` | Alleen een provinciecode zoals `PV26` als de bron het verband met de zetelwijziging bevestigt. |
 | `vergelijkbare_gemeenten` | Lijst met gemeentecodes die bij de vorige verkiezing vergelijkbaar waren. Zonder geldige koppeling vervalt het verschil in procentpunten. |
 
-Probeer Laatste restzetel met [de telling van 2025](../cijfers/uitslag-tk2025.json). De beide stemmenkaarten werken met de [volledige repetitie van 04.00 uur](../cijfers/repetitie-ps-2027/README.md). De provinciale stemtotalen zijn daar de som van de gesimuleerde gemeentecijfers.
+Probeer Laatste restzetel met [de telling van 2025](../cijfers/uitslag-tk2025.json). Gebruik voor Gemeenten de [volledige repetitie van 04.00 uur](../cijfers/repetitie-ps-2027/README.md). De provinciale stemtotalen zijn daar de som van de gesimuleerde gemeentecijfers.
 
 De laatste restzetel gebruikt een volledige Tweede Kamertelling met stemmen per lijst, zonder samengevoegde restgroep. De berekening vergelijkt de grootste gemiddelden zonder tussentijds af te ronden en controleert de aangeleverde zetelverdeling. Bij een beslissende gelijke stand blijft de uitkomst open. Zie [Zetelverdeling over partijen van de Kiesraad](https://www.kiesraad.nl/verkiezingen/tweede-kamer/uitslagen/zetelverdeling-over-partijen).
 

@@ -184,7 +184,7 @@ Vier Sjablonen die de Doorrekening uitleggen (`crates/gedeeld/src/duiding.rs`), 
 
 ### Beelden op het AR-paneel
 
-Alle negen AR-beelden gebruiken dezelfde glazen plaat (`crates/renderer/src/ar.rs`). Zes ervan tonen het land, met de kleuring van het Kaartbeeld. De Eerste Kamer in het klein, de Eerste Kamer in staven en het Kabinet hebben geen land maar blokken (`crates/renderer/src/ar/vormen.rs`); de maten daarvan staan in pixels van het tekstbeeld, zodat tekst en blokken bij elkaar passen. Die drie kunnen niet naar volledig beeld vliegen.
+Het AR-menu biedt acht uitslagbeelden op dezelfde glazen plaat (`crates/renderer/src/ar.rs`). Zes tonen het land met de kleuring van het Kaartbeeld. De zetelverdeling van de Eerste Kamer en de kabinetsmeerderheid gebruiken blokken (`crates/renderer/src/ar/vormen.rs`). De maten daarvan staan in pixels van het tekstbeeld, zodat tekst en blokken bij elkaar passen. Die twee beelden kunnen niet naar volledig beeld vliegen. De Renderer ondersteunt voor eerder bewaarde Presets ook nog de Eerste Kamer in staven.
 
 ### Het Podiumbeeld
 
@@ -199,11 +199,10 @@ Op een podiumcamera ([studiopakket.md](studiopakket.md#podiumbeeld)) heeft een k
 | --- | --- | --- |
 | Uitslag van een Provincie | De grootste vier tot zes Partijen als staven, de andere als logo met getal | PRO grootste in Noord-Holland |
 | Winst en verlies in een Provincie | Links "Verlies", rechts "Winst", met logo en getal | BBB verliest het meest |
-| Eerste Kamer | Een halve cirkel met de Partijen vanaf 5 Zetels, de rest is "Overig" | PRO grootste in Eerste Kamer |
-| Eerste Kamer in staven | Alle Partijen als staven | dezelfde |
-| Kabinet | Een balk die vult tot de streep bij 38; wat ontbreekt is gestreept | Kabinet mist 17 zetels |
+| Zetelverdeling Eerste Kamer | Een halve cirkel met de Partijen vanaf 5 Zetels, de rest is "Overig" | PRO grootste in Eerste Kamer |
+| Kabinetsmeerderheid | Een balk die vult tot de streep bij 38; wat ontbreekt is gestreept | Kabinet mist 17 zetels |
 | Grootste partij | De kaart met per Partij een tegel | BBB het vaakst de grootste, of Grootste partij per provincie |
-| Binnen | De kaart met de namen van de kortste groep | 8 van 12 provincies binnen |
+| Voortgang telling | De kaart met de namen van de kortste groep | 8 van 12 provincies binnen |
 | Partijsterkte | De kaart met een lijn naar de sterkste Provincies | Hier is BBB het sterkst |
 | Partijverschil | De kaart met één groot getal | BBB verliest overal |
 

@@ -16,7 +16,7 @@
   background: var(--bg-deck);
   border-right: 1px solid var(--hairline);
 }
-.avond button,
+.avond :is(nav, .avond-inhoud) button,
 .avond select,
 .avond input:not([type="checkbox"]) {
   padding: 8px 12px;
@@ -29,7 +29,7 @@
   font: inherit;
   max-width: 100%;
 }
-.avond button {
+.avond :is(nav, .avond-inhoud) button {
   background: var(--bg-elevated);
   cursor: pointer;
 }
@@ -37,14 +37,14 @@
   width: 100%;
   text-align: left;
 }
-.avond button:hover {
+.avond :is(nav, .avond-inhoud) button:hover {
   background: var(--bg-tile-hover);
 }
 .avond button:disabled {
   opacity: 0.48;
   cursor: default;
 }
-.avond [aria-pressed="true"] {
+.avond :is(nav, .avond-inhoud) [aria-pressed="true"] {
   border-color: var(--amber-border);
   color: var(--amber);
   background: var(--amber-dim);
@@ -150,4 +150,37 @@
     padding: 3px;
     white-space: nowrap;
   }
+}
+
+.avond.compact {
+  display: block;
+  flex: none;
+  background: transparent;
+}
+
+.avond.compact nav {
+  display: flex;
+  padding: 0;
+  border: none;
+}
+
+.avond.compact nav button {
+  width: auto;
+}
+
+.avond.compact .kz-rooster {
+  margin: 10px 2px 4px;
+  grid-template-columns: repeat(auto-fit, minmax(166px, 1fr));
+}
+
+.avond.compact .avond-inhoud {
+  padding: 0;
+}
+
+.avond.compact .avond-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+
+.avond.compact article {
+  padding: 14px;
 }

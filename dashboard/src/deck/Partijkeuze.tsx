@@ -33,7 +33,7 @@ export function Partijkeuze({ stand }: { stand: Stand }) {
             {naam} <strong className="mono">{aantal}</strong> van {grens} nodig
           </span>
         ))}
-        <span className="uz-ar-meteen">Werkt meteen, ook live. Geldt voor Kabinetsstand, Meerderheid en de kleine teller.</span>
+        <span className="uz-ar-meteen">Werkt meteen, ook live. Geldt voor Meerderheid en de kleine teller.</span>
       </div>
       <div className="uz-ar-rij">
         {tegels.map((t) => {

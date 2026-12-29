@@ -1,14 +1,15 @@
 import { kan, zetKeuzeKlaar, type Klaarzetten } from "../regie/take";
 import { leesOnderzoek } from "../regie/onderzoek";
 import { LiveBeeld } from "../regie/LiveBeeld";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { duidingKeuzes } from "../regie/keuzes";
 import { useRegie, type RegieOpdracht } from "../regie/regie";
 import type { Stand } from "../typen/Stand";
 import type { Graphic } from "../typen/Graphic";
 import type { Analysekeuze } from "../typen/Analysekeuze";
 import type { Geluid } from "../typen/Geluid";
 import { graphicTekst } from "../graphic";
-import { hoogsteSet, onderdelen, setsIn } from "../cijfers/onderdelen";
+import { hoogsteSet, onderdelen, setsIn, vergelijkingenVoorPartij } from "../cijfers/onderdelen";
 import { proef, contrast, verwisselbaar, zichten, type Zicht } from "../regie/kleurproef";
 import "./avond.css";
 
@@ -50,12 +51,12 @@ export function Presentator() {
   );
 }
 
-export function Avond() {
+export function Avond({ compact = false, children }: { compact?: boolean; children?: ReactNode }) {
   const s = useRegie().stand?.stand;
-  return s ? <Werkruimte key={s.uitzendmodus} s={s} /> : null;
+  return s ? <Werkruimte key={s.uitzendmodus} s={s} compact={compact}>{children}</Werkruimte> : null;
 }
 
-function Werkruimte({ s }: { s: Stand }) {
+function Werkruimte({ s, compact, children }: { s: Stand; compact: boolean; children?: ReactNode }) {
   const regie = useRegie();
   const ps = s.uitzendmodus === "ProvincialeStaten";
   const kamer = ps ? "EersteKamer" : "TweedeKamer";
@@ -65,15 +66,16 @@ function Werkruimte({ s }: { s: Stand }) {
   const cijfers =
     actueel.find((t) => t.id === gekozen) ?? actueel.find((t) => t.soort === "doorrekening") ?? hoogsteSet(actueel);
   const set = cijfers?.id ?? "";
-  const opties = sets.filter(
-    (t) => t.id !== set && (t.historisch || ["exitpoll", "peiling", "prognose"].includes(t.soort)),
-  );
+  const opties = vergelijkingenVoorPartij(sets, set);
   const [vergelijk, zetVergelijk] = useState("");
   const tegen = opties.find((t) => t.id === vergelijk)?.id ?? opties[0]?.id ?? "";
   const lijst = s.cijfers.partijen.filter((p) => !p.fractie_zonder_lijst);
   const [sleutel, zetPartij] = useState("");
   const partij =
     lijst.find((p) => p.sleutel === sleutel)?.sleutel ?? lijst.find((p) => cijfers?.zetels[p.sleutel])?.sleutel ?? "";
+  const heeftMarge = cijfers?.bron &&
+    ["peiling", "exitpoll", "prognose", "doorrekening"].includes(cijfers.soort) &&
+    (cijfers.info?.kwantielen?.[partij] || cijfers.info?.marges?.[partij] != null);
   const [groep, zetGroep] = useState<string[]>([]);
   const partijen = groep.filter((p) => (cijfers?.zetels[p] ?? 0) > 0);
   const [naam, zetNaam] = useState("");
@@ -122,7 +124,8 @@ function Werkruimte({ s }: { s: Stand }) {
   const proefkleuren = lijst
     .filter((p) => cijfers?.zetels[p.sleutel])
     .map((p) => ({ ...p, staal: proef(p.kleur, zicht) }));
-  const tabs = ["Uitslag", "Coalities", ...(ps ? ["Kaart"] : []), "Presentator", "Terugblik", "Geluid", "Kleurproef"];
+  const tabs = ["Uitslag", "Coalities", ...(ps ? ["Gemeenten"] : [])];
+  if (!compact) tabs.push("Presentator", "Terugblik", "Geluid", "Kleurproef");
   const selectie = (
     <div className="avond-groep">
       {lijst
@@ -143,7 +146,9 @@ function Werkruimte({ s }: { s: Stand }) {
     </div>
   );
   return (
-    <section className="avond">
+    <section className={compact ? "avond compact" : "avond"} onClick={(e) => {
+      if (compact && e.detail > 0 && e.target instanceof HTMLButtonElement) e.target.blur();
+    }}>
       <nav aria-label="Duiding">
         {tabs.map((t) => (
           <button
@@ -158,6 +163,7 @@ function Werkruimte({ s }: { s: Stand }) {
           </button>
         ))}
       </nav>
+      {tab === "Uitslag" && children}
       <div className="avond-inhoud">
         <div role="status">{regie.melding?.bij === "duiding" ? regie.melding.tekst : bericht}</div>
         {["Uitslag", "Coalities", "Kleurproef"].includes(tab) && (
@@ -188,30 +194,41 @@ function Werkruimte({ s }: { s: Stand }) {
         )}
         {tab === "Uitslag" && (
           <div className="avond-grid">
+            {!compact && ps && (
+              <article>
+                <h3>Eerste Kamer</h3>
+                {duidingKeuzes(s).map((k) => (
+                  <button key={k.id} title={k.uitleg} onClick={() => bereidVoor(k.opdracht)}>{k.naam}</button>
+                ))}
+              </article>
+            )}
             <article>
-              <h3>Vergelijken</h3>
-              <label>
-                Eerdere verkiezing of verwachting
-                <select value={tegen} onChange={(e) => zetVergelijk(e.target.value)}>
-                  {!tegen && <option value="">Geen vergelijking beschikbaar</option>}
-                  {opties.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                disabled={!tegen || !partij || !set}
-                onClick={() => klaar({ beeld: "Vergelijk", set, tegen, partij })}
-              >
-                Vergelijking klaarzetten
-              </button>
-              {cijfers?.bron &&
-                ["peiling", "exitpoll", "prognose", "doorrekening"].includes(cijfers.soort) &&
-                (cijfers?.info?.kwantielen?.[partij] || cijfers?.info?.marges?.[partij] != null) && (
-                  <button onClick={() => klaar({ beeld: "Marge", set, partij })}>Onzekerheid tonen in Voorbeeld</button>
-                )}
+              <h3>{compact ? "Onzekerheidsmarge" : "Partij uitgelicht"}</h3>
+              {!compact && (
+                <>
+                  <label>
+                    Eerdere verkiezing of verwachting
+                    <select value={tegen} onChange={(e) => zetVergelijk(e.target.value)}>
+                      {!tegen && <option value="">Geen vergelijking beschikbaar</option>}
+                      {opties.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    disabled={!tegen || !partij || cijfers?.zetels[partij] == null}
+                    onClick={() => klaar({ beeld: "Vergelijk", set, tegen, partij })}
+                  >
+                    Vergelijking klaarzetten
+                  </button>
+                </>
+              )}
+              {compact && !heeftMarge && <p>Geen marge bekend voor deze partij.</p>}
+              {heeftMarge && (
+                <button onClick={() => klaar({ beeld: "Marge", set, partij })}>Onzekerheidsmarge klaarzetten</button>
+              )}
               {!ps && (
                 <button
                   disabled={
@@ -226,39 +243,44 @@ function Werkruimte({ s }: { s: Stand }) {
                 </button>
               )}
             </article>
+            {!compact && (
+              <article>
+                <h3>Rust in de Zaal</h3>
+                <p>De kleuren verdwijnen na Take. De regie bepaalt wanneer de uitslag volgt.</p>
+                <button onClick={() => bewaar("Exitpoll", "Aanloop exitpoll")}>Bewaar aanloop exitpoll</button>
+                <label>
+                  Vraag voor de tussenuren
+                  <input value={kop} maxLength={70} onChange={(e) => zetKop(e.target.value)} />
+                </label>
+                <button disabled={!kop.trim()} onClick={() => bewaar(kop.trim(), "Tussenstand · " + kop.slice(0, 24))}>
+                  Bewaar stille preset
+                </button>
+              </article>
+            )}
             <article>
-              <h3>Rust in de Zaal</h3>
-              <p>De kleuren verdwijnen na Take. De regie bepaalt wanneer de uitslag volgt.</p>
-              <button onClick={() => bewaar("Exitpoll", "Aanloop exitpoll")}>Bewaar aanloop exitpoll</button>
-              <label>
-                Vraag voor de tussenuren
-                <input value={kop} maxLength={70} onChange={(e) => zetKop(e.target.value)} />
-              </label>
-              <button disabled={!kop.trim()} onClick={() => bewaar(kop.trim(), "Tussenstand · " + kop.slice(0, 24))}>
-                Bewaar stille preset
-              </button>
-            </article>
-            <article>
-              <h3>Kiezersonderzoek</h3>
-              <label>
-                Onderzoeksbestand in JSON
-                <input
-                  type="file"
-                  accept=".json"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    e.target.value = "";
-                    try {
-                      if (f.size > 512000) throw Error();
-                      const onderzoek = leesOnderzoek(await f.text());
-                      await stuur({ soort: "LeesOnderzoek", onderzoek }, "Onderzoek geladen");
-                    } catch {
-                      meld("Controleer het JSON-bestand en de stromen. Maximaal 500 kB.");
-                    }
-                  }}
-                />
-              </label>
+              <h3>{compact ? "Kiezersstromen" : "Kiezersonderzoek"}</h3>
+              {!compact && (
+                <label>
+                  Onderzoeksbestand in JSON
+                  <input
+                    type="file"
+                    accept=".json"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      e.target.value = "";
+                      try {
+                        if (f.size > 512000) throw Error();
+                        const onderzoek = leesOnderzoek(await f.text());
+                        await stuur({ soort: "LeesOnderzoek", onderzoek }, "Onderzoek geladen");
+                      } catch {
+                        meld("Controleer het JSON-bestand en de stromen. Maximaal 500 kB.");
+                      }
+                    }}
+                  />
+                </label>
+              )}
+              {compact && !o && <p>Laad het onderzoek bij Voorbereiden › Duiding.</p>}
               {o && (
                 <p>
                   {o.bron} · {o.datum} · {o.methode}
@@ -268,17 +290,19 @@ function Werkruimte({ s }: { s: Stand }) {
                 <button onClick={() => klaar({ beeld: "Stromen", partij })}>Nettostromen klaarzetten</button>
               )}
             </article>
-            <article>
-              <h3>Correctie in de Ether</h3>
-              <p>Werkt de getoonde uitslag direct bij met het label Correctie en de vorige aantallen.</p>
-              <button
-                className="direct"
-                disabled={!kan("Bijwerken", s)}
-                onClick={() => void stuur({ soort: "Corrigeer" }, "Gecorrigeerd")}
-              >
-                Correctie live zetten
-              </button>
-            </article>
+            {!compact && (
+              <article>
+                <h3>Correctie in de Ether</h3>
+                <p>Werkt de getoonde uitslag direct bij met het label Correctie en de vorige aantallen.</p>
+                <button
+                  className="direct"
+                  disabled={!kan("Bijwerken", s)}
+                  onClick={() => void stuur({ soort: "Corrigeer" }, "Gecorrigeerd")}
+                >
+                  Correctie live zetten
+                </button>
+              </article>
+            )}
           </div>
         )}
         {tab === "Coalities" && (
@@ -290,34 +314,29 @@ function Werkruimte({ s }: { s: Stand }) {
               disabled={!partijen.includes(partij)}
               onClick={() => klaar({ beeld: "Sleutelpartij", set, partij, partijen })}
             >
-              Rol van de uitgelichte partij klaarzetten
+              Sleutelpartij klaarzetten
             </button>
             {o?.assen && partijen.length > 1 && partijen.every((p) => o.posities[p]) && (
               <button onClick={() => klaar({ beeld: "Coalitiekaart", partijen })}>Coalitiekaart klaarzetten</button>
             )}
             <label>
-              Naam van het blok
+              Naam van het politieke blok
               <input value={naam} maxLength={40} onChange={(e) => zetNaam(e.target.value)} />
             </label>
             <button
               disabled={!naam.trim() || !partijen.length}
               onClick={() => klaar({ beeld: "Blok", set, naam, partijen })}
             >
-              Som van het blok klaarzetten
+              Zetels van het blok klaarzetten
             </button>
           </article>
         )}
-        {tab === "Kaart" && (
+        {tab === "Gemeenten" && (
           <article>
-            <h3>Stemmen per provincie</h3>
-            <p>Beide beelden vereisen twaalf volledige tellingen van dezelfde verkiezing en bron.</p>
-            <button onClick={() => klaar({ beeld: "Oppervlak" })}>Oppervlak naar stemmen</button>
-            <button onClick={() => klaar({ beeld: "Hoogte" })}>Hoogte naar stemmen per km²</button>
-            <button onClick={() => klaar({ beeld: "Open" })}>Nog open</button>
-            <h3>Op de Videowand</h3>
-            <button onClick={() => void stuur({ soort: "WandStemmenkaart", hoogte: null })}>Geografisch</button>
-            <button onClick={() => void stuur({ soort: "WandStemmenkaart", hoogte: false })}>Oppervlak</button>
-            <button onClick={() => void stuur({ soort: "WandStemmenkaart", hoogte: true })}>Hoogte</button>
+            <h3>Gemeenten vergelijken</h3>
+            {!compact && s.avond.wandkaart && (
+              <button onClick={() => void stuur({ soort: "WandStemmenkaart", hoogte: null })}>Herstel de gewone kaart op de Videowand</button>
+            )}
             <label>
               Eén of twee gemeentecodes
               <input placeholder="GM0014" value={gemeenten} onChange={(e) => zetGemeenten(e.target.value)} />
