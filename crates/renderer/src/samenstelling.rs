@@ -87,6 +87,11 @@ impl Middelen {
         ar.teken(r, gpu, &mut self.bestanden.kast, &moment, uitzichten)
     }
 
+    /// Of alles er is voor een beeld in deze wereld: bestanden van de server, en in de studio haar eigen beelden.
+    pub fn compleet(&self, wereld: Wereld) -> bool {
+        !self.bestanden.onderweg() && (wereld != Wereld::Studio || self.studio.as_ref().is_none_or(Ar::geladen))
+    }
+
     /// Hoe goed de tracking de camera in de Ether volgt, als de server dat nog niet weet.
     pub fn trackingmelding(&mut self) -> Option<Option<Trackingmelding>> {
         self.studio.as_mut()?.melding()
@@ -345,6 +350,8 @@ pub struct Getekend {
     zonder_zaal: bool,
     /// Het vorige beeld is mislukt: begin met een knip.
     knip: bool,
+    /// Iets anders tekende intussen op deze kant ([`Getekend::geleend`]).
+    geleend: bool,
     overig: Option<Overig>,
 }
 
@@ -442,6 +449,13 @@ impl Getekend {
             return if zelfde { Werk::Niets } else { Werk::Alles };
         };
         self.volg_zaal(beeld);
+        if self.geleend && !(self.gelijk > TOT_RUST && zelfde) {
+            self.geleend = false;
+            beeld.frame.cut = true;
+            beeld.frame.stationary = false;
+            self.gelijk = 0;
+            return Werk::Alles;
+        }
         match (self.gelijk > TOT_RUST, zelfde) {
             (true, true) => Werk::Niets,
             (true, false) => Werk::ZaalBlijft,
@@ -462,6 +476,17 @@ impl Getekend {
         self.gelijk = if stil { self.gelijk.saturating_add(1) } else { 0 };
         self.zaal = Some(afdruk);
         self.stoelen.clone_from(&beeld.stoelen);
+    }
+
+    /// Zoveel beelden is de Zaal al hetzelfde.
+    pub fn gelijk(&self) -> u32 {
+        self.gelijk
+    }
+
+    /// Een ander beeld gebruikte deze kant. Wat al verstuurd is, klopt nog; pas bij de volgende verandering begint de Zaal
+    /// opnieuw, want haar vorige beelden zijn niet meer van haar.
+    pub fn geleend(&mut self) {
+        self.geleend = true;
     }
 
     /// Het tekenen mislukte: het volgende beeld begint opnieuw.

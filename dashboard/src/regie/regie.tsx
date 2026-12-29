@@ -15,6 +15,7 @@ import type { Sjabloon } from "../typen/Sjabloon";
 import type { Stijl } from "../typen/Stijl";
 import type { Stoelbeeld } from "../typen/Stoelbeeld";
 import { Verbinding } from "../verbinding";
+import { haalMiniatuur, Miniaturen, MiniaturenContext } from "./miniaturen";
 import { GEEN_RENDERERS } from "./systeem";
 import type { Renderermelding } from "./systeem";
 import type { Antwoord, Monitor, Staat } from "../verbinding";
@@ -132,6 +133,16 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
   const [beelden, setBeelden] = useState(GEEN_BEELDEN);
   const [stroom] = useState(() => new Beeldstroom());
   const [cameraStroom] = useState(() => new CameraStroom());
+  const [miniaturen] = useState(
+    () =>
+      new Miniaturen({
+        zend: (wensen) => verbinding.current?.vraagMiniaturen(wensen),
+        haal: (status) => haalMiniatuur(toegang.sleutel, status),
+        laatLos: ({ url, film }) => [url, film?.url].forEach((u) => u && URL.revokeObjectURL(u)),
+        nu: () => performance.now(),
+        straks: (doe, ms) => void window.setTimeout(doe, ms),
+      }),
+  );
   const [melding, setMelding] = useState<Melding | null>(null);
   const [breakModule, setBreakModule] = useState<BreakUiModule | null>(null);
   const [breakModus, setBreakModus] = useState<BreakUiModus | null>(null);
@@ -168,6 +179,8 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
           setRendererstatus((oud) => (diepGelijk(oud, nieuw) ? oud : nieuw));
         } else if (b.soort === "Bewerkingen") {
           setBewerkingen((oud) => (diepGelijk(oud, b.open) ? oud : b.open));
+        } else if (b.soort === "Miniaturen") {
+          miniaturen.neem(b.beelden);
         } else if (b.soort === "Camera") {
           const { soort: _, ...beeld } = b;
           cameraStroom.zet(beeld);
@@ -179,8 +192,9 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
       },
     });
     verbinding.current = v;
+    v.vraagMiniaturen(miniaturen.wensen());
     return () => v.stop();
-  }, [toegang, stroom, cameraStroom]);
+  }, [toegang, stroom, cameraStroom, miniaturen]);
 
   const effectief = useMemo(() => {
     if (!import.meta.env.DEV || !breakModule || !stand || !breakModus || breakModus === "live") {
@@ -275,7 +289,9 @@ export function RegieBron({ toegang, afmelden, children }: { toegang: Toegang; a
   return (
     <RegieContext.Provider value={regie}>
       <CameraContext.Provider value={cameraStroom}>
-        <StroomContext.Provider value={stroom}><BeeldenContext.Provider value={beelden}>{children}</BeeldenContext.Provider></StroomContext.Provider>
+        <MiniaturenContext.Provider value={miniaturen}>
+          <StroomContext.Provider value={stroom}><BeeldenContext.Provider value={beelden}>{children}</BeeldenContext.Provider></StroomContext.Provider>
+        </MiniaturenContext.Provider>
         {import.meta.env.DEV && breakModule && breakModus !== null && (
           <div
             role="group"

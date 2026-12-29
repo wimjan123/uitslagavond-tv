@@ -12,6 +12,7 @@ import { useCamera, useRegie } from "../regie/regie";
 import { CAMERA, kiesStandpunt, zetCameraKlaar, zetStoelbeeldDirect, zetStoelbeeldKlaar } from "../regie/take";
 import { toetsVan } from "../regie/camerarit";
 import { OPBOUWWIJZEN } from "../vormgeving/kleurovergang";
+import { Cameraplaatje } from "./Miniatuur";
 import type { Indeling } from "../typen/Indeling";
 import type { Opbouwwijze } from "../typen/Opbouwwijze";
 import type { Overgangsvorm } from "../typen/Overgangsvorm";
@@ -263,13 +264,16 @@ export function ZaalCameraWerkruimte() {
                   <button
                     key={sp.letter}
                     type="button"
-                    className={`cam-tile${isLive ? " is-live" : isPrev ? " is-preview" : ""}`}
+                    className={`cam-tile met-beeld${isLive ? " is-live" : isPrev ? " is-preview" : ""}`}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={(e) => klikCamera(sp.letter, e.shiftKey)}
                     title={doelModus === "preview" ? `Zet ${sp.naam} klaar in Preview` : `Direct Live naar ${sp.naam} (Shift = knip)`}
                   >
-                    <span className="cam-tile-name">{sp.naam}</span>
-                    {toets && <kbd className="key">{toets}</kbd>}
+                    <span className="cam-tile-beeld"><Cameraplaatje letter={sp.letter} /></span>
+                    <span className="cam-tile-rij">
+                      <span className="cam-tile-name">{sp.naam}</span>
+                      {toets && <kbd className="key">{toets}</kbd>}
+                    </span>
                   </button>
                 );
               })}
@@ -287,12 +291,13 @@ export function ZaalCameraWerkruimte() {
                 return (
                   <div
                     key={r.letter}
-                    className={`cam-tile${isLive ? " is-live" : isPrev ? " is-preview" : ""}`}
+                    className={`cam-tile met-beeld${isLive ? " is-live" : isPrev ? " is-preview" : ""}`}
                     style={{ cursor: "pointer" }}
                     onClick={(e) => klikCamera(r.letter, e.shiftKey)}
                   >
-                    <span className="cam-tile-name">{r.naam}</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <span className="cam-tile-beeld"><Cameraplaatje letter={r.letter} /></span>
+                    <div className="cam-tile-rij">
+                      <span className="cam-tile-name">{r.naam}</span>
                       <button
                         type="button"
                         className="btn icon sm ghost"

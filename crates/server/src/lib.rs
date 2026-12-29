@@ -21,6 +21,8 @@
 //! - `GET`, `PUT` en `DELETE /api/foto/<id>`: de portretfoto van een Kamerlid of een eigen
 //!   persoon van de Persoonskaart. `PUT` zet een eigen foto van de omroep (JPEG of PNG), bij een
 //!   Kamerlid in plaats van die uit de open data.
+//! - `GET /api/miniatuur/<sleutel>`: het kleine beeld bij een keuze op het dashboard ([`gedeeld::miniatuur`]). De
+//!   Werkplek vraagt erom over de WebSocket en de Renderer met rol Voorbeeld tekent het.
 //! - `/`: het dashboard; `/tablet`: de tablet van de Presentator (zelfde webapp). De tablet meldt
 //!   zich als [`Afzender::Tablet`] en zet alleen klaar ([`gedeeld::Stand::controleer_afzender`]).
 //!
@@ -44,6 +46,7 @@ pub mod gamepad;
 mod invoerbestand;
 mod kamerleden;
 mod knoppen;
+mod miniaturen;
 pub mod opendata;
 mod opslag;
 pub mod stemmingslijst;
@@ -78,6 +81,7 @@ use tokio::task::JoinHandle;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::camera::{Cameraregie, Ruimte, Stuur};
+use crate::miniaturen::{Kijker, Miniaturen};
 use crate::opslag::Opslag;
 
 pub struct Instellingen {
@@ -206,10 +210,12 @@ impl Server {
             stuur: watch::channel(Stuur::LOS).0,
             bewerkingen: watch::channel(BTreeMap::new()).0,
             verbindingen: AtomicU64::new(0),
+            miniaturen: Miniaturen::open(inst.map.join("miniaturen")),
         });
         tokio::spawn(camera_lus(gedeeld.clone()));
         tokio::spawn(vergeet_weigeringen(gedeeld.clone()));
         tokio::spawn(loop_ronde(gedeeld.clone()));
+        tokio::spawn(miniaturen::volg(gedeeld.clone()));
         gamepad::volg(gedeeld.clone());
 
 
@@ -220,6 +226,7 @@ impl Server {
             .route("/api/opdracht", post(opdracht))
             .route("/api/zaalbeeld", get(zaalbeeld))
             .route("/api/conceptbeeld", post(conceptbeeld))
+            .route("/api/miniatuur/{sleutel}", get(miniaturen::haal))
             .route("/api/knoppen", get(knoppen::alle_velden))
             .route("/api/knoppen/{veld}", get(knoppen::een_veld))
             .route("/api/vrije-camera/wissel", post(knoppen::wissel_vrije_camera))
@@ -339,6 +346,8 @@ struct Gedeeld {
     bewerkingen: watch::Sender<BTreeMap<u64, Bewerking>>,
     /// Telt de verbindingen, voor een eigen nummer per verbinding.
     verbindingen: AtomicU64,
+    /// De kleine beelden bij de keuzes op het dashboard.
+    miniaturen: Miniaturen,
 }
 
 /// Houdt bij welke set een Werkplek open heeft, tot de verbinding dicht gaat.
@@ -1029,6 +1038,12 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
     });
     let mut bewerkingen = g.bewerkingen.subscribe();
     let mut gemeld: Vec<Bewerking> = Vec::new();
+    let kijker = bewerker.as_ref().map(|b| Kijker::nieuw(g.clone(), b.verbinding));
+    let tekent = rol == Some(Rol::Voorbeeld);
+    let mut miniaturen = g.miniaturen.overzicht.subscribe();
+    miniaturen.mark_changed();
+    let mut getoond = Vec::new();
+    let mut gevraagd = Vec::new();
 
     let mut standen = g.uitzending.subscribe();
     let mut renderers = g.renderers.subscribe();
@@ -1086,6 +1101,17 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
                     stuur(&mut ws, &BerichtVanServer::Bewerkingen { open }).await?;
                 }
             }
+            Ok(()) = miniaturen.changed(), if werkplek || tekent => {
+                let overzicht = miniaturen.borrow_and_update().clone();
+                if tekent && overzicht.vragen != gevraagd {
+                    gevraagd.clone_from(&overzicht.vragen);
+                    stuur(&mut ws, &BerichtVanServer::Miniatuurvragen { vragen: gevraagd.clone() }).await?;
+                }
+                if let Some(beelden) = kijker.as_ref().map(Kijker::beelden).filter(|b| *b != getoond) {
+                    getoond.clone_from(&beelden);
+                    stuur(&mut ws, &BerichtVanServer::Miniaturen { beelden }).await?;
+                }
+            }
             Ok(()) = voorbeeld.changed(), if werkplek => {
                 let beeld = voorbeeld.borrow_and_update().clone();
                 ws.send(Message::Binary(beeld)).await?;
@@ -1115,6 +1141,11 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
                             b.bewerk(set);
                         }
                     }
+                    Some(Inkomend::Bericht(BerichtAanServer::Miniaturen { wensen })) => {
+                        if let Some(k) = &kijker {
+                            k.wens(wensen);
+                        }
+                    }
                     Some(Inkomend::Bericht(BerichtAanServer::Opdracht { opdracht })) => {
                         let antwoord = match g.voer_uit(&afzender, &opdracht).await {
                             Ok(volgnummer) => BerichtVanServer::Uitgevoerd { volgnummer },
@@ -1123,7 +1154,9 @@ async fn scherm(g: Arc<Gedeeld>, mut ws: WebSocket) -> anyhow::Result<()> {
                         stuur(&mut ws, &antwoord).await?;
                     }
                     Some(Inkomend::Beeld(beeld)) => {
-                        if let Err(reden) = g.neem_beeld(rol, beeld) {
+                        let miniatuur = tekent && beeld.first() == Some(&gedeeld::miniatuur::BYTE);
+                        let genomen = if miniatuur { Miniaturen::neem(&g, beeld) } else { g.neem_beeld(rol, beeld) };
+                        if let Err(reden) = genomen {
                             stuur(&mut ws, &BerichtVanServer::Geweigerd { reden }).await?;
                         }
                     }

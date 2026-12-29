@@ -12,8 +12,8 @@ Gekozen en opnieuw vanaf nul opgebouwd als **DaVinci Deck** (vervangt de oudere 
    - **Stoelbeeld:** Losse stoelkleuring (zonder 2D-Graphic) uit 5 bronnen (`Partij(en)`, `Hele set`, `Coalitie`, `Stemming`, `Losse stoelen`) met directe `Kleurovergang` en `Kleurkracht`.
    - **Graphic:** 2D-overlay die met `Camera blijft staan` over een lopende Camerarit of actief Stoelbeeld heen start zonder die te onderbreken.
 2. **Vier schermen, elk met één taak** (`regie/schermen.ts`, `deck/SchermBalk.tsx`):
-   - **Uitzending** en **AR** (`deck/UitzendingScherm.tsx`): één kader (`deck/LiveKader.tsx`), zodat alles op beide schermen op dezelfde plek staat. Links Volgende boven Live, rechts het keuzevak over de hele hoogte, onderin de knoppen (Take, Volledig beeld, Uit beeld, Alles uit). Een klik op een beeld zet het groot over het keuzevak; **Beelden los** zet beide in een eigen venster en geeft het keuzevak de hele breedte. Links in de balk verschijnt een melding of **Zet nieuwe cijfers live**, rechts het herstel.
-   - Het keuzevak (`deck/Kiezer.tsx`, `regie/keuzes.ts`) heeft drie tabs en een zoekvak over alles: **Favorieten** (Presets, met de toetsen 1 tot en met 9), **Uitslagen** (eerst het onderwerp, dan alleen de beelden die daarbij passen) en **Camera**. Een nieuw beeld komt in `graphicKeuzes` of `arKeuzes`.
+   - **Uitzending** en **AR** (`deck/UitzendingScherm.tsx`): één kader (`deck/LiveKader.tsx`), zodat alles op beide schermen op dezelfde plek staat. Links Volgende boven Live, rechts het keuzevak over de hele hoogte, onderin de knoppen (Take, Volledig beeld, Uit beeld, Alles uit). Een klik op een beeld zet het groot over het keuzevak; **Beelden los** zet beide in een eigen venster en geeft het keuzevak de hele breedte. Links in de balk staat de **Takeregel** (`deck/Takeregel.tsx`, `regie/takeuitleg.ts`): wat Take verandert, bijvoorbeeld "SGP erbij · 75 → 78 zetels" met eronder "Haalt de meerderheid · Camera blijft staan". Bij een weigering staat daar waarom. Ernaast verschijnen **Zet live** (nieuwe cijfers) en het herstel. Take begint waar het keuzevak begint en verschuift nooit.
+   - Het keuzevak (`deck/Kiezer.tsx`, `regie/keuzes.ts`) heeft drie tabs en een zoekvak over alles: **Favorieten** (Presets op negen vaste plekken, gelijk aan de toetsen 1 tot en met 9; nummer 10 en verder op een volgende bladzijde, zie `regie/favorieten.ts`), **Uitslagen** (eerst het onderwerp, dan alleen de beelden die daarbij passen) en **Camera** (het echte beeld vanaf elk standpunt; een beweging speelt af als de muis erop staat). Elke keuze is een `Tegel` met een `Miniatuur`: het echte beeld uit de Renderer, zie `docs/adr/0010-miniaturen-uit-de-voorbeeld-renderer.md`. Een nieuw beeld komt in `graphicKeuzes` of `arKeuzes`.
    - **AR** (`/ar`) is er alleen in Provinciale Staten met een geladen studio, en heeft als enige de studiocamera's, de zoom, de tracking en de ledwand. Bij Favorieten en bij zoeken staan hier alleen AR-beelden, en op Uitzending al het andere; ook de cijfertoetsen houden zich daaraan.
    - **Redactie** (`deck/RedactieScherm.tsx`): links de onderdelen met wat er nog mist, rechts één groot vakje per Partij met de vorige uitslag ernaast. Enter gaat naar het volgende vakje, elk vakje bewaart meteen.
    - **Voorbereiden**: alles hieronder.
@@ -42,22 +42,26 @@ Gekozen en opnieuw vanaf nul opgebouwd als **DaVinci Deck** (vervangt de oudere 
 
 ## 2. Kleuren & Oppervlakken (`dashboard/src/deck.css`)
 
-Dark-only warm-neutraal antraciet DaVinci-studiodeck:
+Alleen donker, in neutraal grijs. Het beeld is het helderste op het scherm; de bediening eromheen blijft rustig (keuze William, 2026-12-29).
 
 | Token | Waarde | Gebruik |
 | --- | --- | --- |
-| `--bg-well` | `#17181b` | Monitor-bak, canvas-achtergrond, paginabalk |
-| `--bg-deck` | `#222327` | Hoofdachtergrond werkruimtes |
-| `--bg-surface` | `#282a30` | Transportbalk, Inspector, zijbalken, kaarten |
-| `--bg-tile` | `#2b2d33` | Preset-tegels, knoppen, cameratezels |
-| `--bg-input` | `#1b1c20` | Invoervelden, segmented control-spoor |
-| `--hairline` | `rgba(255,255,255,0.085)` | Subtiele randen tussen panelen |
-| `--text` | `#ebedf2` | Primaire tekst |
-| `--text-2` | `#a8adba` | Labels, secundaire meta |
-| `--text-3` | `#838998` | Korte meta, placeholders (`>= 4.5:1`) |
-| `--amber` | `#f0b44c` | Focus, actieve tab, selectiekader, bewerk-accent |
-| `--preview` / `--preview-bright` | `#1d8051` / `#2ea66d` | Preview-tally (groen), `Zet klaar` |
-| `--live` / `--live-bright` | `#c9373d` / `#e5484d` | Live-tally (rood), `TAKE`, `Direct live`, opname |
+| `--bg-well` | `#0d0e11` | Achter Volgende en Live: het diepste vlak |
+| `--bg-deck` | `#121317` | Hoofdachtergrond |
+| `--bg-surface` | `#1a1b20` | Schermbalk, knoppenbalk, zijbalken, zoekvak |
+| `--bg-tile` | `#24262c` | Knoppen, invoervelden in Redactie |
+| `--bg-elevated` | `#2e3139` | De gekozen stand in een spoor (`.keuzebalk`) |
+| `--bg-input` | `#0f1014` | Invoervelden in Voorbereiden |
+| `--hairline` | `rgba(255,255,255,0.07)` | Alleen tussen vlakken van dezelfde diepte |
+| `--text` / `--text-2` / `--text-3` | `#f4f4f5` / `#a9adb9` / `#8f95a3` | Tekst, bijtekst, korte meta (`>= 4.5:1` op `--bg-tile`) |
+| `--amber` | `#efba6a` | Actief scherm, focus, een keuze die blijft staan |
+| `--preview-bright` / `--preview-vlak` / `--preview` | `#4fe3a9` / `#14302a` / `#157a55` | Volgende: rand en woord / tegel / knop `Zet klaar` |
+| `--live-bright` / `--live-vlak` / `--live` | `#ff6868` / `#371f25` / `#c3323e` | Live: rand en woord / tegel / knop `Take` |
+
+- **Diepte in plaats van kaders.** Een vlak ligt hoger als het lichter is. Een rand is er alleen voor Volgende (groen), Live (rood) en focus.
+- **Volgende en Live zijn nooit alleen een kleur**: het woord staat er altijd bij, naast de naam en niet over de tekst in het beeld.
+- **Tegel** (`deck/Tegel.tsx`): beeld in 16:9 met de naam eronder. Bij een camera staat de naam in het beeld (`op-beeld`).
+- **Miniatuur**: is het beeld van de vorige cijfers, dan is het vaag en donker met "Nieuw beeld volgt".
 
 ---
 

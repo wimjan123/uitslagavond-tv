@@ -1,8 +1,8 @@
-// Horizontale OBS/DaVinci Transportbalk onder de monitoren:
+// Horizontale OBS/DaVinci Transportbalk onder de monitoren, met de regel die zegt wat Take verandert:
 // [ Beweeg | Fade (duur) | Knip ] · [ TAKE Spatie ] · [ Uit beeld X ] · [ Kleur uit Z ] · [ ▾ Meer ] · [ Undo ]
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Eraser, Play, RefreshCw, RotateCcw, SkipForward, Sparkles, Square, Trash2 } from "lucide-react";
-import { allesUit, kan, TAKE, voerUit, wisKlaar, zetOvergang } from "../regie/take";
+import { allesUit, kan, voerUit, wisKlaar, zetOvergang } from "../regie/take";
 import { geldigHerstel, herstel, useHerstel } from "../regie/herstel";
 import { leesLagen } from "../regie/lagen";
 import type { Laagsoort } from "../regie/lagen";
@@ -10,6 +10,7 @@ import { useRegie } from "../regie/regie";
 import { etherIsLeeg } from "../regie/uitzendmodus";
 import { FADE_MELDING_MS, nieuweWereldwissel, takeWordtFade } from "../regie/kaart";
 import type { OvergangSoort } from "../typen/OvergangSoort";
+import { Takeregel } from "./Takeregel";
 
 const LAAGNAMEN: Record<Laagsoort, string> = { graphic: "Graphic", stoelen: "Stoelen", kaartbeeld: "Kaartbeeld", ar: "AR", camera: "Camera" };
 const FADE_DUREN = [300, 600, 1000, 1500, 2000];
@@ -110,11 +111,7 @@ export function TransportBalk() {
           </select>
         )}
 
-        {regie.melding?.bij === TAKE && (
-          <span className="chip live transport-err" title={regie.melding.tekst}>
-            {regie.melding.tekst}
-          </span>
-        )}
+        {stand && <Takeregel stand={stand} />}
       </div>
 
       {/* Midden: TAKE · Uit beeld · Kleur uit · Meer */}

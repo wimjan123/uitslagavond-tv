@@ -25,6 +25,7 @@ mod graphic;
 mod invullen;
 pub mod kamer;
 mod lagen;
+pub mod miniatuur;
 pub mod opbouw;
 pub mod podiumbeeld;
 pub mod persoonskaart;
@@ -1007,6 +1008,8 @@ pub enum Weigering {
     GeenStudiostandpunt(String),
     #[error("dit kan alleen in Provinciale Staten")]
     AlleenProvincialeStaten,
+    #[error("hier hoort geen klein beeld bij")]
+    GeenMiniatuur,
 }
 
 /// Wie een Opdracht gaf, en wanneer. De server vult dit in.
@@ -2395,6 +2398,8 @@ pub enum BerichtAanServer {
         #[ts(optional)]
         melding: Option<ar::Trackingmelding>,
     },
+    /// Van welke keuzes deze Werkplek nu een klein beeld laat zien ([`miniatuur`]). Vervangt haar vorige lijst.
+    Miniaturen { wensen: Vec<miniatuur::Miniatuurwens> },
 }
 
 /// Berichten van de server naar een scherm, via de WebSocket.
@@ -2426,6 +2431,12 @@ pub enum BerichtVanServer {
     /// Welke set elke andere Werkplek open heeft in het onderdeel Cijfers. Alleen voor
     /// Werkplekken: na Hallo en bij elke verandering. De eigen verbinding staat er niet in.
     Bewerkingen { open: Vec<Bewerking> },
+    /// Welke Miniatuur bij elke wens van deze Werkplek hoort, bij elke verandering. Een wens zonder Miniatuur, zoals een
+    /// Preset die er niet meer is, staat er niet in.
+    Miniaturen { beelden: Vec<miniatuur::Miniatuurstatus> },
+    /// De Miniaturen die er nog niet zijn, de belangrijkste eerst. Alleen voor de Renderer met rol Voorbeeld: hij stuurt
+    /// ze een voor een terug als binair bericht ([`miniatuur::BYTE`]).
+    Miniatuurvragen { vragen: Vec<miniatuur::Miniatuurvraag> },
 }
 
 /// Een klein beeld voor de multiviewer van het dashboard. De Renderer met rol Voorbeeld stuurt

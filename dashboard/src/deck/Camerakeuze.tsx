@@ -1,6 +1,7 @@
-// De camera op het scherm Uitzending: vaste standpunten en rustige bewegingen van de Zaal. Een klik zet
-// klaar, Take zet live. De camera's van de studio staan op het scherm AR.
-import { Eye } from "lucide-react";
+// De camera op het scherm Uitzending: vaste standpunten en rustige bewegingen van de Zaal, elk met het echte beeld
+// vanaf die plek. Een beweging speelt af als de muis erop staat. Een klik zet klaar, Take zet live. De camera's van
+// de studio staan op het scherm AR.
+import { Eye, Play } from "lucide-react";
 import { BLIJF, cameraKeuzes, passendeCameraKeuzes } from "../regie/camerarit";
 import { wereldVan } from "../regie/kaart";
 import { CAMERA, zetCameraKlaar, zetOvergang } from "../regie/take";
@@ -8,7 +9,8 @@ import { useRegie } from "../regie/regie";
 import type { Camerakeus } from "../regie/camerarit";
 import type { OvergangSoort } from "../typen/OvergangSoort";
 import type { Stand } from "../typen/Stand";
-import { Vak } from "./Vak";
+import { Cameraplaatje } from "./Miniatuur";
+import { Tegel } from "./Tegel";
 
 const geenFocus = (e: React.MouseEvent) => e.preventDefault();
 const OVERGANGEN: { overgang: OvergangSoort | null; naam: string; uitleg: string }[] = [
@@ -16,6 +18,8 @@ const OVERGANGEN: { overgang: OvergangSoort | null; naam: string; uitleg: string
   { overgang: "Knippen", naam: "Knippen", uitleg: "Meteen het nieuwe beeld" },
   { overgang: "Overvloeien", naam: "Fade", uitleg: "Het nieuwe beeld vloeit zacht op" },
 ];
+
+const duurVan = (k: Camerakeus): string | undefined => (k.tekst.includes(" · ") ? k.tekst.split(" · ").at(-1) : undefined);
 
 export function Camerakeuze({ stand }: { stand: Stand }) {
   const regie = useRegie();
@@ -29,11 +33,13 @@ export function Camerakeuze({ stand }: { stand: Stand }) {
   const klaar = stand.camera.klaar_standpunt;
   const kamer = stand.uitzendmodus === "ProvincialeStaten" ? "Eerste Kamer" : "Tweede Kamer";
   const vakken = (lijst: readonly Camerakeus[]) => lijst.map((k) => (
-    <Vak
+    <Tegel
       key={k.letter}
       naam={k.naam}
-      onder={k.tekst.includes(" · ") && k.soort !== "Standpunt" ? k.tekst.split(" · ").at(-1) : undefined}
-      titel={k.toelichting}
+      opBeeld
+      beeld={<Cameraplaatje letter={k.letter} />}
+      hoek={k.soort !== "Standpunt" && <><Play size={9} fill="currentColor" /> {duurVan(k)}</>}
+      titel={k.toelichting ?? k.naam}
       klaar={klaar === k.letter}
       live={!stand.camera.vrij && stand.camera.standpunt === k.letter}
       klik={() => zetCameraKlaar(regie, k.letter)}
@@ -41,7 +47,7 @@ export function Camerakeuze({ stand }: { stand: Stand }) {
   ));
   const beweging = bewegend.find((k) => k.letter === klaar);
   return (
-    <div className="uz-ar">
+    <div className="uz-ar camera">
       <div className="uz-ar-kop">
         <h3>Hoe de camera er komt</h3>
         <div className="keuzebalk" role="group" aria-label="Overgang van de camera">
@@ -56,14 +62,13 @@ export function Camerakeuze({ stand }: { stand: Stand }) {
             <Eye size={18} /> Bekijk eerst in Volgende
           </button>
         )}
-        <span className="uz-ar-meteen">Klik zet klaar, Take zet live</span>
       </div>
-      <div className="uz-ar-kop"><h3>{kamer}: vaste camera's</h3></div>
-      <div className="uz-ar-rij">{vakken(vast)}</div>
+      <h3>{kamer}: vaste camera's</h3>
+      <div className="kz-cameras">{vakken(vast)}</div>
       {bewegend.length > 0 && (
         <>
-          <div className="uz-ar-kop"><h3>{kamer}: rustige bewegingen</h3></div>
-          <div className="uz-ar-rij">{vakken(bewegend)}</div>
+          <h3>{kamer}: rustige bewegingen <small>Ga erop staan om ze te bekijken</small></h3>
+          <div className="kz-cameras">{vakken(bewegend)}</div>
         </>
       )}
       {wereldVan(stand, stand.camera.standpunt) === "Kaart" && <p className="uz-uitleg">Op de kaart kiest een provincie zelf haar camera. Kies die bij Uitslagen.</p>}

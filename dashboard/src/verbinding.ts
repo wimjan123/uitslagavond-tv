@@ -2,6 +2,7 @@
 import type { Afzender } from "./typen/Afzender";
 import type { BerichtAanServer } from "./typen/BerichtAanServer";
 import type { BerichtVanServer } from "./typen/BerichtVanServer";
+import type { Miniatuurwens } from "./typen/Miniatuurwens";
 import type { Opdracht } from "./typen/Opdracht";
 
 export type Staat = "verbinden" | "verbonden" | "geen verbinding" | "geweigerd";
@@ -35,6 +36,8 @@ export class Verbinding {
   private wachtend: ((a: Antwoord) => void)[] = [];
   // De set die deze Werkplek open heeft in Cijfers; na een nieuwe verbinding meldt hij die opnieuw.
   private bewerkt: string | null = null;
+  // Van welke keuzes deze Werkplek een klein beeld toont; ook dat meldt hij na een nieuwe verbinding opnieuw.
+  private wensen: Miniatuurwens[] = [];
 
   constructor(
     private sleutel: string,
@@ -59,6 +62,12 @@ export class Verbinding {
     if (set === this.bewerkt) return;
     this.bewerkt = set;
     if (this.ws?.readyState === WebSocket.OPEN) this.zend({ soort: "Bewerk", set: set ?? undefined });
+  }
+
+  /** Meldt van welke keuzes deze Werkplek een klein beeld toont. */
+  vraagMiniaturen(wensen: Miniatuurwens[]): void {
+    this.wensen = wensen;
+    if (this.ws?.readyState === WebSocket.OPEN) this.zend({ soort: "Miniaturen", wensen });
   }
 
   stop(): void {
@@ -126,6 +135,7 @@ export class Verbinding {
       this.laatsteBericht = Date.now();
       this.zend({ soort: "Hallo", afzender: this.afzender });
       if (this.bewerkt) this.zend({ soort: "Bewerk", set: this.bewerkt });
+      if (this.wensen.length > 0) this.zend({ soort: "Miniaturen", wensen: this.wensen });
       this.luisteraar.staat("verbonden");
     };
     ws.onmessage = (e) => {

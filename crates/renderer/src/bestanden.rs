@@ -305,6 +305,11 @@ impl Bestanden {
         }
     }
 
+    /// Of er nog iets gevraagd is dat niet op de videokaart staat.
+    pub(crate) fn onderweg(&self) -> bool {
+        self.ophaler.onderweg() || !self.klaar.is_empty()
+    }
+
     pub(crate) fn is_dekkend(&self, beeld: ImageId) -> bool {
         self.dekkend.contains(&beeld)
     }

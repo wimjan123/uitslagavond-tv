@@ -2,9 +2,11 @@
 import type { Bewerking } from "./Bewerking";
 import type { Camerabeeld } from "./Camerabeeld";
 import type { GenummerdeStand } from "./GenummerdeStand";
+import type { Miniatuurstatus } from "./Miniatuurstatus";
+import type { Miniatuurvraag } from "./Miniatuurvraag";
 import type { RendererOpMachine } from "./RendererOpMachine";
 
 /**
  * Berichten van de server naar een scherm, via de WebSocket.
  */
-export type BerichtVanServer = { "soort": "Stand" } & GenummerdeStand | { "soort": "Uitgevoerd", volgnummer: number, } | { "soort": "Geweigerd", reden: string, } | { "soort": "Renderers", versie: string, verbonden: Array<RendererOpMachine>, geweigerd: Array<RendererOpMachine>, } | { "soort": "Camera" } & Camerabeeld | { "soort": "Bewerkingen", open: Array<Bewerking>, };
+export type BerichtVanServer = { "soort": "Stand" } & GenummerdeStand | { "soort": "Uitgevoerd", volgnummer: number, } | { "soort": "Geweigerd", reden: string, } | { "soort": "Renderers", versie: string, verbonden: Array<RendererOpMachine>, geweigerd: Array<RendererOpMachine>, } | { "soort": "Camera" } & Camerabeeld | { "soort": "Bewerkingen", open: Array<Bewerking>, } | { "soort": "Miniaturen", beelden: Array<Miniatuurstatus>, } | { "soort": "Miniatuurvragen", vragen: Array<Miniatuurvraag>, };

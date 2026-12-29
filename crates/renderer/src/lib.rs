@@ -15,6 +15,7 @@ pub mod klok;
 pub mod kwaliteit;
 pub mod layout2d;
 mod licht;
+mod miniatuur;
 pub mod opname;
 pub mod samenstelling;
 pub mod scherm;

@@ -1,9 +1,11 @@
+import { Video } from "lucide-react";
 import { feedVan, liveAr, STUDIOBEWEGINGEN, STUDIOTEMPOS, studiocameras, trackingLive } from "../regie/ar";
 import { useRegie } from "../regie/regie";
 import { zetKeuzeKlaar } from "../regie/take";
 import type { Arbeeld } from "../typen/Arbeeld";
 import type { Stand } from "../typen/Stand";
-import { Vak } from "./Vak";
+import { Miniatuur } from "./Miniatuur";
+import { Tegel } from "./Tegel";
 
 const geenFocus = (e: React.MouseEvent) => e.preventDefault();
 
@@ -18,9 +20,11 @@ export function Studiocameras({ stand }: { stand: Stand }) {
   const cameraLive = live && stand.camera.standpunt;
   const inhoud: Arbeeld = stand.klaar_ar ?? live ?? { soort: "Nederland" };
   const cameravak = (letter: string, naam: string) => (
-    <Vak
+    <Tegel
       key={letter}
       naam={naam}
+      opBeeld
+      beeld={<Miniatuur opdracht={feedVan(letter) === null ? { soort: "ZetCameraKlaar", letter } : null} schets={() => <span className="mini-teken"><Video size={22} /></span>} />}
       klaar={stand.camera.klaar_standpunt === letter}
       live={cameraLive === letter}
       klik={() => void zetKeuzeKlaar(regie, { soort: "ZetArKlaar", ar: inhoud, standpunt: letter })}
@@ -74,7 +78,7 @@ export function Studiocameras({ stand }: { stand: Stand }) {
         )}
         <span className="uz-ar-meteen">Werkt meteen, ook live</span>
       </div>
-      <div className="uz-ar-rij">
+      <div className="kz-cameras">
         {cameras.filter((s) => feedVan(s.letter) === null).map((s) => cameravak(s.letter, s.naam))}
       </div>
       {bewegend.length > 0 && (
@@ -83,7 +87,7 @@ export function Studiocameras({ stand }: { stand: Stand }) {
             <h3>Studio: bewegende camera, gevolgd op beeld</h3>
             {tracking && <span className={`uz-tracking ${tracking.soort}`} role="status">{tracking.tekst}</span>}
           </div>
-          <div className="uz-ar-rij">{bewegend.map((s) => cameravak(s.letter, s.naam))}</div>
+          <div className="kz-cameras">{bewegend.map((s) => cameravak(s.letter, s.naam))}</div>
         </>
       )}
     </>

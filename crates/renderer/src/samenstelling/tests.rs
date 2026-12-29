@@ -160,3 +160,18 @@ fn na_een_mislukt_beeld_begint_alles_opnieuw() {
     assert_eq!(p.kies(), (Werk::Alles, true));
     assert_eq!(p.kies(), (Werk::Alles, false));
 }
+
+#[test]
+fn een_geleende_kant_laat_een_stil_beeld_staan_en_begint_bij_de_volgende_verandering_opnieuw() {
+    let mut p = Proef::nieuw();
+    p.tot_rust();
+    p.getekend.geleend();
+    assert_eq!(p.kies(), (Werk::Niets, false), "wat verstuurd is, klopt nog");
+    // een andere tekst zou op een rustige Zaal alleen de streken kosten, maar de Zaal eronder is nu van een ander
+    p.streken = vec![vlak(1.0)];
+    assert_eq!(p.kies(), (Werk::Alles, true));
+    for _ in 0..TOT_RUST {
+        assert_eq!(p.kies(), (Werk::Alles, false));
+    }
+    assert_eq!(p.kies(), (Werk::Niets, false));
+}

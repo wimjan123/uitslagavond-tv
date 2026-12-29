@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use gedeeld::camera::Camerapunt;
 use gedeeld::kaart::{NEDERLAND, Wereld};
+use gedeeld::miniatuur::Miniatuurvraag;
 use gedeeld::videowand::Wandstand;
 use gedeeld::volger::Gebeurtenis;
 use gedeeld::zaalprofiel::{STANDAARD, Zaalprofiel};
@@ -33,6 +34,8 @@ pub struct Ontvangst {
     pub huidig: Option<GenummerdeStand>,
     pub camera: Camerabeelden,
     pub verbinding: Verbinding,
+    /// Een nieuwe lijst van de server, tot iemand haar meeneemt.
+    pub miniatuurvragen: Option<Vec<Miniatuurvraag>>,
 }
 
 impl Ontvangst {
@@ -62,6 +65,7 @@ impl Ontvangst {
                     eprintln!("WARN de server voert een Opdracht van deze Renderer niet uit: {reden}")
                 }
                 Gebeurtenis::Uitgevoerd(_) => {}
+                Gebeurtenis::Miniatuurvragen(vragen) => self.miniatuurvragen = Some(vragen),
             }
         }
         let Some(mut s) = nieuw else { return Ok(false) };
