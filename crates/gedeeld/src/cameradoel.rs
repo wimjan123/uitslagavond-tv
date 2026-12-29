@@ -467,7 +467,7 @@ impl std::fmt::Display for StandpuntGebruik {
         match self {
             StandpuntGebruik::KlaargezetteGraphic { naam } => write!(f, "de klaargezette Graphic {naam}"),
             StandpuntGebruik::GraphicInEther { naam } => write!(f, "de Graphic in de Ether {naam}"),
-            StandpuntGebruik::Preset { nummer, naam } => write!(f, "Preset {nummer} {naam}"),
+            StandpuntGebruik::Preset { nummer, naam } => write!(f, "Preset {} {naam}", crate::presets::nummertekst(*nummer)),
             StandpuntGebruik::Sjabloon { naam } => write!(f, "het Sjabloon {naam}"),
             StandpuntGebruik::CameraVanDeEther => write!(f, "de camera van de Ether"),
             StandpuntGebruik::CameraVanHetVoorbeeld => write!(f, "de klaargezette camera van het Voorbeeld"),

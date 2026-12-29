@@ -10,7 +10,8 @@ import type { Stoelbeeld } from "./Stoelbeeld";
  */
 export type Preset = { 
 /**
- * Vast nummer, vanaf 1. De cijfertoetsen 1 tot 9 zetten de Preset met dat nummer klaar.
+ * Vast nummer, vanaf 1, en vanaf 1001 voor een AR-beeld. De cijfertoetsen 1 tot 9 zetten de
+ * Preset op die plek klaar: op het scherm AR een AR-beeld, elders al het andere.
  */
 nummer: number, 
 /**

@@ -11,7 +11,7 @@ import { RegieBron, useRegie } from "../regie/regie";
 import type { Toegang } from "../regie/regie";
 import { KAARTMODI, NEDERLAND, kaartbeeldCompleet, kaartbeeldNaam, provincieVan, provinciesleutel, wereldVan } from "../regie/kaart";
 import { useSvgkaart } from "../regie/svgkaart";
-import { presetTitel, statusVan } from "../presets/presets";
+import { nummerTekst, presetTitel, statusVan } from "../presets/presets";
 import { PresetBeeld } from "../presets/PresetBeeld";
 import type { Kaartmodus } from "../typen/Kaartmodus";
 import type { Onderdeel } from "../typen/Onderdeel";
@@ -132,7 +132,7 @@ function TabletScherm() {
                     <div className="preset-thumb">
                       <PresetBeeld preset={p} stand={stand} kaart={svgkaart} />
                       <div className="preset-thumb-badges">
-                        <span className="preset-num">{p.nummer}</span>
+                        <span className="preset-num">{nummerTekst(p)}</span>
                         <div>
                           {st.live && <span className="preset-tally-pill live">LIVE</span>}
                           {st.klaar && <span className="preset-tally-pill preview">KLAAR</span>}

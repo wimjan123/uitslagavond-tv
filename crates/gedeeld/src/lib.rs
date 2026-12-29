@@ -785,7 +785,8 @@ pub enum Opdracht {
         #[ts(optional)]
         overvloei_ms: Option<u16>,
     },
-    /// Verplaatst Preset `nummer` naar positie `naar` (1-gebaseerd) en hernummert 1..=N voor sneltoetsen 1–9.
+    /// Verplaatst Preset `nummer` naar de plek van nummer `naar`. De Presets van hetzelfde scherm schuiven aaneen,
+    /// zodat de cijfertoetsen 1 tot en met 9 kloppen.
     VerplaatsPreset { nummer: u16, naar: u16 },
 
     /// Zet een AR-beeld in de virtuele studio klaar. Zonder `standpunt` blijft de camera van de
@@ -942,7 +943,7 @@ pub enum Weigering {
     Stemming(#[from] StemmingWeigering),
     #[error(transparent)]
     Zaal(#[from] ZaalWeigering),
-    #[error("er is geen Preset {0}")]
+    #[error("er is geen Preset {}", presets::nummertekst(*.0))]
     OnbekendePreset(u16),
     #[error("er is geen Kamerlid of eigen persoon met id \"{0}\"")]
     OnbekendePersoon(String),
@@ -968,7 +969,7 @@ pub enum Weigering {
     GeenCoalitie,
     #[error("de tablet zet alleen klaar: de Regie zet het in de Ether")]
     NietVanafTablet,
-    #[error("Preset {0} staat niet op de tablet")]
+    #[error("Preset {} staat niet op de tablet", presets::nummertekst(*.0))]
     NietOpTablet(u16),
     #[error("kleurkracht is {0}; kies tussen 0 en 100")]
     KleurkrachtOngeldig(u8),
@@ -1434,7 +1435,7 @@ impl Stand {
             Opdracht::OnzeInvoerKlopt { stemming } => self.stemmingen.onze_invoer_klopt(stemming, h.door)?,
             Opdracht::BewaarPreset { graphic, standpunt } => {
                 let graphic = &self.vul_in(graphic, standpunt.as_deref(), h.tijd_ms)?;
-                let nummer = presets::eerste_vrije_nummer(&self.presets);
+                let nummer = presets::eerste_vrije_nummer(&self.presets, false);
                 // Bewaar je wat klaarstaat of in beeld staat, dan krijgt de Preset meteen de
                 // stempel Klaar of Live, alsof hij uit deze Preset kwam.
                 let klaar = self.klaar.as_ref().filter(|k| {
@@ -1626,7 +1627,7 @@ impl Stand {
                         },
                     ),
                 };
-                let nummer = presets::eerste_vrije_nummer(&self.presets);
+                let nummer = presets::eerste_vrije_nummer(&self.presets, ar.is_some());
                 let schoon_naam = naam
                     .as_deref()
                     .map(str::trim)
@@ -1688,7 +1689,10 @@ impl Stand {
                     Some(g) if !zonder_graphic => Some(self.vul_in(g, standpunt.as_deref(), h.tijd_ms)?),
                     _ => None,
                 };
+                let blijft = self.preset(*nummer)?.ar.is_some() == ar.is_some();
+                let plek = if blijft { *nummer } else { presets::eerste_vrije_nummer(&self.presets, ar.is_some()) };
                 let p = self.preset_mut(*nummer)?;
+                p.nummer = plek;
                 p.naam = naam
                     .as_deref()
                     .map(str::trim)
@@ -1715,17 +1719,10 @@ impl Stand {
                 p.overvloei_ms = overvloei_ms.map(|ms| ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS));
                 p.bewaard_ms = h.tijd_ms;
                 p.bewaard_door = h.door.into();
+                self.presets.sort_by_key(|p| p.nummer);
             }
             Opdracht::VerplaatsPreset { nummer, naar } => {
-                let Some(van_i) = self.presets.iter().position(|p| p.nummer == *nummer) else {
-                    return Err(Weigering::OnbekendePreset(*nummer));
-                };
-                let p = self.presets.remove(van_i);
-                let doel = usize::from(naar.saturating_sub(1)).min(self.presets.len());
-                self.presets.insert(doel, p);
-                for (i, preset) in self.presets.iter_mut().enumerate() {
-                    preset.nummer = (i + 1) as u16;
-                }
+                presets::verplaats(&mut self.presets, *nummer, *naar).ok_or(Weigering::OnbekendePreset(*nummer))?
             }
             Opdracht::TikVideowandProvincie { .. }
             | Opdracht::TikVideowandKaartmodus { .. }

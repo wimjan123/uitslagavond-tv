@@ -66,6 +66,7 @@ impl Opslag {
                     }
                 }
                 s.stand.stijl = s.stand.stijl.na_laden();
+                gedeeld::presets::nummer_ar_apart(&mut s.stand.presets);
                 s.stand.vul_vaste_ritten_aan();
                 gedeeld::camera::ververs_vaste_standpunten(&mut s.stand.standpunten);
                 Ok(s)
