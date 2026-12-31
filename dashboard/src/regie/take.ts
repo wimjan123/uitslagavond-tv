@@ -54,7 +54,10 @@ let onderweg: Promise<Antwoord> | null = null;
  */
 export async function zetKeuzeKlaar(regie: Regie, keuze: Klaarzetten, bij = PRESETS): Promise<void> {
   const bezig = regie.stuur(keuze, bij).then(async (a) => {
-    if (!a.uitgevoerd && ietsKlaar(regie.stand?.stand)) await regie.stuur({ soort: "WisKlaar" }, "leegmaken");
+    // Een volgende keuze kan al bij de server staan als de weigering binnenkomt.
+    if (!a.uitgevoerd && onderweg === bezig && ietsKlaar(regie.stand?.stand)) {
+      await regie.stuur({ soort: "WisKlaar" }, "leegmaken");
+    }
     return a;
   });
   onderweg = bezig;
@@ -105,7 +108,7 @@ export function voerUit(regie: Regie, actie: Actie): void {
       void regie.stuur({ soort: "Bijwerken" }, TAKE);
       return;
     case "UitBeeld":
-      void uitBeeld(regie);
+      void uitBeeld(regie, "UitBeeld");
       return;
     case "WisselVolledig": {
       const aan = s && kanVolledig(s);
@@ -158,27 +161,17 @@ export function wisKlaar(regie: Regie): void {
   void regie.stuur({ soort: "WisKlaar" }, TAKE);
 }
 
-export async function allesUit(regie: Regie): Promise<void> {
-  const s = regie.stand?.stand;
-  const ether = s?.ether;
-  const a = await regie.stuur({ soort: "AllesUit" }, TAKE);
-  if (!a.uitgevoerd || !ether || !s) return;
-  biedHerstel({
-    tekst: "Alles uit",
-    wat: `${sjabloonNaam(ether.graphic, s.sjablonen)} · ${graphicTekst(ether.graphic)}`,
-    knop: "Terug in beeld",
-    geldig: (nu) => !nu.ether,
-    doe: (r) => void r.stuur({ soort: "TerugInBeeld", graphic: ether.graphic, standpunt: ether.standpunt }, TAKE),
-  });
+export function allesUit(regie: Regie): Promise<void> {
+  return uitBeeld(regie, "AllesUit");
 }
 
-async function uitBeeld(regie: Regie): Promise<void> {
+async function uitBeeld(regie: Regie, soort: "UitBeeld" | "AllesUit"): Promise<void> {
   const s = regie.stand?.stand;
   const ether = s?.ether;
-  const a = await regie.stuur({ soort: "UitBeeld" }, TAKE);
+  const a = await regie.stuur({ soort }, TAKE);
   if (!a.uitgevoerd || !ether || !s) return;
   biedHerstel({
-    tekst: "Uit beeld",
+    tekst: soort === "AllesUit" ? "Alles uit" : "Uit beeld",
     wat: `${sjabloonNaam(ether.graphic, s.sjablonen)} · ${graphicTekst(ether.graphic)}`,
     knop: "Terug in beeld",
     geldig: (nu) => !nu.ether,

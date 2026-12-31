@@ -4,7 +4,8 @@ import type { Opdracht } from "../typen/Opdracht";
 import type { Stand } from "../typen/Stand";
 import type { Antwoord } from "../verbinding";
 import type { Regie } from "./regie";
-import { voerUit, zetKeuzeKlaar } from "./take.ts";
+import { herstel, vergeetHerstel } from "./herstel.ts";
+import { allesUit, voerUit, zetKeuzeKlaar } from "./take.ts";
 
 /** Een Regie die bijhoudt wat ze stuurt; `antwoord` beslist per Opdracht. */
 function proef(antwoord: (o: Opdracht) => Promise<Antwoord>) {
@@ -19,7 +20,7 @@ function proef(antwoord: (o: Opdracht) => Promise<Antwoord>) {
   } as unknown as Regie;
   return { regie, gestuurd };
 }
-const even = () => new Promise((klaar) => setTimeout(klaar, 0));
+const even = () => new Promise<void>((klaar) => setImmediate(klaar));
 
 test("Take vlak na een keuze wacht erop en toont precies die keuze", async () => {
   let geef: (a: Antwoord) => void = () => {};
@@ -50,3 +51,36 @@ test("Take zonder lopende keuze toont de versie die in beeld stond", async () =>
   await even();
   assert.deepEqual(gestuurd, [{ soort: "Toon", versie: 3 }]);
 });
+
+test("een geweigerde eerdere keuze wist de volgende niet en Take wacht op de laatste", async () => {
+  const { regie, gestuurd } = proef(async (o) =>
+    o.soort === "ZetPresetKlaar" && o.nummer === 4
+      ? { uitgevoerd: false, reden: "Geen cijfers" }
+      : { uitgevoerd: true, volgnummer: 8 });
+  const eerste = zetKeuzeKlaar(regie, { soort: "ZetPresetKlaar", nummer: 4 });
+  const laatste = zetKeuzeKlaar(regie, { soort: "ZetPresetKlaar", nummer: 5 });
+  voerUit(regie, "Toon");
+  await Promise.all([eerste, laatste]);
+  assert.deepEqual(gestuurd, [
+    { soort: "ZetPresetKlaar", nummer: 4 },
+    { soort: "ZetPresetKlaar", nummer: 5 },
+    { soort: "Toon", versie: 8 },
+  ]);
+});
+
+for (const soort of ["UitBeeld", "AllesUit"] as const) {
+  test(`${soort} biedt na succes alleen de verdwenen Graphic met haar camera terug aan`, async (t) => {
+    t.after(vergeetHerstel);
+    const { regie, gestuurd } = proef(async () => ({ uitgevoerd: true, volgnummer: 8 }));
+    const graphic = { sjabloon: "Titelkaart", kop: "Opening", regel: "" } as const;
+    const stand = regie.stand!.stand;
+    stand.ether = { graphic, standpunt: "D" } as Stand["ether"];
+    if (soort === "AllesUit") await allesUit(regie);
+    else voerUit(regie, soort);
+    await even();
+
+    stand.ether = null;
+    assert.equal(herstel(regie), true);
+    assert.deepEqual(gestuurd, [{ soort }, { soort: "TerugInBeeld", graphic, standpunt: "D" }]);
+  });
+}

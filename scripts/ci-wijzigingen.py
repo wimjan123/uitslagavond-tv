@@ -30,7 +30,7 @@ def jobs_voor_pad(pad):
 
     jobs = set()
     if (
-        pad in {"Cargo.toml", "Cargo.lock"}
+        pad in {"Cargo.toml", "Cargo.lock", "scripts/controleer-typen.sh"}
         or pad.startswith((".cargo/", "crates/", "assets/", "cijfers/", "stoelenplan/", "dashboard/src/typen/", "zaal/tests/"))
         or (pad.startswith("zaal/") and pad.endswith(".json"))
     ):
