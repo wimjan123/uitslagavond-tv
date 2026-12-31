@@ -1,17 +1,18 @@
-//! Presets: opgeslagen Graphics die de Regie met één klik of cijfertoets klaarzet.
+//! Presets bewaren, bewerken, nummeren en klaarzetten voor Uitzending en AR.
 //!
-//! Een Preset is een kopie van de Graphic op het moment van bewaren, met haar gegevens. Hij werkt
-//! zichzelf nooit bij: verandert daarna een set, de Kamer of een Stemming, dan houdt de Preset de
-//! oude gegevens. Elke Preset heeft een vast nummer; de verzameling heeft geen volgorde of
-//! draaiboek. AR-beelden hebben hun eigen nummers, zodat de schermen Uitzending en AR allebei
-//! negen eigen cijfertoetsen hebben.
+//! Elk scherm heeft eigen cijfertoetsen. Wissen laat een plek vrij, verplaatsen nummert
+//! alleen het eigen scherm opnieuw. Een Preset bewaart de Graphic met de gegevens van toen.
+//! [`Stand::vul_preset_in`] bepaalt wanneer bij het klaarzetten toch de nieuwste cijfers gelden.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::camera::OvergangSoort;
+use crate::ar::Arbeeld;
+use crate::camera::{OVERVLOEI_MAX_MS, OVERVLOEI_MIN_MS, OvergangSoort};
+use crate::kaart::Wereld;
+use crate::lagen::{KlareStoelen, LosseLagen, Voorbeeldlagen};
 use crate::stoelbeeld::Stoelbeeld;
-use crate::{Graphic, GraphicInBeeld, KlaargezetteGraphic};
+use crate::{Graphic, GraphicInBeeld, Herkomst, Kaartbeeld, KlaargezetteGraphic, Stand, Weigering};
 
 /// AR-beelden tellen vanaf hier: 1001 is plek 1 op het scherm AR. Zo blijft elk nummer uniek.
 /// Gelijk aan `AR_VANAF` in dashboard/src/presets/presets.ts.
@@ -93,6 +94,28 @@ pub struct Preset {
 }
 
 impl Preset {
+    fn nieuw(nummer: u16, graphic: Graphic, h: &Herkomst) -> Self {
+        Self {
+            nummer,
+            naam: None,
+            graphic,
+            zonder_graphic: false,
+            standpunt: None,
+            stoelbeeld: None,
+            kaartbeeld: None,
+            ar: None,
+            nieuwste_cijfers: false,
+            overgang: None,
+            overvloei_ms: None,
+            op_tablet: false,
+            bewaard_ms: h.tijd_ms,
+            bewaard_door: h.door.into(),
+            klaargezet_als: None,
+            getoond_als: None,
+            laatst_live_ms: None,
+        }
+    }
+
     /// De letter van het Standpunt: de keuze voor deze Preset, anders die van het Sjabloon
     /// (of `BLIJF` bij een Preset zonder Graphic zonder eigen Standpunt).
     pub fn standpunt(&self) -> std::borrow::Cow<'_, str> {
@@ -127,15 +150,203 @@ impl Preset {
     }
 }
 
-/// Het eerste nummer dat geen Preset heeft, voor een AR-beeld of voor al het andere.
-pub(crate) fn eerste_vrije_nummer(presets: &[Preset], ar: bool) -> u16 {
-    (eerste_nummer(ar)..).find(|n| presets.iter().all(|p| p.nummer != *n)).expect("er is altijd een vrij nummer")
+/// De velden die BewaarPresetUitgebreid en BewerkPreset op dezelfde manier controleren en opslaan.
+pub(super) struct PresetInhoud<'a> {
+    pub naam: &'a Option<String>,
+    pub graphic: &'a Option<Graphic>,
+    pub zonder_graphic: bool,
+    pub standpunt: &'a Option<String>,
+    pub stoelbeeld: &'a Option<Stoelbeeld>,
+    pub kaartbeeld: &'a Option<Kaartbeeld>,
+    pub ar: &'a Option<Arbeeld>,
+    pub nieuwste_cijfers: bool,
+    pub overgang: Option<OvergangSoort>,
+    pub overvloei_ms: Option<u16>,
+}
+
+fn korte_naam(naam: Option<&str>) -> Option<String> {
+    naam.map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(80).collect())
+}
+
+impl Stand {
+    pub(super) fn preset(&self, nummer: u16) -> Result<&Preset, Weigering> {
+        self.presets.iter().find(|p| p.nummer == nummer).ok_or(Weigering::OnbekendePreset(nummer))
+    }
+
+    pub(super) fn preset_mut(&mut self, nummer: u16) -> Result<&mut Preset, Weigering> {
+        self.presets.iter_mut().find(|p| p.nummer == nummer).ok_or(Weigering::OnbekendePreset(nummer))
+    }
+
+    /// De Presets die dit Standpunt gebruiken, ook als Standpunt van hun Sjabloon. Zolang er een
+    /// is, mag het Standpunt niet weg.
+    pub fn presets_met_standpunt<'a>(&'a self, letter: &'a str) -> impl Iterator<Item = &'a Preset> {
+        self.presets.iter().filter(move |p| p.standpunt() == letter)
+    }
+
+    /// Of de klaargezette Graphic uit deze Preset komt (stempel Klaar).
+    pub fn preset_staat_klaar(&self, p: &Preset) -> bool {
+        self.klaar.as_ref().is_some_and(|k| p.is_bron_van_klaar(k))
+    }
+
+    /// Of de Graphic in de Ether uit deze Preset komt (stempel Live).
+    pub fn preset_in_beeld(&self, p: &Preset) -> bool {
+        self.ether.as_ref().is_some_and(|e| p.is_bron_van_ether(e))
+    }
+
+    /// Alleen BewaarPreset geeft een kopie van de huidige Graphic meteen de stempel Klaar of Live.
+    pub(super) fn bewaar_preset(&mut self, graphic: &Graphic, standpunt: Option<&str>, h: &Herkomst) -> Result<(), Weigering> {
+        let graphic = self.vul_in(graphic, standpunt, h.tijd_ms)?;
+        let klaar = self.klaar.as_ref().filter(|k| {
+            k.id == k.versie && k.graphic == graphic && k.standpunt.as_deref() == standpunt
+        });
+        let ether = self.ether.as_ref().filter(|e| {
+            e.id == e.versie && e.graphic == graphic && e.standpunt.as_deref() == standpunt
+        });
+        let nummer = eerste_vrije_nummer(&self.presets, false);
+        let mut preset = Preset::nieuw(nummer, graphic, h);
+        preset.standpunt = standpunt.map(str::to_owned);
+        preset.klaargezet_als = klaar.map(|k| k.id);
+        preset.getoond_als = ether.map(|e| e.id);
+        preset.laatst_live_ms = ether.map(|e| e.sinds_ms);
+        self.presets.push(preset);
+        self.presets.sort_by_key(|p| p.nummer);
+        Ok(())
+    }
+
+    pub(super) fn bewaar_of_bewerk_preset(
+        &mut self, nummer: Option<u16>, inhoud: PresetInhoud<'_>, h: &Herkomst,
+    ) -> Result<(), Weigering> {
+        let PresetInhoud {
+            naam, graphic, zonder_graphic, standpunt, stoelbeeld, kaartbeeld, ar, nieuwste_cijfers, overgang, overvloei_ms,
+        } = inhoud;
+        if nummer.is_none() && graphic.is_none() && stoelbeeld.is_none() && standpunt.is_none() && kaartbeeld.is_none() && ar.is_none() {
+            return Err(Weigering::PresetLeeg);
+        }
+        self.controleer_standpunt(standpunt.as_deref())?;
+        self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
+        if let Some(ar) = ar {
+            self.alleen_provinciale_staten()?;
+            self.controleer_ar(ar)?;
+        }
+        if let Some(sb) = stoelbeeld {
+            sb.bereken_kleuren(self)?;
+        }
+        let ingevuld = match graphic {
+            Some(g) if !zonder_graphic => Some(self.vul_in(g, standpunt.as_deref(), h.tijd_ms)?),
+            _ => None,
+        };
+
+        // Pas na alle controles wijzigen. Bij bewerken blijven de stempels, tabletkeuze en
+        // (zonder nieuwe Graphic) de oude Graphic staan. Alleen bij een ander scherm wijzigt het nummer.
+        let p = if let Some(nummer) = nummer {
+            let zelfde_scherm = self.preset(nummer)?.ar.is_some() == ar.is_some();
+            let plek = if zelfde_scherm { nummer } else { eerste_vrije_nummer(&self.presets, ar.is_some()) };
+            let p = self.preset_mut(nummer)?;
+            p.nummer = plek;
+            p.bewaard_ms = h.tijd_ms;
+            p.bewaard_door = h.door.into();
+            if let Some(g) = ingevuld {
+                p.graphic = g;
+            }
+            p
+        } else {
+            let graphic = ingevuld.unwrap_or_else(|| Graphic::Titelkaart {
+                kop: naam.clone().unwrap_or_else(|| if ar.is_some() { "AR" } else { "Stoelbeeld" }.into()),
+                regel: String::new(),
+            });
+            let nummer = eerste_vrije_nummer(&self.presets, ar.is_some());
+            self.presets.push_mut(Preset::nieuw(nummer, graphic, h))
+        };
+        p.naam = korte_naam(naam.as_deref());
+        p.zonder_graphic = zonder_graphic;
+        p.standpunt = standpunt.clone();
+        p.stoelbeeld = stoelbeeld.clone().map(|mut sb| {
+            sb.label = korte_naam(sb.label.as_deref());
+            sb
+        });
+        p.kaartbeeld = kaartbeeld.clone();
+        p.ar = ar.clone();
+        p.nieuwste_cijfers = nieuwste_cijfers;
+        p.overgang = overgang;
+        p.overvloei_ms = overvloei_ms.map(|ms| ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS));
+        self.presets.sort_by_key(|p| p.nummer);
+        Ok(())
+    }
+
+    pub(super) fn wis_preset(&mut self, nummer: u16) -> Result<(), Weigering> {
+        let voor = self.presets.len();
+        self.presets.retain(|p| p.nummer != nummer);
+        if self.presets.len() == voor {
+            return Err(Weigering::OnbekendePreset(nummer));
+        }
+        Ok(())
+    }
+
+    pub(super) fn zet_preset_klaar(&mut self, nummer: u16, h: &Herkomst) -> Result<(), Weigering> {
+        let p = self.preset(nummer)?;
+        let overgang = p.overgang;
+        if let Some(ar) = &p.ar {
+            // Een ander Studiopakket heeft misschien andere camera's: dan de camera van nu.
+            let camera = p.standpunt.as_ref().filter(|l| self.wereld_van(l) == Wereld::Studio).cloned();
+            self.zet_ar_klaar(ar.clone(), camera.as_deref())?;
+            if let Some(ov) = overgang {
+                self.camera.overgang = Some(ov);
+            }
+            return Ok(());
+        }
+        let graphic = if p.zonder_graphic { None } else { Some(self.vul_preset_in(p, h.tijd_ms)?) };
+        let stoelen = p.stoelbeeld.clone().map(|sb| KlareStoelen::van(sb, self)).transpose()?;
+        self.controleer_standpunt(p.standpunt.as_deref())?;
+        // Het Standpunt hoort bij de Graphic, of is zonder Graphic een eigen laag.
+        let standpunt = p.standpunt.clone();
+        let los_standpunt = if p.zonder_graphic {
+            standpunt.as_deref().map(|l| self.doel_zonder_klaar(l)).transpose()?
+        } else {
+            None
+        };
+        let los = LosseLagen { stoelen, kaartbeeld: p.kaartbeeld.clone(), standpunt: los_standpunt, ..Default::default() };
+        let overvloei_ms = p.overvloei_ms;
+        if let Some(ov) = overgang {
+            self.camera.overgang = Some(ov);
+        }
+        if let Some(ms) = overvloei_ms {
+            self.camera.overvloei_ms = ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS);
+        }
+        self.zet_voorbeeldlagen(Voorbeeldlagen { graphic: None, los });
+        if let Some(graphic) = graphic {
+            self.zet_klaar(graphic, standpunt, h);
+            self.preset_mut(nummer)?.klaargezet_als = Some(h.volgnummer);
+        }
+        Ok(())
+    }
+}
+
+/// De vrije plekken voor een nieuwe Preset of voor alle oude AR-beelden tegelijk.
+/// Bij n Presets passen alle verplaatsingen en één nieuwe Preset in de eerste n + 1 plekken.
+/// Neem de bezette plekken vooraf op, ook bij een ongesorteerd bestand.
+fn vrije_nummers(presets: &[Preset], ar: bool) -> impl Iterator<Item = u16> + use<> {
+    let begin = eerste_nummer(ar);
+    let mut bezet = vec![false; presets.len() + 1];
+    for p in presets {
+        if let Some(i) = p.nummer.checked_sub(begin)
+            && let Some(plek) = bezet.get_mut(usize::from(i))
+        {
+            *plek = true;
+        }
+    }
+    (begin..=u16::MAX).zip(bezet).filter_map(|(n, bezet)| (!bezet).then_some(n))
+}
+
+fn eerste_vrije_nummer(presets: &[Preset], ar: bool) -> u16 {
+    vrije_nummers(presets, ar).next().expect("er is altijd een vrij nummer")
 }
 
 /// Geeft AR-beelden uit een ouder bestand hun eigen nummers. De andere Presets houden het hunne.
 pub fn nummer_ar_apart(presets: &mut [Preset]) {
-    while let Some(i) = presets.iter().position(|p| p.ar.is_some() && p.nummer <= AR_VANAF) {
-        presets[i].nummer = eerste_vrije_nummer(presets, true);
+    let vrij = vrije_nummers(presets, true);
+    let oud = presets.iter_mut().filter(|p| p.ar.is_some() && p.nummer <= AR_VANAF);
+    for (p, nummer) in oud.zip(vrij) {
+        p.nummer = nummer;
     }
     presets.sort_by_key(|p| p.nummer);
 }

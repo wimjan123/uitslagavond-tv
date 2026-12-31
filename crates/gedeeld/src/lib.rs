@@ -1433,78 +1433,25 @@ impl Stand {
                 self.stemmingen.neem_officieel_over(stemming, h.door, &self.kamer)?
             }
             Opdracht::OnzeInvoerKlopt { stemming } => self.stemmingen.onze_invoer_klopt(stemming, h.door)?,
-            Opdracht::BewaarPreset { graphic, standpunt } => {
-                let graphic = &self.vul_in(graphic, standpunt.as_deref(), h.tijd_ms)?;
-                let nummer = presets::eerste_vrije_nummer(&self.presets, false);
-                // Bewaar je wat klaarstaat of in beeld staat, dan krijgt de Preset meteen de
-                // stempel Klaar of Live, alsof hij uit deze Preset kwam.
-                let klaar = self.klaar.as_ref().filter(|k| {
-                    k.id == k.versie && k.graphic == *graphic && k.standpunt == *standpunt
-                });
-                let ether = self.ether.as_ref().filter(|e| {
-                    e.id == e.versie && e.graphic == *graphic && e.standpunt == *standpunt
-                });
-                self.presets.push(Preset {
-                    nummer,
-                    naam: None,
-                    graphic: graphic.clone(),
-                    zonder_graphic: false,
-                    standpunt: standpunt.clone(),
-                    stoelbeeld: None,
-                    kaartbeeld: None,
-                    ar: None,
-                    nieuwste_cijfers: false,
-                    overgang: None,
-                    overvloei_ms: None,
-                    op_tablet: false,
-                    bewaard_ms: h.tijd_ms,
-                    bewaard_door: h.door.into(),
-                    klaargezet_als: klaar.map(|k| k.id),
-                    getoond_als: ether.map(|e| e.id),
-                    laatst_live_ms: ether.map(|e| e.sinds_ms),
-                });
-                self.presets.sort_by_key(|p| p.nummer);
-            }
-            Opdracht::WisPreset { nummer } => {
-                let voor = self.presets.len();
-                self.presets.retain(|p| p.nummer != *nummer);
-                if self.presets.len() == voor {
-                    return Err(Weigering::OnbekendePreset(*nummer));
-                }
-            }
-            Opdracht::ZetPresetKlaar { nummer } => {
-                let mut p = self.preset(*nummer)?.clone();
-                if let Some(ar) = p.ar {
-                    // een ander Studiopakket heeft misschien andere camera's: dan de camera van nu
-                    let camera = p.standpunt.filter(|l| self.wereld_van(l) == kaart::Wereld::Studio);
-                    self.zet_ar_klaar(ar, camera.as_deref())?;
-                    if let Some(ov) = p.overgang {
-                        self.camera.overgang = Some(ov);
-                    }
-                    return Ok(());
-                }
-                if !p.zonder_graphic {
-                    p.graphic = self.vul_preset_in(&p, h.tijd_ms)?;
-                }
-                let stoelen = p.stoelbeeld.map(|sb| KlareStoelen::van(sb, self)).transpose()?;
-                self.controleer_standpunt(p.standpunt.as_deref())?;
-                // het Standpunt hoort bij de Graphic, of is zonder Graphic een eigen laag
-                let (los_standpunt, standpunt) = if p.zonder_graphic { (p.standpunt, None) } else { (None, p.standpunt) };
-                let los_standpunt = los_standpunt.map(|l| self.doel_zonder_klaar(&l)).transpose()?;
-                if let Some(ov) = p.overgang {
-                    self.camera.overgang = Some(ov);
-                }
-                if let Some(ms) = p.overvloei_ms {
-                    self.camera.overvloei_ms = ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS);
-                }
-                let los = LosseLagen { stoelen, kaartbeeld: p.kaartbeeld, standpunt: los_standpunt, ..Default::default() };
-                self.zet_voorbeeldlagen(Voorbeeldlagen { graphic: None, los });
-                if !p.zonder_graphic {
-                    self.zet_klaar(p.graphic, standpunt, h);
-                    self.preset_mut(*nummer)?.klaargezet_als = Some(h.volgnummer);
-                }
-            }
+            Opdracht::BewaarPreset { graphic, standpunt } => self.bewaar_preset(graphic, standpunt.as_deref(), h)?,
+            Opdracht::WisPreset { nummer } => self.wis_preset(*nummer)?,
+            Opdracht::ZetPresetKlaar { nummer } => self.zet_preset_klaar(*nummer, h)?,
             Opdracht::ZetPresetOpTablet { nummer, aan } => self.preset_mut(*nummer)?.op_tablet = *aan,
+            Opdracht::BewaarPresetUitgebreid {
+                naam, graphic, standpunt, stoelbeeld, kaartbeeld, ar, nieuwste_cijfers, overgang, overvloei_ms,
+            } => self.bewaar_of_bewerk_preset(None, presets::PresetInhoud {
+                naam, graphic, zonder_graphic: graphic.is_none(), standpunt, stoelbeeld, kaartbeeld, ar,
+                nieuwste_cijfers: *nieuwste_cijfers, overgang: *overgang, overvloei_ms: *overvloei_ms,
+            }, h)?,
+            Opdracht::BewerkPreset {
+                nummer, naam, graphic, zonder_graphic, standpunt, stoelbeeld, kaartbeeld, ar, nieuwste_cijfers, overgang, overvloei_ms,
+            } => self.bewaar_of_bewerk_preset(Some(*nummer), presets::PresetInhoud {
+                naam, graphic, zonder_graphic: *zonder_graphic, standpunt, stoelbeeld, kaartbeeld, ar,
+                nieuwste_cijfers: *nieuwste_cijfers, overgang: *overgang, overvloei_ms: *overvloei_ms,
+            }, h)?,
+            Opdracht::VerplaatsPreset { nummer, naar } => {
+                presets::verplaats(&mut self.presets, *nummer, *naar).ok_or(Weigering::OnbekendePreset(*nummer))?
+            }
             Opdracht::ZetUitslagvolgorde { volgorde } => self.uitslagvolgorde = volgorde.clone(),
             Opdracht::LeesStoelenplan { stoelenplan, .. } => self.stoelenplan = stoelenplan.clone(),
             Opdracht::GeefStoel { kamerlid, stoel } => {
@@ -1593,136 +1540,6 @@ impl Stand {
                     return Err(Weigering::NietsInBeeld);
                 }
                 self.wis_ether();
-            }
-            Opdracht::BewaarPresetUitgebreid {
-                naam,
-                graphic,
-                standpunt,
-                stoelbeeld,
-                kaartbeeld,
-                ar,
-                nieuwste_cijfers,
-                overgang,
-                overvloei_ms,
-            } => {
-                if graphic.is_none() && stoelbeeld.is_none() && standpunt.is_none() && kaartbeeld.is_none() && ar.is_none() {
-                    return Err(Weigering::PresetLeeg);
-                }
-                self.controleer_standpunt(standpunt.as_deref())?;
-                self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
-                if let Some(ar) = ar {
-                    self.alleen_provinciale_staten()?;
-                    self.controleer_ar(ar)?;
-                }
-                if let Some(sb) = stoelbeeld {
-                    sb.bereken_kleuren(self)?;
-                }
-                let (zonder_graphic, g) = match graphic {
-                    Some(g) => (false, self.vul_in(g, standpunt.as_deref(), h.tijd_ms)?),
-                    None => (
-                        true,
-                        Graphic::Titelkaart {
-                            kop: naam.clone().unwrap_or_else(|| if ar.is_some() { "AR" } else { "Stoelbeeld" }.into()),
-                            regel: String::new(),
-                        },
-                    ),
-                };
-                let nummer = presets::eerste_vrije_nummer(&self.presets, ar.is_some());
-                let schoon_naam = naam
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.chars().take(80).collect());
-                let schoon_sb = stoelbeeld.clone().map(|mut sb| {
-                    sb.label = sb
-                        .label
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.chars().take(80).collect());
-                    sb
-                });
-                self.presets.push(Preset {
-                    nummer,
-                    naam: schoon_naam,
-                    graphic: g,
-                    zonder_graphic,
-                    standpunt: standpunt.clone(),
-                    stoelbeeld: schoon_sb,
-                    kaartbeeld: kaartbeeld.clone(),
-                    ar: ar.clone(),
-                    nieuwste_cijfers: *nieuwste_cijfers,
-                    overgang: *overgang,
-                    overvloei_ms: overvloei_ms.map(|ms| ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS)),
-                    op_tablet: false,
-                    bewaard_ms: h.tijd_ms,
-                    bewaard_door: h.door.into(),
-                    klaargezet_als: None,
-                    getoond_als: None,
-                    laatst_live_ms: None,
-                });
-                self.presets.sort_by_key(|p| p.nummer);
-            }
-            Opdracht::BewerkPreset {
-                nummer,
-                naam,
-                graphic,
-                zonder_graphic,
-                standpunt,
-                stoelbeeld,
-                kaartbeeld,
-                ar,
-                nieuwste_cijfers,
-                overgang,
-                overvloei_ms,
-            } => {
-                self.controleer_standpunt(standpunt.as_deref())?;
-                self.controleer_kaartbeeld(kaartbeeld.as_ref())?;
-                if let Some(ar) = ar {
-                    self.alleen_provinciale_staten()?;
-                    self.controleer_ar(ar)?;
-                }
-                if let Some(sb) = stoelbeeld {
-                    sb.bereken_kleuren(self)?;
-                }
-                let ingevuld = match graphic {
-                    Some(g) if !zonder_graphic => Some(self.vul_in(g, standpunt.as_deref(), h.tijd_ms)?),
-                    _ => None,
-                };
-                let blijft = self.preset(*nummer)?.ar.is_some() == ar.is_some();
-                let plek = if blijft { *nummer } else { presets::eerste_vrije_nummer(&self.presets, ar.is_some()) };
-                let p = self.preset_mut(*nummer)?;
-                p.nummer = plek;
-                p.naam = naam
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.chars().take(80).collect());
-                p.zonder_graphic = *zonder_graphic;
-                p.ar = ar.clone();
-                p.nieuwste_cijfers = *nieuwste_cijfers;
-                if let Some(g) = ingevuld {
-                    p.graphic = g;
-                }
-                p.standpunt = standpunt.clone();
-                p.stoelbeeld = stoelbeeld.clone().map(|mut sb| {
-                    sb.label = sb
-                        .label
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.chars().take(80).collect());
-                    sb
-                });
-                p.kaartbeeld = kaartbeeld.clone();
-                p.overgang = *overgang;
-                p.overvloei_ms = overvloei_ms.map(|ms| ms.clamp(OVERVLOEI_MIN_MS, OVERVLOEI_MAX_MS));
-                p.bewaard_ms = h.tijd_ms;
-                p.bewaard_door = h.door.into();
-                self.presets.sort_by_key(|p| p.nummer);
-            }
-            Opdracht::VerplaatsPreset { nummer, naar } => {
-                presets::verplaats(&mut self.presets, *nummer, *naar).ok_or(Weigering::OnbekendePreset(*nummer))?
             }
             Opdracht::TikVideowandProvincie { .. }
             | Opdracht::TikVideowandKaartmodus { .. }
@@ -2040,30 +1857,6 @@ impl Stand {
             gedaan = true;
         }
         if gedaan { Ok(()) } else { Err(Weigering::GeenCoalitie) }
-    }
-
-    fn preset(&self, nummer: u16) -> Result<&Preset, Weigering> {
-        self.presets.iter().find(|p| p.nummer == nummer).ok_or(Weigering::OnbekendePreset(nummer))
-    }
-
-    fn preset_mut(&mut self, nummer: u16) -> Result<&mut Preset, Weigering> {
-        self.presets.iter_mut().find(|p| p.nummer == nummer).ok_or(Weigering::OnbekendePreset(nummer))
-    }
-
-    /// De Presets die dit Standpunt gebruiken, ook als Standpunt van hun Sjabloon. Zolang er een
-    /// is, mag het Standpunt niet weg.
-    pub fn presets_met_standpunt<'a>(&'a self, letter: &'a str) -> impl Iterator<Item = &'a Preset> {
-        self.presets.iter().filter(move |p| p.standpunt() == letter)
-    }
-
-    /// Of de klaargezette Graphic uit deze Preset komt (stempel Klaar).
-    pub fn preset_staat_klaar(&self, p: &Preset) -> bool {
-        self.klaar.as_ref().is_some_and(|k| p.is_bron_van_klaar(k))
-    }
-
-    /// Of de Graphic in de Ether uit deze Preset komt (stempel Live).
-    pub fn preset_in_beeld(&self, p: &Preset) -> bool {
-        self.ether.as_ref().is_some_and(|e| p.is_bron_van_ether(e))
     }
 
     /// Een kopie voor de Ether van deze Graphic, in de Stijl en het Sjabloon van nu.

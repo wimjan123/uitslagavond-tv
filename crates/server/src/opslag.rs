@@ -67,6 +67,9 @@ impl Opslag {
                 }
                 s.stand.stijl = s.stand.stijl.na_laden();
                 gedeeld::presets::nummer_ar_apart(&mut s.stand.presets);
+                for zaal in s.stand.instellingen_per_zaal.values_mut() {
+                    gedeeld::presets::nummer_ar_apart(&mut zaal.presets);
+                }
                 s.stand.vul_vaste_ritten_aan();
                 gedeeld::camera::ververs_vaste_standpunten(&mut s.stand.standpunten);
                 Ok(s)
@@ -109,5 +112,41 @@ impl Opslag {
         self.log_buf.push(b'\n');
         self.logboek.write_all(&self.log_buf).context("logboek schrijven")?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gedeeld::{Herkomst, Uitzendmodus};
+
+    #[test]
+    fn oude_ar_presets_krijgen_ook_in_de_andere_zaal_eigen_nummers() {
+        let map = tempfile::tempdir().unwrap();
+        let opslag = Opslag::open(map.path()).unwrap();
+        let stand = gedeeld::Stand::default();
+        let zaal = &stand.zaalprofielen.eerste_kamer.naam;
+        let oud = serde_json::json!({
+            "volgnummer": 7,
+            "stand": {
+                "instellingen_per_zaal": {
+                    (zaal): {
+                        "standpunten": [], "cameraritten": [],
+                        "presets": [{
+                            "nummer": 1, "ar": {"soort": "Nederland"}, "zonder_graphic": true,
+                            "graphic": {"sjabloon": "Titelkaart", "kop": "AR", "regel": ""},
+                            "bewaard_ms": 1, "bewaard_door": "Regie"
+                        }]
+                    }
+                }
+            }
+        });
+        fs::write(map.path().join(STAND), oud.to_string()).unwrap();
+
+        let mut s = opslag.lees_stand().unwrap().stand;
+        assert!(s.presets.is_empty());
+        let h = Herkomst { door: "Regie", volgnummer: 8, tijd_ms: 2 };
+        s.voer_uit(&Opdracht::ZetUitzendmodus { modus: Uitzendmodus::ProvincialeStaten }, &h).unwrap();
+        assert_eq!(s.presets[0].nummer, 1001);
     }
 }

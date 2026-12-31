@@ -306,3 +306,51 @@ fn verplaatsen_raakt_alleen_het_eigen_scherm() {
     assert_eq!(p.stand.presets.len(), 5, "een weigering haalt niets weg");
     assert_eq!(Weigering::OnbekendePreset(1009).to_string(), "er is geen Preset AR 9");
 }
+
+#[test]
+fn ar_migratie_vult_gaten_in_bestandsvolgorde_en_laat_bestaande_nummers_staan() {
+    let mut p = met_ar(&[true, true, false, true, true]);
+    for (preset, nummer) in p.stand.presets.iter_mut().zip([8, 1003, 2, 1, 1001]) {
+        preset.nummer = nummer;
+    }
+    gedeeld::presets::nummer_ar_apart(&mut p.stand.presets);
+    assert_eq!(koppen(&p), lijst(&[(2, "P3"), (1001, "P5"), (1002, "P1"), (1003, "P2"), (1004, "P4")]));
+}
+
+#[test]
+fn bewerken_zonder_nieuwe_graphic_behoudt_de_stempels_en_tabletkeuze() {
+    let mut p = Proef::nieuw();
+    p.doe(Opdracht::ZetKlaar { graphic: titelkaart("Opening"), standpunt: None }).unwrap();
+    p.doe(Opdracht::Toon { versie: None }).unwrap();
+    p.bewaar_klaar();
+    p.doe(Opdracht::ZetPresetOpTablet { nummer: 1, aan: true }).unwrap();
+    let voor = p.stand.presets[0].clone();
+    p.doe(serde_json::from_str(r#"{"soort":"BewerkPreset","nummer":1,"naam":"  Nieuw  "}"#).unwrap()).unwrap();
+    let na = &p.stand.presets[0];
+    assert_eq!(na.naam.as_deref(), Some("Nieuw"));
+    assert!(na.op_tablet && p.stand.preset_staat_klaar(na) && p.stand.preset_in_beeld(na));
+    assert_eq!(na.laatst_live_ms, voor.laatst_live_ms);
+    assert_eq!(na.graphic, voor.graphic);
+    assert!(na.bewaard_ms > voor.bewaard_ms);
+}
+
+#[test]
+fn bewaren_en_bewerken_korten_naam_en_stoellabel_op_dezelfde_manier_in() {
+    let mut p = Proef::nieuw();
+    for (soort, teken) in [("BewaarPresetUitgebreid", "é"), ("BewerkPreset", "ü")] {
+        let lang = format!("  {}  ", teken.repeat(81));
+        let mut opdracht = serde_json::json!({
+            "soort": soort, "naam": lang, "overvloei_ms": 1,
+            "stoelbeeld": {"bron": {"soort": "Uit"}, "label": lang}
+        });
+        if soort == "BewerkPreset" {
+            opdracht["nummer"] = 1.into();
+            opdracht["zonder_graphic"] = true.into();
+        }
+        p.doe(serde_json::from_value(opdracht).unwrap()).unwrap();
+        let preset = &p.stand.presets[0];
+        assert_eq!(preset.naam, Some(teken.repeat(80)));
+        assert_eq!(preset.stoelbeeld.as_ref().unwrap().label, preset.naam);
+        assert_eq!(preset.overvloei_ms, Some(gedeeld::camera::OVERVLOEI_MIN_MS));
+    }
+}
