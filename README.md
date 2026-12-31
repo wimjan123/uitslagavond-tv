@@ -28,7 +28,7 @@ cargo build -p renderer
 (cd dashboard && npm ci && npm run build)
 ```
 
-Verander je een type in `crates/gedeeld`, draai dan `cargo test -p gedeeld`. Dat schrijft de TypeScript-typen opnieuw naar `dashboard/src/typen`; commit ze mee (CI controleert dat ze kloppen).
+Met [`scripts/controleer-typen.sh`](scripts/controleer-typen.sh) vergelijk je de Rust-exports met `dashboard/src/typen` zonder de werkmap te wijzigen. Verander je een type in `crates/gedeeld`, werk de TypeScript-bestanden dan bij met `cargo test --locked -p gedeeld`. Controleer ook welke bestanden zijn vervallen en commit de wijzigingen mee.
 
 ## Draaien
 

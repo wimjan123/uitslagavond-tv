@@ -23,6 +23,7 @@ class CiWijzigingenTest(unittest.TestCase):
 
     def test_dashboard_typen_raakt_ook_rust(self):
         self.assertEqual(MOD.jobs_voor_pad("dashboard/src/typen/Stand.ts"), {"rust", "dashboard"})
+        self.assertEqual(MOD.jobs_voor_pad("scripts/controleer-typen.sh"), {"rust"})
 
     def test_rust_en_assets(self):
         self.assertEqual(MOD.jobs_voor_pad("crates/server/src/lib.rs"), {"rust"})

@@ -31,6 +31,21 @@ cargo clippy --locked -p renderer --all-targets -- -D warnings
 None of these need a GPU or the Slang SDK. `crates/renderer` has its own `rustfmt.toml`: format it with
 `cargo fmt -p renderer`.
 
+### Focused checks
+
+The `gedeeld` and `server` crates each group their integration tests into one `integratie` binary. Filter by module
+with `presets::` or by name with `preset` to include cases in other modules. Run these from the repository root
+after `npm ci` in `dashboard` for the Node tests.
+
+```bash
+scripts/cargo-werk.sh test --locked -p gedeeld --test integratie -- preset favoriet ar_en_uitzending
+scripts/cargo-werk.sh test --locked -p server --lib opslag::
+(cd dashboard && node --test src/presets/*.test.ts src/regie/{favorieten,herstel,take,toetsen}.test.ts)
+```
+
+To check the Rust exports without changing the dashboard files, run [`scripts/controleer-typen.sh`](../../scripts/controleer-typen.sh). It compares a fresh export
+of the types and dashboard defaults with `dashboard/src/typen`, including files that are no longer generated.
+
 ## 2. GPU tests
 
 The engine needs a Vulkan 1.3 GPU with ray queries and mesh shaders, and compiles its shaders with the Slang SDK in

@@ -57,21 +57,13 @@ jobs:
         if: steps.wijziging.outputs.draaien == 'true'
         with:
           shared-key: "linux-rust-mold"
-      - name: Test de Stand en de server
+      - name: Test de Stand en de server en controleer de TypeScript-typen
         if: steps.wijziging.outputs.draaien == 'true'
-        run: cargo test --locked -p gedeeld -p server
+        run: scripts/controleer-typen.sh cargo test --locked -p gedeeld -p server
       # Zonder de proeven die een videokaart nodig hebben: die staan op #[ignore], zie scripts/beeldproeven.py.
       - name: Test de Renderer en de tracking
         if: steps.wijziging.outputs.draaien == 'true'
         run: cargo test --workspace --locked --exclude gedeeld --exclude server
-      - name: TypeScript-typen zijn bijgewerkt
-        if: steps.wijziging.outputs.draaien == 'true'
-        run: |
-          git status --porcelain dashboard/src/typen
-          test -z "$(git status --porcelain dashboard/src/typen)" || {
-            echo "::error::dashboard/src/typen loopt achter op de Rust-code: draai cargo test -p gedeeld en commit de typen"
-            exit 1
-          }
 
   dashboard-typecheck:
     name: Dashboard-typecheck
