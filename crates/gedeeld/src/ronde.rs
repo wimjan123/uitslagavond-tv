@@ -170,8 +170,20 @@ impl Stand {
         Ok(())
     }
 
+    pub(crate) fn kan_zetellijn_volledig(&self) -> bool {
+        self.ether_ar.as_ref().is_some_and(Arbeeld::is_zetellijn)
+            && self.studio.as_ref().is_some_and(|s| s.ledwand.is_some())
+            && crate::ar::camera_van_sleutel(&self.camera.standpunt).is_none()
+            && self.wereld_van(&self.camera.standpunt) == Wereld::Studio
+    }
+
     /// Wisselt tussen het AR-paneel en dezelfde inhoud in volledig beeld, in één keer live.
     pub(crate) fn zet_ar_volledig(&mut self, aan: bool, h: &Herkomst) -> Result<(), Weigering> {
+        // De Zetellijn ontvouwt in de studio zelf. De camera en het Voorbeeld blijven staan.
+        if self.kan_zetellijn_volledig() {
+            self.zetellijn_volledig = aan;
+            return Ok(());
+        }
         let wereld = self.wereld_van(&self.camera.standpunt);
         let plek = if aan {
             if wereld != Wereld::Studio {

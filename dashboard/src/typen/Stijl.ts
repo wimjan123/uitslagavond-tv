@@ -5,6 +5,7 @@ import type { Kleurovergang } from "./Kleurovergang";
 import type { Programmalogo } from "./Programmalogo";
 import type { Stijlkleuren } from "./Stijlkleuren";
 import type { Stijlletters } from "./Stijlletters";
+import type { Zetellijnstijl } from "./Zetellijnstijl";
 
 /**
  * De kleuren, lettertypes, het programmalogo en de snelheid van het tv-programma. Er is één
@@ -46,4 +47,4 @@ kleinste_letter?: number,
 /**
  * Tijd tot het meerderheidsaccent en rust na de beweging, in milliseconden.
  */
-meerderheidsaccent?: [number, number], };
+meerderheidsaccent?: [number, number], zetellijn?: Zetellijnstijl, };

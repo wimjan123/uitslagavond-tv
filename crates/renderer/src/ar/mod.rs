@@ -27,6 +27,7 @@ mod ruimte;
 mod set;
 mod vlucht;
 mod vormen;
+mod zetellijn;
 
 #[cfg(test)]
 mod proef;
@@ -317,7 +318,7 @@ impl Ar {
         // nieuwe cijfers, een andere Stijl, of een logo of lettertype dat nu pas binnen is
         let l = &stand.stijl.lettertypes;
         let middelen = Middelen {
-            letters: [&l.cijfers, &l.tekst].map(|n| letters.nummer(n)).to_vec(),
+            letters: [&l.cijfers, &l.tekst, &l.kop].map(|n| letters.nummer(n)).to_vec(),
             logos: stand.cijfers.partijen.iter().map(|p| m.beelden.get(p.logo.as_deref()?).map(|b| b.id)).collect(),
         };
         let gezien = Some((m.stand.volgnummer, middelen));
@@ -716,6 +717,15 @@ impl Ar {
         let (shader, mesh, images) = match &d.soort {
             Soort::Blokken => (s.vorm, doelen.blokken?, beeld(None)),
             Soort::Land(staat) => return Some(self.land(staat, &kop, diepte)),
+            Soort::Relief(staat, dekking) => {
+                // Bij de wissel is de kaart al gekozen. Op het nulpunt mag
+                // zij geen kleur of diepte schrijven (de shader leest -0 als 0).
+                if *dekking <= 0. {
+                    return None;
+                }
+                kop.soort[2] = -*dekking;
+                return Some(self.land(staat, &kop, diepte));
+            }
             Soort::Vlakken(van) => {
                 let id = match van {
                     Vlakbeeld::Vlek => {

@@ -224,6 +224,10 @@ pub struct Stand {
     pub voorbeeldversie: u64,
     #[serde(default)]
     pub voorbeeld_door: String,
+    // De hele Zetellijn staat voor de lens. Bij een volgende stap blijft ze daar staan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<_>", optional)]
+    pub zetellijn_volledig: bool,
 }
 
 impl Default for Stand {
@@ -271,6 +275,7 @@ impl Default for Stand {
             videowand: videowand::Videowand::default(),
             voorbeeldversie: 0,
             voorbeeld_door: String::new(),
+            zetellijn_volledig: false,
         }
     }
 }
@@ -797,8 +802,8 @@ pub enum Opdracht {
         #[ts(optional)]
         standpunt: Option<String>,
     },
-    /// Zet wat op het AR-paneel staat meteen in volledig beeld op de Kaart (`aan`), of terug op de
-    /// tafel in de studio. Wat klaarstaat, blijft klaarstaan.
+    /// Brengt de kaart of de hele Zetellijn live naar volledig beeld (`aan`) en terug.
+    /// Wat klaarstaat, blijft klaarstaan.
     ZetArVolledig { aan: bool },
     /// Welke Provincies het rondje toont, in welke volgorde, hoeveel seconden per stuk, en of het
     /// daarna opnieuw begint.
@@ -1095,6 +1100,9 @@ impl Stand {
         }
         if self.klaar_ar.is_none() {
             self.avond.klaar = None;
+        }
+        if !self.kan_zetellijn_volledig() {
+            self.zetellijn_volledig = false;
         }
         if self.ether_ar.is_none() {
             self.avond.ether = None;

@@ -15,6 +15,16 @@ const kortVan = (partijen: readonly { sleutel: string; kort: string }[] | undefi
 
 export function arNaam(ar: Arbeeld, partijen?: readonly { sleutel: string; kort: string }[]): string {
   switch (ar.soort) {
+    case "Zetellijn":
+      return "Koplopers per provincie";
+    case "ZetellijnEersteKamer":
+      return "Eerste Kamer per partij";
+    case "ZetellijnProvincie":
+      return `Statenzetels ${onderdelen[ar.provincie].naam}`;
+    case "ZetellijnKabinet":
+      return "Zetellijn kabinet";
+    case "ZetellijnMet":
+      return `Zetellijn kabinet met ${kortVan(partijen, ar.partij)}`;
     case "Leeg":
       return "Studio zonder AR";
     case "Nederland":
@@ -35,6 +45,8 @@ export function arNaam(ar: Arbeeld, partijen?: readonly { sleutel: string; kort:
       return "AR: Eerste Kamer in staven";
     case "Kabinet":
       return "AR: kabinetsmeerderheid";
+    case "KabinetMet":
+      return `AR: kabinet met ${kortVan(partijen, ar.partij)}`;
   }
 }
 
@@ -42,7 +54,7 @@ export const gelijkAr = (a: Arbeeld | undefined, b: Arbeeld | undefined): boolea
 
 /** Of er land op het paneel staat, dat naar volledig beeld kan vliegen (gelijk aan `Arbeeld::kaartbeeld`). */
 const heeftLand = (ar: Arbeeld | undefined): boolean =>
-  !ar || !["EersteKamerZaal", "EersteKamerStaven", "Kabinet"].includes(ar.soort);
+  !ar || !["EersteKamerZaal", "EersteKamerStaven", "Kabinet", "KabinetMet"].includes(ar.soort);
 
 /** Wat Live nu in de studio toont; buiten de studio niets. */
 export function liveAr(stand: Pick<Stand, "ether_ar" | "camera" | "standpunten" | "cameraritten">): Arbeeld | undefined {
@@ -66,11 +78,15 @@ export const STUDIOTEMPOS: readonly { tempo: Studiotempo; naam: string }[] = [
   { tempo: "Vlot", naam: "Vlot" },
 ];
 
-/** Waar de knop Volledig beeld heen gaat: `true` van de studio naar de Kaart, `false` terug, en
- * `null` als Live niet op een van beide staat of er geen land op het paneel staat. */
-export function kanVolledig(stand: Pick<Stand, "studio" | "ether_ar" | "camera" | "standpunten" | "cameraritten">): boolean | null {
+/** `true` voor volledig beeld, `false` voor terug en `null` als de knop niet beschikbaar is.
+ * De Zetellijn blijft op dezelfde camera in de studio, ook in volledig beeld. */
+export function kanVolledig(stand: Pick<Stand, "studio" | "ether_ar" | "zetellijn_volledig" | "camera" | "standpunten" | "cameraritten">): boolean | null {
   if (!stand.studio) return null;
   const wereld = wereldVan(stand, stand.camera.standpunt);
+  if (wereld === "Studio" && stand.ether_ar?.soort.startsWith("Zetellijn")) {
+    if (!stand.studio.ledwand || feedVan(stand.camera.standpunt) !== null) return null;
+    return !stand.zetellijn_volledig;
+  }
   return wereld === "Studio" ? (heeftLand(stand.ether_ar) ? true : null) : wereld === "Kaart" ? false : null;
 }
 

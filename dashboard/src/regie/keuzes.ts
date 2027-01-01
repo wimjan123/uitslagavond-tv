@@ -3,7 +3,7 @@
 import { hoogsteSet, onderdelen, provincies, setsIn, vergelijkingenVoorPartij, vergelijkingsset } from "../cijfers/onderdelen.ts";
 import { DUIDINGEN, sjabloonNaam } from "../graphic.ts";
 import { diepGelijk } from "../gelijk.ts";
-import { arNaam, gelijkAr, liveAr, studiocamera } from "./ar.ts";
+import { arNaam, feedVan, gelijkAr, liveAr, studiocamera } from "./ar.ts";
 import { KAARTMODI, NEDERLAND, provinciesleutel } from "./kaart.ts";
 import type { Klaarzetten } from "./take.ts";
 import type { Arbeeld } from "../typen/Arbeeld";
@@ -231,8 +231,11 @@ export const studioZonderAr = (stand: Stand) =>
 export function arKeuzes(stand: Stand, onderwerp: Onderwerp, partij?: string): Keuze[] {
   const keuze = (ar: Arbeeld, naam: string, uitleg: string, metPartij = false) =>
     arKeuze(stand, onderwerp, ar, naam, uitleg, metPartij);
+  const ek = hoogsteSet(setsIn(stand.cijfers, "EersteKamer"));
+  const lijn = stand.studio?.ledwand && feedVan(studiocamera(stand)) === null;
   if (onderwerp === "Nederland") {
     return [
+      ...(lijn ? [keuze({ soort: "Zetellijn" }, "Koplopers per provincie", "Alle twaalf provincies op de podiumrand")] : []),
       keuze({ soort: "Nederland" }, "Grootste partij", "Per provincie"),
       keuze({ soort: "Binnen" }, "Voortgang telling", "Welke provincies zijn binnen?"),
       ...(partij
@@ -244,16 +247,28 @@ export function arKeuzes(stand: Stand, onderwerp: Onderwerp, partij?: string): K
     ];
   }
   if (onderwerp === "EersteKamer") {
-    if (!hoogsteSet(setsIn(stand.cijfers, "EersteKamer"))) return [];
+    if (!ek) return [];
     return [
+      ...(lijn ? [keuze({ soort: "ZetellijnEersteKamer" }, "Eerste Kamer per partij", "Landelijke zetelverdeling op de podiumrand")] : []),
       keuze({ soort: "EersteKamerZaal" }, "Zetelverdeling", "75 zetels"),
+      ...(lijn && stand.kabinet?.length ? [
+        keuze({ soort: "ZetellijnKabinet" }, "Zetellijn kabinet", "Hoe ver is het kabinet van 38 zetels?"),
+        ...(partij && !stand.kabinet.includes(partij) && ek.zetels[partij] > 0
+          ? [keuze({ soort: "ZetellijnMet", partij }, "Zetellijn met steun", "Telt de gekozen partij bij het kabinet op", true)]
+          : []),
+      ] : []),
       ...(stand.kabinet?.length ? [keuze({ soort: "Kabinet" }, "Kabinetsmeerderheid", "Op weg naar 38")] : []),
+      ...(stand.kabinet?.length && partij
+        ? [keuze({ soort: "KabinetMet", partij }, "Kabinet plus één partij",
+            stand.kabinet.includes(partij) ? "Deze partij zit al in het kabinet" : "Haalt het kabinet het dan wel?", true)]
+        : []),
     ];
   }
   if (onderwerp === "TweedeKamer") return [];
   const set = hoogsteSet(setsIn(stand.cijfers, onderwerp));
   const vorige = vergelijkingsset(stand.cijfers, onderwerp);
   return [
+    ...(lijn && set ? [keuze({ soort: "ZetellijnProvincie", provincie: onderwerp }, "Statenzetels per partij", "Alle partijen met zetels op het podium, winst en verlies in volledig beeld")] : []),
     keuze({ soort: "Provincie", provincie: onderwerp }, "Uitslag", "De grootste partijen"),
     ...(set && vorige && set.id !== vorige.id ? [keuze({ soort: "ProvincieVerschil", provincie: onderwerp }, "Winst en verlies", "Tegenover de vorige keer")] : []),
   ];

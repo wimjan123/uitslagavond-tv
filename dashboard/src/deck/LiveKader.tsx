@@ -109,6 +109,7 @@ function Knoppenbalk({ stand, los }: { stand: Stand; los: boolean }) {
   const ongedaan = geldigHerstel(useHerstel(), stand);
   const verbonden = regie.staat === "verbonden";
   const naarVol = kanVolledig(stand);
+  const lijn = stand.ether_ar?.soort.startsWith("Zetellijn");
   const met_ar = stand.uitzendmodus === "ProvincialeStaten" && !!stand.studio;
   return (
     <div className="uz-balk" role="toolbar" aria-label="Uitzendbesturing">
@@ -136,10 +137,12 @@ function Knoppenbalk({ stand, los }: { stand: Stand; los: boolean }) {
             disabled={!verbonden || naarVol === null}
             onMouseDown={geenFocus}
             onClick={() => voerUit(regie, "WisselVolledig")}
-            title={naarVol === null ? "Kan alleen met een kaart op de tafel of op volledig beeld" : naarVol ? "Het land vliegt uit de studio naar volledig beeld. Meteen live." : "Het land vliegt terug de studio in. Meteen live."}
+            title={naarVol === null ? "Alleen beschikbaar voor een kaart of de Zetellijn op een vaste camera"
+              : lijn ? (naarVol ? "Laat de Zetellijn uit het podium naar volledig beeld komen" : "Breng de Zetellijn terug naar het podium")
+              : naarVol ? "Het land vliegt uit de studio naar volledig beeld. Meteen live." : "Het land vliegt terug de studio in. Meteen live."}
           >
             {naarVol === false ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
-            {naarVol === false ? "Terug naar studio" : "Volledig beeld"} <kbd className="key">M</kbd>
+            {naarVol === false ? (lijn ? "Terug naar podium" : "Terug naar studio") : "Volledig beeld"} <kbd className="key">M</kbd>
           </button>
         )}
         <button type="button" className="knop groot" disabled={!verbonden || !kan("UitBeeld", stand)} onMouseDown={geenFocus} onClick={() => voerUit(regie, "UitBeeld")} title="Haalt de tekst, de cijfers en het AR-paneel van tv. De camera en de kleuren blijven.">

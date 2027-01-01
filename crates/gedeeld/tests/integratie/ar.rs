@@ -360,3 +360,30 @@ fn een_wandkeuze_blijft_bij_de_bron_en_wacht_op_de_juiste_take() {
     p.doe(Opdracht::UitBeeld).unwrap();
     assert!(p.0.avond.ether.is_none());
 }
+
+#[test]
+fn zetellijn_ontvouwt_zonder_de_camera_of_het_voorbeeld_te_wijzigen() {
+    let mut p = Proef::nieuw();
+    p.take(Arbeeld::Zetellijn, Some("studio-3"));
+    let gr = Arbeeld::ZetellijnProvincie { provincie: Onderdeel::PV20 };
+    p.doe(Opdracht::ZetArKlaar { ar: gr.clone(), standpunt: Some("studio-6".into()) }).unwrap();
+    let camera = p.0.camera.clone();
+    p.doe(Opdracht::ZetArVolledig { aan: true }).unwrap();
+    assert!(p.0.zetellijn_volledig);
+    assert_eq!(p.0.camera, camera);
+    assert_eq!(p.0.klaar_ar.as_ref(), Some(&gr));
+    p.doe(Opdracht::Toon { versie: None }).unwrap();
+    assert!(p.0.zetellijn_volledig);
+    assert_eq!(p.0.ether_ar, Some(gr));
+    p.doe(Opdracht::ZetArVolledig { aan: false }).unwrap();
+    assert!(!p.0.zetellijn_volledig);
+    assert_eq!(p.0.camera.standpunt, "studio-6");
+    p.doe(Opdracht::ZetArVolledig { aan: true }).unwrap();
+    p.doe(Opdracht::UitBeeld).unwrap();
+    assert!(!p.0.zetellijn_volledig);
+    p.take(Arbeeld::Zetellijn, Some("studio-3"));
+    assert!(!p.0.zetellijn_volledig);
+    p.doe(Opdracht::ZetArVolledig { aan: true }).unwrap();
+    p.take(Arbeeld::Nederland, None);
+    assert!(!p.0.zetellijn_volledig);
+}

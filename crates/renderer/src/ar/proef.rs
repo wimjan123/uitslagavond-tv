@@ -349,3 +349,203 @@ fn een_camera_met_een_onmogelijk_tempo_wordt_geweigerd() {
         assert!(fout.contains("beelden per seconde"), "{fout}");
     }
 }
+
+#[test]
+fn zetellijn_houdt_de_zetels_en_de_grens_vast_bij_een_knip() {
+    let mut p = Proef::nieuw(Bron::Ether);
+    p.stand.studio.as_mut().unwrap().ledwand =
+        Some(gedeeld::ar::Ledwand { positie: [0., 1.75, -4.455], breedte: 6., hoogte: 2.035 });
+    let kabinet = Arbeeld::ZetellijnKabinet;
+    p.toon(kabinet.clone(), "studio-2");
+    let begin = p.na(1.6);
+    let balk = |o: &Opzet| o.dingen.iter().find(|d| d.soort == Soort::Vlakken(Vlakbeeld::Bord)).unwrap().rijen.clone();
+    assert!(p.beeld(None).1.bord.is_none());
+    p.toon(kabinet, "studio-1");
+    let na = p.beeld(None).0;
+    assert_ne!(na.kijk.plek, begin.kijk.plek);
+    // De boog volgt de zichtbare kant van het podium. Een knip mag de
+    // opkomst of de verdeling van de zetels niet opnieuw starten.
+    let rijen = balk(&na);
+    for (a, b) in balk(&begin).iter().rev().zip(rijen.iter().rev()).take(76) {
+        assert_eq!((a.kleur, a.uv), (b.kleur, b.uv));
+    }
+    assert!(p.in_beeld(&na).iter().all(|q| q.y < 1. - 378. / 540.));
+    let pro = Arbeeld::ZetellijnMet { partij: "pro".into() };
+    p.toon(pro.clone(), "studio-1");
+    let (nu, nieuw) = p.beeld(None);
+    assert!(nieuw.bord.is_some());
+    assert_eq!(rijen.last(), balk(&nu).last());
+    let onderweg = balk(&p.na(0.35));
+    let einde = balk(&p.na(1.25));
+    assert_ne!(onderweg, einde);
+    assert_eq!(rijen.last(), einde.last());
+    assert_ne!(rijen, einde);
+    p.toon(Arbeeld::Nederland, "studio-1");
+    p.na(0.24);
+    assert!(p.beeld(None).1.bord.is_some());
+    p.toon(pro, "studio-1");
+    p.na(1.5);
+    p.toon(Arbeeld::Leeg, "studio-1");
+    assert!(p.na(1.).dingen.is_empty());
+}
+
+#[test]
+fn bij_een_ander_scenario_blijft_elk_vak_op_zijn_plek() {
+    let mut p = Proef::nieuw(Bron::Ether);
+    p.stand.studio.as_mut().unwrap().ledwand =
+        Some(gedeeld::ar::Ledwand { positie: [0., 1.75, -4.455], breedte: 6., hoogte: 2.035 });
+    p.toon(Arbeeld::ZetellijnKabinet, "studio-1");
+    p.doe(Opdracht::ZetArVolledig { aan: true });
+    let balk =
+        |beeld: Opzet| beeld.dingen.into_iter().flat_map(|d| d.rijen).filter(super::zetellijn::is_zetel).collect::<Vec<_>>();
+    let basis = balk(p.na(1.6));
+    assert_eq!(basis.len(), 75);
+    for partij in ["bbb", "pro", "bbb"] {
+        p.toon(Arbeeld::ZetellijnMet { partij: partij.into() }, "studio-1");
+        for _ in 0..30 {
+            let nu = balk(p.beeld(None).0);
+            assert_eq!(nu.len(), 75);
+            for (a, b) in basis.iter().zip(nu) {
+                assert_eq!(a.vorm, b.vorm);
+            }
+        }
+    }
+}
+
+#[test]
+fn een_doorlopende_balk_per_partij_bij_uitklappen_omkeren_en_een_knip() {
+    let mut p = Proef::nieuw(Bron::Ether);
+    p.stand.studio.as_mut().unwrap().ledwand =
+        Some(gedeeld::ar::Ledwand { positie: [0., 1.75, -4.455], breedte: 6., hoogte: 2.035 });
+    for provincie in Onderdeel::PROVINCIES {
+        let actueel = p.stand.cijfers.hoogste_set(provincie).unwrap();
+        let mut per_partij = actueel.zetels.values().filter(|&&n| n > 0).copied().collect::<Vec<_>>();
+        per_partij.sort_by_key(|&n| std::cmp::Reverse(n));
+        let ar = Arbeeld::ZetellijnProvincie { provincie };
+        p.toon(ar.clone(), "studio-1");
+        let controle = |beeld: &Opzet| {
+            let rijen = beeld.dingen.iter().flat_map(|d| &d.rijen);
+            let vlakken = rijen.filter(|r| super::zetellijn::is_statenbalk(r)).collect::<Vec<_>>();
+            // Elke balk gebruikt de hele textuur, verdeeld over de kromming.
+            let balken = vlakken.chunk_by(|a, b| a.uv[0] < b.uv[0]).collect::<Vec<_>>();
+            assert_eq!(balken.len(), per_partij.len(), "{provincie:?}");
+            let mut schaal = None;
+            for (balk, &zetels) in balken.iter().zip(&per_partij) {
+                for paar in balk.windows(2) {
+                    for y in [-0.5, 0.5] {
+                        let rechts = paar[0].punt(Vec3::new(0.5, y, 0.));
+                        let links = paar[1].punt(Vec3::new(-0.5, y, 0.));
+                        assert!(rechts.distance(links) < 1e-5, "naad in {provincie:?}");
+                    }
+                }
+                let mut lengte = 0.;
+                for r in *balk {
+                    assert_eq!(r.kleur, balk[0].kleur);
+                    assert_eq!(r.kleur[3], 1.);
+                    let links = r.punt(Vec3::NEG_X * 0.5);
+                    let rechts = r.punt(Vec3::X * 0.5);
+                    lengte += links.distance(rechts);
+                    for kant in [links, rechts] {
+                        let punt = beeld.kijk.in_beeld(kant, VERHOUDING);
+                        assert!(punt.abs().max_element() < 1., "{provincie:?} {punt:?}");
+                    }
+                }
+                // Meet langs de boog, vóór de perspectiefprojectie.
+                let eenheid = lengte / f32::from(zetels);
+                let basis = *schaal.get_or_insert(eenheid);
+                assert!((eenheid / basis - 1.).abs() < 0.01, "{provincie:?}: {eenheid} vs {basis}");
+            }
+        };
+        controle(&p.na(1.6));
+        for (aan, beelden) in [(true, 40), (false, 13), (true, 50), (false, 70)] {
+            p.doe(Opdracht::ZetArVolledig { aan });
+            for _ in 0..beelden {
+                controle(&p.beeld(None).0);
+            }
+            if beelden == 50 {
+                p.toon(ar.clone(), "studio-2");
+                controle(&p.beeld(None).0);
+            }
+        }
+    }
+}
+
+#[test]
+fn een_directe_wissel_tussen_staten_en_kamer_mengt_geen_uitslagen() {
+    let mut p = Proef::nieuw(Bron::Ether);
+    p.stand.studio.as_mut().unwrap().ledwand =
+        Some(gedeeld::ar::Ledwand { positie: [0., 1.75, -4.455], breedte: 6., hoogte: 2.035 });
+    let provincie = Arbeeld::ZetellijnProvincie { provincie: Onderdeel::PV29 };
+    let controle = |beeld: Opzet| {
+        let kaart = beeld.dingen.iter().any(|d| matches!(d.soort, Soort::Relief(..)));
+        let zetels = beeld.dingen.iter().flat_map(|d| &d.rijen).filter(|r| super::zetellijn::is_zetel(r)).count();
+        assert_eq!(zetels, if kaart { 0 } else { 75 });
+        kaart
+    };
+    p.toon(provincie.clone(), "studio-1");
+    p.doe(Opdracht::ZetArVolledig { aan: true });
+    assert!(controle(p.na(1.6)));
+    for (ar, kaart) in [(Arbeeld::ZetellijnEersteKamer, false), (provincie, true)] {
+        p.toon(ar, "studio-1");
+        assert!(p.stand.zetellijn_volledig);
+        for _ in 0..25 {
+            controle(p.na(BEELD));
+        }
+        assert_eq!(controle(p.na(1.)), kaart);
+    }
+}
+
+#[test]
+fn zetellijn_ontvouwt_keert_halverwege_en_vult_het_kader_op_elke_lens() {
+    let mut p = Proef::nieuw(Bron::Ether);
+    p.stand.studio.as_mut().unwrap().ledwand =
+        Some(gedeeld::ar::Ledwand { positie: [0., 1.75, -4.455], breedte: 6., hoogte: 2.035 });
+    let posities = |o: &Opzet| {
+        assert_eq!(o.dingen.iter().filter(|d| matches!(d.soort, Soort::Relief(..))).count(), 1);
+        let bord = o.dingen.iter().find(|d| d.soort == Soort::Vlakken(Vlakbeeld::Bord)).unwrap();
+        // De boog zelf blijft staan terwijl de korte score en de tabel elkaar afwisselen.
+        bord.rijen
+            .iter()
+            .take_while(|r| r.uv[1] == bord.rijen[0].uv[1])
+            .map(|r| o.kijk.in_beeld(r.punt(Vec3::ZERO), VERHOUDING))
+            .collect::<Vec<_>>()
+    };
+    p.toon(Arbeeld::Zetellijn, "studio-1");
+    let lijn = p.na(0.1);
+    let half = p.na(0.12);
+    let start = p.na(1.6);
+    let randen = |o: &Opzet| {
+        let punten = p.in_beeld(o);
+        punten.iter().fold((1_f32, -1_f32), |(min, max), q| (min.min(q.y), max.max(q.y)))
+    };
+    let (onder, boven) = randen(&start);
+    assert!((randen(&lijn).0 - onder).abs() < 0.001);
+    assert!((randen(&half).0 - onder).abs() < 0.001);
+    assert!(randen(&lijn).1 < randen(&half).1 && randen(&half).1 < boven);
+    assert!(lijn.dingen.iter().all(|d| !matches!(d.soort, Soort::Relief(..))));
+    let begin = posities(&start);
+    p.doe(Opdracht::ZetArVolledig { aan: true });
+    let heen = posities(&p.na(0.6));
+    assert_ne!(begin, heen);
+    p.doe(Opdracht::ZetArVolledig { aan: false });
+    let terug = posities(&p.beeld(None).0);
+    assert!(heen[0].distance(terug[0]) < 0.06);
+    assert_eq!(begin, posities(&p.na(1.)));
+    p.doe(Opdracht::ZetArVolledig { aan: true });
+    let vol = p.na(1.6);
+    assert_eq!(start.kijk, vol.kijk);
+    let rand = p.in_beeld(&vol);
+    for x in [-1., 1.] {
+        for y in [-1., 1.] {
+            assert!(rand.iter().any(|q| x * q.x >= 1. && y * q.y >= 1.));
+        }
+    }
+    p.toon(Arbeeld::Zetellijn, "studio-2");
+    let na = p.beeld(None).0;
+    for (a, b) in posities(&vol).iter().zip(posities(&na)) {
+        assert!(a.distance(b) < 0.0001, "{a:?} {b:?}");
+    }
+    p.doe(Opdracht::ZetArVolledig { aan: false });
+    p.toon(Arbeeld::Zetellijn, "studio-1");
+    assert_eq!(start.dingen, p.na(1.6).dingen);
+}

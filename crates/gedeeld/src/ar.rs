@@ -47,13 +47,38 @@ pub enum Arbeeld {
     EersteKamerStaven,
     /// De Zetels van het Kabinet in de Eerste Kamer, op weg naar de Meerderheid.
     Kabinet,
+    /// Hetzelfde, met één Partij erbij: haalt het Kabinet het dan wel?
+    KabinetMet { partij: String },
+    /// De koplopers in alle provincies, zonder landelijke doorrekening.
+    Zetellijn,
+    ZetellijnProvincie { provincie: Onderdeel },
+    /// De landelijke zetelverdeling, ook zonder kabinetskeuze.
+    ZetellijnEersteKamer,
+    ZetellijnKabinet,
+    ZetellijnMet { partij: String },
 }
 
 impl Arbeeld {
+    pub fn is_zetellijn(&self) -> bool {
+        matches!(self, Self::Zetellijn | Self::ZetellijnEersteKamer | Self::ZetellijnProvincie { .. } | Self::ZetellijnKabinet | Self::ZetellijnMet { .. })
+    }
+
+    /// Het bijbehorende paneel voor een studio zonder vaste wand of dieptekaart.
+    pub fn zonder_zetellijn(&self) -> Option<Self> {
+        match self {
+            Self::Zetellijn => Some(Self::Nederland),
+            Self::ZetellijnProvincie { provincie } => Some(Self::Provincie { provincie: *provincie }),
+            Self::ZetellijnEersteKamer => Some(Self::EersteKamerStaven),
+            Self::ZetellijnKabinet => Some(Self::Kabinet),
+            Self::ZetellijnMet { partij } => Some(Self::KabinetMet { partij: partij.clone() }),
+            _ => None,
+        }
+    }
+
     /// De Provincie waar dit beeld over gaat.
     pub fn provincie(&self) -> Option<Onderdeel> {
         match self {
-            Arbeeld::Provincie { provincie } | Arbeeld::ProvincieVerschil { provincie } => Some(*provincie),
+            Arbeeld::Provincie { provincie } | Arbeeld::ProvincieVerschil { provincie } | Arbeeld::ZetellijnProvincie { provincie } => Some(*provincie),
             _ => None,
         }
     }
@@ -67,7 +92,8 @@ impl Arbeeld {
             Arbeeld::Partijsterkte { partij } => met(Kaartmodus::Partijsterkte, Some(partij)),
             Arbeeld::Partijverschil { partij } => met(Kaartmodus::WinstEnVerlies, Some(partij)),
             Arbeeld::Binnen => met(Kaartmodus::Binnen, None),
-            Arbeeld::Leeg | Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven | Arbeeld::Kabinet => None,
+            Arbeeld::Zetellijn | Arbeeld::ZetellijnEersteKamer | Arbeeld::ZetellijnProvincie { .. } | Arbeeld::ZetellijnKabinet | Arbeeld::ZetellijnMet { .. } => None,
+            Arbeeld::Leeg | Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven | Arbeeld::Kabinet | Arbeeld::KabinetMet { .. } => None,
         }
     }
 
@@ -437,6 +463,9 @@ impl Stand {
 
     /// Weigert een AR-beeld waar nog niets voor te tonen is.
     pub(crate) fn controleer_ar(&self, ar: &Arbeeld) -> Result<(), Weigering> {
+        if let Some(basis) = ar.zonder_zetellijn() {
+            return self.controleer_ar(&basis);
+        }
         match ar {
             Arbeeld::Partijsterkte { partij } | Arbeeld::Partijverschil { partij } => {
                 self.cijfers.partij(partij).ok_or_else(|| Weigering::KaartbeeldOnbekendePartij(partij.clone()))?;
@@ -449,6 +478,10 @@ impl Stand {
                 if self.kabinet.is_empty() {
                     return Err(Weigering::GeenKabinet);
                 }
+            }
+            Arbeeld::KabinetMet { partij } => {
+                self.controleer_ar(&Arbeeld::Kabinet)?;
+                self.cijfers.partij(partij).ok_or_else(|| Weigering::KaartbeeldOnbekendePartij(partij.clone()))?;
             }
             Arbeeld::Provincie { provincie } | Arbeeld::ProvincieVerschil { provincie } if !provincie.is_provincie() => {
                 return Err(Weigering::GeenProvincieInRonde);
@@ -509,6 +542,9 @@ impl Stand {
         // per Provincie met een vergelijkingsset: winst en verlies
         let verschillen = |p: Onderdeel| c.hoogste_set(p).and_then(|s| c.winst_en_verlies(&s.id)).unwrap_or_default();
         match ar {
+            Arbeeld::Zetellijn | Arbeeld::ZetellijnEersteKamer | Arbeeld::ZetellijnProvincie { .. } | Arbeeld::ZetellijnKabinet | Arbeeld::ZetellijnMet { .. } => {
+                return self.paneeltekst(&ar.zonder_zetellijn().expect("zetellijn"));
+            }
             Arbeeld::Leeg => {}
             Arbeeld::Nederland => {
                 uit.kop = "Grootste partij".into();
@@ -582,10 +618,17 @@ impl Stand {
                     uit.regels.push(Paneelregel::overig(crate::doorrekening::EK_ZETELS.saturating_sub(genoemd)));
                 }
             }
-            Arbeeld::Kabinet => {
+            Arbeeld::Kabinet | Arbeeld::KabinetMet { .. } => {
                 let Ok(set) = self.eerste_kamer_set() else { return uit };
                 uit.kop = "Kabinet".into();
-                let kabinet = self.coalitiecontext.clone().unwrap_or_default().partijen_in(set, &self.kabinet);
+                let mut kabinet = self.coalitiecontext.clone().unwrap_or_default().partijen_in(set, &self.kabinet);
+                if let Arbeeld::KabinetMet { partij } = ar
+                    && !kabinet.contains(partij)
+                    && let Some(p) = c.partij(partij)
+                {
+                    uit.kop = format!("Kabinet met {}", p.kort);
+                    kabinet.push(partij.clone());
+                }
                 let alleen = self.zetels_per_partij(set).into_iter().filter(|(p, _)| kabinet.contains(&p.sleutel)).collect();
                 uit.regels = op_grootte(alleen, PARTIJEN_IN_RIJEN);
                 let zetels = uit.regels.iter().map(|r| r.getal).sum::<u16>();

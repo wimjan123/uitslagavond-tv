@@ -379,5 +379,6 @@ impl Stand {
     pub(crate) fn wis_ar(&mut self) {
         self.zet_losse_lagen(LosseLagen { ar: None, ..self.losse_lagen() });
         self.ether_ar = None;
+        self.zetellijn_volledig = false;
     }
 }
