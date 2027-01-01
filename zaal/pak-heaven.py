@@ -215,6 +215,14 @@ class Pakket:
         )
         if naam in ("spot", "tribune_spotlens", "spot_licht"):
             w["spotlens"] = [1]
+        for laag in ("lak", "vezels"):
+            if laag in a:
+                sterkte = a[laag]
+                if not 0 <= sterkte <= 1:
+                    raise ValueError(f"{naam}: {laag} moet tussen 0 en 1 liggen")
+                w[laag] = [sterkte]
+        if a.get("opaalglas"):
+            w["opaal"] = [1]
         clip = 0
         if m.get("alphaMode") in ("BLEND", "MASK") and "albedo" in t:
             t["alpha"] = t["albedo"]

@@ -17,6 +17,9 @@ struct Zaal : ILook
     float3 straling; // 0 0 0
     float glans; // 0.5
     float spotlens; // 0
+    float lak; // 0
+    float vezels; // 0
+    float opaal; // 0
     float ruw; // 0.6
     float metaaldeel; // 0
     float diepte; // 1
@@ -51,7 +54,16 @@ struct Zaal : ILook
         s.rough = ruw * (ruwheid.given() ? lees(ruwheid, spot, ruwheid_uv).r : 1);
         s.metal = metaaldeel * (metaal.given() ? lees(metaal, spot, ruwheid_uv).r : 1);
         s.specular = glans;
+        s.coat = lak;
+        s.fuzz = vezels;
         if (relief.given()) s.normal = spot.bump(lees(relief, spot, relief_uv).xy, diepte);
+        // Door de dikkere rand van een buis opaalglas komt minder licht naar de lens.
+        if (opaal > 0 && spot.near)
+        {
+            float front = saturate(dot(spot.view, spot.normal));
+            s.glow *= 0.38 + 0.74 * sqrt(front);
+            s.coat = 0.32;
+        }
         // Partijkleur is een beeldaccent. Het indirecte licht van het leer blijft neutraal.
         if (bekleding > 0 && !spot.near)
         {
@@ -61,8 +73,8 @@ struct Zaal : ILook
         if (wapen.given() && spot.near)
         {
             float dekking = spot.read(wapen).a;
-            s.color = lerp(s.color, lerp(float3(0.8,0.8,0.78), s.color * 0.62, nabij), dekking);
-            s.glow = lerp(s.glow, lerp(float3(1.35,1.35,1.3), s.glow * 0.62, nabij), dekking);
+            s.color = lerp(s.color, lerp(float3(0.64,0.64,0.62), s.color * 0.62, nabij), dekking);
+            s.glow = lerp(s.glow, lerp(float3(0.19,0.19,0.18), s.glow * 0.62, nabij), dekking);
         }
         if (voeten.given() && spot.near)
         {

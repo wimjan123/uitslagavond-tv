@@ -59,6 +59,7 @@ fn profiel_bepaalt_aantal_volgorde_dim_en_schil() {
         let mut c = punt(&p);
         let eerste = v.beeld(&z, c, MAAT, &klok(0.));
         assert_eq!(eerste.stoelen.len(), p.stoelaantal);
+        assert!(eerste.stoelen.iter().all(|stoel| stoel.straling == Vec3::ZERO));
         assert!(eerste.frame.cut);
         assert_eq!(eerste.frame.lamps[0].power.x, 100.);
         s.stoelkleuren = vec!["#bc1234".parse().unwrap(); p.stoelaantal];
@@ -72,6 +73,9 @@ fn profiel_bepaalt_aantal_volgorde_dim_en_schil() {
         assert!(!half.frame.cut);
         c.stand.positie = [0., p.schil.plafond_y, 0.];
         let klaar = v.beeld(&z, c, MAAT, &klok(1.2));
+        assert_eq!(klaar.frame.finish.saturation, 1.);
+        assert_eq!(klaar.frame.finish.grain, 0.);
+        assert!(klaar.stoelen.iter().all(|stoel| stoel.straling.length() > 0.));
         assert!((klaar.frame.lamps[0].power.x - 100. * p.kleurkracht_dimfactor).abs() < 0.001);
         assert!(klaar.frame.things[0].seen && klaar.frame.things[1].seen && klaar.frame.things[1].shadow);
         assert_eq!(klaar.frame.fades, vec![(2..3, 1.)]);

@@ -87,9 +87,9 @@ pub(crate) fn bundel(bronnen: &[Bron]) -> Vec<Lamp> {
                     l.housing = 0.32;
                     l.kind = LampKind::Spot { inner: h * 0.58, outer: h * 1.35 };
                 }
-                // Onder de tribune ligt de wand zo dicht bij de spots dat hun
+                // Onder de galerijen ligt de wand zo dicht bij de spots dat hun
                 // afzonderlijke bundels zichtbaar zijn. Behoud elke lichtplek.
-                if b.naam.starts_with("LichtSpotTribune") {
+                if b.naam.starts_with("LichtSpotTribune") || b.naam.starts_with("LichtGalerij_") {
                     lampen.push(l);
                     continue;
                 }
@@ -193,10 +193,12 @@ fn bundelen_behoudt_lichtstroom_en_scheidt_tegenlicht() {
         vlak: None,
     };
     let lampen = bundel(&[bron(0., -1.), bron(1., -1.), bron(0., 1.), bron(6., -1.)]);
-    let wand = |x| Bron { naam: "LichtSpotTribune1".into(), ..bron(x, -1.) };
-    let apart = bundel(&[wand(0.), wand(1.)]);
-    assert_eq!(apart.len(), 2);
-    assert_eq!(apart[1].at.x, 1.);
+    for naam in ["LichtSpotTribune1", "LichtGalerij_t0"] {
+        let wand = |x| Bron { naam: naam.into(), ..bron(x, -1.) };
+        let apart = bundel(&[wand(0.), wand(1.44)]);
+        assert_eq!(apart.len(), 2);
+        assert_eq!(apart[1].at.x, 1.44);
+    }
     assert_eq!(lampen.len(), 3);
     assert_eq!(lampen[0].at, Vec3::new(0.5, 0., 4.));
     assert!((lampen.iter().map(|l| l.power.x).sum::<f32>() * 4. * PI - 1600.).abs() < 0.001);
