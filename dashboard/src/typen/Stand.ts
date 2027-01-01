@@ -171,4 +171,4 @@ klaar_ar?: Arbeeld, ether_ar?: Arbeeld,
 /**
  * Het eigen beeld van de Videowand, los van Ether en Voorbeeld (ADR 0001, #74).
  */
-videowand?: Videowand, voorbeeldversie: number, voorbeeld_door: string, };
+videowand?: Videowand, voorbeeldversie: number, voorbeeld_door: string, zetellijn_volledig?: boolean, };

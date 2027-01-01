@@ -11,6 +11,8 @@ import { Kaartplaatje } from "./Kaartplaatje";
 function kaartbeeldVan(ar: Arbeeld): Kaartbeeld | null {
   const basis = { legenda: false, labels: false };
   switch (ar.soort) {
+    case "Zetellijn":
+    case "ZetellijnProvincie":
     case "Nederland":
     case "Provincie":
     case "ProvincieVerschil":
@@ -34,11 +36,13 @@ export const ArSchets = memo(function ArSchets({ ar, stand, kaart }: { ar: Arbee
     .map((p) => ({ kleur: p.kleur, sleutel: p.sleutel, zetels: set?.zetels[p.sleutel] ?? 0 }))
     .filter((p) => p.zetels > 0)
     .sort((a, b) => b.zetels - a.zetels);
+  const kabinet = partijen.filter((p) => stand.kabinet?.includes(p.sleutel)).reduce((n, p) => n + p.zetels, 0);
+  const extra = ar.soort === "ZetellijnMet" ? partijen.find((p) => p.sleutel === ar.partij && !stand.kabinet?.includes(p.sleutel)) : undefined;
   return (
-    <div className="ar-schets" role="img" aria-label="Klein beeld: AR-paneel op de tafel">
+    <div className="ar-schets" role="img" aria-label={ar.soort.startsWith("Zetellijn") ? "Uitslag op de podiumrand" : "AR-paneel op de tafel"}>
       <div className="ar-schets-glas">
         {kb && kaart && <Kaartplaatje kaart={kaart} cijfers={stand.cijfers} stijl={stand.stijl.kaart} kaartbeeld={kb} provincie={provincie} />}
-        {ar.soort === "EersteKamerStaven" && (
+        {(ar.soort === "EersteKamerStaven" || ar.soort === "ZetellijnEersteKamer") && (
           <svg className="schets" viewBox="0 0 100 100">
             {partijen.slice(0, 7).map((p, i) => {
               const h = (72 * p.zetels) / partijen[0].zetels;
@@ -46,10 +50,19 @@ export const ArSchets = memo(function ArSchets({ ar, stand, kaart }: { ar: Arbee
             })}
           </svg>
         )}
-        {ar.soort === "Kabinet" && (
+        {(ar.soort === "ZetellijnKabinet" || ar.soort === "ZetellijnMet") && (
+          <svg className="schets" viewBox="0 0 100 100">
+            {Array.from({ length: 75 }, (_, i) => {
+              const kleur = i < kabinet ? "#50bdff" : extra && i < kabinet + extra.zetels ? extra.kleur : i < 38 ? "#ff994b" : "#516187";
+              return <rect key={i} x={5 + i * 1.2} y="43" width="0.93" height="14" fill={kleur} />;
+            })}
+            <path d="M 50.6 37 v 26" stroke="#ff994b" strokeWidth="1.5" />
+          </svg>
+        )}
+        {(ar.soort === "Kabinet" || ar.soort === "KabinetMet") && (
           <svg className="schets" viewBox="0 0 100 100">
             <rect x="8" y="44" width="84" height="16" fill="#ffffff" fillOpacity="0.16" />
-            {partijen.filter((p) => stand.kabinet?.includes(p.sleutel)).reduce<{ x: number; delen: React.ReactNode[] }>((a, p) => {
+            {partijen.filter((p) => stand.kabinet?.includes(p.sleutel) || (ar.soort === "KabinetMet" && p.sleutel === ar.partij)).reduce<{ x: number; delen: React.ReactNode[] }>((a, p) => {
               const b = (84 * p.zetels) / 75;
               a.delen.push(<rect key={p.sleutel} x={a.x} y="44" width={Math.max(b - 0.8, 0.5)} height="16" fill={p.kleur} />);
               a.x += b;

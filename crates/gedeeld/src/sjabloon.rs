@@ -92,6 +92,27 @@ pub struct Stijl {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub meerderheidsaccent: Option<[u16; 2]>,
+    // Afwerking van het gebogen uitslagenbord in de studio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub zetellijn: Option<Zetellijnstijl>,
+}
+
+/// Kleuren en afschuining van de Zetellijn. Zonder deze instellingen gebruikt
+/// het podium de kleuren van de Kaart en rechte balken.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+#[ts(export)]
+pub struct Zetellijnstijl {
+    #[ts(type = "string")]
+    pub land: Kleur,
+    #[ts(type = "string")]
+    pub overige_zetels: Kleur,
+    #[ts(type = "string")]
+    pub eindkleur: Kleur,
+    #[ts(type = "string")]
+    pub gloed: Kleur,
+    // Horizontale verschuiving van de bovenrand als percentage van de balkhoogte.
+    pub schuinte_pct: u8,
 }
 
 /// De kleinste letter van Inkt, in pixels van het 1080p-beeld.
@@ -392,6 +413,7 @@ impl Default for Stijl {
             kaart: Kaartstijl::default(),
             kleinste_letter: KLEINSTE_LETTER,
             meerderheidsaccent: None,
+            zetellijn: None,
         }
     }
 }
@@ -445,6 +467,7 @@ fn oude_standaard() -> Stijl {
         kaart: Kaartstijl::default(),
         kleinste_letter: KLEINSTE_LETTER,
         meerderheidsaccent: None,
+        zetellijn: None,
     }
 }
 
@@ -490,6 +513,16 @@ pub enum Stijlletter {
 }
 
 impl Stijl {
+    pub fn zetellijnstijl(&self) -> Zetellijnstijl {
+        self.zetellijn.unwrap_or(Zetellijnstijl {
+            land: self.kaart.neutraal,
+            overige_zetels: self.kaart.neutraal,
+            eindkleur: self.kleuren.vlak,
+            gloed: self.kaart.gloed,
+            schuinte_pct: 0,
+        })
+    }
+
     pub fn accenttijden(&self) -> [f32; 2] {
         let [aanloop, rust] = self.meerderheidsaccent.unwrap_or([300, 1500]);
         [f32::from(aanloop.min(1500)) / 1000., f32::from(rust.min(3000)) / 1000.]
@@ -3913,6 +3946,25 @@ fn tweede_letter(soort: &Bloksoort) -> Option<&Letterkeuze> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn de_zetellijn_volgt_de_kaart_tot_het_stijlpakket_eigen_kleuren_geeft() {
+        let mut oud = serde_json::to_value(Stijl::default()).unwrap();
+        assert!(oud.get("zetellijn").is_none());
+        oud["kaart"]["neutraal"] = "#456789".into();
+        let mut stijl: Stijl = serde_json::from_value(oud).unwrap();
+        let basis = stijl.zetellijnstijl();
+        assert_eq!(basis.land, "#456789".parse().unwrap());
+        assert_eq!(basis.overige_zetels, basis.land);
+        assert_eq!(basis.eindkleur, stijl.kleuren.vlak);
+        assert_eq!(basis.gloed, stijl.kaart.gloed);
+        assert_eq!(basis.schuinte_pct, 0);
+
+        let eigen = Zetellijnstijl { land: "#123456".parse().unwrap(), schuinte_pct: 25, ..basis };
+        stijl.zetellijn = Some(eigen);
+        let json = serde_json::to_string(&stijl).unwrap();
+        assert_eq!(serde_json::from_str::<Stijl>(&json).unwrap().zetellijnstijl(), eigen);
+    }
 
     #[test]
     fn een_stand_met_een_eerdere_standaardstijl_krijgt_de_stijl_van_nu() {

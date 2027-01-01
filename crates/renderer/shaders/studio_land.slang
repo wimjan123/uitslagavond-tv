@@ -35,5 +35,8 @@ float4 fragment(Hoek hoek, out uint zicht : SV_Coverage) : SV_Target
     Kop *kop = (Kop *)push.data;
     zicht = vrij_zicht(kop, push.pictures.z, hoek.at, hoek.wereld);
     if (zicht == 0) discard;
-    return float4(hoek.kleur.rgb * hoek.licht, 1) * hoek.kleur.a;
+    float3 kleur = hoek.kleur.rgb * hoek.licht;
+    // De Zetellijn heeft een matte afwerking, ook bij een andere studiocamera.
+    float dekking = kop.soort.z < 0 ? -kop.soort.z : 1;
+    return float4(kleur, 1) * (hoek.kleur.a * dekking);
 }

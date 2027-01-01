@@ -57,6 +57,23 @@ test("volledig beeld wisselt alleen tussen de studio en de Kaart", () => {
   assert.equal(kanVolledig(met("kaart-NL")), false);
   assert.equal(kanVolledig({ ...met("studio-6"), ether_ar: { soort: "Partijsterkte", partij: "vvd" } }), true);
   assert.equal(kanVolledig({ ...met("studio-6"), ether_ar: { soort: "EersteKamerZaal" } }), null, "zonder land kan het niet");
+  assert.equal(kanVolledig({ ...met("studio-6"), ether_ar: { soort: "ZetellijnProvincie", provincie: "PV20" } }), null);
   assert.equal(kanVolledig(met("A")), null);
   assert.equal(kanVolledig({ ...met("kaart-NL"), studio: undefined }), null);
+});
+
+test("M ontvouwt de hele Zetellijn en brengt haar terug naar het podium", () => {
+  const vast = stand("studio-3", { studio: { ledwand: {} } });
+  for (const ether_ar of [
+    { soort: "Zetellijn" },
+    { soort: "ZetellijnProvincie", provincie: "PV20" },
+    { soort: "ZetellijnEersteKamer" },
+    { soort: "ZetellijnKabinet" },
+    { soort: "ZetellijnMet", partij: "pro" },
+  ] as const) {
+    assert.equal(kanVolledig({ ...vast, ether_ar }), true);
+    assert.equal(kanVolledig({ ...vast, ether_ar, zetellijn_volledig: true }), false);
+  }
+  const feed = { ...vast, camera: { ...vast.camera, standpunt: "camera-1" } };
+  assert.equal(kanVolledig({ ...feed, ether_ar: { soort: "Zetellijn" } }), null);
 });

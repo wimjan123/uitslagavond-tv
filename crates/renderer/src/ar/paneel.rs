@@ -38,7 +38,7 @@ pub fn teken(vel: &mut Vel, inhoud: &Paneeltekst, ar: &Arbeeld, stijl: &Stijl) {
     match ar {
         Arbeeld::EersteKamerStaven => t.staven(inhoud),
         Arbeeld::EersteKamerZaal => t.logorijen(206.0, &inhoud.regels),
-        Arbeeld::Kabinet => t.balk(inhoud),
+        Arbeeld::Kabinet | Arbeeld::KabinetMet { .. } => t.balk(inhoud),
         _ => t.partijen(inhoud, ar.provincie().is_some()),
     }
 }

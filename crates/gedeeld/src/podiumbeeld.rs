@@ -252,6 +252,9 @@ impl Stand {
         let alle_provincies = Onderdeel::PROVINCIES;
         let land = |kleur: &dyn Fn(Onderdeel) -> Kleur| -> Land { alle_provincies.into_iter().map(|o| (o, kleur(o))).collect() };
         match ar {
+            Arbeeld::Zetellijn | Arbeeld::ZetellijnEersteKamer | Arbeeld::ZetellijnProvincie { .. } | Arbeeld::ZetellijnKabinet | Arbeeld::ZetellijnMet { .. } => {
+                return self.podiumbeeld(&ar.zonder_zetellijn().expect("zetellijn"));
+            }
             Arbeeld::Leeg => {}
             Arbeeld::Nederland => {
                 // wie er alleen bovenaan staat; bij een gelijke stand is dat niemand
@@ -428,7 +431,7 @@ impl Stand {
                     tekst: Kaarttekst::Namen { kop: if namen.is_empty() { String::new() } else { kop.into() }, namen },
                 };
             }
-            Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven | Arbeeld::Kabinet => {
+            Arbeeld::EersteKamerZaal | Arbeeld::EersteKamerStaven | Arbeeld::Kabinet | Arbeeld::KabinetMet { .. } => {
                 let Ok(set) = self.eerste_kamer_set() else { return uit };
                 let tekst = self.paneeltekst(ar);
                 let alle = crate::doorrekening::EK_ZETELS;
@@ -438,8 +441,10 @@ impl Stand {
                 if let Some(balk) = tekst.balk {
                     uit.ring = tekst.regels.iter().flat_map(|r| std::iter::repeat_n(Some(partijkleur(&r.partij)), r.getal.into())).collect();
                     uit.titel = match balk.drempel.saturating_sub(balk.zetels) {
+                        // met een Partij erbij telt de som, en daar gaat de titel dan ook over
+                        0 if tekst.kop != "Kabinet" => format!("{} heeft meerderheid", tekst.kop),
                         0 => "Kabinet heeft meerderheid".into(),
-                        n => format!("Kabinet mist {n} {}", zetelwoord(n)),
+                        n => format!("{} mist {n} {}", tekst.kop, zetelwoord(n)),
                     };
                     // de balk toont alleen logo's; op het grote scherm staan de Zetels erbij
                     uit.poster = Some(Poster { partij: None, inhoud: Posterinhoud::Lijst(tekst.regels.clone()), bij: String::new(), opzij: false });

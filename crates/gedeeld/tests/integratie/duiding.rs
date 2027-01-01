@@ -383,3 +383,41 @@ fn beide_stemmenkaarten_werken_met_de_volledige_repetitie_en_niet_met_exitpolls(
         assert!(kaart.rijen.iter().all(|r| r.getal > 0));
     }
 }
+
+#[test]
+fn de_zetellijn_blijft_in_de_studio() {
+    let gr = Onderdeel::PV20;
+    let mut p = Proef::vol();
+    p.doe(Opdracht::ZetKabinet { partijen: ["vvd", "cda", "d66"].map(String::from).to_vec() }).unwrap();
+    for ar in [
+        Arbeeld::Zetellijn,
+        Arbeeld::ZetellijnProvincie { provincie: gr },
+        Arbeeld::ZetellijnEersteKamer,
+        Arbeeld::ZetellijnKabinet,
+        Arbeeld::ZetellijnMet {
+            partij: "pro".into(),
+        },
+    ] {
+        assert!(ar.kaartbeeld().is_none());
+        p.take_ar(ar.clone());
+        assert_eq!(p.0.ar_in_beeld(false).as_ref(), Some(&ar));
+    }
+}
+
+#[test]
+fn de_staten_kunnen_al_in_beeld_zonder_landelijke_prognose() {
+    let mut p = Proef::met(&[PARTIJEN, VOLLEDIG]);
+    // Limburg is nog niet binnen. De overige elf kunnen al op het podium.
+    p.0.cijfers.sets.retain(|s| s.onderdeel != Onderdeel::PV31);
+    p.0.herbereken_doorrekening(p.1 + 1);
+    assert!(p.0.eerste_kamer_set().is_err());
+    p.take_ar(Arbeeld::Zetellijn);
+    for provincie in Onderdeel::PROVINCIES.into_iter().filter(|o| *o != Onderdeel::PV31) {
+        let ar = Arbeeld::ZetellijnProvincie { provincie };
+        p.take_ar(ar.clone());
+        assert_eq!(p.0.ether_ar.as_ref(), Some(&ar));
+    }
+    for ar in [Arbeeld::ZetellijnEersteKamer, Arbeeld::ZetellijnKabinet] {
+        assert_eq!(p.doe(Opdracht::ZetArKlaar { ar, standpunt: None }), Err(Weigering::GeenEersteKamercijfers));
+    }
+}

@@ -1,6 +1,10 @@
 //! Beeldproef en meting van de studio, op een vaste beeldklok van 50 Hz en zonder venster.
 //!
 //! ```text
+//! studio zetellijn PAKKET CIJFERS UITMAP CAMERA...  alle provincies en de Eerste Kamer
+//! studio zetellijn PAKKET CIJFERS UITMAP provincies PODIUM TERUG  Statenzetels per provincie
+//! studio zetellijn PAKKET CIJFERS UITMAP provincie NAAM PODIUM TERUG  één provincie
+//! studio zetellijn PAKKET CIJFERS UITMAP landelijk PODIUM TERUG  zetels Eerste Kamer en kabinet
 //! studio stil   PAKKET CIJFERS UITMAP [CAMERA...]   elk AR-beeld op elke camera (het nummer uit het pakket)
 //! studio vlucht PAKKET CIJFERS UITMAP CAMERA BEELD  het land naar de Kaart en terug, elke 100 ms een beeld
 //! studio camera PAKKET CIJFERS UITMAP CAMERA        300 videobeelden van een Bewegende camera, op ware snelheid
@@ -186,7 +190,7 @@ fn doe(p: &mut GenummerdeStand, stand: &mut Stand, o: Opdracht) -> Result<()> {
     stand.voer_uit(&o, &h).map(|_| ()).map_err(|e| anyhow::anyhow!("{o:?}: {e}"))
 }
 
-fn arbeelden() -> [(&'static str, Arbeeld); 10] {
+fn arbeelden() -> [(&'static str, Arbeeld); 11] {
     let vvd = || String::from("vvd");
     let provincie = Onderdeel::PV27;
     [
@@ -199,6 +203,7 @@ fn arbeelden() -> [(&'static str, Arbeeld); 10] {
         ("zaal", Arbeeld::EersteKamerZaal),
         ("staven", Arbeeld::EersteKamerStaven),
         ("kabinet", Arbeeld::Kabinet),
+        ("kabinet-met", Arbeeld::KabinetMet { partij: "pro".into() }),
         ("leeg", Arbeeld::Leeg),
     ]
 }
@@ -293,6 +298,92 @@ fn camera(p: &mut Proef, uit: &Path, nummer: &str) -> Result<()> {
     Ok(())
 }
 
+/// De films met de oefencijfers gebruiken dezelfde
+/// Take en Volledig beeld als de Regie, op de gewone beeldklok van 50 Hz.
+fn zetellijn(p: &mut Proef, uit: &Path, opties: &[String]) -> Result<()> {
+    use std::io::Write;
+    let staten = Onderdeel::PROVINCIES
+        .into_iter()
+        .map(|provincie| {
+            let naam = gedeeld::ar::provincienaam(provincie).to_lowercase();
+            (naam, Arbeeld::ZetellijnProvincie { provincie })
+        })
+        .chain([("overzicht".into(), Arbeeld::Zetellijn)])
+        .collect::<Vec<_>>();
+    let kamer = [
+        ("kamer".to_owned(), Arbeeld::ZetellijnEersteKamer),
+        ("kabinet".into(), Arbeeld::ZetellijnKabinet),
+        ("bbb".into(), Arbeeld::ZetellijnMet { partij: "bbb".into() }),
+        ("pro".into(), Arbeeld::ZetellijnMet { partij: "pro".into() }),
+    ];
+    let film = match opties {
+        [soort, podium, tweede] if matches!(soort.as_str(), "provincies" | "landelijk") => {
+            let reeks = if soort == "landelijk" { &kamer[..] } else { &staten };
+            Some((reeks, podium, tweede))
+        }
+        [soort, naam, podium, tweede] if soort == "provincie" => {
+            let naam = naam.to_lowercase();
+            let stap = staten
+                .iter()
+                .find(|(n, ar)| n == &naam && ar.provincie().is_some())
+                .with_context(|| format!("onbekende provincie {naam}"))?;
+            Some((std::slice::from_ref(stap), podium, tweede))
+        }
+        _ => None,
+    };
+    if let Some((reeks, podium, tweede)) = film {
+        let hoofd = studiosleutel(podium.parse()?);
+        let wijd = studiosleutel(tweede.parse()?);
+        let mut opname = fs::File::create(uit.join("zetellijn.rgba"))?;
+        p.toon(Arbeeld::Leeg, &hoofd)?;
+        p.volgende = Some(wijd.clone());
+        for _ in 0..15 {
+            p.beeld(BEELD)?;
+        }
+        let eerste = &reeks[0].1;
+        let laatste = &reeks[reeks.len() - 1].1;
+        let mut takes = vec![(&hoofd, &Arbeeld::Leeg, false, 20), (&hoofd, eerste, false, 135), (&hoofd, eerste, true, 295)];
+        takes.extend(reeks.iter().skip(1).map(|(_, ar)| (&hoofd, ar, true, 220)));
+        takes.push((&wijd, laatste, false, 165));
+        takes.push((&wijd, &Arbeeld::Leeg, false, 45));
+        for (camera, beeld, vol, duur) in takes {
+            p.volgende = Some(if camera == &hoofd { wijd.clone() } else { hoofd.clone() });
+            if p.stand.stand.ether_ar.as_ref() != Some(beeld) || camera != &p.stand.stand.camera.standpunt {
+                p.toon(beeld.clone(), camera)?;
+            }
+            if p.stand.stand.zetellijn_volledig != vol {
+                p.doe(Opdracht::ZetArVolledig { aan: vol })?;
+            }
+            for _ in 0..duur {
+                p.beeld(BEELD)?;
+                opname.write_all(&p.r.read(&mut p.gpu)?)?;
+            }
+        }
+        p.meld_tijden("zetellijn");
+    } else {
+        for nummer in opties {
+            let camera = studiosleutel(nummer.parse()?);
+            for (naam, ar) in staten.iter().chain(&kamer) {
+                p.toon(ar.clone(), &camera)?;
+                for _ in 0..10 {
+                    p.beeld(Duration::from_millis(200))?;
+                }
+                p.bewaar(uit.join(format!("{nummer}-{naam}.png")))?;
+                p.doe(Opdracht::ZetArVolledig { aan: true })?;
+                for n in 1..=8 {
+                    p.beeld(Duration::from_millis(170))?;
+                    if (naam == "groningen" || naam == "kamer") && (2..=6).contains(&n) {
+                        p.bewaar(uit.join(format!("{nummer}-{naam}-vlucht-{n}.png")))?;
+                    }
+                }
+                p.bewaar(uit.join(format!("{nummer}-{naam}-vol.png")))?;
+                p.doe(Opdracht::ZetArVolledig { aan: false })?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     heaven_asset::configure(App::new("uitslagavond-tv", "Uitslagavond"));
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -309,6 +400,7 @@ fn main() -> Result<()> {
     p.tijden.clear();
     println!("klaar om te tekenen na {:.1} s", begin.elapsed().as_secs_f32());
     match (modus.as_str(), rest) {
+        ("zetellijn", opties) if !opties.is_empty() => zetellijn(&mut p, uit, opties)?,
         ("stil", cameras) => stil(&mut p, uit, cameras)?,
         ("vlucht", [nummer, naam]) => vlucht(&mut p, uit, nummer, naam)?,
         ("camera", [nummer]) => camera(&mut p, uit, nummer)?,

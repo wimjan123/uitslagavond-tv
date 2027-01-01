@@ -82,6 +82,53 @@ De maten kun je aanpassen in `podium.json` in dezelfde map. Alles mag ontbreken;
 - `eerste_kamer` (mag ontbreken) is een beeld van de zaal van de Eerste Kamer dat over alle wanden doorloopt. `beeld` is het bestand, en `vlakken` zegt per scherm waar het hangt (`positie`, `draai`, `breedte`, `hoogte`) en welk deel van het beeld er staat (`uv`: links, boven, rechts en onder, van 0 tot 1).
 - Zonder kaart tekent de Renderer alleen de tekst. De achtergrond van de schermen hoort dus in het beeld van het pakket. Maak die uit één stuk over alle wanden.
 
+## Zetellijn
+
+Kies in de Regie **AR** en een vaste studiocamera, bijvoorbeeld **31 Podium** of **32 Podium links**. Gebruik hiervoor een Studiopakket met ledwand. Met **Take** zet je het gekozen beeld op de ronde voorkant van het podium.
+
+### Provinciale Staten
+
+Kies een provincie en **Statenzetels per partij**. Zodra die provincie zetelcijfers heeft, kun je haar uitslag tonen. De landelijke prognose hoeft nog niet beschikbaar te zijn.
+
+Links komt de gekozen provincie naar voren op de kaart. Rechts staan alle partijen met een zetel in twee kolommen. De grootste partij staat linksboven. Lees eerst de linkerkolom van boven naar beneden en dan de rechterkolom. Naast elke partij staat het zeteltal. De lengte van de balk in de partijkleur geeft het aantal zetels weer. Beide kolommen gebruiken dezelfde schaal. Bij een gedeelde eerste plaats krijgen de koplopers dezelfde nadruk en blijft de provincie neutraal van kleur.
+
+Druk op **M** om uit te klappen. Alle partijen blijven op hun plek in de rangorde. De balken groeien en daarnaast verschijnt de verandering in zetels. Groen met een plus betekent winst, rood met een min betekent verlies. Bij een gelijk aantal blijft het verschil weg. Wie de laatste zetel verliest, verschijnt in volledig beeld met nul zetels en het verlies.
+
+Het jaar onder de kaart hoort bij de vorige uitslag van die provincie. De keuze van de Regie voor een eerdere uitslag gaat voor. De vergelijking telt de zetels van voorgangers mee. Zonder bruikbare eerdere uitslag blijven het jaar en de verschillen weg. Met de volgende Take kun je in volledig beeld van provincie wisselen.
+
+Kies **Nederland** en **Koplopers per provincie** om de twaalf provincies te vergelijken. De aantallen op het podium geven aan in hoeveel provincies een partij alleen bovenaan staat. Gedeelde eerste plaatsen staan apart. In volledig beeld staat naast elke provincie wie er bovenaan staat. Bij een provincie zonder cijfers staat **Nog open**.
+
+### Eerste Kamer
+
+Kies **Eerste Kamer** voor de landelijke zetelverdeling. Dit beeld gebruikt de Doorrekening of de actuele uitslag voor de Eerste Kamer. De oranje streep staat na zetel 38. De provinciekaart blijft weg.
+
+| Beeld | Wat de kijker ziet |
+| --- | --- |
+| Eerste Kamer per partij | De verdeling van 75 zetels. In volledig beeld staat bij elke partij het aantal zetels. Je kunt dit ook tonen zonder een kabinet te kiezen. |
+| Zetellijn kabinet | Naast **Kabinet** staat één zeteltotaal. De open vakken lopen door tot de streep bij 38. |
+| Zetellijn met steun | Kies een partij buiten het kabinet. Je ziet de naam van de gekozen partij naast **Kabinet** en het gezamenlijke zeteltotaal. De grens van 38 blijft op dezelfde plek. |
+
+### Vormgeving
+
+Zonder extra instellingen gebruikt de Zetellijn rechte balken en de kleuren van de kaart en het achtergrondvlak. In het stijlpakket kun je onder `zetellijn` de kleuren `land`, `overige_zetels`, `eindkleur` en `gloed` opgeven. Met `schuinte_pct` verschuif je de bovenrand van de balken horizontaal met 0 tot 100 procent van de balkhoogte. De zetelaantallen en partijkleuren komen uit de uitslag.
+
+### Van het podium naar volledig beeld en terug
+
+Met **Volledig beeld** (**M**) komt de boog in 1,36 seconde naar voren bij de standaardsnelheid. De camera blijft op haar statief. Met **Terug naar podium** (**M**) gaat dezelfde uitslag terug naar de gekozen studiocamera. Ook halverwege kun je de richting omkeren. **Uit beeld** (**X**) haalt de Zetellijn weg. De volgende opkomst begint weer op het podium.
+
+De boog volgt de straal van de ring en de vloerhoogte uit `podium.json`. Een krappe tafelcamera ziet de podiumrand niet. Dan verschijnt een kleinere boog voor de tafel. Bij een bewegende camera verschijnt het bijbehorende gewone AR-paneel zodra de tracking de camera vindt.
+
+### Beeldproef
+
+De eerste opdracht maakt losse beelden van alle provincies, het overzicht en de Eerste Kamer. De overige opdrachten nemen elk een eigen film op met de oefencijfers van 04.00 uur in `cijfers/repetitie-ps-2027`. Elke film heet `zetellijn.rgba` en bevat ongecomprimeerde beelden van 1920 × 1080 pixels bij 50 beelden per seconde. Gebruik aparte uitvoermappen. Reken op 27,4 GB voor alle provincies (66 seconden), 5,5 GB voor één provincie (13,2 seconden) en 11 GB voor de Eerste Kamer (26,4 seconden), of schrijf via een named pipe rechtstreeks naar een encoder.
+
+```sh
+studio zetellijn PAKKET cijfers/repetitie-ps-2027 UITMAP/beelden 31 32
+studio zetellijn PAKKET cijfers/repetitie-ps-2027 UITMAP/provincies provincies 31 32
+studio zetellijn PAKKET cijfers/repetitie-ps-2027 UITMAP/zeeland provincie Zeeland 31 32
+studio zetellijn PAKKET cijfers/repetitie-ps-2027 UITMAP/kamer landelijk 31 32
+```
+
 ## Bewegende camera's
 
 Een camera met bewegend beeld heeft een video en een of meer referenties. Daarmee zoekt de [tracking](adr/0008-tracking-op-beeld-in-de-renderer.md) in elk videobeeld waar de camera staat.

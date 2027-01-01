@@ -37,6 +37,8 @@ pub enum Soort {
     Blokken,
     /// Het land van de Kaart. Zijn plek en kleuren staan in de staat, dus hij heeft geen rijen.
     Land(Box<Landstaat>),
+    /// Het matte reliëf van de Zetellijn en de dekking van deze laag.
+    Relief(Box<Landstaat>, f32),
     Vlakken(Vlakbeeld),
     /// Matglas in deze kleur, met zijn dichtheid.
     Glas(Vec4),

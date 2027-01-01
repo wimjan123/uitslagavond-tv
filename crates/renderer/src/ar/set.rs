@@ -96,6 +96,12 @@ struct Gebouwd {
     vormen: Vormen,
 }
 
+#[derive(PartialEq)]
+enum Bordbron {
+    Podium,
+    Zetellijn,
+}
+
 pub struct Set {
     bron: Bron,
     kijk: Kijk,
@@ -116,6 +122,8 @@ pub struct Set {
     weg: f32,
     gebouwd: Option<Gebouwd>,
     podium: Podiumstaat,
+    lijn: super::zetellijn::Zetellijn,
+    bordbron: Bordbron,
     kleuren: Option<(Arbeeld, BTreeMap<Onderdeel, Kleur>)>,
     /// De vormen van het laatste [`Nieuw::blokken`]: eerst de lijst, dan de blokken van het paneel en die van het podium.
     net: Net,
@@ -162,6 +170,8 @@ impl Set {
             weg: 0.0,
             gebouwd: None,
             podium: Podiumstaat::default(),
+            lijn: Default::default(),
+            bordbron: Bordbron::Podium,
             kleuren: None,
             net: Net::default(),
             net_van: None,
@@ -177,6 +187,7 @@ impl Set {
     /// Onthoudt waar de Kaart staat, ook als de studio niet te zien is. Het paneel is dan weg.
     pub fn rust(&mut self, punt: &Camerapunt) {
         self.volg_kaart(punt);
+        self.lijn = Default::default();
         (self.zichtbaar, self.getoond, self.plaat) = (false, None, 0.0);
     }
 
@@ -211,7 +222,16 @@ impl Set {
         if !houvast && i.sprong.is_none() {
             (self.getoond, self.plaat, self.gebouwd) = (None, 0.0, None);
         }
-        self.wissel(i, i.stand.ar_in_beeld(self.bron == Bron::Klaar).filter(|_| zichtbaar && houvast));
+        let wand = i.stand.studio.as_ref().and_then(|s| s.ledwand);
+        let doel = i
+            .stand
+            .ar_in_beeld(self.bron == Bron::Klaar)
+            .filter(|_| zichtbaar && houvast)
+            .map(|ar| if i.punt.feed.is_some() || wand.is_none() { ar.zonder_zetellijn().unwrap_or(ar) } else { ar });
+        self.wissel(i, doel);
+        if !self.getoond.as_ref().is_some_and(Arbeeld::is_zetellijn) {
+            self.lijn = Default::default();
+        }
 
         let scherven = i.sprong.map(|t| Scherven {
             zee: licht(i.stand.stijl.kaart.zee),
@@ -221,10 +241,22 @@ impl Set {
         let mut opzet =
             Opzet { kijk: self.kijk, achter: self.achter.filter(|_| toon_achter), scherven, dingen: Vec::new(), tafel: None };
         let mut nieuw = Nieuw::default();
-        let studio = i.stand.studio.as_ref();
-        let ledwand = studio.and_then(|s| s.ledwand);
+        if let Some(ar) = &self.getoond
+            && ar.is_zetellijn()
+        {
+            if let (Some(pakket), Some(Achter::Stand(_))) = (i.pakket, opzet.achter) {
+                if self.bordbron != Bordbron::Zetellijn {
+                    self.lijn = Default::default();
+                    self.bordbron = Bordbron::Zetellijn;
+                }
+                self.lijn.bouw(i, ar, letters, &mut nieuw);
+                let aan = vloei(self.plaat) * (1.0 - vloei(self.weg));
+                self.lijn.teken(i, pakket, &mut opzet, self.bron == Bron::Klaar, aan);
+            }
+            return (opzet, nieuw);
+        }
         let mut wanden = Vec::new();
-        if let Some(w) = ledwand.filter(|_| i.eigen_ledwand && i.punt.feed.is_none()) {
+        if let Some(w) = wand.filter(|_| i.eigen_ledwand && i.punt.feed.is_none()) {
             let vorm = Houding::op(w.positie).groot(Vec3::new(w.breedte, w.hoogte, 1.0)).vorm();
             let rijen = vec![Rij::nieuw(vorm, op_kleur(LEDWAND, 1.0))];
             wanden.push(Ding { soort: Soort::Vlakken(Vlakbeeld::Ledwand), rijen, gespiegeld: false });
@@ -307,7 +339,10 @@ impl Set {
         } else {
             let richting = if doel.is_some() { 1.0 } else { -1.3 };
             self.plaat = (self.plaat + richting * dt / PLAAT_DUUR).clamp(0.0, 1.0);
-            if doel != self.getoond && doel.is_some() {
+            if doel.as_ref().is_some_and(Arbeeld::is_zetellijn) && self.getoond.as_ref().is_some_and(Arbeeld::is_zetellijn) {
+                self.getoond = doel;
+                self.weg = 0.0;
+            } else if doel != self.getoond && doel.is_some() {
                 // eerst gaat de oude inhoud weg
                 self.weg += dt / WISSEL_DUUR;
                 if self.getoond.is_none() || self.weg >= 1.0 {
@@ -500,7 +535,8 @@ impl Set {
                 (gewijzigd || !self.podium.toont(ar, i.indeling.1)) && self.podium.bouw(stand, ar, i.middelen, i.indeling);
             nieuw.wandkaart = self.podium.wandkaart();
             // de tekst ligt over de kaart op de ledwand, dus die gaat mee
-            if anders || nieuw.wandkaart.is_some() {
+            let terug = std::mem::replace(&mut self.bordbron, Bordbron::Podium) != Bordbron::Podium;
+            if anders || terug || nieuw.wandkaart.is_some() {
                 nieuw.bord = Some(self.podium.bord(letters, i.beelden, i.wandkaart));
             }
         }

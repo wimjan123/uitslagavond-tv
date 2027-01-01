@@ -80,7 +80,7 @@ pub fn vormen(ar: &Arbeeld, tekst: &Paneeltekst, stoelen: &[([f32; 2], Kleur)], 
     match ar {
         Arbeeld::EersteKamerZaal => zaal(stoelen, stijl, Vec2::new(ZAAL_BREED, ZAAL_DIEP) * b, 0.008).op_het_glas(b),
         Arbeeld::EersteKamerStaven => staven(tekst, b),
-        Arbeeld::Kabinet => tekst.balk.map(|k| balk(tekst, k, stijl, b)).unwrap_or_default(),
+        Arbeeld::Kabinet | Arbeeld::KabinetMet { .. } => tekst.balk.map(|k| balk(tekst, k, stijl, b)).unwrap_or_default(),
         _ => Vormen::default(),
     }
 }

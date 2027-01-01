@@ -107,11 +107,12 @@ test("een coalitie met andere partijen of een andere teller markeert de kabinets
   assert.equal(favorietVan(meerderheid, s), undefined);
 });
 
-test("AR biedt acht uitslagbeelden. Studio zonder AR blijft apart klaar te zetten", () => {
+test("AR biedt negen uitslagbeelden. Studio zonder AR blijft apart klaar te zetten", () => {
   const s = stand();
   const alle = (["Nederland", "PV27", "EersteKamer"] as const).flatMap((o) => arKeuzes(s, o, "pro"));
   assert.deepEqual(alle.map((k) => "ar" in k.beeld && k.beeld.ar.soort),
-    ["Nederland", "Binnen", "Partijsterkte", "Partijverschil", "Provincie", "ProvincieVerschil", "EersteKamerZaal", "Kabinet"]);
+    ["Nederland", "Binnen", "Partijsterkte", "Partijverschil", "Provincie", "ProvincieVerschil", "EersteKamerZaal", "Kabinet", "KabinetMet"]);
+  assert.equal(arKeuzes(s, "EersteKamer", "vvd")[2].uitleg, "Deze partij zit al in het kabinet");
   assert.deepEqual(studioZonderAr(s).opdracht, { soort: "ZetArKlaar", ar: { soort: "Leeg" }, standpunt: "studio-6" });
 });
 
@@ -193,4 +194,21 @@ test("een favoriet met de vergelijking van één partij staat los van andere par
   assert.equal(favorietVan(vergelijk("pro"), s)?.nummer, 7);
   assert.equal(favorietVan(vergelijk("vvd"), s), undefined);
   assert.equal(favorietVan(graphicKeuzes(s, "Nederland")[1].varianten![0], s), undefined);
+});
+
+test("Zetellijn volgt de provincie, de partij en de vaste studiocamera", () => {
+  const s = stand({ studio: { ledwand: { breedte: 3 } } });
+  const opties = (o: "Nederland" | "PV27" | "PV20" | "EersteKamer", partij = "pro") =>
+    arKeuzes(s, o, partij).filter((k) => "ar" in k.beeld && k.beeld.ar.soort.startsWith("Zetellijn"));
+  assert.deepEqual(namen(opties("Nederland")), ["Koplopers per provincie"]);
+  assert.deepEqual(opties("PV27")[0].opdracht, { soort: "ZetArKlaar", ar: { soort: "ZetellijnProvincie", provincie: "PV27" }, standpunt: "studio-6" });
+  assert.deepEqual(opties("PV20"), []);
+  assert.deepEqual(namen(opties("EersteKamer", "vvd")), ["Eerste Kamer per partij", "Zetellijn kabinet"]);
+  assert.deepEqual(opties("EersteKamer")[2].beeld, { ar: { soort: "ZetellijnMet", partij: "pro" } });
+  s.cijfers.sets = s.cijfers.sets.filter((set) => set.onderdeel !== "EersteKamer");
+  assert.deepEqual(namen(opties("PV27")), ["Statenzetels per partij"]);
+  assert.deepEqual(namen(opties("Nederland")), ["Koplopers per provincie"]);
+  assert.deepEqual(opties("EersteKamer"), []);
+  s.standpunten[0].letter = s.camera.standpunt = "camera-2";
+  assert.deepEqual(opties("Nederland"), []);
 });
