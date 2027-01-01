@@ -378,11 +378,19 @@ impl Volging {
         };
         // De schil is volledig weg als de camera het plafond of de voorwand bereikt.
         let [_, y, diepte] = punt.stand.positie;
-        let afstand = (p.schil.plafond_y - y).min(p.schil.voor_z - diepte);
-        let weg = if p.schil.studioverloop.is_some() && y >= p.schil.plafond_y - 0.9 {
-            if afstand > 0. { 0. } else { 1. }
+        let plafond = p.schil.plafond_y - y;
+        let wand = p.schil.voor_z - diepte;
+        let weg = if p.schil.studioverloop.is_some() {
+            // De studio begint pas boven de voorwand. Laat de schil bij een
+            // lage camera tegen de wand intact, anders verdwijnt ook het dak.
+            if plafond <= 0. || wand <= 0. {
+                1.
+            } else {
+                let omhoog = zacht((1. + (y - p.vliegruimte.studio.vloer) / 0.9).clamp(0., 1.));
+                omhoog * zacht((1. - wand / 0.9).clamp(0., 1.))
+            }
         } else {
-            zacht((1. - afstand / 0.9).clamp(0., 1.))
+            zacht((1. - plafond.min(wand) / 0.9).clamp(0., 1.))
         };
         for &i in &z.schil {
             let ding = &frame.things[i];

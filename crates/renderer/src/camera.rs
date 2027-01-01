@@ -179,7 +179,10 @@ pub(crate) fn verloop(cam: &Camera, p: &Zaalprofiel, maat: [u32; 2], lijn: f32) 
     // De bovenrand van de studio neemt het plafond al vóór de passage over.
     // Laat daarna geleidelijk weer de tribune door het normale verloop heen zien.
     let grens = p.schil.plafond_y;
-    let overgang = crate::kleurgolf::zacht(((cam.eye.z - grens + 1.) / 0.9).clamp(0., 1.))
+    // Houd het daklicht zichtbaar vanaf de tribune. Waar het vrije plafond
+    // zelf boven de schil ligt, blijft de gewone aanloop van één meter nodig.
+    let aanloop = if p.vliegruimte.plafond < grens { (grens - p.vliegruimte.plafond).clamp(0.3, 1.) } else { 1. };
+    let overgang = crate::kleurgolf::zacht(((cam.eye.z - grens + aanloop) / (aanloop - 0.1)).clamp(0., 1.))
         * (1. - crate::kleurgolf::zacht(((cam.eye.z - grens - 0.15) / (tot - grens).max(0.1)).clamp(0., 1.)));
     if sterkte <= 0. && overgang <= 0. {
         return None;

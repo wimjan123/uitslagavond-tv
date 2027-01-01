@@ -88,7 +88,7 @@ De export, in `/pad/naar/zaal-export`:
 |---|---|
 | `zaal.glb` | Het model. Elke Stoel heet `Stoel_<vak>_<rij>_<nummer>`. |
 | `zaal.json` | Het zaalprofiel. |
-| `licht.json` | De lampen: plek, richting, kleur, bundel en sterkte. |
+| `licht.json` | Plek, richting, kleur, bundel en sterkte per lamp. Voor vlaklicht bevat `vlak` ook de twee halve zijden als vectoren in glTF-wereldassen. Bij oudere pakketten leidt de Renderer de afmetingen af uit de naam. |
 | `standpunten.json` | De camera's uit het model in de assen van glTF. De hoofdcamera achter de Voorzitter is `zaal-3`. |
 | `manifest.json` | Driehoeken, Stoelen, omgedraaide onderdelen en de sha256 van elk bestand. |
 

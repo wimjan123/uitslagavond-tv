@@ -33,7 +33,8 @@ beelden op de mixer. De eerdere proeven verderop beschrijven de toenmalige inste
 ## Van Stand naar beeld
 
 * Open één `app::Uitgang` per uitvoer met `Uitgang::open(map, maat, methode)`. Dit levert ook de vaste `Zaal`.
-  De 191 lichtbronnen van de Tweede Kamer worden 147 lampen. In de Eerste Kamer worden het er 127 uit 99 bronnen.
+  De 198 lichtbronnen van de Tweede Kamer worden 154 lampen. In de Eerste Kamer zijn er 105 lampen uit 105 bronnen.
+  Vlaklichten nemen hun halve zijden en oriëntatie over uit het model. Bij oudere pakketten bepaalt de naam de afmetingen.
   Brede vlakken met een begrensde bundel bestaan uit meerdere spots.
   Naburige gelijkgerichte spots met gelijke kleur delen buiten de rij langs de wand een lamp. De bundeling en breedte zijn benaderingen.
 * Geef elke uitgang één `Beeldklok`. Roep voor elk beeld eenmaal `stap` aan, bij een opname met 20 ms.

@@ -217,6 +217,21 @@ fn de_titelkaart_dimt_de_zaal_en_zet_spot_en_vloerlicht_aan() {
 }
 
 #[test]
+fn een_camera_in_de_zaal_houdt_het_plafond_in_beeld() {
+    let p = standaard();
+    let z = zaal(p.clone());
+    let mut v = Volging::default();
+    let mut c = punt(&p);
+    c.stand.positie = [0., 1.94, p.vliegruimte.voor_diepte];
+    assert!(v.beeld(&z, c, MAAT, &klok(0.)).frame.fades.is_empty());
+    c.stand.positie = [0., p.vliegruimte.plafond, -10.];
+    c.stand.draai = std::f32::consts::PI;
+    assert!(verloop(&camera(c.stand, MAAT), &p, MAAT, 0.).is_none());
+    c.stand.positie[1] = p.schil.plafond_y - 0.1;
+    assert!(verloop(&camera(c.stand, MAAT), &p, MAAT, 0.).is_some());
+}
+
+#[test]
 fn een_stoel_achter_de_camera_onderbreekt_het_studioverloop_niet() {
     let mut p = standaard();
     let cam = camera(punt(&p).stand, MAAT);

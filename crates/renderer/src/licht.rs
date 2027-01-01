@@ -15,6 +15,8 @@ pub(crate) struct Bron {
     lumen: f32,
     kegel: f32,
     zacht: f32,
+    /// Halve zijden van een vlaklicht in wereldcoördinaten. Oudere pakketten bevatten alleen de naam.
+    vlak: Option<[[f32; 3]; 2]>,
 }
 
 fn spot(at: Vec3, ahead: Vec3, power: Vec3, outer: f32, radius: f32) -> Lamp {
@@ -46,33 +48,32 @@ pub(crate) fn bundel(bronnen: &[Bron]) -> Vec<Lamp> {
                 l.reach = 8.;
             }
             "AREA" => {
-                let (breed, diep) = match b.naam.as_str() {
-                    "LichtDak" => (12., 5.5),
-                    "LichtVoor" => (20., 1.6),
-                    "LichtPlafond" => (19., 12.),
-                    "LichtTribune-1" | "LichtTribune1" => (7., 4.),
-                    _ => (b.lumen / 140., 0.15),
-                };
-                let rechts =
-                    if b.naam.starts_with("TribuneLichtlijn") { Vec3::Z.cross(at).normalize_or(Vec3::X) } else { Vec3::X };
+                let [across, up] = b.vlak.map(|vlak| vlak.map(assen)).unwrap_or_else(|| {
+                    let (breed, diep) = match b.naam.as_str() {
+                        "LichtDak" => (12., 5.5),
+                        "LichtVoor" => (20., 1.6),
+                        "LichtPlafond" => (19., 12.),
+                        "LichtTribune-1" | "LichtTribune1" => (7., 4.),
+                        _ => (b.lumen / 140., 0.15),
+                    };
+                    let rechts =
+                        if b.naam.starts_with("TribuneLichtlijn") { Vec3::Z.cross(at).normalize_or(Vec3::X) } else { Vec3::X };
+                    [rechts * (breed * 0.5), richting.cross(rechts) * (diep * 0.5)]
+                });
                 if b.kegel < 3. {
                     // Een vlak met begrensde spreiding bestaat uit brede spots met samen dezelfde lichtstroom.
-                    let nx = (breed / 2.0_f32).round().max(1.) as u32;
-                    let ny = (diep / 2.0_f32).round().max(1.) as u32;
+                    let nx = across.length().round().max(1.) as u32;
+                    let ny = up.length().round().max(1.) as u32;
                     for x in 0..nx {
                         for y in 0..ny {
-                            let p = at
-                                + Vec3::new(
-                                    ((x as f32 + 0.5) / nx as f32 - 0.5) * breed,
-                                    ((y as f32 + 0.5) / ny as f32 - 0.5) * diep,
-                                    0.,
-                                );
+                            let p =
+                                at + across * ((2 * x + 1) as f32 / nx as f32 - 1.) + up * ((2 * y + 1) as f32 / ny as f32 - 1.);
                             lampen.push(spot(p, richting, cd * (h.tan() / (h.tan() - h)) / (nx * ny) as f32, h * 1.15, 0.4));
                         }
                     }
                     continue;
                 }
-                l.kind = LampKind::Panel { across: rechts * (breed * 0.5), up: richting.cross(rechts) * (diep * 0.5) };
+                l.kind = LampKind::Panel { across, up };
                 l.reach = 24.;
             }
             _ => {
@@ -160,6 +161,25 @@ pub(crate) fn titel(p: &Zaalprofiel, sterkte: f32) -> Option<Lamp> {
 }
 
 #[test]
+fn een_gedraaid_paneel_houdt_ook_als_spots_zijn_breedte_en_richting() {
+    let mut bron: Bron = serde_json::from_str(
+        r#"{"naam":"LichtDak","soort":"AREA","positie":[1,3,-4],"richting":[0,-1,0],
+        "kleur":[1,1,1],"lumen":200,"kegel":3.14,"zacht":0}"#,
+    )
+    .unwrap();
+    let paneel = |b: &Bron| bundel(std::slice::from_ref(b))[0].kind;
+    // Een bestaand pakket zonder vlak blijft dezelfde maat uit de naam halen.
+    assert_eq!(paneel(&bron), LampKind::Panel { across: Vec3::X * 6., up: Vec3::NEG_Y * 2.75 });
+    bron.vlak = Some([[0., 0., -2.], [0.5, 0., 0.]]);
+    assert_eq!(paneel(&bron), LampKind::Panel { across: Vec3::Y * 2., up: Vec3::X * 0.5 });
+    bron.kegel = 1.;
+    let lampen = bundel(&[bron]);
+    assert_eq!(lampen.len(), 2);
+    assert_eq!(lampen[0].at, Vec3::new(1., 3., 3.));
+    assert_eq!(lampen[1].at, Vec3::new(1., 5., 3.));
+}
+
+#[test]
 fn bundelen_behoudt_lichtstroom_en_scheidt_tegenlicht() {
     let bron = |x, dy| Bron {
         naam: "spot".into(),
@@ -170,6 +190,7 @@ fn bundelen_behoudt_lichtstroom_en_scheidt_tegenlicht() {
         lumen: 400.,
         kegel: 1.,
         zacht: 0.5,
+        vlak: None,
     };
     let lampen = bundel(&[bron(0., -1.), bron(1., -1.), bron(0., 1.), bron(6., -1.)]);
     let wand = |x| Bron { naam: "LichtSpotTribune1".into(), ..bron(x, -1.) };

@@ -157,13 +157,6 @@ class Pakket:
         p = m.get("pbrMetallicRoughness", {})
         kleur = np.array(p.get("baseColorFactor", [1] * 4)[:3], float)
         ext = m.get("extensions", {})
-        if "KHR_materials_transmission" in ext:
-            return {
-                "kind": "clear",
-                "clear": True,
-                "two_sided": True,
-                "values": {"tint": kleur.tolist()},
-            }
         regels = mat.get("afwerking", {})
         passend = (k for k in regels if k.endswith("*") and naam.startswith(k[:-1]))
         a = regels.get(naam, regels.get(max(passend, key=len, default=""), {}))
@@ -180,6 +173,14 @@ class Pakket:
             kleur = k * (tint["factor"] if tint.get("factor") is not None else (kleur @ luma) / max(k @ luma, 1e-6))
         grijs = kleur @ luma
         kleur = (grijs + (kleur - grijs) * a.get("verzadiging", 1)) * a.get("kleur", [1] * 3)
+        if "KHR_materials_transmission" in ext:
+            # De glas-shader gebruikt doorgelaten licht en de reflectie bij loodrechte inval.
+            glas = {"tint": kleur.clip(0, 1).tolist()}
+            if a.get("ruwheid") is not None:
+                glas["rough"] = [a["ruwheid"]]
+            if a.get("glans") is not None:
+                glas["facing"] = [a["glans"] * 0.08]
+            return {"kind": "clear", "clear": True, "two_sided": True, "values": glas}
         t, w = {}, {}
 
         def kaart(info, veld, rol):
