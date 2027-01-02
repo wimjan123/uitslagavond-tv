@@ -138,18 +138,34 @@ pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, scherp: &[Vec3], hoe
         return 0.;
     }
     let sterkte = crate::kleurgolf::zacht(((46. - hoek.to_degrees()) / 6.).clamp(0., 1.));
-    if sterkte == 0. {
+    let met_wapen = profiel.materialen.stoelwapen.is_some();
+    if sterkte == 0. && !met_wapen {
         return 0.;
     }
+    let mut voorgrond = 0f32;
+    let mut afstand = 0.;
     let mut midden = vec![];
     let mut doel = None;
+    let half_breed = (cam.width * 0.5).tan();
+    let half_hoog = (hoek * 0.5).tan();
     for (i, s) in scherp.iter().enumerate() {
         let v = cam.turn.inverse() * (*s - cam.eye);
         if v.y <= 0.3 {
             continue;
         }
-        let x = v.x.abs() / v.y / (cam.width * 0.5).tan();
-        let y = v.z.abs() / v.y / (hoek * 0.5).tan();
+        let x = v.x.abs() / v.y / half_breed;
+        let y = v.z.abs() / v.y / half_hoog;
+        // Ook met een groothoek kan een rugleuning het beeld vullen. Laat het
+        // wapen (20 cm) geleidelijk meetellen vanaf 13% van de beeldhoogte.
+        if met_wapen && v.y < 2. && x < 1. && y < 1. {
+            let groot = (0.10 / (v.y * half_hoog) - 0.13) / 0.09;
+            let rand = (1. - x.max(y)) / 0.34;
+            let gewicht = crate::kleurgolf::zacht(groot.min(rand).min((2. - v.y) / 0.6).clamp(0., 1.));
+            if gewicht > voorgrond || (gewicht == voorgrond && v.y < afstand) {
+                voorgrond = gewicht;
+                afstand = v.y;
+            }
+        }
         if let Some((j, sterkte)) = stoel
             && i == j
             && x < 1.
@@ -161,16 +177,27 @@ pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, scherp: &[Vec3], hoe
             midden.push(v.y)
         }
     }
+    if sterkte == 0. && voorgrond == 0. {
+        return 0.;
+    }
     midden.sort_by(f32::total_cmp);
     let normaal = midden.get(midden.len() / 2).copied();
+    // Stel in dioptrieën scherp. Op een wijde opname blijft de belichting
+    // van de hele zaal gelijk, ook als de camera langs één stoel glijdt.
+    let normaal = if voorgrond > 0. {
+        let ver = normaal.unwrap_or(afstand);
+        Some(1. / ((1. - voorgrond) / ver + voorgrond / afstand))
+    } else {
+        normaal
+    };
     let (focus, persoon) = match (doel, normaal) {
         (Some((y, t)), Some(m)) => (m + t * (y - m), t),
         (Some(d), None) => d,
         (None, Some(m)) => (m, 0.),
         (None, None) => return 0.,
     };
-    // Houd de rij rond het scherpstelpunt leesbaar. Open alleen voor een persoonskaart verder.
-    cam.lens = Some(Lens { focus, fstop: (2.8 - 0.8 * persoon) / sterkte });
+    let opening = (sterkte / (2.8 - 0.8 * persoon)).max(voorgrond / 1.8);
+    cam.lens = Some(Lens { focus, fstop: opening.recip() });
     sterkte
 }
 
@@ -364,6 +391,23 @@ mod tests {
         c.neem(beeld(1, 41.0, 0), ms(4010));
         let e = c.alle_op(ms(4100)).unwrap().0.stand;
         assert_eq!(e.positie[0], 41.0);
+    }
+
+    #[test]
+    fn een_wijde_lens_volgt_het_wapen_op_de_voorste_rij_zonder_de_zaal_te_dimmen() {
+        let mut p = gedeeld::zaalprofiel::standaard();
+        std::sync::Arc::make_mut(&mut p).materialen.stoelwapen = Some("wapen".into());
+        let mut stand = punt(0., 0).stand;
+        stand.beeldhoek = 60f32.to_radians();
+        let mut cam = camera(stand, [1920, 1080]);
+        let rij = [0.7, 3., 4., 5., 6.].map(|d| cam.eye + Vec3::Y * d);
+        assert_eq!(lens(&mut cam, &p, &rij, stand.beeldhoek, None), 0.);
+        assert!((cam.lens.unwrap().focus - 0.7).abs() < 1e-5);
+        lens(&mut cam, &p, &rij, stand.beeldhoek, Some((2, 1.)));
+        assert!((cam.lens.unwrap().focus - 4.).abs() < 1e-5);
+        let mut totaal = camera(stand, [1920, 1080]);
+        lens(&mut totaal, &p, &rij[1..], stand.beeldhoek, None);
+        assert!(totaal.lens.is_none());
     }
 
     #[test]

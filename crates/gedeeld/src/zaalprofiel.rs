@@ -196,6 +196,9 @@ pub struct Afwerking {
     pub vezels: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opaalglas: Option<bool>,
+    /// Kies per exemplaar een ander deel van dezelfde fineerscan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nerfvariatie: Option<f32>,
 }
 
 impl Default for Afwerking {
@@ -212,6 +215,7 @@ impl Default for Afwerking {
             lak: None,
             vezels: None,
             opaalglas: None,
+            nerfvariatie: None,
         }
     }
 }

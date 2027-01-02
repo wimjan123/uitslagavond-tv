@@ -18,6 +18,7 @@ struct Zaal : ILook
     float glans; // 0.5
     float spotlens; // 0
     float lak; // 0
+    float nerfvariatie; // 0
     float vezels; // 0
     float opaal; // 0
     float ruw; // 0.6
@@ -39,6 +40,16 @@ struct Zaal : ILook
     {
         Surface s = Surface.of(spot);
         float3 basis = kleur;
+        if (nerfvariatie > 0)
+        {
+            // De kuipen delen één mesh. Kies per draaipunt een vaste uitsnede,
+            // identiek voor kleur, ruwheid en reliëf, ook bij een spiegeling.
+            float3 plank = frac(spot.origin.xyx * float3(0.1031, 0.1030, 0.0973));
+            plank += dot(plank, plank.yzx + 33.33);
+            float3 zaag = frac((plank.xxy + plank.yzz) * plank.zyx);
+            spot.uv += zaag.xy;
+            basis *= 1 + nerfvariatie * (2 * zaag.z - 1);
+        }
         if (albedo.given())
         {
             float3 verf = lees(albedo, spot, albedo_uv).rgb;
@@ -50,7 +61,7 @@ struct Zaal : ILook
         if (bekleding > 0) s.glow *= smoothstep(0.30, 0.36, spot.at.z - spot.origin.z);
         // Een verzonken spot straalt vooral naar beneden. Bij strijklicht is alleen de rand zichtbaar.
         if (spotlens > 0 && spot.near)
-            s.glow *= lerp(0.008, 1.0, smoothstep(0.12, 0.65, -spot.view.z));
+            s.glow *= lerp(0.07, 1.0, smoothstep(0.04, 0.51, -spot.view.z));
         s.rough = ruw * (ruwheid.given() ? lees(ruwheid, spot, ruwheid_uv).r : 1);
         s.metal = metaaldeel * (metaal.given() ? lees(metaal, spot, ruwheid_uv).r : 1);
         s.specular = glans;
@@ -70,11 +81,12 @@ struct Zaal : ILook
             s.color = 0.075;
             s.glow = 0;
         }
-        if (wapen.given() && spot.near)
+        // Zonder tweede UV-laag geeft Heaven hier de UV's van de losse sticker terug.
+        if (wapen.given() && spot.near && all(spot.uv1 >= 0) && all(spot.uv1 <= 1))
         {
-            float dekking = spot.read(wapen).a;
-            s.color = lerp(s.color, lerp(float3(0.64,0.64,0.62), s.color * 0.62, nabij), dekking);
-            s.glow = lerp(s.glow, lerp(float3(0.19,0.19,0.18), s.glow * 0.62, nabij), dekking);
+            float dekking = wapen.sample(spot.uv1, spot.uv1_across, spot.uv1_down).a;
+            s.color = lerp(s.color, lerp(float3(0.77,0.71,0.56), s.color * 0.62, nabij), dekking);
+            s.glow = lerp(s.glow, lerp(float3(0.1,0.086,0.068), s.glow * 0.62, nabij), dekking);
         }
         if (voeten.given() && spot.near)
         {

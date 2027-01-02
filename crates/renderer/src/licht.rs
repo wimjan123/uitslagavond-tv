@@ -123,6 +123,9 @@ pub(crate) fn bundel(bronnen: &[Bron]) -> Vec<Lamp> {
 }
 
 pub(crate) fn sleutel(p: &Zaalprofiel, cam: &Camera, nabij: f32, persoon: f32) -> Option<Lamp> {
+    if nabij == 0. {
+        return None;
+    }
     let doel = cam.eye + cam.turn * Vec3::Y * cam.lens?.focus;
     let vlak = Quat::from_rotation_z(72f32.to_radians()) * (cam.turn * Vec3::Y).with_z(0.).normalize_or(Vec3::Y);
     let (s, c) = 42f32.to_radians().sin_cos();
