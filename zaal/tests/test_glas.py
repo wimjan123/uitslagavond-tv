@@ -23,6 +23,9 @@ class Glas(unittest.TestCase):
         }
         dak = pakket.materiaal(dict(glas, name="dak"))
         self.assertEqual(dak["values"], {"tint": [0.75, 1, 1]})
+        pakket.profiel["materialen"]["emissie"] = {"dak": [0.8, 1.0, 1.2]}
+        melkglas = pakket.materiaal(dict(glas, name="dak"))
+        self.assertEqual(melkglas["values"]["glow"], [0.8, 1.0, 1.2])
         plaat = pakket.materiaal(dict(glas, name="tribune"))
         self.assertTrue(plaat["clear"])
         self.assertEqual(plaat["values"], {"tint": [0.375, 0.75, 1], "rough": [0.03], "facing": [0.02]})

@@ -17,6 +17,10 @@ pub(crate) struct Bron {
     zacht: f32,
     /// Halve zijden van een vlaklicht in wereldcoördinaten. Oudere pakketten bevatten alleen de naam.
     vlak: Option<[[f32; 3]; 2]>,
+    /// Straal van de lichtbron in meters. Oude pakketten gebruikten vaste waarden.
+    straal: Option<f32>,
+    #[serde(default)]
+    indirect: bool,
 }
 
 fn spot(at: Vec3, ahead: Vec3, power: Vec3, outer: f32, radius: f32) -> Lamp {
@@ -42,9 +46,13 @@ pub(crate) fn bundel(bronnen: &[Bron]) -> Vec<Lamp> {
         let cd = Vec3::from(b.kleur) * b.lumen / (4. * PI);
         let h = b.kegel * 0.5;
         let mut l = spot(at, richting, cd, h, 0.06);
+        if b.indirect {
+            l.mirrored = 0.;
+        }
         match b.soort.as_str() {
             "POINT" => {
                 l.kind = LampKind::Sphere;
+                l.radius = b.straal.unwrap_or(0.06);
                 l.reach = 8.;
             }
             "AREA" => {
@@ -68,7 +76,8 @@ pub(crate) fn bundel(bronnen: &[Bron]) -> Vec<Lamp> {
                         for y in 0..ny {
                             let p =
                                 at + across * ((2 * x + 1) as f32 / nx as f32 - 1.) + up * ((2 * y + 1) as f32 / ny as f32 - 1.);
-                            lampen.push(spot(p, richting, cd * (h.tan() / (h.tan() - h)) / (nx * ny) as f32, h * 1.15, 0.4));
+                            let kracht = cd * (h.tan() / (h.tan() - h)) / (nx * ny) as f32;
+                            lampen.push(Lamp { mirrored: l.mirrored, ..spot(p, richting, kracht, h * 1.15, 0.4) });
                         }
                     }
                     continue;
@@ -79,9 +88,7 @@ pub(crate) fn bundel(bronnen: &[Bron]) -> Vec<Lamp> {
             _ => {
                 l.kind = LampKind::Spot { inner: h * (1. - b.zacht), outer: h };
                 l.reach = if b.lumen >= 200. { 11. } else { 7. };
-                if b.naam.starts_with("BakHang") {
-                    l.radius = 0.12;
-                }
+                l.radius = b.straal.unwrap_or(if b.naam.starts_with("BakHang") { 0.12 } else { 0.06 });
                 if b.naam.starts_with("BakSpot") || b.naam.starts_with("TribuneSpot") {
                     l.at += richting * 0.24;
                     l.housing = 0.32;
@@ -96,13 +103,14 @@ pub(crate) fn bundel(bronnen: &[Bron]) -> Vec<Lamp> {
                 // Alleen naburige, gelijkgerichte spots van dezelfde soort en kleur samenvoegen.
                 if let Some(oud) = lampen.iter_mut().find(|o| {
                     o.kind == l.kind
+                        && o.mirrored == l.mirrored
                         && o.ahead.dot(richting) > 0.999
                         && o.at.distance(l.at) < 1.6
                         && (o.at.z - l.at.z).abs() < 0.3
                         && o.power.normalize_or_zero().dot(cd.normalize_or_zero()) > 0.999
                 }) {
                     let deel = cd.length() / (cd.length() + oud.power.length());
-                    oud.radius = oud.radius.max(oud.at.distance(l.at) * 0.36);
+                    oud.radius = oud.radius.max(l.radius).max(oud.at.distance(l.at) * 0.36);
                     oud.at = oud.at.lerp(l.at, deel);
                     oud.power += cd;
                     continue;
@@ -180,6 +188,26 @@ fn een_gedraaid_paneel_houdt_ook_als_spots_zijn_breedte_en_richting() {
 }
 
 #[test]
+fn een_daklicht_geeft_een_doorlopende_spiegeling_en_invullicht_geen_tweede() {
+    let profiel: serde_json::Value = serde_json::from_str(include_str!("../../../zaal/tweede-kamer.json")).unwrap();
+    let mut dak: Bron = serde_json::from_str(
+        r#"{"naam":"LichtDak","soort":"AREA","positie":[0,5,-5],"richting":[0,-1,0],
+        "kleur":[1,1,1],"lumen":4000,"kegel":3.14,"zacht":0}"#,
+    )
+    .unwrap();
+    dak.kegel = profiel["export"]["lichtinstellingen"]["LichtDak"]["spreiding"].as_f64().unwrap() as f32;
+    let licht = bundel(std::slice::from_ref(&dak));
+    assert_eq!(licht.len(), 1);
+    assert!(matches!(licht[0].kind, LampKind::Panel { .. }));
+    assert_eq!(licht[0].mirrored, 1.);
+    dak.indirect = true;
+    assert_eq!(bundel(std::slice::from_ref(&dak))[0].mirrored, 0.);
+    dak.kegel = 1.;
+    let spots = bundel(&[dak]);
+    assert!(spots.len() > 1 && spots.iter().all(|l| l.mirrored == 0.));
+}
+
+#[test]
 fn bundelen_behoudt_lichtstroom_en_scheidt_tegenlicht() {
     let bron = |x, dy| Bron {
         naam: "spot".into(),
@@ -191,7 +219,20 @@ fn bundelen_behoudt_lichtstroom_en_scheidt_tegenlicht() {
         kegel: 1.,
         zacht: 0.5,
         vlak: None,
+        straal: None,
+        indirect: false,
     };
+    for soort in ["SPOT", "POINT"] {
+        let lamp = |straal| Bron { soort: soort.into(), straal, ..bron(0., -1.) };
+        assert_eq!(bundel(&[lamp(None)])[0].radius, 0.06);
+        assert_eq!(bundel(&[lamp(Some(0.13))])[0].radius, 0.13);
+    }
+    let breed = Bron { straal: Some(0.28), ..bron(0.1, -1.) };
+    let invul = Bron { indirect: true, ..bron(0.1, -1.) };
+    let samen = bundel(&[bron(0., -1.), breed, invul]);
+    assert_eq!(samen.len(), 2);
+    assert_eq!(samen[0].radius, 0.28);
+    assert_eq!(samen[1].mirrored, 0.);
     let lampen = bundel(&[bron(0., -1.), bron(1., -1.), bron(0., 1.), bron(6., -1.)]);
     for naam in ["LichtSpotTribune1", "LichtGalerij_t0"] {
         let wand = |x| Bron { naam: naam.into(), ..bron(x, -1.) };

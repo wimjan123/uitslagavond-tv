@@ -345,6 +345,11 @@ def lichtlijst():
             hoogte = d.size_y if d.shape in ("RECTANGLE", "ELLIPSE") else d.size
             uit[-1]["vlak"] = [naar_gltf(assen @ Vector((d.size / 2, 0, 0))),
                                naar_gltf(assen @ Vector((0, -hoogte / 2, 0)))]
+        elif d.type in ("POINT", "SPOT"):
+            uit[-1]["straal"] = d.shadow_soft_size
+        # Hulplampen voor teruggekaatst licht mogen geen tweede lichtbron in de lak tekenen.
+        if o.name in EXPORT.get("indirect", []):
+            uit[-1]["indirect"] = True
     return uit
 
 

@@ -169,7 +169,8 @@ pub(crate) fn lens(cam: &mut Camera, profiel: &Zaalprofiel, scherp: &[Vec3], hoe
         (None, Some(m)) => (m, 0.),
         (None, None) => return 0.,
     };
-    cam.lens = Some(Lens { focus, fstop: (0.25 + 0.15 * persoon) / sterkte });
+    // Houd de rij rond het scherpstelpunt leesbaar. Open alleen voor een persoonskaart verder.
+    cam.lens = Some(Lens { focus, fstop: (2.8 - 0.8 * persoon) / sterkte });
     sterkte
 }
 
@@ -363,6 +364,23 @@ mod tests {
         c.neem(beeld(1, 41.0, 0), ms(4010));
         let e = c.alle_op(ms(4100)).unwrap().0.stand;
         assert_eq!(e.positie[0], 41.0);
+    }
+
+    #[test]
+    fn een_close_up_houdt_de_rij_scherp_en_volgt_de_gekozen_stoel() {
+        let p = gedeeld::zaalprofiel::standaard();
+        let mut stand = punt(0., 0).stand;
+        stand.beeldhoek = 30f32.to_radians();
+        let mut cam = camera(stand, [1920, 1080]);
+        let rij = [3., 4., 5.].map(|d| cam.eye + Vec3::Y * d);
+        lens(&mut cam, &p, &rij, stand.beeldhoek, None);
+        let totaal = cam.lens.unwrap();
+        assert_eq!(totaal.focus, 4.);
+        assert_eq!(totaal.fstop, 2.8);
+        lens(&mut cam, &p, &rij, stand.beeldhoek, Some((0, 1.)));
+        let gekozen = cam.lens.unwrap();
+        assert_eq!(gekozen.focus, 3.);
+        assert_eq!(gekozen.fstop, 2.);
     }
 
     #[test]

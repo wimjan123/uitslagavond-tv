@@ -176,6 +176,8 @@ class Pakket:
         if "KHR_materials_transmission" in ext:
             # De glas-shader gebruikt doorgelaten licht en de reflectie bij loodrechte inval.
             glas = {"tint": kleur.clip(0, 1).tolist()}
+            if naam in mat.get("emissie", {}):
+                glas["glow"] = mat["emissie"][naam]
             if a.get("ruwheid") is not None:
                 glas["rough"] = [a["ruwheid"]]
             if a.get("glans") is not None:
