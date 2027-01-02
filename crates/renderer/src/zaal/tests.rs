@@ -59,6 +59,7 @@ fn profiel_bepaalt_aantal_volgorde_dim_en_schil() {
         let mut c = punt(&p);
         let eerste = v.beeld(&z, c, MAAT, &klok(0.));
         assert_eq!(eerste.stoelen.len(), p.stoelaantal);
+        assert!(eerste.stoelen.iter().all(|stoel| stoel.straling == Vec3::ZERO));
         assert!(eerste.frame.cut);
         assert_eq!(eerste.frame.lamps[0].power.x, 100.);
         s.stoelkleuren = vec!["#bc1234".parse().unwrap(); p.stoelaantal];
@@ -72,6 +73,9 @@ fn profiel_bepaalt_aantal_volgorde_dim_en_schil() {
         assert!(!half.frame.cut);
         c.stand.positie = [0., p.schil.plafond_y, 0.];
         let klaar = v.beeld(&z, c, MAAT, &klok(1.2));
+        assert_eq!(klaar.frame.finish.saturation, 1.);
+        assert_eq!(klaar.frame.finish.grain, 0.);
+        assert!(klaar.stoelen.iter().all(|stoel| stoel.straling.length() > 0.));
         assert!((klaar.frame.lamps[0].power.x - 100. * p.kleurkracht_dimfactor).abs() < 0.001);
         assert!(klaar.frame.things[0].seen && klaar.frame.things[1].seen && klaar.frame.things[1].shadow);
         assert_eq!(klaar.frame.fades, vec![(2..3, 1.)]);
@@ -214,6 +218,21 @@ fn de_titelkaart_dimt_de_zaal_en_zet_spot_en_vloerlicht_aan() {
     assert_eq!(na.dim, voor.dim * 0.5);
     assert!(na.vloer.titel.z > 0.);
     assert_eq!(na.frame.lamps.last().unwrap().at, assen(p.titellicht.as_ref().unwrap().spot));
+}
+
+#[test]
+fn een_camera_in_de_zaal_houdt_het_plafond_in_beeld() {
+    let p = standaard();
+    let z = zaal(p.clone());
+    let mut v = Volging::default();
+    let mut c = punt(&p);
+    c.stand.positie = [0., 1.94, p.vliegruimte.voor_diepte];
+    assert!(v.beeld(&z, c, MAAT, &klok(0.)).frame.fades.is_empty());
+    c.stand.positie = [0., p.vliegruimte.plafond, -10.];
+    c.stand.draai = std::f32::consts::PI;
+    assert!(verloop(&camera(c.stand, MAAT), &p, MAAT, 0.).is_none());
+    c.stand.positie[1] = p.schil.plafond_y - 0.1;
+    assert!(verloop(&camera(c.stand, MAAT), &p, MAAT, 0.).is_some());
 }
 
 #[test]

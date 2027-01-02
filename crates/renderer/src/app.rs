@@ -48,6 +48,8 @@ fn instelling_bij(bin: Option<&Path>, maat: [u32; 2], methode: Settle) -> Render
 #[derive(Deserialize)]
 struct Pakket {
     onderdelen: Vec<Onderdeel>,
+    #[serde(default)]
+    neutraal_stiksel: bool,
     materialen: BTreeMap<String, Material>,
     texturen: Vec<String>,
     lampen: Vec<licht::Bron>,
@@ -61,6 +63,8 @@ struct Onderdeel {
     schil: bool,
     stoel: Option<usize>,
     wapen: Option<[f32; 3]>,
+    #[serde(default)]
+    wapen_op_leer: bool,
 }
 impl Pakket {
     fn lees(map: &Path) -> Result<Self> {
@@ -259,35 +263,43 @@ impl Uitgang {
                 if let Some(index) = o.stoel {
                     ensure!(index < p.stoelaantal, "Stoel buiten profiel");
                     let m = &p.materialen;
-                    let wapen = m.stoelwapen.as_ref() == Some(naam);
-                    let factor = if wapen {
-                        1.
-                    } else if m.is_bekleding(naam) {
+                    let sticker = m.stoelwapen.as_ref() == Some(naam);
+                    let wapen = sticker || (o.wapen_op_leer && m.is_bekleding(naam));
+                    let factor = if m.is_bekleding(naam) {
                         aanwezig[index] = true;
+                        1.
+                    } else if sticker {
                         1.
                     } else if m.bies.as_ref() == Some(naam) {
                         0.45
                     } else if m.naad.as_ref() == Some(naam) {
-                        0.3
+                        // Op de nieuwe naadkaart staat alleen de schaduw van de draad.
+                        // Oude pakketten bevatten de volledige donkerblauwe leerkleur.
+                        if pakket.neutraal_stiksel { 1. } else { 0.3 }
                     } else {
                         0.
                     };
                     if factor > 0. {
-                        // De losse wapenlaag heeft eigen UV's. Meng de inkt met het
-                        // actuele leer, ook op de halfdoorzichtige rand van een lijn.
-                        let materiaal = if wapen {
-                            let mut leer = mesh
-                                .parts
+                        // Bij oude pakketten draagt een losse sticker het wapen. Bij een
+                        // opdruk blijven de onderliggende nerf en reflecties doorlopen.
+                        let mut materiaal = if sticker {
+                            mesh.parts
                                 .iter()
                                 .find(|d| m.is_bekleding(&d.material))
                                 .map(|d| pakket.materialen[&d.material].clone())
-                                .context("Stoelwapen zonder bekleding")?;
-                            let inkt = pakket.materialen[naam].textures.get("albedo").context("Stoelwapen zonder textuur")?;
-                            leer.textures.insert("wapen".into(), inkt.clone());
-                            leer
+                                .context("Stoelwapen zonder bekleding")?
                         } else {
                             pakket.materialen[naam].clone()
                         };
+                        if wapen {
+                            let inkt = m
+                                .stoelwapen
+                                .as_ref()
+                                .and_then(|n| pakket.materialen.get(n))
+                                .and_then(|m| m.textures.get("albedo"))
+                                .context("Stoelwapen zonder textuur")?;
+                            materiaal.textures.insert("wapen".into(), inkt.clone());
+                        }
                         id = r.material(materiaal);
                         bekleding.push(Bekleding { index, id, factor, wapen });
                     }

@@ -49,6 +49,26 @@ def assen(punten):
     return np.stack((punten[:, 0], -punten[:, 2], punten[:, 1]), axis=1)
 
 
+def stiksel(beeld):
+    """Bewaar alleen het contrast van de draad. De renderer kleurt het leer zelf."""
+    rgb = np.asarray(beeld)[..., :3].astype(float) / 255
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    licht = lin @ [0.2126, 0.7152, 0.0722]
+    gewoon = max(np.median(licht), 1e-6)
+    grijs = np.clip(0.8 * licht / gewoon, 0, 1)
+    return Image.fromarray((255 * grijs).round().astype(np.uint8)).convert("RGBA")
+
+
+def opdruk(punten, uv):
+    """Pas de opdruk in het vlak van de rug. Houd een afwijkende sticker als eigen vlak."""
+    # Blender gebruikt X als zitlijn. In glTF liggen hoogte en breedte in Y en Z.
+    vlak = np.column_stack((punten[:, 1:], np.ones(len(punten))))
+    matrix, _, rang, _ = np.linalg.lstsq(vlak, uv, rcond=None)
+    if rang == 3 and np.max(np.abs(vlak @ matrix - uv)) < 0.01:
+        return matrix.astype("<f4")
+    return None
+
+
 def splits(p, normaal, uv, driehoeken, grens, schil):
     """Snijd ook driehoeken die door het plafond of de voorwand steken."""
     binnen = (p[:, 1] < grens["plafond_y"]) & (p[:, 2] < grens["voor_z"])
@@ -128,6 +148,8 @@ class Pakket:
             im.thumbnail((4096, 4096), Image.Resampling.LANCZOS)
             if rol in ("ruw", "metaal"):
                 im = im.getchannel("G" if rol == "ruw" else "B")
+            elif rol == "stiksel":
+                im = stiksel(im)
             self.bewaar(naam, im, rol)
         return naam
 
@@ -157,13 +179,6 @@ class Pakket:
         p = m.get("pbrMetallicRoughness", {})
         kleur = np.array(p.get("baseColorFactor", [1] * 4)[:3], float)
         ext = m.get("extensions", {})
-        if "KHR_materials_transmission" in ext:
-            return {
-                "kind": "clear",
-                "clear": True,
-                "two_sided": True,
-                "values": {"tint": kleur.tolist()},
-            }
         regels = mat.get("afwerking", {})
         passend = (k for k in regels if k.endswith("*") and naam.startswith(k[:-1]))
         a = regels.get(naam, regels.get(max(passend, key=len, default=""), {}))
@@ -180,6 +195,16 @@ class Pakket:
             kleur = k * (tint["factor"] if tint.get("factor") is not None else (kleur @ luma) / max(k @ luma, 1e-6))
         grijs = kleur @ luma
         kleur = (grijs + (kleur - grijs) * a.get("verzadiging", 1)) * a.get("kleur", [1] * 3)
+        if "KHR_materials_transmission" in ext:
+            # De glas-shader gebruikt doorgelaten licht en de reflectie bij loodrechte inval.
+            glas = {"tint": kleur.clip(0, 1).tolist()}
+            if naam in mat.get("emissie", {}):
+                glas["glow"] = mat["emissie"][naam]
+            if a.get("ruwheid") is not None:
+                glas["rough"] = [a["ruwheid"]]
+            if a.get("glans") is not None:
+                glas["facing"] = [a["glans"] * 0.08]
+            return {"kind": "clear", "clear": True, "two_sided": True, "values": glas}
         t, w = {}, {}
 
         def kaart(info, veld, rol):
@@ -190,7 +215,8 @@ class Pakket:
             ).tolist()
 
         if "baseColorTexture" in p:
-            kaart(p["baseColorTexture"], "albedo", "kleur")
+            rol = "stiksel" if naam == mat.get("naad") else "kleur"
+            kaart(p["baseColorTexture"], "albedo", rol)
         if a.get("ruwheid") is not None:
             ruw, metaal = a["ruwheid"], a.get("metaal") or 0
         elif "metallicRoughnessTexture" in p and naam not in mat["bekleding"]:
@@ -214,6 +240,14 @@ class Pakket:
         )
         if naam in ("spot", "tribune_spotlens", "spot_licht"):
             w["spotlens"] = [1]
+        for laag in ("lak", "vezels", "nerfvariatie"):
+            if laag in a:
+                sterkte = a[laag]
+                if not 0 <= sterkte <= 1:
+                    raise ValueError(f"{naam}: {laag} moet tussen 0 en 1 liggen")
+                w[laag] = [sterkte]
+        if a.get("opaalglas"):
+            w["opaal"] = [1]
         clip = 0
         if m.get("alphaMode") in ("BLEND", "MASK") and "albedo" in t:
             t["alpha"] = t["albedo"]
@@ -226,14 +260,18 @@ class Pakket:
             "clip": clip,
         }
 
-    def vorm(self, i, schil=None):
+    def vorm(self, i, schil=None, druk=None):
         mesh = self.g["meshes"][i]
         naam = f"/vorm{i}" + ("_schil" if schil else "")
         delen = []
         velden = {k: [] for k in ("points", "normals", "uv0", "indices")}
+        if druk is not None:
+            velden["uv1"] = []
         basis = eerste = 0
         for q in mesh["primitives"]:
             materiaal = self.g["materials"][q["material"]]["name"]
+            if druk is not None and materiaal == self.profiel["materialen"]["stoelwapen"]:
+                continue
             if schil is not None and materiaal in self.profiel["materialen"].get("verborgen", []):
                 continue
             a = q["attributes"]
@@ -250,6 +288,8 @@ class Pakket:
             velden["points"].append(assen(p[indices]))
             velden["normals"].append(assen(normaal[indices]))
             velden["uv0"].append(uv[indices])
+            if druk is not None:
+                velden["uv1"].append(p[indices, 1:] @ druk[:2] + druk[2])
             velden["indices"].append((lokaal + basis).astype("<u4"))
             delen.append(
                 {
@@ -273,34 +313,47 @@ class Pakket:
 
     def wapen(self, i):
         # Het profiel geeft de Stoelpositie, het model de werkelijke rugleuning.
-        for deel in self.g["meshes"][i]["primitives"]:
-            if self.g["materials"][deel["material"]]["name"] == self.profiel["materialen"].get("stoelwapen"):
-                p = self.lees(deel["attributes"]["POSITION"])
-                return ((p.min(0) + p.max(0)) / 2).tolist()
-        return None
+        mat = self.profiel["materialen"]
+        delen = self.g["meshes"][i]["primitives"]
+        namen = [self.g["materials"][d["material"]]["name"] for d in delen]
+        naam = mat.get("stoelwapen")
+        if naam not in namen:
+            return None, None
+        a = delen[namen.index(naam)]["attributes"]
+        p = self.lees(a["POSITION"])
+        druk = None
+        if namen.count(naam) == 1 and "TEXCOORD_0" in a and len(mat["bekleding"]) == 1 and mat["bekleding"][0] in namen:
+            druk = opdruk(p, self.lees(a["TEXCOORD_0"]))
+        return ((p.min(0) + p.max(0)) / 2).tolist(), druk
 
     def onderdelen(self):
         s = self.profiel["schil"]
         stoelen = {"Stoel_{vak}_{rij}_{nummer}".format(**x["stoel"]): i for i, x in enumerate(self.profiel["stoelen"])}
         vormen = {}
+        wapens = {}
+        stoelvormen = {n["mesh"] for n in self.g["nodes"] if n.get("name") in stoelen and "mesh" in n}
         for n in self.g["nodes"]:
             if "children" in n or "matrix" in n:
                 raise ValueError("Gebruik de vlakke GLB uit de Zaalexport")
             if "mesh" not in n:
                 continue
             naam, i = n["name"], n["mesh"]
+            if i in stoelvormen and i not in wapens:
+                wapens[i] = self.wapen(i)
+            wapen, druk = wapens.get(i, (None, None))
             vast = naam == "Zaal_Vast"
             if vast and any(k in n for k in ("rotation", "scale", "translation")):
                 raise ValueError("Zaal_Vast moet in wereldcoördinaten staan")
             for deel in [False, True] if vast else [None]:
                 if (i, deel) not in vormen:
-                    vormen[i, deel] = self.vorm(i, deel)
+                    vormen[i, deel] = self.vorm(i, deel, druk)
                 vorm = vormen[i, deel]
                 if vorm:
                     yield {
                         "vorm": vorm,
                         "schil": deel or naam.startswith(tuple(s.get("naamvoorvoegsels", []))),
-                        "wapen": self.wapen(i) if naam in stoelen else None,
+                        "wapen": wapen if naam in stoelen else None,
+                        "wapen_op_leer": druk is not None,
                         "stoel": stoelen.pop(naam, None),
                         "positie": n.get("translation", [0] * 3),
                         "draai": n.get("rotation", [0, 0, 0, 1]),
@@ -342,6 +395,7 @@ def main():
     kop = {
         "onderdelen": onderdelen,
         "materialen": materialen,
+        "neutraal_stiksel": "albedo" in materialen.get(profiel["materialen"].get("naad"), {}).get("textures", {}),
         "texturen": sorted(pak.texturen),
         "lampen": json.loads((args.bron / "licht.json").read_text()),
     }

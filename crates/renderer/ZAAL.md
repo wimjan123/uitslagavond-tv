@@ -1,7 +1,20 @@
 # Beeldproef van de Zaal
 
-**Nog niet vrijgeven voor 1080p50.** Op de RTX 3080 duren sommige beelden van de Tweede Kamer
+**Nog niet vrijgeven voor 1080p50.** Op de RTX 3080 duren sommige beelden van beide Kamers
 langer dan 20 ms. De proef zonder venster controleert de HDMI-uitgang en de mixer niet.
+
+Op 2 januari 2027 tekende `renderer-heaven meet` per proef 1500 beelden op 1920 × 1080, zonder pauze.
+De Zaalpakketten kwamen uit Blender 5.2.2 met kitversie `47f1a6b`. De tijd omvat het wachten op de GPU.
+
+| Zaal | Proef | Mediaan | Langste beeld | Boven 20 ms |
+| --- | --- | ---: | ---: | ---: |
+| Eerste Kamer | rit | 13,72 ms | 32,15 ms | 17 |
+| Eerste Kamer | kleurgolf | 11,16 ms | 24,52 ms | 9 |
+| Tweede Kamer | rit | 12,90 ms | 27,22 ms | 19 |
+| Tweede Kamer | kleurgolf | 13,08 ms | 27,51 ms | 19 |
+
+In elke reeks vielen alle overschrijdingen in één aaneengesloten groep. Bij herhaling van de rit
+door de Eerste Kamer kostten 16 beelden achter elkaar meer dan 20 ms. De oorzaak is nog onbekend.
 
 ## Beeldkwaliteit per uitgang
 
@@ -33,13 +46,18 @@ beelden op de mixer. De eerdere proeven verderop beschrijven de toenmalige inste
 ## Van Stand naar beeld
 
 * Open één `app::Uitgang` per uitvoer met `Uitgang::open(map, maat, methode)`. Dit levert ook de vaste `Zaal`.
-  De 191 lichtbronnen van de Tweede Kamer worden 147 lampen. In de Eerste Kamer worden het er 127 uit 99 bronnen.
+  De 198 lichtbronnen van de Tweede Kamer worden 137 lampen. In de Eerste Kamer zijn er 111 lampen uit 111 bronnen.
+  Spots en puntlichten nemen de straal van de bron over. Invullicht krijgt geen eigen spiegeling in de lak.
+  Vlaklichten nemen hun halve zijden en oriëntatie over uit het model. Bij oudere pakketten bepaalt de naam de afmetingen.
   Brede vlakken met een begrensde bundel bestaan uit meerdere spots.
   Naburige gelijkgerichte spots met gelijke kleur delen buiten de rij langs de wand een lamp. De bundeling en breedte zijn benaderingen.
 * Geef elke uitgang één `Beeldklok`. Roep voor elk beeld eenmaal `stap` aan, bij een opname met 20 ms.
   Geef elke nieuwe Stand aan `zaal::Volging::volg(profiel, stand, rol, &klok)`.
   Voor de server doet `volging::Ontvangst::ontvang(volger, profiel, rol, &klok)` dit. De camerabuffer volgt
   afzonderlijk de tikken van de server. `Ontvangst::punt(rol, nu)` geeft de camera met wereld en snede.
+* Bij een verticale beeldhoek onder 46 graden opent het diafragma geleidelijk tot f/2,8 bij 40 graden.
+  De scherpstelling volgt de middelste afstand van de rugleuningen rond het beeldmidden.
+  Een Persoonskaart verlegt de scherpte naar de gekozen Stoel en opent verder tot f/2.
 * `Volging::beeld(zaal, punt, maat, &klok)` levert het Frame, de bekleding per Stoel en het vloerlicht.
   `Volging::opbouw()` levert begin, stappen en eventueel het moment van overslaan voor `layout2d::Moment`.
 * Roep tijdens het starten `Uitgang::warm` aan met een Zaalbeeld, ook bij een opening op de Kaart. Dit tekent acht

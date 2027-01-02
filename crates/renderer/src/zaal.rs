@@ -253,7 +253,8 @@ impl Volging {
 
     fn leer(&self, p: &Zaalprofiel, nu: Beeldtijd, nabij: f32) -> Vec<Leer> {
         let t = nu.sinds(self.begin.unwrap_or(nu)).max(0.);
-        let gewoon = Leer { kleur: lineair(p.materialen.basiskleur), straling: lineair(p.materialen.basiskleur) * 0.14 };
+        // Zonder uitslag zie je alleen het licht dat de stof of het leer weerkaatst.
+        let gewoon = Leer { kleur: lineair(p.materialen.basiskleur), straling: Vec3::ZERO };
         // Houd ook in de schaduw de wachtkleur van het profiel zichtbaar.
         let basis = lineair(p.materialen.opbouwkleur.unwrap_or(p.materialen.basiskleur));
         let wacht = Leer { kleur: basis, straling: basis * 0.72 };
@@ -366,23 +367,43 @@ impl Volging {
         self.laatste_nabij = nabij;
         let dim = self.dim.op(nu) * (1. - 0.7 * nabij);
         let mut vloer = self.vloer(p, cam, nu);
+        let neutraal = self.neutraal.op(nu);
+        let interieur = (1. - neutraal) * (1. - nabij);
         let mut frame = Frame {
             camera: cam,
             seconds: nu.sinds(Beeldklok::default().nu()),
             cut: std::mem::take(&mut self.kleurknip) || self.vorig.is_none_or(|(_, snede, _)| snede != punt.snede),
             things: z.dingen.clone(),
             lamps: z.lampen.clone(),
-            finish: Finish { exposure: 0.68, curve: Curve::Film, bloom: 0.04, ..Default::default() },
+            // Laat de kleurcorrectie van het interieur uitlopen vóór de partijkleuren op volle sterkte zijn.
+            finish: Finish {
+                exposure: 0.68,
+                curve: Curve::Film,
+                bloom: 0.04 + 0.055 * interieur,
+                saturation: 1. + 0.085 * interieur,
+                contrast: 1. - 0.025 * interieur,
+                vignette: 0.034 * interieur,
+                grain: 0.018 * interieur,
+                ..Default::default()
+            },
             words: verloop(&cam, p, maat, self.lijn).into_iter().collect(),
             ..Default::default()
         };
         // De schil is volledig weg als de camera het plafond of de voorwand bereikt.
         let [_, y, diepte] = punt.stand.positie;
-        let afstand = (p.schil.plafond_y - y).min(p.schil.voor_z - diepte);
-        let weg = if p.schil.studioverloop.is_some() && y >= p.schil.plafond_y - 0.9 {
-            if afstand > 0. { 0. } else { 1. }
+        let plafond = p.schil.plafond_y - y;
+        let wand = p.schil.voor_z - diepte;
+        let weg = if p.schil.studioverloop.is_some() {
+            // De studio begint pas boven de voorwand. Laat de schil bij een
+            // lage camera tegen de wand intact, anders verdwijnt ook het dak.
+            if plafond <= 0. || wand <= 0. {
+                1.
+            } else {
+                let omhoog = zacht((1. + (y - p.vliegruimte.studio.vloer) / 0.9).clamp(0., 1.));
+                omhoog * zacht((1. - wand / 0.9).clamp(0., 1.))
+            }
         } else {
-            zacht((1. - afstand / 0.9).clamp(0., 1.))
+            zacht((1. - plafond.min(wand) / 0.9).clamp(0., 1.))
         };
         for &i in &z.schil {
             let ding = &frame.things[i];
@@ -422,7 +443,7 @@ impl Volging {
             }
         }
         self.vorig = Some((cam, punt.snede, nu));
-        Beeld { frame, stoelen, vloer, dim, neutraal: self.neutraal.op(nu), nabij }
+        Beeld { frame, stoelen, vloer, dim, neutraal, nabij }
     }
 }
 

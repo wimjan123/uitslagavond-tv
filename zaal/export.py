@@ -327,16 +327,29 @@ def naar_gltf(v):
 def lichtlijst():
     """Alle lampen voor de Renderer. `lumen` is Blender-watt voor een puntbron; een vlak licht (AREA) straalt naar één
     kant, dus vier keer zo sterk recht onder zich."""
+    # Ook de zojuist toegevoegde spots moeten hun wereldmatrix al hebben.
+    # Zonder deze stap krijgen ze bij een headless export allemaal (0, 0, 0).
+    bpy.context.view_layer.update()
     uit = []
     for o in bpy.data.objects:
         if o.type != "LIGHT" or o.data.energy <= 0:
             continue
         d = o.data
-        r = o.matrix_world.to_3x3() @ Vector((0, 0, -1))
+        assen = o.matrix_world.to_3x3()
+        r = assen @ Vector((0, 0, -1))
         kegel = d.spot_size if d.type == "SPOT" else (getattr(d, "spread", math.pi) if d.type == "AREA" else math.pi)
         uit.append(dict(naam=o.name, soort=d.type, positie=naar_gltf(o.matrix_world.translation), richting=naar_gltf(r),
                         lumen=d.energy * (4.0 if d.type == "AREA" else 1.0), kleur=list(d.color), kegel=kegel,
                         zacht=getattr(d, "spot_blend", 0.0)))
+        if d.type == "AREA":
+            hoogte = d.size_y if d.shape in ("RECTANGLE", "ELLIPSE") else d.size
+            uit[-1]["vlak"] = [naar_gltf(assen @ Vector((d.size / 2, 0, 0))),
+                               naar_gltf(assen @ Vector((0, -hoogte / 2, 0)))]
+        elif d.type in ("POINT", "SPOT"):
+            uit[-1]["straal"] = d.shadow_soft_size
+        # Hulplampen voor teruggekaatst licht mogen geen tweede lichtbron in de lak tekenen.
+        if o.name in EXPORT.get("indirect", []):
+            uit[-1]["indirect"] = True
     return uit
 
 

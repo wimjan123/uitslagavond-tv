@@ -13676,67 +13676,93 @@
   "kleurkracht_dimfactor": 0.24,
   "materialen": {
     "opbouwkleur": "#2a3140",
-    "tinten": {"perenhout": {"kleur": "#d48e3e", "factor": null}, "perenhout_blad": {"kleur": "#d48e3e", "factor": null}, "desk_leer": {"kleur": "#d48e3e", "factor": null}, "middenvak_blad": {"kleur": "#d48e3e", "factor": null}, "middenvak_paneel": {"kleur": "#d48e3e", "factor": null}, "middenvak_katheder": {"kleur": "#d48e3e", "factor": null}, "balies_kader": {"kleur": "#d48e3e", "factor": null}, "balies_kap": {"kleur": "#d48e3e", "factor": null}, "balies_kastje": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_lichta": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_lichtb": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_middena": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_middenb": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_donkera": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_donkerb": {"kleur": "#d48e3e", "factor": null}, "desk_rand": {"kleur": "#d48e3e", "factor": 0.55}, "balies_bladrand": {"kleur": "#d48e3e", "factor": 0.55}},
-    "desaturatie": {"perenhout": 0.5, "perenhout_blad": 0.5, "desk_leer": 0.5, "middenvak_blad": 0.5, "middenvak_paneel": 0.5, "middenvak_katheder": 0.5, "balies_kader": 0.5, "balies_kap": 0.5, "balies_kastje": 0.5, "balies_fineer_lichta": 0.5, "balies_fineer_lichtb": 0.5, "balies_fineer_middena": 0.5, "balies_fineer_middenb": 0.5, "balies_fineer_donkera": 0.5, "balies_fineer_donkerb": 0.5, "desk_rand": 0.5, "balies_bladrand": 0.5, "balies_leer": 0.5, "balies_naad": 0.5, "hout_donker": 0.5, "lamellen_breed": 0.5},
-    "verborgen": ["middenvak_alu"],
-    "emissie": {"stoel_wapen": [0.22, 0.22, 0.21], "daklicht_spotkom": [14.0, 13.0, 11.2]},
-    "emissiefactor": {"nooduitgang": 0.03},
+    "tinten": {"perenhout": {"kleur": "#d48e3e", "factor": null}, "perenhout_blad": {"kleur": "#d48e3e", "factor": null}, "middenvak_blad": {"kleur": "#d48e3e", "factor": null}, "middenvak_paneel": {"kleur": "#d48e3e", "factor": null}, "middenvak_katheder": {"kleur": "#d48e3e", "factor": null}, "balies_kader": {"kleur": "#d48e3e", "factor": null}, "balies_kap": {"kleur": "#d48e3e", "factor": null}, "balies_kastje": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_lichta": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_lichtb": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_middena": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_middenb": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_donkera": {"kleur": "#d48e3e", "factor": null}, "balies_fineer_donkerb": {"kleur": "#d48e3e", "factor": null}, "desk_rand": {"kleur": "#d48e3e", "factor": 0.55}, "balies_bladrand": {"kleur": "#d48e3e", "factor": 0.55}},
+    "desaturatie": {"stoel_kuip": 0.5, "perenhout": 0.5, "perenhout_blad": 0.5, "desk_leer": 0.5, "middenvak_blad": 0.5, "middenvak_paneel": 0.5, "middenvak_katheder": 0.5, "balies_kader": 0.5, "balies_kap": 0.5, "balies_kastje": 0.5, "balies_fineer_lichta": 0.5, "balies_fineer_lichtb": 0.5, "balies_fineer_middena": 0.5, "balies_fineer_middenb": 0.5, "balies_fineer_donkera": 0.5, "balies_fineer_donkerb": 0.5, "desk_rand": 0.5, "balies_bladrand": 0.5, "balies_leer": 0.5, "balies_naad": 0.5, "hout_donker": 0.5, "lamellen_breed": 0.5},
+    "verborgen": [],
+    "emissie": {
+      "stoel_wapen": [0.22, 0.22, 0.21],
+      "tribune_glasrand": [0.09, 0.14, 0.16],
+      "deur": [0.025, 0.07, 0.092],
+      "daklicht_hemel": [6.8, 8.3, 10.6],
+      "daklicht_wit": [0.34, 0.61, 1.06],
+      "daklicht_glas": [1.71, 2.22, 2.34],
+      "daklicht_roede": [0.55, 0.67, 0.84],
+      "daklicht_glas_vouw": [0.74, 1.12, 1.23],
+      "daklicht_spotkom": [14.0, 13.0, 11.2]
+    },
+    "emissiefactor": {"nooduitgang": 0.86},
     "stoelwapen": "stoel_wapen",
     "neutrale_bekleding": 0.8,
-    "basiskleur": "#223a9a",
+    "basiskleur": "#1c3477",
     "bekleding": ["stoel_leer"],
     "bies": "stoel_bies",
     "naad": "stoel_naad",
     "ruwheid": 0.62,
     "glans": 0.45,
     "afwerking": {
+      "stoel_kuip": {
+        "lak": 0.25,
+        "verzadiging": 0.94,
+        "kleur": [1.11, 1.21, 1.23],
+        "ruwheid": null,
+        "glans": 0.42,
+        "contrast": 1.09,
+        "fijner": 1,
+        "relief": 0.51,
+        "metaal": null,
+        "nerfvariatie": 0.113
+      },
       "perenhout": {
+        "lak": 0.19,
         "verzadiging": 1,
-        "kleur": [0.95, 0.95, 0.95],
-        "ruwheid": 0.4,
-        "glans": 0.45,
-        "contrast": 1,
-        "fijner": 1.8,
-        "relief": 1,
+        "kleur": [1.8, 1.53, 1.22],
+        "ruwheid": null,
+        "glans": 0.37,
+        "contrast": 1.03,
+        "fijner": 1.25,
+        "relief": 0.43,
         "metaal": null
       },
       "perenhout_blad": {
+        "lak": 0.3,
         "verzadiging": 1,
-        "kleur": [0.95, 0.95, 0.95],
-        "ruwheid": 0.4,
+        "kleur": [1.63, 1.45, 1.45],
+        "ruwheid": null,
         "glans": 0.45,
-        "contrast": 1,
-        "fijner": 1.8,
-        "relief": 1,
+        "contrast": 1.13,
+        "fijner": 1.25,
+        "relief": 0.58,
         "metaal": null
       },
       "middenvak_blad": {
+        "lak": 0.36,
         "verzadiging": 1,
-        "kleur": [0.95, 0.95, 0.95],
-        "ruwheid": 0.4,
+        "kleur": [1.74, 1.97, 2.12],
+        "ruwheid": null,
         "glans": 0.45,
-        "contrast": 1,
-        "fijner": 1.8,
+        "contrast": 1.31,
+        "fijner": 1.25,
         "relief": 1,
         "metaal": null
       },
       "middenvak_paneel": {
+        "lak": 0.36,
         "verzadiging": 1,
-        "kleur": [0.95, 0.95, 0.95],
-        "ruwheid": 0.4,
+        "kleur": [1.85, 2.15, 2.32],
+        "ruwheid": null,
         "glans": 0.45,
-        "contrast": 1,
-        "fijner": 1.8,
+        "contrast": 1.31,
+        "fijner": 1.25,
         "relief": 1,
         "metaal": null
       },
       "middenvak_katheder": {
         "verzadiging": 1,
-        "kleur": [0.95, 0.95, 0.95],
-        "ruwheid": 0.4,
+        "kleur": [1.74, 1.97, 2.12],
+        "ruwheid": null,
         "glans": 0.45,
-        "contrast": 1,
-        "fijner": 1.8,
+        "contrast": 1.31,
+        "fijner": 1.25,
         "relief": 1,
         "metaal": null
       },
@@ -13780,17 +13806,30 @@
         "relief": 1,
         "metaal": null
       },
-      "desk_leer": {
+      "desk_rand": {
+        "lak": 0.36,
         "verzadiging": 1,
-        "kleur": [0.7, 0.7, 0.7],
-        "ruwheid": 0.55,
-        "glans": 0.35,
+        "kleur": [2.92, 2.52, 2.46],
+        "ruwheid": null,
+        "glans": null,
         "contrast": 1,
         "fijner": 1,
-        "relief": 1,
+        "relief": 0.58,
+        "metaal": null
+      },
+      "desk_leer": {
+        "lak": 0.09,
+        "verzadiging": 1,
+        "kleur": [0.845, 0.44, 0.256],
+        "ruwheid": null,
+        "glans": 0.31,
+        "contrast": 0.953,
+        "fijner": 1,
+        "relief": 0.52,
         "metaal": null
       },
       "balies_fineer_*": {
+        "lak": 0.36,
         "verzadiging": 1,
         "kleur": [0.95, 0.95, 0.95],
         "ruwheid": 0.4,
@@ -13801,36 +13840,39 @@
         "metaal": null
       },
       "stoel_leer": {
+        "lak": 0.052,
         "verzadiging": 1,
         "kleur": [1, 1, 1],
-        "ruwheid": 0.82,
-        "glans": 0.22,
-        "contrast": 2.6,
+        "ruwheid": 0.403,
+        "glans": 0.385,
+        "contrast": 1.07,
         "fijner": 1,
-        "relief": 4,
+        "relief": 0.75,
         "metaal": null
       },
       "stoel_bies": {
+        "lak": 0.045,
         "verzadiging": 1,
         "kleur": [1, 1, 1],
-        "ruwheid": 0.82,
-        "glans": 0.22,
-        "contrast": 2.6,
+        "ruwheid": 0.38,
+        "glans": 0.28,
+        "contrast": 1.1,
         "fijner": 1,
-        "relief": 4,
+        "relief": 0.65,
         "metaal": null
       },
       "stoel_naad": {
         "verzadiging": 1,
         "kleur": [1, 1, 1],
-        "ruwheid": 0.82,
-        "glans": 0.22,
-        "contrast": 2.6,
+        "ruwheid": 0.41,
+        "glans": 0.385,
+        "contrast": 1,
         "fijner": 1,
-        "relief": 4,
+        "relief": 0.78,
         "metaal": null
       },
       "balies_leer": {
+        "lak": 0.14,
         "verzadiging": 1,
         "kleur": [1, 1, 1],
         "ruwheid": 0.82,
@@ -13840,19 +13882,25 @@
         "relief": 1,
         "metaal": null
       },
+      "daklicht_plafond_tribune": {"verzadiging": 1, "kleur": [0.34, 0.31, 0.28], "contrast": 1, "fijner": 1, "relief": 1},
+      "beton": {"verzadiging": 1, "kleur": [0.78, 0.72, 0.63], "contrast": 1, "fijner": 1, "relief": 1},
+      "messing": {"verzadiging": 1, "kleur": [0.69, 0.78, 1.08], "contrast": 1, "fijner": 1, "relief": 1, "ruwheid": 0.56, "metaal": 0.72},
+      "letterband": {"verzadiging": 1, "kleur": [1.18, 1.12, 1.03], "contrast": 1, "fijner": 1, "relief": 1},
+      "plint": {"kleur": [1.73, 1.63, 1.38], "verzadiging": 1, "contrast": 1, "fijner": 1, "relief": 1},
       "tapijt": {
+        "vezels": 0.21,
         "verzadiging": 1,
-        "kleur": [0.62, 0.63, 0.55],
+        "kleur": [0.755, 0.843, 0.716],
         "ruwheid": null,
         "glans": null,
-        "contrast": 0.9,
-        "fijner": 1,
-        "relief": 1,
+        "contrast": 1.006,
+        "fijner": 0.58,
+        "relief": 0.36,
         "metaal": null
       },
       "plafond": {
         "verzadiging": 0.9,
-        "kleur": [0.8, 0.79, 0.77],
+        "kleur": [1.07, 1.06, 1.0],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13862,7 +13910,7 @@
       },
       "daklicht_plafond": {
         "verzadiging": 0.9,
-        "kleur": [0.8, 0.79, 0.77],
+        "kleur": [1.07, 1.06, 1.0],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13870,9 +13918,19 @@
         "relief": 1,
         "metaal": null
       },
+      "glas": {
+        "verzadiging": 1,
+        "kleur": [0.99, 1, 1],
+        "ruwheid": 0.035,
+        "glans": 0.41,
+        "contrast": 1,
+        "fijner": 1,
+        "relief": 1,
+        "metaal": null
+      },
       "tribune_band": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [0.964, 0.94, 0.944],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13882,7 +13940,7 @@
       },
       "tribune_stof": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [1.18, 1.24, 1.32],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13892,7 +13950,7 @@
       },
       "tribune_stof_zij": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [1.18, 1.24, 1.32],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13902,7 +13960,7 @@
       },
       "tribune_achter": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [1.18, 1.24, 1.32],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13912,7 +13970,7 @@
       },
       "tribune_kop": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [1.18, 1.24, 1.32],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13922,7 +13980,7 @@
       },
       "tribune_trede": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [1.18, 1.24, 1.32],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13942,7 +14000,7 @@
       },
       "tribune_frame": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [1.18, 1.24, 1.32],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13952,7 +14010,7 @@
       },
       "tribune_lamel": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [0.72, 0.77, 0.8],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13962,7 +14020,7 @@
       },
       "tribune_rooster": {
         "verzadiging": 0.75,
-        "kleur": [0.55, 0.55, 0.56],
+        "kleur": [1.18, 1.24, 1.32],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13972,7 +14030,7 @@
       },
       "wand": {
         "verzadiging": 1,
-        "kleur": [0.8, 0.8, 0.82],
+        "kleur": [1.66, 1.85, 2.1],
         "ruwheid": null,
         "glans": null,
         "contrast": 1,
@@ -13982,17 +14040,17 @@
       },
       "daklicht_alu": {
         "verzadiging": 1,
-        "kleur": [1.45, 1.45, 1.45],
-        "ruwheid": 0.28,
+        "kleur": [0.92, 1, 0.97],
+        "ruwheid": 0.35,
         "glans": null,
         "contrast": 1,
         "fijner": 1,
         "relief": 1,
-        "metaal": 1
+        "metaal": 0.68
       },
       "daklicht_kastje": {
         "verzadiging": 1,
-        "kleur": [1.45, 1.45, 1.45],
+        "kleur": [0.83, 0.93, 1.01],
         "ruwheid": 0.28,
         "glans": null,
         "contrast": 1,
@@ -14002,7 +14060,7 @@
       },
       "daklicht_buis": {
         "verzadiging": 1,
-        "kleur": [1.45, 1.45, 1.45],
+        "kleur": [0.83, 0.93, 1.01],
         "ruwheid": 0.28,
         "glans": null,
         "contrast": 1,
@@ -14011,24 +14069,27 @@
         "metaal": 1
       }
     },
-    "stoel_gebakken": ["stoel_leer", "perenhout"]
+    "stoel_gebakken": ["stoel_leer", "stoel_kuip"]
   },
   "export": {
     "normaal_midden": [0, 2.5, -2],
     "lichtschalen": {
-      "LichtVul": 0,
-      "LichtPlafond": 0.6,
-      "LichtVoor": 1,
-      "LichtDak": 1,
-      "LichtTribune": 0.5,
-      "LichtSpotTribune": 1
+      "LichtVul": 1.14,
+      "LichtPlafond": 2.12,
+      "LichtVoor": 1.05,
+      "LichtDak": 2.15,
+      "LichtTribune": 1.53,
+      "TribunePad": 0.51,
+      "TribuneLichtlijn": 0.3,
+      "LichtSpotTribune": 0.32
     },
+    "indirect": ["LichtVul", "LichtPlafond", "LichtLetterband"],
     "lichtinstellingen": {
       "LichtSpotTribune*": {
-        "max_kegel": 1.5
+        "max_kegel": 1.93
       },
       "LichtDak": {
-        "spreiding": 1
+        "spreiding": 3.141592653589793
       },
       "LichtVoor": {
         "spreiding": 1.2
@@ -14038,7 +14099,7 @@
       {
         "patroon": "Spot\\d+",
         "afstand": 0.04,
-        "watt": 260,
+        "watt": 245,
         "kegel": 1.15,
         "zacht": 0.05,
         "blend": 0.5
@@ -14046,7 +14107,7 @@
       {
         "patroon": "Hanglamp_\\d+",
         "afstand": 0.05,
-        "watt": 100,
+        "watt": 139,
         "kegel": 1.5,
         "zacht": 0.12,
         "blend": 0.6
@@ -14054,8 +14115,8 @@
     ],
     "emissie": {
       "materiaal": "daklicht_hemel",
-      "kleur": [0.92, 0.95, 1, 1],
-      "sterkte": 7
+      "kleur": [0.67, 0.84, 1, 1],
+      "sterkte": 10
     }
   },
   "aanschuif_vanaf": [0.0, 1.5],
